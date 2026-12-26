@@ -23,7 +23,6 @@ final class AppModel {
         guard case .opening = state else { return }
         do {
             let pack = try await Self.openPack()
-            reload()
             // Before the list shows, so a tap on another hike cannot get in the way.
             await resumeUnfinished(in: pack)
             state = .ready(pack)
@@ -57,16 +56,21 @@ final class AppModel {
 
     private func reload() { recordings = store.all().filter { $0.endedAt != nil } }
 
-    /// Goes on with a hike the app was following when it was closed or the phone ran out of power.
+    /// Goes on with a hike the app was following when it was closed or the phone ran out of power. One
+    /// that can’t go on, such as when a newer pack no longer has it, is kept in My hikes.
     private func resumeUnfinished(in pack: OfflinePack) async {
-        guard let unfinished = store.all().first(where: { $0.endedAt == nil }),
-            let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID })
-        else { return }
-        do {
-            session = try await HikeSession.resume(unfinished, hike: hike, store: store)
-        } catch {
-            problem = "Couldn’t go on with your last hike. \(error.localizedDescription)"
+        for unfinished in store.all() where unfinished.endedAt == nil {
+            if session == nil, let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID }) {
+                session = try? await HikeSession.resume(unfinished, hike: hike, store: store)
+                if session != nil { continue }
+            }
+            do {
+                try store.close(unfinished)
+            } catch {
+                problem = "Couldn’t open your hike on \(unfinished.hikeName). \(error.localizedDescription)"
+            }
         }
+        reload()
     }
 
     @concurrent

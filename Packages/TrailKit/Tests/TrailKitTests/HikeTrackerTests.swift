@@ -97,4 +97,34 @@ struct HikeTrackerTests {
         driven.ingest(fix(60, 900, 0))
         #expect(driven.distance == 0)
     }
+
+    @Test func aLongGapIsNotAWalk() {
+        // 5 km in an hour with the app closed: slow enough to walk, but it was a drive.
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0))
+        tracker.ingest(fix(3600, 5000, 0))
+        #expect(tracker.distance == 0)
+    }
+
+    @Test func gpsBackFarFromTheTrailIsNeverOnTheTrail() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 200, 0))
+        _ = tracker.tick(at: 20)
+        for t in 60..<70 {
+            tracker.ingest(fix(Double(t), 200, 100))
+            #expect(tracker.status == .waitingForGPS)
+            #expect(tracker.backToStart == nil)
+        }
+        #expect(tracker.ingest(fix(70, 200, 100)) == [.offTrail])
+        #expect(tracker.status == .offTrail)
+    }
+
+    @Test func gpsBackOnTheTrailSaysSoAtOnce() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 200, 0))
+        _ = tracker.tick(at: 20)
+        tracker.ingest(fix(60, 230, 0))
+        #expect(tracker.status == .onTrail)
+        #expect(tracker.backToStart != nil)
+    }
 }

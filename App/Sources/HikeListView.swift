@@ -81,7 +81,7 @@ private struct HikeRow: View {
             }
         }
         .labelIconToTitleSpacing(6)
-        .labelReservedIconWidth(0)
+        .labelReservedIconWidth(18)
         .accessibilityElement(children: .combine)
     }
 }

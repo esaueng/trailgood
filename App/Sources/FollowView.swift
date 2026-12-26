@@ -51,6 +51,13 @@ struct FollowView: View {
                     Image(systemName: status.icon).foregroundStyle(status.color)
                 }
             }
+            if session.hike.isWarned {
+                Label(
+                    "\(session.hike.access.title). Follow posted signs, even off the mapped trail.",
+                    systemImage: "exclamationmark.octagon.fill"
+                )
+                .font(.subheadline).foregroundStyle(.red)
+            }
             if let problem = session.saveProblem {
                 Label(problem, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(
                     .red)
@@ -84,7 +91,10 @@ struct FollowView: View {
                 TimelineView(.periodic(from: .now, by: 10)) { context in
                     stat("Time", Units.time(context.date.timeIntervalSince1970 - session.recording.startedAt))
                 }
-                stat("Back to start", tracker.backToStart.map { Units.long($0) } ?? "–")
+                // The way back could lead through the closed part, so none is given.
+                if !session.hike.hasUnmappedClosure {
+                    stat("Back to start", tracker.backToStart.map { Units.long($0) } ?? "–")
+                }
             }
             Button("End Hike") { asksToEnd = true }
                 .buttonStyle(.bordered).controlSize(.large).tint(.red)

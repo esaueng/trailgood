@@ -37,4 +37,18 @@ struct HikeRecordingTests {
         #expect(try document.nodes(forXPath: "//*[local-name()='trkseg']").count == 2)
         #expect(try document.nodes(forXPath: "//*[local-name()='trkpt']").count == 3)
     }
+
+    @Test func aHikeThatCannotGoOnIsClosedAtItsLastFix() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for t in 0...100 { writer.append(line(Double(t))) }
+        writer.flushAndWait()
+        try store.close(recording)
+        let closed = try #require(store.all().first)
+        #expect(closed.endedAt == 100)
+        #expect(abs(try #require(closed.distance) - 100) < 6)
+        #expect(try store.fixes(of: closed).count == 101)
+    }
 }

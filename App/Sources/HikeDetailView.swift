@@ -29,6 +29,9 @@ struct HikeDetailView: View {
                 LabeledContent(
                     "Parking on the map", value: hike.parking.isEmpty ? "None known" : "\(hike.parking.count)")
             } footer: {
+                if let apart = hike.endsApart {
+                    Text("The two ends are about \(Units.short(apart)) apart, which the length leaves out.")
+                }
                 if hike.shape == .network || hike.shape == .disconnected {
                     Text("This is a trail system with no set route. The length counts every trail in it.")
                 }

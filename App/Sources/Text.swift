@@ -49,12 +49,16 @@ extension Hike {
     /// The length, worded so that a trail system's total never reads as the length of a hike.
     var lengthText: String {
         switch shape {
-        case .loop, .nearLoop: "\(Units.long(miles: walkMiles ?? trailMiles)) loop"
+        case .loop: "\(Units.long(miles: walkMiles ?? trailMiles)) loop"
+        case .nearLoop: "\(Units.long(miles: walkMiles ?? trailMiles)), almost a loop"
         case .lollipop: "\(Units.long(miles: walkMiles ?? trailMiles)) round trip"
         case .oneWay: "\(Units.long(miles: walkMiles ?? trailMiles)) one way"
         case .network, .disconnected: "\(Units.long(miles: trailMiles)) of trails"
         }
     }
+
+    /// Part of the trail is shut, but the pack does not say which part.
+    var hasUnmappedClosure: Bool { [.partlyClosed, .rerouted].contains(access.status) }
 
     var isWarned: Bool { [.closed, .partlyClosed, .rerouted].contains(access.status) }
 }

@@ -57,6 +57,17 @@ public struct HikeStore: Sendable {
         return RawStreamWriter(stream: .gps, folder: folder)
     }
 
+    /// Ends a recording that cannot go on, at its last fix, so it is listed and can be shared.
+    public func close(_ recording: HikeRecording) throws {
+        // Distance does not depend on the trail.
+        var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
+        for fix in try fixes(of: recording) { tracker.ingest(fix) }
+        var closed = recording
+        closed.endedAt = tracker.lastFix?.t ?? recording.startedAt
+        closed.distance = tracker.distance
+        try save(closed)
+    }
+
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
     public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
         let url = folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)

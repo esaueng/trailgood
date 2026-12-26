@@ -49,6 +49,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     /// Every mile of trail once. For a network this is not the length of a hike.
     public var trailMiles: Double
     public var walkMiles: Double?
+    /// How far apart the ends of a `nearLoop` are, m.
+    public var endsApart: Double?
     public var circuitMiles: Double?
     public var climbFeet: Double?
     public var surface: String?
@@ -93,6 +95,7 @@ struct HikeCollection: Decodable {
             var shape: String
             var trail_miles: Double
             var walk_miles: Double?
+            var ends_apart_m: Double?
             var circuit_miles: Double?
             var climb_ft: Double?
             var surface: String?
@@ -107,7 +110,8 @@ struct HikeCollection: Decodable {
             let p = properties
             return Hike(
                 id: p.id, name: p.name, place: p.place, shape: Hike.Shape(rawValue: p.shape) ?? .network,
-                trailMiles: p.trail_miles, walkMiles: p.walk_miles, circuitMiles: p.circuit_miles,
+                trailMiles: p.trail_miles, walkMiles: p.walk_miles, endsApart: p.ends_apart_m,
+                circuitMiles: p.circuit_miles,
                 climbFeet: p.climb_ft, surface: p.surface,
                 access: Hike.Access(
                     status: Hike.Access.Status(rawValue: p.access.status) ?? .closed,

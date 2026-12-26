@@ -18,8 +18,10 @@ public struct HikeTracker: Sendable {
         public var minimumStep = 5.0
         /// Slower than this is standing still, m/s.
         public var minimumSpeed = 0.3
-        /// A gap in GPS counts as walked in a straight line only up to this speed, m/s.
+        /// A gap in GPS counts as walked in a straight line only up to this speed, m/s, and this long, s.
+        /// After longer, such as with the app closed, a drive could look like a walk.
         public var maximumGapSpeed = 3.0
+        public var maximumGap = 600.0
 
         public init() {}
     }
@@ -54,6 +56,8 @@ public struct HikeTracker: Sendable {
     private var filter: GPSFilter
     private var isOff = false
     private var isLost = false
+    /// GPS came back after a gap in a place that may be off the trail, and it is too soon to say.
+    private var isUnsure = false
     private var beyondSince: Double?
     private var counted: (at: Coordinate, t: Double)?
     private var origin: TrailGraph.Origin?
@@ -75,7 +79,7 @@ public struct HikeTracker: Sendable {
 
     public var status: Status {
         if isLost { return .gpsLost }
-        if lastFix == nil || resumedAt != nil { return .waitingForGPS }
+        if lastFix == nil || resumedAt != nil || isUnsure { return .waitingForGPS }
         if origin == nil { return .notReached }
         return isOff ? .offTrail : .onTrail
     }
@@ -97,6 +101,7 @@ public struct HikeTracker: Sendable {
         isStill = false
         resumedAt = nil
         let gap = lastFix.map { fix.t - $0.t } ?? 0
+        if gap > config.maxFixGap { isUnsure = true }
         lastFix = fix
         measure(fix, speed: accepted.speed, isAnchor: accepted.isAnchor)
         guard let near = graph.nearest(to: fix.coordinate) else { return events }
@@ -121,12 +126,14 @@ public struct HikeTracker: Sendable {
             beyondSince = since
             if fix.t - since >= config.offTrailAfter {
                 isOff = true
+                isUnsure = false
                 events.append(.offTrail)
             }
         } else {
             beyondSince = nil
         }
-        backToStart = isOff ? nil : origin.flatMap { graph.distance(from: $0, to: near) }
+        if beyondSince == nil || isOff { isUnsure = false }
+        backToStart = isOff || isUnsure ? nil : origin.flatMap { graph.distance(from: $0, to: near) }
         return events
     }
 
@@ -156,7 +163,10 @@ public struct HikeTracker: Sendable {
         let step = last.at.distance(to: here)
         if isAnchor {
             // The straight line across a gap is the least that was walked. Faster than a run is not a walk.
-            if step >= config.minimumStep, step / max(fix.t - last.t, 1) <= config.maximumGapSpeed { distance += step }
+            let gap = max(fix.t - last.t, 1)
+            if step >= config.minimumStep, gap <= config.maximumGap, step / gap <= config.maximumGapSpeed {
+                distance += step
+            }
             path.append([here])
             counted = (here, fix.t)
             return
