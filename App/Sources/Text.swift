@@ -57,10 +57,22 @@ extension Hike {
         }
     }
 
-    /// Part of the trail is shut, but the pack does not say which part.
-    var hasUnmappedClosure: Bool { [.partlyClosed, .rerouted].contains(access.status) }
-
     var isWarned: Bool { [.closed, .partlyClosed, .rerouted].contains(access.status) }
+
+    /// What the DNR lists, and whether the map can show where.
+    var accessExplanation: String {
+        let day = access.asOf.map { " on \(Units.day($0))" } ?? ""
+        return switch access.status {
+        case .closed: "The Michigan DNR listed this trail as closed\(day)."
+        case .partlyClosed:
+            "The Michigan DNR listed \(Units.long(miles: access.closedMiles)) as closed\(day)."
+                + (hasUnplacedClosure ? " The map can’t show which part." : "")
+        case .rerouted:
+            "The Michigan DNR listed a reroute\(day)." + (hasUnplacedClosure ? " The map can’t show all of it." : "")
+        case .noClosureListed: "The Michigan DNR listed no closure\(day). That doesn’t mean it is open."
+        case .unknown: "No source reports closures for this trail."
+        }
+    }
 }
 
 extension Hike.Access {
@@ -71,18 +83,6 @@ extension Hike.Access {
         case .rerouted: "Rerouted"
         case .noClosureListed: "No closure listed"
         case .unknown: "Closures unknown"
-        }
-    }
-
-    var explanation: String {
-        let day = asOf.map { " on \(Units.day($0))" } ?? ""
-        return switch status {
-        case .closed: "The Michigan DNR listed this trail as closed\(day)."
-        case .partlyClosed:
-            "The Michigan DNR listed \(Units.long(miles: closedMiles)) as closed\(day). The map can’t show which part yet."
-        case .rerouted: "The Michigan DNR listed a reroute\(day). The map can’t show it yet."
-        case .noClosureListed: "The Michigan DNR listed no closure\(day). That doesn’t mean it is open."
-        case .unknown: "No source reports closures for this trail."
         }
     }
 }
@@ -128,6 +128,10 @@ enum FollowText {
             guard let near = tracker.nearest, let bearing = tracker.bearingToTrail else { return nil }
             return "The trail is \(Units.short(near.distance)) \(Units.direction(bearing))"
         }
+        var toClosed: String? {
+            guard let near = tracker.closedNearby, let bearing = tracker.bearing(to: near) else { return nil }
+            return "Closed trail \(Units.short(near.distance)) \(Units.direction(bearing))"
+        }
         return switch tracker.status {
         case .waitingForGPS:
             Status(
@@ -137,7 +141,11 @@ enum FollowText {
             Status(
                 title: "Not on the trail yet", detail: toTrail, icon: "arrow.triangle.turn.up.right.circle",
                 color: .blue)
-        case .onTrail: Status(title: "On the trail", detail: nil, icon: "checkmark.circle.fill", color: .accentColor)
+        case .onClosed:
+            Status(
+                title: "This part is closed", detail: "Turn back, or follow posted signs.", icon: "nosign", color: .red)
+        case .onTrail:
+            Status(title: "On the trail", detail: toClosed, icon: "checkmark.circle.fill", color: .accentColor)
         case .offTrail:
             Status(title: "Off the trail", detail: toTrail, icon: "exclamationmark.triangle.fill", color: .orange)
         case .gpsLost:

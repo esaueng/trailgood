@@ -51,4 +51,32 @@ struct OfflinePackTests {
             #expect(isWhole == (hike.shape != .disconnected), "\(hike.id)")
         }
     }
+
+    /// Every closed stretch must be found on the lines, or a way could lead along it.
+    @Test func closedStretchesAreFoundOnTheTrail() throws {
+        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+        for hike in hikes {
+            #expect(!hike.hasUnplacedClosure, "\(hike.id)")
+            let listed = TrailGraph(lines: hike.lines(.closed)).length
+            let graph = TrailGraph(lines: hike.lines, closed: hike.lines(.closed))
+            let found = graph.edges.filter(\.isClosed).reduce(0) { $0 + $1.length }
+            #expect(abs(found - listed) <= 1 + listed * 0.001, "\(hike.id): \(found) of \(listed) m")
+            #expect(abs(graph.length - TrailGraph(lines: hike.lines).length) < 1)
+        }
+    }
+
+    @Test func highCountryPathwayGoesRoundItsClosedBridge() throws {
+        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+        let hike = try #require(hikes.first { $0.id == "high-country-pathway" })
+        guard hike.access.status == .partlyClosed else { return }
+        let graph = TrailGraph(hike: hike)
+        #expect(graph.hasClosed)
+        #expect(!hike.lines(.reroute).isEmpty)
+        // The reroute joins both sides, so every open place still has a way back.
+        let start = graph.origin(at: try #require(graph.nearest(to: hike.lines[0][0], closed: false)))
+        for line in hike.lines {
+            let place = try #require(graph.nearest(to: line[line.count / 2]))
+            #expect((graph.distance(from: start, to: place) != nil) == !graph.isClosed(at: place))
+        }
+    }
 }

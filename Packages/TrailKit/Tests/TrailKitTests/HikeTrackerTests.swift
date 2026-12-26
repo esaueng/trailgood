@@ -152,4 +152,45 @@ struct HikeTrackerTests {
         #expect(tracker.status == .onTrail)
         #expect(tracker.backToStart != nil)
     }
+
+    /// A trail along the x axis with a closed branch going north from x = 200.
+    private func besideClosed() -> HikeTracker {
+        let lines = [[at(0, 0), at(200, 0)], [at(200, 0), at(1000, 0)], [at(200, 0), at(200, 400)]]
+        return HikeTracker(graph: TrailGraph(lines: lines, closed: [lines[2]]), startedAt: 0)
+    }
+
+    @Test func warnsOnceEachTimeAClosedStretchIsNear() {
+        var tracker = besideClosed()
+        var warnedAt: [Double] = []
+        // Along the open trail, 350 m past the branch, and back to it.
+        for t in 0..<900 {
+            let x = t < 550 ? Double(t) : 1100 - Double(t)
+            if tracker.ingest(fix(Double(t), x, 0, speed: 1)).contains(.nearClosed) { warnedAt.append(x) }
+            #expect(tracker.status == .onTrail)
+            #expect(tracker.backToStart != nil)
+        }
+        #expect(warnedAt.count == 2)
+        #expect(zip(warnedAt, [150.0, 250]).allSatisfy { abs($0 - $1) <= 1 })
+    }
+
+    @Test func saysSoOnAClosedStretchAndGivesNoWayAlongIt() {
+        var tracker = besideClosed()
+        for t in 0...200 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        for t in 1...100 { tracker.ingest(fix(200 + Double(t), 200, Double(t), speed: 1)) }
+        #expect(tracker.status == .onClosed)
+        #expect(tracker.backToStart == nil)
+        for t in 1...100 { tracker.ingest(fix(300 + Double(t), 200, 100 - Double(t), speed: 1)) }
+        for t in 1...30 { tracker.ingest(fix(400 + Double(t), 200 - Double(t), 0, speed: 1)) }
+        #expect(tracker.status == .onTrail)
+        #expect(abs((tracker.backToStart ?? 0) - 170) < 2)
+    }
+
+    @Test func aHikeStartedAtTheJunctionKeepsItsWayBack() {
+        // GPS puts the hiker 4 m up the closed branch.
+        var tracker = besideClosed()
+        tracker.ingest(fix(0, 200, 4, speed: 1))
+        #expect(tracker.status == .onTrail)
+        for t in 1...100 { tracker.ingest(fix(Double(t), 200 + Double(t), 0, speed: 1)) }
+        #expect(abs((tracker.backToStart ?? 0) - 100) < 2)
+    }
 }

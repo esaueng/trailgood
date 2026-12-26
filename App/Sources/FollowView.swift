@@ -93,8 +93,8 @@ struct FollowView: View {
                 TimelineView(.periodic(from: .now, by: 10)) { context in
                     stat("Time", Units.time(context.date.timeIntervalSince1970 - session.recording.startedAt))
                 }
-                // The way back could lead through the closed part, so none is given.
-                if !session.hike.hasUnmappedClosure {
+                // The way back could lead through a closed part the map cannot show, so none is given.
+                if !session.hike.hasUnplacedClosure {
                     stat("Back to start", tracker.backToStart.map { Units.long($0) } ?? "–")
                 }
             }

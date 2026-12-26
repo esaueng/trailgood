@@ -26,7 +26,7 @@ public struct OfflinePack: Sendable {
     }
 
     static let format = 1
-    static let required = ["hikes.geojson", "basemap.pmtiles", "terrain.pmtiles"]
+    static let required = ["hikes.geojson", "closures.geojson", "basemap.pmtiles", "terrain.pmtiles"]
     private static let attributionFile = "ATTRIBUTION.txt"
 
     /// The folder holding `basemap.pmtiles` and `terrain.pmtiles`.
@@ -76,9 +76,16 @@ public struct OfflinePack: Sendable {
     init(folder: URL) throws {
         let collection = try JSONDecoder().decode(
             HikeCollection.self, from: Data(contentsOf: folder.appending(path: "hikes.geojson")))
+        let closures = try JSONDecoder().decode(
+            SectionCollection.self, from: Data(contentsOf: folder.appending(path: "closures.geojson")))
+        let sections = Dictionary(grouping: closures.features, by: \.properties.hike)
         self.folder = folder
         built = collection.built
-        hikes = collection.features.map(\.hike)
+        hikes = collection.features.map { feature in
+            var hike = feature.hike
+            hike.sections = sections[hike.id, default: []].map(\.section)
+            return hike
+        }
         attribution = try String(contentsOf: folder.appending(path: Self.attributionFile), encoding: .utf8)
     }
 

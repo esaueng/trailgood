@@ -35,6 +35,18 @@ public struct Hike: Sendable, Hashable, Identifiable {
         public var season: [String]
         /// The day closures were last read, YYYY-MM-DD.
         public var asOf: String?
+        /// Every listed closure and reroute is in `sections`, on the hike's own lines. Without this any part of
+        /// the trail may be closed.
+        public var isPlaced = false
+    }
+
+    /// A stretch of trail the agency lists as closed, or as the signed way around one.
+    public struct Section: Sendable, Hashable {
+        /// A kind this app does not know counts as closed.
+        public enum Kind: String, Sendable { case closed, reroute }
+
+        public var kind: Kind
+        public var lines: [[Coordinate]]
     }
 
     public struct Parking: Sendable, Hashable {
@@ -60,6 +72,50 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var confidence: Confidence
     public var issues: [String]
     public var lines: [[Coordinate]]
+    public var sections: [Section] = []
+
+    /// Part of the trail is shut, but the pack does not say which part.
+    public var hasUnplacedClosure: Bool {
+        switch access.status {
+        case .partlyClosed: !access.isPlaced || lines(.closed).isEmpty
+        case .rerouted: !access.isPlaced
+        case .closed, .noClosureListed, .unknown: false
+        }
+    }
+
+    public func lines(_ kind: Section.Kind) -> [[Coordinate]] {
+        sections.filter { $0.kind == kind }.flatMap(\.lines)
+    }
+}
+
+/// GeoJSON `MultiLineString`.
+struct LineGeometry: Decodable {
+    var type: String
+    var coordinates: [[[Double]]]
+
+    var lines: [[Coordinate]] {
+        coordinates.map { line in
+            line.compactMap { $0.count >= 2 ? Coordinate(latitude: $0[1], longitude: $0[0]) : nil }
+        }.filter { $0.count >= 2 }
+    }
+}
+
+/// `closures.geojson`.
+struct SectionCollection: Decodable {
+    var features: [Feature]
+
+    struct Feature: Decodable {
+        struct Properties: Decodable {
+            var hike: String
+            var kind: String
+        }
+        var properties: Properties
+        var geometry: LineGeometry
+
+        var section: Hike.Section {
+            Hike.Section(kind: Hike.Section.Kind(rawValue: properties.kind) ?? .closed, lines: geometry.lines)
+        }
+    }
 }
 
 /// `hikes.geojson`.
@@ -69,12 +125,7 @@ struct HikeCollection: Decodable {
 
     struct Feature: Decodable {
         var properties: Properties
-        var geometry: Geometry
-
-        struct Geometry: Decodable {
-            var type: String
-            var coordinates: [[[Double]]]
-        }
+        var geometry: LineGeometry
 
         struct Properties: Decodable {
             struct Access: Decodable {
@@ -83,6 +134,7 @@ struct HikeCollection: Decodable {
                 var notes: [String]
                 var season: [String]?
                 var as_of: String?
+                var sections_placed: Bool?
             }
             struct Parking: Decodable {
                 var lon: Double
@@ -116,15 +168,12 @@ struct HikeCollection: Decodable {
                 access: Hike.Access(
                     status: Hike.Access.Status(rawValue: p.access.status) ?? .closed,
                     closedMiles: p.access.closed_miles, notes: p.access.notes, season: p.access.season ?? [],
-                    asOf: p.access.as_of.map { String($0.prefix(10)) }),
+                    asOf: p.access.as_of.map { String($0.prefix(10)) }, isPlaced: p.access.sections_placed ?? false),
                 parking: p.parking.map {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))
                 },
                 sources: p.sources, confidence: Hike.Confidence(rawValue: p.confidence) ?? .needsReview,
-                issues: p.issues,
-                lines: geometry.coordinates.map { line in
-                    line.compactMap { $0.count >= 2 ? Coordinate(latitude: $0[1], longitude: $0[0]) : nil }
-                }.filter { $0.count >= 2 })
+                issues: p.issues, lines: geometry.lines)
         }
     }
 }

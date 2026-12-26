@@ -2,6 +2,12 @@ import MapLibre
 import SwiftUI
 import TrailKit
 
+enum MapColor {
+    static let trail = UIColor(red: 0.85, green: 0.28, blue: 0.06, alpha: 1)
+    static let closed = UIColor(white: 0.25, alpha: 1)
+    static let reroute = UIColor(red: 0.5, green: 0.2, blue: 0.7, alpha: 1)
+}
+
 /// The offline map with one hike's trail and parking, and the walk so far while following.
 struct HikeMapView: UIViewRepresentable {
     enum Tracking {
@@ -109,18 +115,37 @@ struct HikeMapView: UIViewRepresentable {
                         point.coordinate = place.coordinate.location
                         return point
                     }), options: nil)
-            for source in [trail, walked, parking] { style.addSource(source) }
-
             let isClosed = hike.access.status == .closed
+            // On a trail that is all closed, the trail itself is drawn that way.
+            let shut = isClosed ? [] : hike.lines(.closed)
+            let closed = MLNShapeSource(identifier: "closed", shape: Self.shape(shut), options: nil)
+            let reroute = MLNShapeSource(
+                identifier: "reroute", shape: Self.shape(isClosed ? [] : hike.lines(.reroute)), options: nil)
+            let barriers = MLNShapeSource(
+                identifier: "barriers",
+                shape: MLNShapeCollectionFeature(
+                    shapes: shut.map { line in
+                        let point = MLNPointFeature()
+                        point.coordinate = line[line.count / 2].location
+                        return point
+                    }), options: nil)
+            for source in [trail, reroute, closed, walked, parking, barriers] { style.addSource(source) }
+
             // Under the names, so they stay readable.
             let labels = style.layers.first { $0 is MLNSymbolStyleLayer }
             func add(_ layer: MLNStyleLayer) {
                 if let labels { style.insertLayer(layer, below: labels) } else { style.addLayer(layer) }
             }
             add(Self.line("trail-edge", trail, color: .white, width: 7))
-            let line = Self.line("trail-line", trail, color: isClosed ? .darkGray : Self.trailColor, width: 4)
-            if isClosed { line.lineDashPattern = NSExpression(forConstantValue: [1.5, 1.5]) }
+            let line = Self.line("trail-line", trail, color: isClosed ? MapColor.closed : MapColor.trail, width: 4)
+            if isClosed { line.lineDashPattern = Self.closedDash }
             add(line)
+            add(Self.line("reroute-line", reroute, color: MapColor.reroute, width: 4))
+            // White first, so the trail's own color does not show between the dashes.
+            add(Self.line("closed-edge", closed, color: .white, width: 7))
+            let closedLine = Self.line("closed-line", closed, color: MapColor.closed, width: 4)
+            closedLine.lineDashPattern = Self.closedDash
+            add(closedLine)
             add(Self.line("walked-line", walked, color: .systemBlue, width: 5))
 
             if let image = Self.parkingImage { style.setImage(image, forName: "trail-parking") }
@@ -128,6 +153,13 @@ struct HikeMapView: UIViewRepresentable {
             signs.iconImageName = NSExpression(forConstantValue: "trail-parking")
             signs.iconAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(signs)
+
+            // A short closed stretch is too small to see on a long trail, so each has a sign.
+            if let image = Self.closedImage { style.setImage(image, forName: "trail-closed") }
+            let closedSigns = MLNSymbolStyleLayer(identifier: "closed-signs", source: barriers)
+            closedSigns.iconImageName = NSExpression(forConstantValue: "trail-closed")
+            closedSigns.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.addLayer(closedSigns)
 
             self.walked = walked
             drawnPoints = -1
@@ -148,7 +180,19 @@ struct HikeMapView: UIViewRepresentable {
             Task { tracking.wrappedValue = .none }
         }
 
-        private static let trailColor = UIColor(red: 0.85, green: 0.28, blue: 0.06, alpha: 1)
+        private static let closedDash = NSExpression(forConstantValue: [1.5, 1.5])
+
+        private static let closedImage: UIImage? = {
+            let size = CGSize(width: 24, height: 24)
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+                UIColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1).setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)).fill()
+                UIColor.white.setFill()
+                UIBezierPath(rect: CGRect(x: 6, y: 10, width: 12, height: 4)).fill()
+            }
+        }()
 
         private static let parkingImage: UIImage? = {
             let size = CGSize(width: 24, height: 24)

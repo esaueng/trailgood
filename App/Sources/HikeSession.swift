@@ -62,7 +62,7 @@ final class HikeSession: Identifiable {
         _ recording: HikeRecording, hike: Hike, store: HikeStore
     ) async throws -> (RawStreamWriter, HikeTracker) {
         let writer = try store.writer(for: recording)
-        var tracker = HikeTracker(graph: TrailGraph(lines: hike.lines), startedAt: recording.startedAt)
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: recording.startedAt)
         for fix in try store.fixes(of: recording) { tracker.ingest(fix) }
         tracker.resume(at: Date.now.timeIntervalSince1970)
         return (writer, tracker)
@@ -182,6 +182,7 @@ final class HikeSession: Identifiable {
                 switch event {
                 case .offTrail: "You’ve left the trail"
                 case .gpsLost: "GPS signal lost"
+                case .nearClosed: "Closed trail nearby"
                 case .reachedTrail, .backOnTrail, .gpsBack: nil
                 }
             guard UIApplication.shared.applicationState != .active else {

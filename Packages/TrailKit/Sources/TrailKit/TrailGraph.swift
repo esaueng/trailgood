@@ -5,8 +5,12 @@ import WaterKit
 ///
 /// Junctions follow TrailGood Data (`geometry.py`): line ends within `snap` of each other, or of
 /// another line's side, meet there. The gaps closed that way add no length.
+///
+/// Closed stretches stay in the network, so a hiker on one is still found, but no way leads along them.
 public struct TrailGraph: Sendable {
     static let snap = 10.0
+    /// A closed stretch is cut from the trail's own lines, so it is this close to them, m.
+    static let sameLine = 1.0
 
     /// A place on the trail.
     public struct Position: Sendable, Hashable {
@@ -30,6 +34,7 @@ public struct TrailGraph: Sendable {
         var points: [Coordinate]
         /// Distance along the edge at each point, m.
         var along: [Double]
+        var isClosed = false
 
         var length: Double { along[along.count - 1] }
 
@@ -42,14 +47,26 @@ public struct TrailGraph: Sendable {
 
     let edges: [Edge]
     let nodeCount: Int
+    public let hasClosed: Bool
     private let links: [[(node: Int, length: Double)]]
 
     /// Total trail, m.
     public var length: Double { edges.reduce(0) { $0 + $1.length } }
 
-    public init(lines: [[Coordinate]]) {
-        var edges = Self.splitAtJunctions(lines.filter { $0.count >= 2 }.map(Edge.init))
-        let ends = edges.flatMap { [$0.points[0], $0.points[$0.points.count - 1]] }
+    /// The whole trail of `hike`. One that is all closed keeps its ways, for a hiker already out there.
+    public init(hike: Hike) {
+        self.init(lines: hike.lines, closed: hike.access.status == .closed ? [] : hike.lines(.closed))
+    }
+
+    /// `closed` are stretches of `lines`.
+    public init(lines: [[Coordinate]], closed: [[Coordinate]] = []) {
+        let shut = closed.filter { $0.count >= 2 }.map { Edge($0) }
+        var edges = Self.splitAtJunctions(
+            lines.filter { $0.count >= 2 }.map { Edge($0) }, also: shut.flatMap(\.ends))
+        if !shut.isEmpty {
+            for i in edges.indices { edges[i].isClosed = edges[i].runs(along: shut) }
+        }
+        let ends = edges.flatMap(\.ends)
         var parent = Array(ends.indices)
         func root(_ i: Int) -> Int {
             var i = i
@@ -59,8 +76,19 @@ public struct TrailGraph: Sendable {
             }
             return i
         }
+        // The two sides of a closed stretch shorter than a junction, such as a footbridge, do not meet.
+        let gaps = edges.filter { $0.isClosed && $0.length <= Self.snap }.map(\.ends)
+        func isAcrossClosed(_ a: Coordinate, _ b: Coordinate) -> Bool {
+            gaps.contains { gap in
+                gap[0].distance(to: gap[1]) > 2 * Self.sameLine
+                    && [(a, b), (b, a)].contains {
+                        $0.0.isNear(gap[0], within: Self.sameLine) && $0.1.isNear(gap[1], within: Self.sameLine)
+                    }
+            }
+        }
         for i in ends.indices {
-            for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) {
+            for j in ends.indices[(i + 1)...]
+            where ends[i].isNear(ends[j], within: Self.snap) && !isAcrossClosed(ends[i], ends[j]) {
                 parent[root(i)] = root(j)
             }
         }
@@ -76,19 +104,23 @@ public struct TrailGraph: Sendable {
             edges[i].to = node(2 * i + 1)
         }
         var links = [[(node: Int, length: Double)]](repeating: [], count: ids.count)
-        for edge in edges {
+        for edge in edges where !edge.isClosed {
             links[edge.from].append((edge.to, edge.length))
             links[edge.to].append((edge.from, edge.length))
         }
         self.edges = edges
         self.links = links
         nodeCount = ids.count
+        hasClosed = edges.contains(where: \.isClosed)
     }
 
-    /// The nearest point on the trail; nil only when there is no trail.
-    public func nearest(to place: Coordinate) -> Position? {
+    public func isClosed(at position: Position) -> Bool { edges[position.edge].isClosed }
+
+    /// The nearest point on the trail; nil only when there is no trail. `closed` looks only at closed
+    /// stretches, or only at open ones.
+    public func nearest(to place: Coordinate, closed: Bool? = nil) -> Position? {
         var best: Position?
-        for (index, edge) in edges.enumerated() {
+        for (index, edge) in edges.enumerated() where closed == nil || edge.isClosed == closed {
             guard let near = edge.nearest(to: place), near.distance < best?.distance ?? .infinity else { continue }
             best = Position(coordinate: near.point, distance: near.distance, edge: index, offset: near.offset)
         }
@@ -111,9 +143,10 @@ public struct TrailGraph: Sendable {
         return Origin(position: position, toNode: toNode)
     }
 
-    /// The shortest way along the trail, m; nil when the two places are on separate pieces.
+    /// The shortest open way along the trail, m; nil when there is none.
     public func distance(from origin: Origin, to position: Position) -> Double? {
         let edge = edges[position.edge]
+        guard !edge.isClosed, !isClosed(at: origin.position) else { return nil }
         var shortest = min(
             origin.toNode[edge.from] + position.offset, origin.toNode[edge.to] + edge.length - position.offset)
         if origin.position.edge == position.edge {
@@ -122,10 +155,10 @@ public struct TrailGraph: Sendable {
         return shortest.isFinite ? shortest : nil
     }
 
-    /// Splits lines where another line's end touches their side.
-    private static func splitAtJunctions(_ edges: [Edge]) -> [Edge] {
+    /// Splits lines where another line's end touches their side, and at the places in `also`.
+    private static func splitAtJunctions(_ edges: [Edge], also: [Coordinate]) -> [Edge] {
         let bounds = edges.map { Bounds($0.points) }
-        let ends = edges.map { [$0.points[0], $0.points[$0.points.count - 1]] }
+        let ends = edges.map(\.ends)
         return edges.indices.flatMap { i -> [Edge] in
             let edge = edges[i]
             var cuts: [(offset: Double, point: Coordinate)] = []
@@ -134,6 +167,12 @@ public struct TrailGraph: Sendable {
                     guard let near = edge.nearest(to: end), near.distance <= snap,
                         !ends[i].contains(where: { $0.isNear(end, within: snap) })
                     else { continue }
+                    cuts.append((near.offset, near.point))
+                }
+            }
+            // Exact, unlike junctions: these places are on the line itself.
+            for place in also where bounds[i].contains(place, margin: sameLine) {
+                if let near = edge.nearest(to: place), near.distance <= sameLine {
                     cuts.append((near.offset, near.point))
                 }
             }
@@ -158,6 +197,19 @@ public struct TrailGraph: Sendable {
 }
 
 extension TrailGraph.Edge {
+    var ends: [Coordinate] { [points[0], points[points.count - 1]] }
+
+    /// Whether all of this edge lies on `others`. The middle of each segment is checked too, as a short
+    /// trail between two places on a line is not that line.
+    fileprivate func runs(along others: [Self]) -> Bool {
+        let middles = zip(points, points.dropFirst()).map {
+            Coordinate(latitude: ($0.latitude + $1.latitude) / 2, longitude: ($0.longitude + $1.longitude) / 2)
+        }
+        return (points + middles).allSatisfy { place in
+            others.contains { ($0.nearest(to: place)?.distance ?? .infinity) <= TrailGraph.sameLine }
+        }
+    }
+
     /// The nearest point on this edge. The segments are measured on a flat map centered on `place`,
     /// which is exact enough wherever the answer is close by.
     fileprivate func nearest(to place: Coordinate) -> (point: Coordinate, distance: Double, offset: Double)? {

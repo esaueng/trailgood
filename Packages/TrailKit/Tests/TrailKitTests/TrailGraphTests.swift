@@ -33,6 +33,39 @@ struct TrailGraphTests {
         #expect(graph.distance(from: start, to: try #require(graph.nearest(to: at(200, 0)))) == nil)
     }
 
+    private func way(_ graph: TrailGraph, _ from: Coordinate, _ to: Coordinate) throws -> Double? {
+        let start = graph.origin(at: try #require(graph.nearest(to: from)))
+        return graph.distance(from: start, to: try #require(graph.nearest(to: to)))
+    }
+
+    @Test func goesRoundAClosedStretch() throws {
+        let loop = [[at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(0, 0)]]
+        let open = TrailGraph(lines: loop)
+        #expect(abs(try #require(try way(open, at(10, 0), at(90, 0))) - 80) < 0.5)
+        let shut = TrailGraph(lines: loop, closed: [[at(40, 0), at(60, 0)]])
+        #expect(abs(try #require(try way(shut, at(10, 0), at(90, 0))) - 320) < 0.5)
+        #expect(try way(shut, at(10, 0), at(50, 0)) == nil)
+        #expect(abs(shut.length - open.length) < 0.5)
+        #expect(abs(shut.edges.filter(\.isClosed).reduce(0) { $0 + $1.length } - 20) < 0.5)
+    }
+
+    @Test(arguments: [6.0, 9, 30]) func noWayLeadsOverAClosedBridge(length: Double) throws {
+        // Both as one line with a closed stretch in it, and as three lines.
+        let ends = [at(0, 0), at(100, 0), at(100 + length, 0), at(300, 0)]
+        for lines in [[ends], zip(ends, ends.dropFirst()).map { [$0, $1] }] {
+            let graph = TrailGraph(lines: lines, closed: [[ends[1], ends[2]]])
+            #expect(try way(graph, at(10, 0), at(200, 0)) == nil)
+            #expect(abs(try #require(try way(graph, at(150, 0), at(200, 0))) - 50) < 0.5)
+        }
+    }
+
+    @Test func trailsThatMeetAtAClosedStretchStayOpen() throws {
+        let cross = [[at(0, 0), at(100, 0)], [at(100, 0), at(200, 0)], [at(100, 0), at(100, 300)]]
+        let graph = TrailGraph(lines: cross, closed: [cross[2]])
+        #expect(abs(try #require(try way(graph, at(10, 0), at(190, 0))) - 180) < 0.5)
+        #expect(graph.edges.filter(\.isClosed).count == 1)
+    }
+
     @Test func aHikeWithoutLinesHasNoNearestPoint() {
         #expect(TrailGraph(lines: []).nearest(to: at(0, 0)) == nil)
     }

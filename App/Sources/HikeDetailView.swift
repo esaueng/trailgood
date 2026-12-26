@@ -66,16 +66,23 @@ struct HikeDetailView: View {
             Button("Start Anyway", role: .destructive) { start() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(hike.access.explanation) Follow posted signs.")
+            Text("\(hike.accessExplanation) Follow posted signs.")
         }
     }
 
     private var accessRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             row(
-                hike.access.title, hike.access.explanation,
+                hike.access.title, hike.accessExplanation,
                 icon: hike.isWarned ? "exclamationmark.octagon.fill" : "signpost.right",
                 color: hike.isWarned ? .red : .secondary)
+            if hike.access.status != .closed, !hike.sections.isEmpty {
+                HStack(spacing: 16) {
+                    if !hike.lines(.closed).isEmpty { key("Closed", MapColor.closed, dash: [6, 5]) }
+                    if !hike.lines(.reroute).isEmpty { key("Reroute", MapColor.reroute, dash: []) }
+                }
+                .font(.subheadline)
+            }
             ForEach(hike.access.notes, id: \.self) { Text($0).font(.subheadline) }
         }
     }
@@ -89,6 +96,20 @@ struct HikeDetailView: View {
             }
         } icon: {
             Image(systemName: icon).foregroundStyle(color)
+        }
+    }
+
+    /// What a line on the map means.
+    private func key(_ name: String, _ color: UIColor, dash: [CGFloat]) -> some View {
+        Label {
+            Text(name)
+        } icon: {
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 2))
+                path.addLine(to: CGPoint(x: 28, y: 2))
+            }
+            .stroke(Color(uiColor: color), style: StrokeStyle(lineWidth: 4, dash: dash))
+            .frame(width: 28, height: 4)
         }
     }
 
