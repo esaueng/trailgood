@@ -63,6 +63,8 @@ struct FollowView: View {
                     .red)
             }
         }
+        // Large text wraps: a direction must never be cut short.
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(.regularMaterial, in: .rect(cornerRadius: 20))
