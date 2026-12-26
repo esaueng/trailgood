@@ -1,0 +1,100 @@
+import Testing
+import WaterKit
+
+@testable import TrailKit
+
+struct HikeTrackerTests {
+    /// 1 km of trail running east.
+    private func tracker() -> HikeTracker {
+        HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(1000, 0)]]), startedAt: 0)
+    }
+
+    @Test func followsAWalkAlongTheTrail() throws {
+        var tracker = tracker()
+        #expect(tracker.status == .waitingForGPS)
+        var events: [HikeTracker.Event] = []
+        for t in 0...400 { events += tracker.ingest(fix(Double(t), 1.4 * Double(t), 4)) }
+        #expect(events == [.reachedTrail])
+        #expect(tracker.status == .onTrail)
+        #expect(abs(tracker.distance - 560) < 10)
+        #expect(abs(try #require(tracker.backToStart) - 560) < 1)
+    }
+
+    @Test func saysNothingAboutBeingOffTrailBeforeReachingIt() {
+        var tracker = tracker()
+        for t in 0...60 { #expect(tracker.ingest(fix(Double(t), 0, 300 - Double(t))) == []) }
+        #expect(tracker.status == .notReached)
+        #expect(tracker.bearingToTrail.map { $0 > 170 && $0 < 190 } == true)
+        #expect(tracker.backToStart == nil)
+    }
+
+    @Test func warnsOnceAfterLeavingTheTrailAndWhenBack() {
+        var tracker = tracker()
+        var events: [(Double, HikeTracker.Event)] = []
+        for t in 0...100 { events += tracker.ingest(fix(Double(t), 200, Double(t))).map { (Double(t), $0) } }
+        for t in 101...200 { events += tracker.ingest(fix(Double(t), 200, 200 - Double(t))).map { (Double(t), $0) } }
+        #expect(events.map(\.1) == [.reachedTrail, .offTrail, .backOnTrail])
+        // Beyond 25 m plus 5 m accuracy from t = 31, then 10 s.
+        #expect(events[1].0 == 41)
+        #expect(events[2].0 == 175)
+    }
+
+    @Test func oneBadFixNeverWarns() {
+        var tracker = tracker()
+        var events: [HikeTracker.Event] = []
+        for t in 0...60 { events += tracker.ingest(fix(Double(t), Double(t), t % 9 == 8 ? 38 : 0)) }
+        #expect(events == [.reachedTrail])
+    }
+
+    @Test func poorAccuracyWidensTheTrail() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0))
+        for t in 1...60 { #expect(tracker.ingest(fix(Double(t), 0, min(55, Double(t)), accuracy: 35)) == []) }
+        #expect(tracker.status == .onTrail)
+    }
+
+    @Test func standingStillAddsNoDistance() {
+        var tracker = tracker()
+        for t in 0...600 {
+            tracker.ingest(fix(Double(t), Double(t * 7 % 13) - 6, Double(t * 5 % 11) - 5, accuracy: 8, speed: 0.1))
+        }
+        #expect(tracker.distance == 0)
+    }
+
+    @Test func noticesLostGPSButNotAPhoneAtRest() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0))
+        #expect(tracker.tick(at: 19) == [])
+        tracker.setStill(true)
+        #expect(tracker.tick(at: 500) == [])
+        tracker.setStill(false)
+        #expect(tracker.tick(at: 501) == [.gpsLost])
+        #expect(tracker.tick(at: 502) == [])
+        #expect(tracker.status == .gpsLost)
+        #expect(tracker.ingest(fix(503, 0, 0)) == [.gpsBack])
+        #expect(tracker.status == .onTrail)
+    }
+
+    @Test func aResumedHikeLooksForGPSBeforeCallingItLost() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0))
+        tracker.resume(at: 1000)
+        #expect(tracker.status == .waitingForGPS)
+        #expect(tracker.tick(at: 1019) == [])
+        #expect(tracker.tick(at: 1020) == [.gpsLost])
+        #expect(tracker.ingest(fix(1021, 0, 0)) == [.gpsBack])
+        #expect(tracker.status == .onTrail)
+    }
+
+    @Test func aGapCountsAsAStraightWalkUnlessTooFast() {
+        var walked = tracker()
+        walked.ingest(fix(0, 0, 0))
+        walked.ingest(fix(200, 250, 0))
+        #expect(abs(walked.distance - 250) < 1)
+        #expect(walked.path.count == 2)
+        var driven = tracker()
+        driven.ingest(fix(0, 0, 0))
+        driven.ingest(fix(60, 900, 0))
+        #expect(driven.distance == 0)
+    }
+}

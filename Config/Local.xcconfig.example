@@ -1,0 +1,4 @@
+// Your Apple developer team ID (Xcode > Settings > Accounts). A free account works for your own iPhone.
+DEVELOPMENT_TEAM = ABCDE12345
+// Change this if Xcode says the bundle ID is taken.
+BUNDLE_ID_PREFIX = app.trailgood

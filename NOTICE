@@ -1,0 +1,14 @@
+TrailGood
+Copyright 2026 The TrailGood Authors
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This product includes:
+
+- MadeGood (https://madegood.app), Copyright 2026 The MadeGood Authors, Apache License 2.0.
+- MapLibre Native, BSD 2-Clause License. https://github.com/maplibre/maplibre-native
+- Map style made with Protomaps Basemaps, BSD 3-Clause License. https://github.com/protomaps/basemaps
+- Noto Sans, SIL Open Font License 1.1. See App/Resources/MapAssets/fonts/OFL.txt.
+
+The offline pack is not part of this repository. It holds data under the Open Database License 1.0,
+with its credits in ATTRIBUTION.txt.

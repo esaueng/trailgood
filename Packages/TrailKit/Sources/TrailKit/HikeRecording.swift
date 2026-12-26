@@ -1,0 +1,109 @@
+import Foundation
+import WaterKit
+
+/// A hike being recorded, or one already saved: a folder with `hike.json` and the GPS fixes in MadeGood's
+/// raw format, which keeps everything already written readable if the app or phone dies.
+public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
+    public var id: UUID
+    public var hikeID: String
+    public var hikeName: String
+    public var startedAt: Double
+    /// Nil until the hike is ended. One found without it on launch was cut short and can go on.
+    public var endedAt: Double?
+    /// Distance hiked, m, saved at the end.
+    public var distance: Double?
+
+    public init(id: UUID = UUID(), hike: Hike, startedAt: Double) {
+        self.id = id
+        hikeID = hike.id
+        hikeName = hike.name
+        self.startedAt = startedAt
+    }
+}
+
+public struct HikeStore: Sendable {
+    private static let infoFile = "hike.json"
+    public let root: URL
+
+    public init(root: URL) { self.root = root }
+
+    public func folder(of recording: HikeRecording) -> URL {
+        root.appending(path: recording.id.uuidString, directoryHint: .isDirectory)
+    }
+
+    public func save(_ recording: HikeRecording) throws {
+        let folder = folder(of: recording)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(recording).write(to: folder.appending(path: Self.infoFile), options: .atomic)
+    }
+
+    /// Newest first. Folders that cannot be read are left alone and out of the list.
+    public func all() -> [HikeRecording] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap { folder in
+            guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
+            return try? JSONDecoder().decode(HikeRecording.self, from: data)
+        }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public func delete(_ recording: HikeRecording) throws {
+        try FileManager.default.removeItem(at: folder(of: recording))
+    }
+
+    /// Appends fixes to `recording`. One cut off mid-write is repaired first, so nothing after it is lost.
+    public func writer(for recording: HikeRecording) throws -> RawStreamWriter {
+        let folder = folder(of: recording)
+        try RawStreamRepair.repair(folder.appending(path: RawFormat.Stream.gps.gzippedFileName))
+        return RawStreamWriter(stream: .gps, folder: folder)
+    }
+
+    /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
+    public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
+        let url = folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let text = try Gzip.decompressAvailable(Data(contentsOf: url)).data
+        let decoder = JSONDecoder()
+        return text.split(separator: 0x0A).compactMap { line in
+            (try? decoder.decode(RawFormat.GPSLine.self, from: Data(line)))?.fix
+        }
+    }
+}
+
+extension RawFormat.GPSLine {
+    public var fix: GPSFix {
+        GPSFix(
+            t: ts, latitude: lat, longitude: lon, altitude: alt, horizontalAccuracy: hacc, verticalAccuracy: vacc,
+            speed: spd, speedAccuracy: spdacc, course: crs, courseAccuracy: crsacc)
+    }
+}
+
+/// GPX 1.1, for other apps. WaterKit's writer names a water sport, so hikes have their own.
+public enum HikeGPX {
+    /// A gap longer than this starts a new segment, s, as in MadeGood.
+    private static let segmentGap = GPXWriter.defaultSegmentGap
+
+    public static func string(name: String, fixes: [GPSFix]) -> String {
+        var xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="TrailGood" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk>
+                <name>\(escape(name))</name>
+                <type>hiking</type>
+                <trkseg>
+
+            """
+        var last: Double?
+        for fix in fixes {
+            if let last, fix.t - last > segmentGap { xml += "    </trkseg>\n    <trkseg>\n" }
+            last = fix.t
+            let time = Date(timeIntervalSince1970: fix.t).formatted(.iso8601)
+            let height = fix.altitude.map { "<ele>\($0)</ele>" } ?? ""
+            xml += "      <trkpt lat=\"\(fix.latitude)\" lon=\"\(fix.longitude)\">\(height)<time>\(time)</time></trkpt>\n"
+        }
+        return xml + "    </trkseg>\n  </trk>\n</gpx>\n"
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
+    }
+}
