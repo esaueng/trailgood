@@ -1,0 +1,4 @@
+[submodule "Vendor/madegood"]
+	path = Vendor/madegood
+	url = https://github.com/esaueng/madegood.git
+	shallow = true

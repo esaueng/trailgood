@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+/Pack/
+/Derived/
+/build/
+*.xcodeproj
+*.xcworkspace
+/Config/Local.xcconfig
