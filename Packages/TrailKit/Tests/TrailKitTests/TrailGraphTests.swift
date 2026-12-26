@@ -59,6 +59,30 @@ struct TrailGraphTests {
         }
     }
 
+    @Test func noWayLeadsOverAClosedBridgeWithATrailAtItsMiddle() throws {
+        let ends = [at(0, 0), at(100, 0), at(103, 0), at(106, 0), at(300, 0)]
+        // The side trail ends on the bridge, and then 3 m beside it, within reach of both of its ends.
+        for side in [at(103, 0), at(103, 3)] {
+            let lines = zip(ends, ends.dropFirst()).map { [$0, $1] } + [[side, at(103, 200)]]
+            let graph = TrailGraph(lines: lines, closed: [[ends[1], ends[2], ends[3]]])
+            #expect(try way(graph, at(10, 0), at(200, 0)) == nil)
+        }
+    }
+
+    @Test func onlyAHikeThatIsAllClosedKeepsItsWays() throws {
+        var hike = testHike()
+        hike.access.status = .closed
+        hike.access.isPlaced = true
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(0, 0), at(1000, 0)]])]
+        #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) != nil)
+        #expect(!hike.hasUnplacedClosure)
+        // The agency lists 960 m of it, which TrailGood Data also calls closed.
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(20, 0), at(980, 0)]])]
+        #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) == nil)
+        hike.access.isPlaced = false
+        #expect(hike.hasUnplacedClosure)
+    }
+
     @Test func trailsThatMeetAtAClosedStretchStayOpen() throws {
         let cross = [[at(0, 0), at(100, 0)], [at(100, 0), at(200, 0)], [at(100, 0), at(100, 300)]]
         let graph = TrailGraph(lines: cross, closed: [cross[2]])

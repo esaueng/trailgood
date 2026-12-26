@@ -26,6 +26,8 @@ public struct HikeTracker: Sendable {
         public var closedWarning = 50.0
         /// This far from it the warning is ready again, m.
         public var closedWarningReset = 150.0
+        /// Off a closed stretch only after this long nearer to an open one, s.
+        public var openAfter = 10.0
 
         public init() {}
     }
@@ -65,6 +67,7 @@ public struct HikeTracker: Sendable {
     private var isOff = false
     private var isLost = false
     private var isOnClosed = false
+    private var openSince: Double?
     private var hasWarnedOfClosed = false
     /// GPS came back after a gap in a place that may be off the trail, and it is too soon to say.
     private var isUnsure = false
@@ -123,10 +126,15 @@ public struct HikeTracker: Sendable {
         // At a junction with a closed stretch GPS cannot tell which trail it is, so the open one counts.
         var way = near
         if !graph.isClosed(at: near) {
-            isOnClosed = false
+            if gap > config.maxFixGap { openSince = nil }
+            let since = openSince ?? fix.t
+            openSince = since
+            if fix.t - since >= config.openAfter { isOnClosed = false }
         } else if let open = graph.nearest(to: fix.coordinate, closed: false), open.distance <= TrailGraph.snap {
+            openSince = nil
             if !isOnClosed { way = open }
         } else {
+            openSince = nil
             isOnClosed = true
         }
 
@@ -157,7 +165,7 @@ public struct HikeTracker: Sendable {
         }
         if beyondSince == nil || isOff { isUnsure = false }
         if graph.hasClosed, noticeClosed(from: fix.coordinate) { events.append(.nearClosed) }
-        backToStart = isOff || isUnsure ? nil : origin.flatMap { graph.distance(from: $0, to: way) }
+        backToStart = isOff || isUnsure || isOnClosed ? nil : origin.flatMap { graph.distance(from: $0, to: way) }
         return events
     }
 

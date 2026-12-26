@@ -53,9 +53,11 @@ public struct TrailGraph: Sendable {
     /// Total trail, m.
     public var length: Double { edges.reduce(0) { $0 + $1.length } }
 
-    /// The whole trail of `hike`. One that is all closed keeps its ways, for a hiker already out there.
+    /// The trail of `hike`. One closed from end to end keeps its ways, for a hiker already out there.
     public init(hike: Hike) {
-        self.init(lines: hike.lines, closed: hike.access.status == .closed ? [] : hike.lines(.closed))
+        self.init(lines: hike.lines, closed: hike.lines(.closed))
+        let open = edges.reduce(0) { $0 + ($1.isClosed ? 0 : $1.length) }
+        if hasClosed, open <= Self.sameLine { self.init(lines: hike.lines) }
     }
 
     /// `closed` are stretches of `lines`.
@@ -76,21 +78,23 @@ public struct TrailGraph: Sendable {
             }
             return i
         }
-        // The two sides of a closed stretch shorter than a junction, such as a footbridge, do not meet.
-        let gaps = edges.filter { $0.isClosed && $0.length <= Self.snap }.map(\.ends)
-        func isAcrossClosed(_ a: Coordinate, _ b: Coordinate) -> Bool {
-            gaps.contains { gap in
-                gap[0].distance(to: gap[1]) > 2 * Self.sameLine
-                    && [(a, b), (b, a)].contains {
-                        $0.0.isNear(gap[0], within: Self.sameLine) && $0.1.isNear(gap[1], within: Self.sameLine)
-                    }
+        // Ends this close meet, nearest first. Places apart from each other on a closed stretch never do, not
+        // even through a third end: that would lead over a closed footbridge shorter than a junction.
+        var onClosed = ends.map { end in shut.contains { $0.isOn(end) } ? [end] : [] }
+        var pairs: [(i: Int, j: Int, apart: Double)] = []
+        for i in ends.indices {
+            for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) {
+                pairs.append((i, j, ends[i].distance(to: ends[j])))
             }
         }
-        for i in ends.indices {
-            for j in ends.indices[(i + 1)...]
-            where ends[i].isNear(ends[j], within: Self.snap) && !isAcrossClosed(ends[i], ends[j]) {
-                parent[root(i)] = root(j)
-            }
+        pairs.sort { ($0.apart, $0.i, $0.j) < ($1.apart, $1.i, $1.j) }
+        for pair in pairs {
+            let (a, b) = (root(pair.i), root(pair.j))
+            guard a != b,
+                onClosed[a].allSatisfy({ p in onClosed[b].allSatisfy { p.isNear($0, within: 2 * Self.sameLine) } })
+            else { continue }
+            parent[a] = b
+            onClosed[b] += onClosed[a]
         }
         var ids: [Int: Int] = [:]
         func node(_ end: Int) -> Int {
@@ -206,8 +210,12 @@ extension TrailGraph.Edge {
             Coordinate(latitude: ($0.latitude + $1.latitude) / 2, longitude: ($0.longitude + $1.longitude) / 2)
         }
         return (points + middles).allSatisfy { place in
-            others.contains { ($0.nearest(to: place)?.distance ?? .infinity) <= TrailGraph.sameLine }
+            others.contains { $0.isOn(place) }
         }
+    }
+
+    fileprivate func isOn(_ place: Coordinate) -> Bool {
+        (nearest(to: place)?.distance ?? .infinity) <= TrailGraph.sameLine
     }
 
     /// The nearest point on this edge. The segments are measured on a flat map centered on `place`,

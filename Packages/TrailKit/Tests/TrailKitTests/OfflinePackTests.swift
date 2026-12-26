@@ -62,6 +62,8 @@ struct OfflinePackTests {
             let found = graph.edges.filter(\.isClosed).reduce(0) { $0 + $1.length }
             #expect(abs(found - listed) <= 1 + listed * 0.001, "\(hike.id): \(found) of \(listed) m")
             #expect(abs(graph.length - TrailGraph(lines: hike.lines).length) < 1)
+            // One that is closed from end to end keeps its ways.
+            #expect(TrailGraph(hike: hike).hasClosed == (hike.access.status == .partlyClosed), "\(hike.id)")
         }
     }
 

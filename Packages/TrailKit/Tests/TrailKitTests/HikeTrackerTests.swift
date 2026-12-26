@@ -193,4 +193,16 @@ struct HikeTrackerTests {
         for t in 1...100 { tracker.ingest(fix(Double(t), 200 + Double(t), 0, speed: 1)) }
         #expect(abs((tracker.backToStart ?? 0) - 100) < 2)
     }
+
+    @Test func oneBadFixDoesNotEndAClosedStretch() {
+        var tracker = besideClosed()
+        for t in 0...200 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        for t in 1...15 { tracker.ingest(fix(200 + Double(t), 200, Double(t), speed: 1)) }
+        #expect(tracker.status == .onClosed)
+        tracker.ingest(fix(216, 212, 4, speed: 1))
+        #expect(tracker.status == .onClosed)
+        #expect(tracker.backToStart == nil)
+        for t in 17...30 { tracker.ingest(fix(200 + Double(t), 200, 15, speed: 1)) }
+        #expect(tracker.status == .onClosed)
+    }
 }

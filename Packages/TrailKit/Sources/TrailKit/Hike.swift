@@ -74,12 +74,12 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var lines: [[Coordinate]]
     public var sections: [Section] = []
 
-    /// Part of the trail is shut, but the pack does not say which part.
+    /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {
         switch access.status {
         case .partlyClosed: !access.isPlaced || lines(.closed).isEmpty
-        case .rerouted: !access.isPlaced
-        case .closed, .noClosureListed, .unknown: false
+        case .closed, .rerouted: !access.isPlaced
+        case .noClosureListed, .unknown: false
         }
     }
 
