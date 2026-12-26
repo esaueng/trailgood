@@ -56,8 +56,7 @@ public struct TrailGraph: Sendable {
     /// The trail of `hike`. One closed from end to end keeps its ways, for a hiker already out there.
     public init(hike: Hike) {
         self.init(lines: hike.lines, closed: hike.lines(.closed))
-        let open = edges.reduce(0) { $0 + ($1.isClosed ? 0 : $1.length) }
-        if hasClosed, open <= Self.sameLine { self.init(lines: hike.lines) }
+        if hasClosed, edges.allSatisfy(\.isClosed) { self.init(lines: hike.lines) }
     }
 
     /// `closed` are stretches of `lines`.
