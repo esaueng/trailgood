@@ -5,9 +5,9 @@ import WaterKit
 @testable import TrailKit
 
 struct HikeRecordingTests {
-    private func line(_ t: Double) -> RawFormat.GPSLine {
+    private func line(_ t: Double, accuracy: Double = 5) -> RawFormat.GPSLine {
         let place = at(t, 0)
-        return RawFormat.GPSLine(ts: t, lat: place.latitude, lon: place.longitude, alt: 180, hacc: 5, spd: 1)
+        return RawFormat.GPSLine(ts: t, lat: place.latitude, lon: place.longitude, alt: 180, hacc: accuracy, spd: 1)
     }
 
     @Test func aHikeCutOffMidWriteGoesOn() throws {
@@ -50,5 +50,39 @@ struct HikeRecordingTests {
         #expect(closed.endedAt == 100)
         #expect(abs(try #require(closed.distance) - 100) < 6)
         #expect(try store.fixes(of: closed).count == 101)
+    }
+
+    @Test func aHikeEndsAtItsLastSavedFixHoweverRough() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for t in 0...100 { writer.append(line(Double(t))) }
+        for t in 101...400 { writer.append(line(Double(t), accuracy: 45)) }
+        writer.flushAndWait()
+        try store.close(recording)
+        #expect(store.all().first?.endedAt == 400)
+    }
+
+    /// Killed after the GPS file was made, with none or only some of its first header written.
+    @Test(arguments: [0, 1, 5, 9, 10]) func aHikeCutOffInItsFirstWriteIsNotLost(bytes: Int) throws {
+        let store = HikeStore(root: try temporaryFolder())
+        func cutOff() throws -> HikeRecording {
+            let recording = HikeRecording(hike: testHike(), startedAt: 50)
+            try store.save(recording)
+            try Gzip.compress(Data("{}\n".utf8)).prefix(bytes)
+                .write(to: store.folder(of: recording).appending(path: "gps.ndjson.gz"))
+            return recording
+        }
+        let closed = try cutOff()
+        try store.close(closed)
+        #expect(store.all().first?.endedAt == 50)
+
+        let resumed = try cutOff()
+        let writer = try store.writer(for: resumed)
+        #expect(try store.fixes(of: resumed).isEmpty)
+        writer.append(line(60))
+        #expect(writer.flushAndWait())
+        #expect(try store.fixes(of: resumed).map(\.t) == [60])
     }
 }

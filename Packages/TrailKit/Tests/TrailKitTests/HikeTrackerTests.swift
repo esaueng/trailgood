@@ -106,6 +106,19 @@ struct HikeTrackerTests {
         #expect(tracker.distance == 0)
     }
 
+    @Test func aRestBeforeAGapIsNotPartOfIt() {
+        // Two minutes standing still with GPS, then nine without it.
+        var walked = tracker()
+        for t in 0...120 { walked.ingest(fix(Double(t), 0, 0, speed: 0)) }
+        walked.ingest(fix(660, 500, 0))
+        #expect(abs(walked.distance - 500) < 1)
+        // Eight minutes standing still, then a one-minute drive: slow only if the rest counts.
+        var driven = tracker()
+        for t in 0...480 { driven.ingest(fix(Double(t), 0, 0, speed: 0)) }
+        driven.ingest(fix(540, 900, 0))
+        #expect(driven.distance == 0)
+    }
+
     @Test func gpsBackFarFromTheTrailIsNeverOnTheTrail() {
         var tracker = tracker()
         tracker.ingest(fix(0, 200, 0))

@@ -84,7 +84,8 @@ struct HikeDetailView: View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
-                Text(text).font(.subheadline).foregroundStyle(.secondary)
+                // Never cut short: these lines say what the map cannot.
+                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         } icon: {
             Image(systemName: icon).foregroundStyle(color)

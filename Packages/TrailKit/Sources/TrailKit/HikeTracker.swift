@@ -100,10 +100,11 @@ public struct HikeTracker: Sendable {
         }
         isStill = false
         resumedAt = nil
-        let gap = lastFix.map { fix.t - $0.t } ?? 0
+        let previous = lastFix
+        let gap = previous.map { fix.t - $0.t } ?? 0
         if gap > config.maxFixGap { isUnsure = true }
         lastFix = fix
-        measure(fix, speed: accepted.speed, isAnchor: accepted.isAnchor)
+        measure(fix, after: previous, speed: accepted.speed, isAnchor: accepted.isAnchor)
         guard let near = graph.nearest(to: fix.coordinate) else { return events }
         nearest = near
 
@@ -153,9 +154,9 @@ public struct HikeTracker: Sendable {
         return [.gpsLost]
     }
 
-    private mutating func measure(_ fix: GPSFix, speed: Double?, isAnchor: Bool) {
+    private mutating func measure(_ fix: GPSFix, after previous: GPSFix?, speed: Double?, isAnchor: Bool) {
         let here = fix.coordinate
-        guard let last = counted else {
+        guard let last = counted, let previous else {
             counted = (here, fix.t)
             path.append([here])
             return
@@ -163,8 +164,10 @@ public struct HikeTracker: Sendable {
         let step = last.at.distance(to: here)
         if isAnchor {
             // The straight line across a gap is the least that was walked. Faster than a run is not a walk.
-            let gap = max(fix.t - last.t, 1)
-            if step >= config.minimumStep, gap <= config.maximumGap, step / gap <= config.maximumGapSpeed {
+            // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
+            let gap = max(fix.t - previous.t, 1)
+            let crossed = previous.coordinate.distance(to: here)
+            if step >= config.minimumStep, gap <= config.maximumGap, crossed / gap <= config.maximumGapSpeed {
                 distance += step
             }
             path.append([here])

@@ -52,27 +52,40 @@ public struct HikeStore: Sendable {
 
     /// Appends fixes to `recording`. One cut off mid-write is repaired first, so nothing after it is lost.
     public func writer(for recording: HikeRecording) throws -> RawStreamWriter {
-        let folder = folder(of: recording)
-        try RawStreamRepair.repair(folder.appending(path: RawFormat.Stream.gps.gzippedFileName))
-        return RawStreamWriter(stream: .gps, folder: folder)
+        try repair(recording)
+        return RawStreamWriter(stream: .gps, folder: folder(of: recording))
+    }
+
+    private func repair(_ recording: HikeRecording) throws {
+        try RawStreamRepair.repair(gpsFile(of: recording))
+    }
+
+    private func gpsFile(of recording: HikeRecording) -> URL {
+        folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
     }
 
     /// Ends a recording that cannot go on, at its last fix, so it is listed and can be shared.
     public func close(_ recording: HikeRecording) throws {
+        try repair(recording)
         // Distance does not depend on the trail.
         var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
-        for fix in try fixes(of: recording) { tracker.ingest(fix) }
+        let fixes = try fixes(of: recording)
+        for fix in fixes { tracker.ingest(fix) }
         var closed = recording
-        closed.endedAt = tracker.lastFix?.t ?? recording.startedAt
+        // The last one saved, even if too rough to count, as the shared track has it too.
+        closed.endedAt = fixes.reduce(recording.startedAt) { max($0, $1.t) }
         closed.distance = tracker.distance
         try save(closed)
     }
 
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
     public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
-        let url = folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
+        let url = gpsFile(of: recording)
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let text = try Gzip.decompressAvailable(Data(contentsOf: url)).data
+        let data = try Data(contentsOf: url)
+        // Empty when the app was killed before its first write finished.
+        guard !data.isEmpty else { return [] }
+        let text = try Gzip.decompressAvailable(data).data
         let decoder = JSONDecoder()
         return text.split(separator: 0x0A).compactMap { line in
             (try? decoder.decode(RawFormat.GPSLine.self, from: Data(line)))?.fix
