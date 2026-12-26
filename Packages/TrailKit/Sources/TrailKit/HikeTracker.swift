@@ -165,9 +165,10 @@ public struct HikeTracker: Sendable {
         if isAnchor {
             // The straight line across a gap is the least that was walked. Faster than a run is not a walk.
             // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
-            // The whole step has to fit in it, or drift from before the gap would count.
+            // Both the move since that fix and the step that would count have to fit in it, or drift would count.
             let gap = max(fix.t - previous.t, 1)
-            if step >= config.minimumStep, gap <= config.maximumGap, step / gap <= config.maximumGapSpeed {
+            let move = max(step, previous.coordinate.distance(to: here))
+            if step >= config.minimumStep, gap <= config.maximumGap, move / gap <= config.maximumGapSpeed {
                 distance += step
             }
             path.append([here])

@@ -119,14 +119,14 @@ struct HikeTrackerTests {
         #expect(driven.distance == 0)
     }
 
-    @Test func driftWhileStandingStillIsNotAWalk() {
-        // GPS drifts 35 m, gives five useless fixes, then comes back 13 m further on.
+    /// GPS drifts 35 m, gives five useless fixes, then comes back further on or on the other side.
+    @Test(arguments: [(35.0, 48.0), (-35, 15)]) func driftWhileStandingStillIsNotAWalk(drift: Double, back: Double) {
         var tracker = tracker()
         tracker.ingest(fix(0, 0, 0, accuracy: 10, speed: 0))
-        tracker.ingest(fix(1, 35, 0, accuracy: 10, speed: 0))
+        tracker.ingest(fix(1, drift, 0, accuracy: 10, speed: 0))
         #expect(tracker.lastFix?.t == 1)
-        for t in 2...6 { tracker.ingest(fix(Double(t), 35, 0, accuracy: 100, speed: 0)) }
-        tracker.ingest(fix(7, 48, 0, accuracy: 10, speed: 0))
+        for t in 2...6 { tracker.ingest(fix(Double(t), drift, 0, accuracy: 100, speed: 0)) }
+        tracker.ingest(fix(7, back, 0, accuracy: 10, speed: 0))
         #expect(tracker.lastFix?.t == 7)
         #expect(tracker.distance == 0)
     }
