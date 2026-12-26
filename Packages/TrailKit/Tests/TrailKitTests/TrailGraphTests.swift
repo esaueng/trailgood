@@ -76,6 +76,10 @@ struct TrailGraphTests {
         hike.sections = [Hike.Section(kind: .closed, lines: [[at(0, 0), at(1000, 0)]])]
         #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) != nil)
         #expect(!hike.hasUnplacedClosure)
+        // Partly closed, but it is not clear which part, so all of it is marked.
+        hike.access.status = .partlyClosed
+        #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) == nil)
+        hike.access.status = .closed
         // The agency lists 960 m of it, which TrailGood Data also calls closed.
         hike.sections = [Hike.Section(kind: .closed, lines: [[at(20, 0), at(980, 0)]])]
         #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) == nil)
