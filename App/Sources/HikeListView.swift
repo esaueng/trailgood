@@ -49,7 +49,12 @@ struct HikeListView: View {
             }
         }
         .alert(
-            "Something went wrong", isPresented: Binding { model.problem != nil } set: { if !$0 { model.problem = nil } },
+            "Something went wrong",
+            isPresented: Binding {
+                model.problem != nil
+            } set: {
+                if !$0 { model.problem = nil }
+            },
             presenting: model.problem
         ) { _ in
             Button("OK") {}

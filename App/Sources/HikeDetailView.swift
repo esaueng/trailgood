@@ -26,7 +26,8 @@ struct HikeDetailView: View {
                 if let climb = hike.climbFeet { LabeledContent("Climb", value: "about \(Units.height(feet: climb))") }
                 if let surface = hike.surface { LabeledContent("Surface", value: surface) }
                 ForEach(hike.access.season, id: \.self) { LabeledContent("Managed season", value: $0) }
-                LabeledContent("Parking on the map", value: hike.parking.isEmpty ? "None known" : "\(hike.parking.count)")
+                LabeledContent(
+                    "Parking on the map", value: hike.parking.isEmpty ? "None known" : "\(hike.parking.count)")
             } footer: {
                 if hike.shape == .network || hike.shape == .disconnected {
                     Text("This is a trail system with no set route. The length counts every trail in it.")

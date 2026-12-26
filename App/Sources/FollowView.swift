@@ -52,7 +52,8 @@ struct FollowView: View {
                 }
             }
             if let problem = session.saveProblem {
-                Label(problem, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(.red)
+                Label(problem, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(
+                    .red)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,7 +67,8 @@ struct FollowView: View {
             tracking = tracking == .follow ? .heading : .follow
         } label: {
             Image(
-                systemName: tracking == .none ? "location" : tracking == .follow ? "location.fill" : "location.north.line.fill"
+                systemName: tracking == .none
+                    ? "location" : tracking == .follow ? "location.fill" : "location.north.line.fill"
             )
             .font(.title3).frame(width: 48, height: 48)
         }

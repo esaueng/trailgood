@@ -27,8 +27,10 @@ struct ZipArchive {
     init(data: Data) throws {
         self.data = data
         // The end record is 22 bytes plus a comment of up to 65,535.
-        guard let end = data.range(of: Data([0x50, 0x4B, 5, 6]), options: .backwards, in: max(0, data.count - 65_557)..<data.count)?
-            .lowerBound, end + 22 <= data.count
+        guard
+            let end = data.range(
+                of: Data([0x50, 0x4B, 5, 6]), options: .backwards, in: max(0, data.count - 65_557)..<data.count)?
+                .lowerBound, end + 22 <= data.count
         else { throw Problem.notAZip }
         var at = data.little32(end + 16)
         var entries: [String: Entry] = [:]

@@ -130,9 +130,12 @@ enum FollowText {
                 title: "Finding you", detail: "This can take a few minutes in airplane mode. Stay in the open.",
                 icon: "location.magnifyingglass", color: .secondary)
         case .notReached:
-            Status(title: "Not on the trail yet", detail: toTrail, icon: "arrow.triangle.turn.up.right.circle", color: .blue)
+            Status(
+                title: "Not on the trail yet", detail: toTrail, icon: "arrow.triangle.turn.up.right.circle",
+                color: .blue)
         case .onTrail: Status(title: "On the trail", detail: nil, icon: "checkmark.circle.fill", color: .accentColor)
-        case .offTrail: Status(title: "Off the trail", detail: toTrail, icon: "exclamationmark.triangle.fill", color: .orange)
+        case .offTrail:
+            Status(title: "Off the trail", detail: toTrail, icon: "exclamationmark.triangle.fill", color: .orange)
         case .gpsLost:
             Status(
                 title: "GPS signal lost", detail: "The map shows where you last were.", icon: "location.slash.fill",

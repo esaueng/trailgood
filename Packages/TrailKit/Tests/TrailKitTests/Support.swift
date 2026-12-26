@@ -23,7 +23,8 @@ func temporaryFolder() throws -> URL {
 
 func testHike(_ lines: [[Coordinate]] = [[at(0, 0), at(1000, 0)]]) -> Hike {
     Hike(
-        id: "test", name: "Bell & <Falls>", place: "Alpena", shape: .oneWay, trailMiles: 0.6, access: .init(
+        id: "test", name: "Bell & <Falls>", place: "Alpena", shape: .oneWay, trailMiles: 0.6,
+        access: .init(
             status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
         confidence: .unverified, issues: [], lines: lines)
 }

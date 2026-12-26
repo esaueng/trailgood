@@ -155,7 +155,8 @@ final class HikeSession: Identifiable {
         guard now - lastFlush >= Self.flushEvery else { return }
         lastFlush = now
         writer.flush()
-        saveProblem = writer.status.lastError == nil ? nil : "Your hike isn’t being saved. Free some space on your iPhone."
+        saveProblem =
+            writer.status.lastError == nil ? nil : "Your hike isn’t being saved. Free some space on your iPhone."
     }
 
     /// From MadeGood's `LocationSource.line(for:)`. Core Location reports invalid values as negative
@@ -193,7 +194,8 @@ final class HikeSession: Identifiable {
             content.body = event == .offTrail ? FollowText.status(of: tracker).detail ?? hike.name : hike.name
             content.sound = .default
             // One ID, so a new warning replaces the last.
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hike", content: content, trigger: nil))
+            UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "hike", content: content, trigger: nil))
         }
     }
 }

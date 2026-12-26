@@ -156,15 +156,18 @@ struct HikeMapView: UIViewRepresentable {
                 UIColor.white.setFill()
                 UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6).fill()
                 UIColor(red: 0.1, green: 0.4, blue: 0.75, alpha: 1).setFill()
-                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2), cornerRadius: 4).fill()
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2), cornerRadius: 4)
+                    .fill()
                 let text = NSAttributedString(
-                    string: "P", attributes: [.font: UIFont.boldSystemFont(ofSize: 15), .foregroundColor: UIColor.white])
+                    string: "P",
+                    attributes: [.font: UIFont.boldSystemFont(ofSize: 15), .foregroundColor: UIColor.white])
                 let bounds = text.size()
                 text.draw(at: CGPoint(x: (size.width - bounds.width) / 2, y: (size.height - bounds.height) / 2))
             }
         }()
 
-        private static func line(_ id: String, _ source: MLNSource, color: UIColor, width: Double) -> MLNLineStyleLayer {
+        private static func line(_ id: String, _ source: MLNSource, color: UIColor, width: Double) -> MLNLineStyleLayer
+        {
             let layer = MLNLineStyleLayer(identifier: id, source: source)
             layer.lineColor = NSExpression(forConstantValue: color)
             layer.lineWidth = NSExpression(forConstantValue: width)

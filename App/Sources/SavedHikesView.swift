@@ -1,6 +1,6 @@
-import UniformTypeIdentifiers
 import SwiftUI
 import TrailKit
+import UniformTypeIdentifiers
 
 struct SavedHikesView: View {
     @Environment(AppModel.self) private var model
@@ -29,8 +29,11 @@ private struct SavedHikeRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(recording.hikeName).font(.headline)
-                Text(Date(timeIntervalSince1970: recording.startedAt), format: .dateTime.day().month().year().hour().minute())
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text(
+                    Date(timeIntervalSince1970: recording.startedAt),
+                    format: .dateTime.day().month().year().hour().minute()
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
                 Text(
                     "\(Units.long(recording.distance ?? 0)) in \(Units.time((recording.endedAt ?? recording.startedAt) - recording.startedAt))"
                 )

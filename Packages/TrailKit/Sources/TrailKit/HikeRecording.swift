@@ -98,7 +98,8 @@ public enum HikeGPX {
             last = fix.t
             let time = Date(timeIntervalSince1970: fix.t).formatted(.iso8601)
             let height = fix.altitude.map { "<ele>\($0)</ele>" } ?? ""
-            xml += "      <trkpt lat=\"\(fix.latitude)\" lon=\"\(fix.longitude)\">\(height)<time>\(time)</time></trkpt>\n"
+            xml +=
+                "      <trkpt lat=\"\(fix.latitude)\" lon=\"\(fix.longitude)\">\(height)<time>\(time)</time></trkpt>\n"
         }
         return xml + "    </trkseg>\n  </trk>\n</gpx>\n"
     }

@@ -60,7 +60,9 @@ public struct TrailGraph: Sendable {
             return i
         }
         for i in ends.indices {
-            for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) { parent[root(i)] = root(j) }
+            for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) {
+                parent[root(i)] = root(j)
+            }
         }
         var ids: [Int: Int] = [:]
         func node(_ end: Int) -> Int {
@@ -114,7 +116,9 @@ public struct TrailGraph: Sendable {
         let edge = edges[position.edge]
         var shortest = min(
             origin.toNode[edge.from] + position.offset, origin.toNode[edge.to] + edge.length - position.offset)
-        if origin.position.edge == position.edge { shortest = min(shortest, abs(origin.position.offset - position.offset)) }
+        if origin.position.edge == position.edge {
+            shortest = min(shortest, abs(origin.position.offset - position.offset))
+        }
         return shortest.isFinite ? shortest : nil
     }
 
