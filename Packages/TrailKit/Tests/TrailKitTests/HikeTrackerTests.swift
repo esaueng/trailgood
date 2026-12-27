@@ -500,6 +500,32 @@ struct HikeTrackerTests {
         #expect(tracker.end(at: step.t).at == step.t - 60)
     }
 
+    /// A walk to the car, a line of cars, a second trail, and home: neither of the first two is part of the hike.
+    @Test func whatIsTakenBackAfterADriveIsNotCountedLater() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let (hiked, path) = (tracker.end(at: 1100), tracker.path)
+        var step = try #require(tracker.lastFix)
+        func go(_ speed: Double, _ seconds: Int) {
+            for _ in 0..<seconds {
+                step.t += 1
+                step.longitude += speed / 78_800
+                step.speed = speed
+                tracker.ingest(step)
+            }
+        }
+        for (speed, seconds) in [(1, 100), (2.5, 120)] {
+            go(speed, seconds)
+            go(15, 60)
+            #expect(tracker.distance == hiked.distance)
+            #expect(tracker.path == path)
+        }
+        go(1, 600)
+        go(15, 60)
+        #expect(abs(tracker.end(at: step.t).distance - hiked.distance - 600) < 10)
+        #expect(tracker.path.count == path.count + 1)
+    }
+
     /// 50 m on foot after the drive, a rest without fixes at the same place, and 250 m more. GPS can be rough until
     /// the rest.
     @Test(arguments: [31, 300], [5.0, 36]) func aRestSoonAfterADriveKeepsTheWalkBeforeIt(
@@ -610,6 +636,24 @@ struct HikeTrackerTests {
             }
         }
         #expect(abs(tracker.distance - 750) < 15, "\(tracker.distance)")
+    }
+
+    /// 60 m without GPS and 610 m with it, where the first place after each rest is 26 m to the side. The measured
+    /// speed and its margin still limit it.
+    @Test func aBadFixAfterARestIsNotAWalk() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, -60, 0, speed: 1))
+        var time = 59.0
+        for metre in 0...610 {
+            time += 1
+            let isAfterRest = metre % 100 == 1 && metre > 100
+            tracker.ingest(fix(time, Double(metre), isAfterRest ? 26 : 0, accuracy: isAfterRest ? 8 : 5, speed: 1))
+            if metre % 100 == 0, 1...500 ~= metre {
+                time += 40
+                tracker.ingest(fix(time, Double(metre), 0, speed: 0))
+            }
+        }
+        #expect(660...(60 + 610 * 1.05) ~= tracker.distance, "\(tracker.distance)")
     }
 
     /// 10 m without GPS, too short to count, and then twice round a square of 25 m.
