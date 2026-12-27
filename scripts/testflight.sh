@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds TrailGood for iPhones and uploads it to App Store Connect, where it becomes a TestFlight build. After
-# MadeGood's scripts/testflight. Run `tuist install && tuist generate --no-open` first.
+# Builds TrailGood for iPhones, with the watch app in it, and uploads it to App Store Connect, where it becomes a
+# TestFlight build. After MadeGood's scripts/testflight. Run `tuist install && tuist generate --no-open` first.
 #
 # Needs in the environment, and never in this repository:
 #   APPLE_TEAM_ID                  the Apple Developer team
@@ -55,15 +55,40 @@ for needed in PrivacyInfo.xcprivacy MapAssets; do
 done
 cmp "$app/northeast-michigan.zip" "$pack"
 
-destination="upload"
-[ "${UPLOAD:-1}" = 1 ] || destination="export"
-cat > "$work/ExportOptions.plist" <<PLIST
+# The watch app has the same trails, from the same pack, and can't use a connection.
+watch="$app/Watch/TrailGoodWatch.app"
+[ -e "$watch/PrivacyInfo.xcprivacy" ] || { echo "PrivacyInfo.xcprivacy is not in the watch app" >&2; exit 1; }
+for file in manifest.json hikes.geojson closures.geojson ATTRIBUTION.txt; do
+    unzip -p "$pack" "$file" | cmp - "$watch/Trails/$file"
+done
+"$root/scripts/check-watch-offline.sh" "$watch"
+
+# The export takes what each app may do, such as saving in Health, from the signature it finds, and drops it without a
+# word when there is none. So each app gets one that says so and needs no certificate. From the inside out, as signing
+# the iPhone app seals the watch app too.
+for signed in "$watch" "$app"; do
+    entitlements="$root/Derived/Entitlements/$(basename "$signed" .app).entitlements"
+    options=()
+    [ ! -f "$entitlements" ] || options=(--entitlements "$entitlements")
+    codesign --force --sign - --generate-entitlement-der ${options[@]+"${options[@]}"} "$signed" 2>> "$work/archive.log"
+done
+
+# Whether an app may use Health, by its signature.
+can_use_health() {
+    codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -extract 'com\.apple\.developer\.healthkit' raw - 2> /dev/null |
+        grep -qx true
+}
+can_use_health "$watch" || { echo "The watch app can't use Health" >&2; exit 1; }
+
+# First as a file, to look at what Apple would get, and only then to App Store Connect.
+export_to() {
+    cat > "$work/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>$destination</string>
+  <key>destination</key><string>$1</string>
   <key>teamID</key><string>$APPLE_TEAM_ID</string>
   <key>signingStyle</key><string>automatic</string>
   <key>uploadSymbols</key><true/>
@@ -71,7 +96,15 @@ cat > "$work/ExportOptions.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-xcodebuild -exportArchive -archivePath "$work/TrailGood.xcarchive" -exportOptionsPlist "$work/ExportOptions.plist" \
-    -exportPath "$work/export" "${key[@]}" > "$work/export.log" 2>&1 ||
-    failed EXPORT "$work/export.log"
-echo "$build: $destination done"
+    xcodebuild -exportArchive -archivePath "$work/TrailGood.xcarchive" -exportOptionsPlist "$work/ExportOptions.plist" \
+        -exportPath "$work/$1" "${key[@]}" > "$work/$1.log" 2>&1 || failed EXPORT "$work/$1.log"
+}
+
+export_to export
+unzip -q "$work/export/TrailGood.ipa" -d "$work/look"
+can_use_health "$work/look/Payload/TrailGood.app/Watch/TrailGoodWatch.app" ||
+    { echo "Signing took Health from the watch app" >&2; exit 1; }
+rm -r "$work/look"
+[ "${UPLOAD:-1}" = 1 ] || { echo "$build: export done"; exit 0; }
+export_to upload
+echo "$build: upload done"
