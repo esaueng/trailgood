@@ -167,4 +167,64 @@ struct GuidanceTests {
         tracker.ingest(fix(901, 400, 0, speed: 1))
         #expect(Self.guide(tracker, wantsWayBack: true).showsWayBack)
     }
+
+    /// An open trail, walked from its first place, and a closed one that begins on it or crosses it.
+    struct Fork: Sendable, CustomTestStringConvertible {
+        var testDescription: String
+        var open: [(Double, Double)]
+        var closed: [(Double, Double)]
+
+        static let all: [Fork] = [
+            Fork(
+                testDescription: "side by side, then apart",
+                open: [(18, 200), (18, 1.2), (0, 1.2), (0, 0), (-200, 0)], closed: [(0, 0), (300, 0)]),
+            Fork(
+                testDescription: "the same the other way round",
+                open: [(-200, 0), (0, 0), (0, 1.2), (18, 1.2), (18, 200)], closed: [(0, 0), (300, 0)]),
+            Fork(
+                testDescription: "a short one inside a bend",
+                open: [(-200, 0), (0, 0), (12, 0), (12, 200)], closed: [(0, 0), (9.9, 6.7)]),
+            Fork(
+                testDescription: "beside a trail with its next bend far off",
+                open: [(-200, 0), (0, 0), (0, 15), (300, 15)], closed: [(0, 0), (300, 0)]),
+            Fork(
+                testDescription: "across", open: [(-200, 0), (0, 0), (200, 0)], closed: [(0, -200), (0, 0), (0, 200)]),
+            Fork(
+                testDescription: "at a sharp angle", open: [(-200, 0), (0, 0), (200, 0)], closed: [(0, 0), (190, 34)]),
+        ]
+    }
+
+    @Test(arguments: Fork.all) func noArrowLeadsOntoAClosedPart(fork: Fork) {
+        let (open, closed) = (fork.open, fork.closed)
+        var hike = Self.hike()
+        let shut = closed.map { at($0.0, $0.1) }
+        hike.lines = [open.map { at($0.0, $0.1) }, shut]
+        hike.sections = [Hike.Section(kind: .closed, lines: [shut])]
+        hike.access.status = .partlyClosed
+        // Out from one end, and all the way back.
+        var arrows = 0
+        var onMap = 0
+        for count in 2...open.count {
+            for share in stride(from: 0.05, through: 1, by: 0.05) {
+                let (a, b) = (open[count - 2], open[count - 1])
+                let here: (Double, Double) = (a.0 + share * (b.0 - a.0), a.1 + share * (b.1 - a.1))
+                let tracker = Self.walk(hike, Array(open.prefix(count - 1)) + [here])
+                let guidance = Self.guide(tracker, hike, facing: 0, wantsWayBack: true)
+                if guidance.now == .wayBackOnMap { onMap += 1 }
+                guard case .wayBack(let bearing, _) = guidance.now, let place = tracker.lastFix?.coordinate else {
+                    continue
+                }
+                arrows += 1
+                for ahead in stride(from: 1.0, through: 20, by: 1) {
+                    let angle = bearing * .pi / 180
+                    let north = ahead * cos(angle) / 111_195
+                    let east = ahead * sin(angle) / 111_195 / cos(place.latitude * .pi / 180)
+                    let next = Coordinate(latitude: place.latitude + north, longitude: place.longitude + east)
+                    let distance = TrailGraph(lines: [shut]).nearest(to: next)?.distance ?? 0
+                    #expect(distance > 9, "\(here), \(ahead) m on")
+                }
+            }
+        }
+        #expect(arrows > 10 && onMap > 0, "\(arrows), \(onMap)")
+    }
 }

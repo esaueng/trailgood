@@ -14,6 +14,8 @@ public struct Guidance: Sendable, Hashable {
         case offTrail(ToTrail?)
         /// The hiker has asked for the way back. `turn` is as in `Toward`.
         case wayBack(bearing: Double, turn: Double?)
+        /// The same, but so close to a closed part that an arrow could be taken for the way there.
+        case wayBackOnMap
         /// On a trail that is listed as closed from end to end.
         case allClosed
         /// Not there yet since the start.
@@ -54,6 +56,8 @@ public struct Guidance: Sendable, Hashable {
     public private(set) var isAtStart = false
     /// The way back ends at the parking.
     public private(set) var isParkingAtStart = false
+    /// So close to a closed part that a rough direction could lead there.
+    public let isNearClosed: Bool
     /// A closed part close by, when `now` says nothing about it.
     public private(set) var closedNearby: Toward?
     /// The whole trail is listed as closed.
@@ -63,6 +67,9 @@ public struct Guidance: Sendable, Hashable {
 
     /// The way back leads to the parking when that is this close to its end, m.
     private static let atParking = 50.0
+    /// An arrow looks this far ahead, and GPS can be a little off, m. With no closed part that near, following it
+    /// can't lead onto one.
+    private static let nearClosed = TrailGraph.Way.reach + 10
     /// Under this from the end of the way back there is nothing to lead along, m.
     private static let atStart = 25.0
 
@@ -79,6 +86,7 @@ public struct Guidance: Sendable, Hashable {
             }
         }
         hasPlace = tracker.lastFix != nil
+        isNearClosed = tracker.closedNearby.map { $0.distance < Self.nearClosed } ?? false
         isAllClosed = tracker.isAllClosed || tracker.nearest != nil && !tracker.hasOpenTrail
         hasClosedPart = tracker.hasClosedPart || hike.hasUnplacedClosure
         // It could lead through a closed part that nobody can place.
@@ -117,6 +125,8 @@ public struct Guidance: Sendable, Hashable {
                 now = .closedAhead(distance: ahead, turnsAround: turnBack.map { abs($0) >= 90 } ?? false)
             } else if isBack {
                 now = .back
+            } else if wantsWayBack, way != nil, isNearClosed {
+                now = .wayBackOnMap
             } else if wantsWayBack, let bearing = way?.heading {
                 now = .wayBack(bearing: bearing, turn: facing.map { TrailGraph.turn(from: $0, to: bearing) })
             } else {

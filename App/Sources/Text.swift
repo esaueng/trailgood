@@ -257,19 +257,17 @@ struct BandText: Equatable {
                 (sign, turn) = (.arrow, Self.eighth(way))
                 title =
                     switch abs(turn) {
-                    // Next to a closed part, a little to the side is not straight on.
-                    case ...(guidance.closedNearby == nil ? 45 : 0): "Keep going"
+                    case ...45: "Keep going"
                     case 135...: "Turn around"
                     default: turn < 0 ? "Go left" : "Go right"
                     }
             } else {
                 title = "Go \(Units.direction(bearing))"
             }
-            let length = guidance.wayBack?.length ?? 0
-            let time = length >= 400 ? ", about \(Units.walkingTime(length))" : ""
-            line = all(
-                "\(Units.short(length)) to \(guidance.isParkingAtStart ? "the parking" : "the start")\(time).",
-                guidance.isAllClosed ? "The trail is listed as closed." : nil)
+            line = all(Self.toStart(guidance), guidance.isAllClosed ? "The trail is listed as closed." : nil)
+        case .wayBackOnMap:
+            (tone, title) = (.green, "Look at the map")
+            line = all("Follow the yellow line.", Self.toStart(guidance))
         case .allClosed:
             (tone, sign, title) = (.red, .closed, "This trail is closed")
             line = all(Self.back(guidance), "Follow posted signs.")
@@ -293,13 +291,21 @@ struct BandText: Equatable {
         guidance.closedNearby.map { "Closed part \(way($0))." }
     }
 
+    /// "1.1 mi to the start, about 35 min."
+    private static func toStart(_ guidance: Guidance) -> String {
+        let length = guidance.wayBack?.length ?? 0
+        let time = length >= 400 ? ", about \(Units.walkingTime(length))" : ""
+        return "\(Units.short(length)) to \(guidance.isParkingAtStart ? "the parking" : "the start")\(time)."
+    }
+
     /// "1.1 mi back, the way you came."
     private static func back(_ guidance: Guidance) -> String? {
         guard let way = guidance.wayBack else { return nil }
-        let side: String? = guidance.turnBack.map {
+        let side: String? = guidance.turnBack.flatMap {
             switch abs($0) {
-            case ...60: "straight on"
             case 120...: "the way you came"
+            case _ where guidance.isNearClosed: nil
+            case ...60: "straight on"
             default: $0 < 0 ? "to the left" : "to the right"
             }
         }

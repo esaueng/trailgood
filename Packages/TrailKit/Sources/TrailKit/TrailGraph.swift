@@ -43,9 +43,18 @@ public struct TrailGraph: Sendable {
     public struct Way: Sendable, Hashable {
         public var length: Double
         public var line: [Coordinate]
-        /// Which way it sets off, degrees true. Nil at its end, and where that can't be told from the way along a closed
-        /// part.
-        public var heading: Double?
+
+        /// Which way it sets off, degrees true: to where it is `reach` on, not to its next bend, which can be far away.
+        /// Nil at its end.
+        public var heading: Double? {
+            guard let first = line.first, line.count >= 2 else { return nil }
+            let all = Edge(line)
+            let place = all.part(from: 0, to: min(Self.reach, all.length)).last
+            return place.flatMap { $0.distance(to: first) >= 1 ? first.bearing(to: $0) : nil }
+        }
+
+        /// How far on `heading` looks, m.
+        static let reach = 20.0
     }
 
     struct Edge: Sendable {
@@ -111,7 +120,9 @@ public struct TrailGraph: Sendable {
         var offClosed = zip(ends, onClosed).map { shut.isEmpty || !$1.isEmpty ? [] : [$0] }
         func isAcross(_ p: Coordinate, _ q: Coordinate) -> Bool {
             let gap = Edge([p, q])
-            return p.distance(to: q) > 2 * Self.sameLine && shut.contains { $0.isNear(gap, within: Self.sameLine) }
+            return p.distance(to: q) > 2 * Self.sameLine && shut.contains {
+                $0.segments.contains { $0.isNear(gap, within: Self.sameLine) }
+            }
         }
         var pairs: [(i: Int, j: Int, apart: Double)] = []
         for i in ends.indices {
@@ -233,7 +244,7 @@ public struct TrailGraph: Sendable {
         let edge = edges[position.edge]
         let start = origin.position
         if start.edge == position.edge, length == abs(start.offset - position.offset) {
-            return way(length, along: edge.part(from: position.offset, to: start.offset))
+            return Way(length: length, line: edge.part(from: position.offset, to: start.offset))
         }
         let isForward = length != origin.toNode[edge.from] + position.offset
         var line = edge.part(from: position.offset, to: isForward ? edge.length : 0)
@@ -249,24 +260,7 @@ public struct TrailGraph: Sendable {
             line += edge.part(from: end, to: edge.length - end)
             node = last.isForward ? edge.from : edge.to
         }
-        return way(length, along: line)
-    }
-
-    /// It sets off to where it is 20 m on, not to its next bend, which can be far away and past a closed trail that
-    /// begins at the same junction. An arrow has eight directions, so that place has to be half of one to the side of
-    /// every closed part. If it isn't, one nearer by may be.
-    private func way(_ length: Double, along line: [Coordinate]) -> Way {
-        var way = Way(length: length, line: line)
-        guard let first = line.first, line.count >= 2 else { return way }
-        let all = Edge(line)
-        for reach in [20.0, 10, 5] {
-            guard let place = all.part(from: 0, to: min(reach, all.length)).last, place.distance(to: first) >= 1,
-                nearest(to: place, closed: true)?.distance ?? .infinity >= 0.4 * place.distance(to: first)
-            else { continue }
-            way.heading = first.bearing(to: place)
-            break
-        }
-        return way
+        return Way(length: length, line: line)
     }
 
     /// How far it is to a closed stretch for a hiker who goes on as before, m. Nil when none is that near, when there
@@ -385,6 +379,9 @@ extension TrailGraph.Edge {
             others.contains { $0.isOn(place) }
         }
     }
+
+    /// Its straight parts.
+    fileprivate var segments: [Self] { zip(points, points.dropFirst()).map { Self([$0, $1]) } }
 
     /// Whether two straight lines cross, or come this close to each other, m.
     fileprivate func isNear(_ other: Self, within limit: Double) -> Bool {

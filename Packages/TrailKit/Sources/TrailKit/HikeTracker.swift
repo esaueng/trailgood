@@ -201,6 +201,10 @@ public struct HikeTracker: Sendable {
         return isOff ? .offTrail : isOnClosed ? .onClosed : .onTrail
     }
 
+    /// By the last fix, however old that is. What a fix changes may not depend on when the app was opened again, or
+    /// replaying the hike would give another result.
+    private var isOnOpenTrail: Bool { origin != nil && !isUnsure && !isOff && !isOnClosed }
+
     /// The trail has a part that is not listed as closed.
     public var hasOpenTrail: Bool { nearest.map { !graph.isClosed(at: $0) } ?? false }
 
@@ -344,9 +348,9 @@ public struct HikeTracker: Sendable {
         if away > config.awayFromStart {
             isBackAtStart = false
             // Someone who strays off right at the start hasn't set out yet.
-            if status == .onTrail { hasLeftStart = true }
+            if isOnOpenTrail { hasLeftStart = true }
         }
-        guard away <= config.backWithin, hasLeftStart, !isBackAtStart, status == .onTrail else { return false }
+        guard away <= config.backWithin, hasLeftStart, !isBackAtStart, isOnOpenTrail else { return false }
         isBackAtStart = true
         return !isDriving
     }
@@ -365,7 +369,7 @@ public struct HikeTracker: Sendable {
     /// True when the hiker has been on a closed stretch long enough to be told: once each time.
     private mutating func noticeOnClosed(_ isHere: Bool, at time: Double, gap: Double) -> Bool {
         if !isOnClosed { hasToldOnClosed = false }
-        guard isHere, status == .onClosed, !hasToldOnClosed else {
+        guard isHere, origin != nil, !isUnsure, !isOff, isOnClosed, !hasToldOnClosed else {
             onClosedSince = nil
             return false
         }

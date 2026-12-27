@@ -156,6 +156,7 @@ below it says otherwise, the rule wins.
 | **You're back** | Green | `tick` | This is the parking. | One short tap |
 | **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
 | **Keep going**, or **Turn around** | Green | `arrow` to the way back | 1.1 mi to the start, about 35 min. | |
+| **Look at the map** | Green | | Follow the yellow line. 1.1 mi to the start, about 35 min. Closed part 80 ft to your left. | |
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. | |
@@ -171,8 +172,9 @@ below it says otherwise, the rule wins.
 - Going straight over a junction that a closed trail also comes to, or crosses, is not walking on it. So the way back may
   do that. It never uses any length of the closed trail, not even a footbridge of a few feet. Where the map only shows
   two trails that stop short on either side of a closed one, there is no way across.
-- No arrow points along a closed part. Where the way back runs right beside one, there is no arrow. The band says how far
-  back it is, and the way is on the map.
+- An arrow is rough: it has eight directions and looks 65 ft ahead. So within 100 ft of a closed part there is none for
+  the way back, and no "straight on" or "to the left" in words. The band then says "Look at the map" and "Follow the
+  yellow line." "The way you came" stays, as that is no guess.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
@@ -186,8 +188,6 @@ below it says otherwise, the rule wins.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
-- "Keep going" is for straight on and a little to the side. Next to a closed part it is only for straight on, and a
-  little to the side is "Go left" or "Go right".
 - The way back gets a time from a quarter mile on. Before that the distance says enough.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.

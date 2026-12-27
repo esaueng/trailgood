@@ -909,4 +909,24 @@ struct HikeTrackerTests {
         tracker.ingest(fix(1001, 300, 0, speed: 1))
         #expect(tracker.status == .onTrail && tracker.wayBack != nil)
     }
+
+    /// The place that shows that the hiker has left the start came while the app was closed.
+    @Test func openingTheAppAgainChangesNothingAboutTheHike() {
+        let before = (0...55).map { fix(Double($0), Double($0), 0, speed: 1) }
+        // Then the hiker is nearly back.
+        let now = (0...60).map { fix(1001 + Double($0), max(5, 50 - Double($0)), 0, speed: 1) }
+        let after = [fix(65, 65, 0, speed: 1)] + now
+        var live = tracker()
+        var replayed = tracker()
+        for fix in before { #expect(live.ingest(fix) == replayed.ingest(fix)) }
+        live.resume(at: 1000)
+        var events: [HikeTracker.Event] = []
+        for fix in after {
+            let event = live.ingest(fix)
+            #expect(event == replayed.ingest(fix))
+            events += event
+        }
+        #expect(events.contains(.backAtStart) && live.isBackAtStart && replayed.isBackAtStart)
+        #expect(live.distance == replayed.distance && live.path == replayed.path)
+    }
 }
