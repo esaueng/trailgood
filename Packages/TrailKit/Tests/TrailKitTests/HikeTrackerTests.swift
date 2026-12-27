@@ -500,6 +500,43 @@ struct HikeTrackerTests {
         #expect(tracker.end(at: step.t).at == step.t - 60)
     }
 
+    /// Every 20 s a fix 40 m to the side, on a walk after the drive.
+    @Test(arguments: [1, nil]) func badFixesAfterADriveDoNotHideTheWalk(speed: Double?) throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.distance
+        let car = try #require(tracker.lastFix)
+        for t in 1...400 {
+            var step = car
+            step.t += Double(t)
+            step.longitude += Double(t) / 78_800
+            step.latitude += t % 20 == 0 ? 40 / 111_195 : 0
+            step.horizontalAccuracy = 10
+            step.speed = speed
+            tracker.ingest(step)
+        }
+        #expect(!tracker.isDriving)
+        #expect(tracker.endBeforeDrive == nil)
+        #expect(tracker.distance - hiked > 350, "\(tracker.distance - hiked)")
+    }
+
+    /// 50 s at a light, 100 m without GPS and slowly on, all without a speed. The light must not make up for the rest.
+    @Test func drivingOnSlowlyAfterAStopIsStillADrive() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        var step = try #require(tracker.lastFix)
+        step.speed = nil
+        func go(_ metres: Double, _ seconds: Double) {
+            step.t += seconds
+            step.longitude += metres / 78_800
+            tracker.ingest(step)
+        }
+        for _ in 0..<50 { go(0, 1) }
+        go(100, 31)
+        for _ in 0..<65 { go(5, 1) }
+        #expect(tracker.isDriving)
+    }
+
     /// A walk to the car, a line of cars, a second trail, and home: neither of the first two is part of the hike.
     @Test func whatIsTakenBackAfterADriveIsNotCountedLater() throws {
         var events: [HikeTracker.Event] = []
@@ -622,17 +659,18 @@ struct HikeTrackerTests {
         #expect(tracker.distance < 30, "\(tracker.distance)")
     }
 
-    /// Straight on, but every other 25 m without GPS and ending in a stop.
-    @Test(arguments: [1, nil]) func shortGapsBeforeAStopCount(speed: Double?) {
+    /// Straight on, but every other 25 m without GPS and ending in a stop. That fix can be short of the place.
+    @Test(arguments: [(1, 9, 0), (1, 16, 15), (nil, 9, 0)])
+    func shortGapsBeforeAStopCount(speed: Double?, accuracy: Double, short: Double) {
         var tracker = tracker()
         for t in 0...500 { tracker.ingest(fix(Double(t), Double(t), 0, speed: speed)) }
         var (time, east) = (500.0, 500.0)
         for _ in 0..<5 {
             (time, east) = (time + 40, east + 25)
-            tracker.ingest(fix(time, east, 0, accuracy: 9, speed: speed.map { _ in 0 }))
+            tracker.ingest(fix(time, east - short, 0, accuracy: accuracy, speed: speed.map { _ in 0 }))
             for _ in 0..<25 {
                 (time, east) = (time + 1, east + 1)
-                tracker.ingest(fix(time, east, 0, speed: speed))
+                tracker.ingest(fix(time, east, Int(time) % 2 == 0 ? 1 : -1, speed: speed))
             }
         }
         #expect(abs(tracker.distance - 750) < 15, "\(tracker.distance)")

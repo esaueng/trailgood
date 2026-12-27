@@ -118,14 +118,13 @@ public struct HikeTracker: Sendable {
     private var moved = 0.0
     /// For how long of the way since then no speed was measured, s: in a gap, or by GPS too poor for it.
     private var unmeasured = 0.0
-    /// How far apart both ends of those gaps are, together, m.
-    private var crossed = 0.0
-    /// Some of that time was seen, by GPS too poor for a speed, so the hiker may have walked without it showing.
+    /// Some of that was seen, by GPS too poor for a speed, so the hiker may have walked without it showing.
     private var hasMissedSpeed = false
     /// When the hiker got too fast to be on foot, and where the hike ended if that is a drive.
     private var fast: (since: Double, end: End)?
-    /// The slow part after a drive: how long it was seen, s, and where it went in gaps, degrees north and east.
-    private var slow: (seen: Double, north: Double, east: Double)?
+    /// The slow part after a drive: where it began, how long it was seen, s, and where it went in gaps, degrees north
+    /// and east.
+    private var slow: (from: GPSFix, seen: Double, north: Double, east: Double)?
     /// What that part adds to the hike once it is clear that the drive is over.
     private var pending: (distance: Double, path: [[Coordinate]]) = (0, [])
     /// Where the hike ended before a drive, though it seems to have gone on since.
@@ -313,12 +312,13 @@ public struct HikeTracker: Sendable {
         }
         fast = nil
         guard isDriving else { return false }
-        // Judged by places too, as there can be no measured speed. Both can be out by their accuracy.
-        let move = counted.coordinate.distance(to: fix.coordinate) - 2 * Self.accuracy(counted, fix)
-        let isSlow =
-            speed ?? 0 <= config.maximumGapSpeed && move / (fix.t - counted.t) <= config.maximumGapSpeed
+        // Judged by places too, as there can be no measured speed. Both can be out by their accuracy. All of the slow
+        // part counts, as one bad fix would look like a drive from the last counted place.
+        let from = slow?.from ?? counted
+        let move = from.coordinate.distance(to: fix.coordinate) - 2 * Self.accuracy(from, fix)
+        let isSlow = speed ?? 0 <= config.maximumGapSpeed && move / (fix.t - from.t) <= config.maximumGapSpeed
         guard isSlow, var part = slow else {
-            slow = isSlow ? (0, 0, 0) : nil
+            slow = isSlow ? (fix, 0, 0, 0) : nil
             return false
         }
         // A gap can be a rest, a walk or a line of cars. So it is no part of the wait, and after more than a rest
@@ -327,9 +327,9 @@ public struct HikeTracker: Sendable {
             // Drift goes back and forth, and a line of cars goes on.
             part.north += fix.latitude - previous.latitude
             part.east += fix.longitude - previous.longitude
-            let from = Coordinate(latitude: fix.latitude - part.north, longitude: fix.longitude - part.east)
-            let unseen = from.distance(to: fix.coordinate)
-            if unseen >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix)) { part = (0, 0, 0) }
+            let before = Coordinate(latitude: fix.latitude - part.north, longitude: fix.longitude - part.east)
+            let unseen = before.distance(to: fix.coordinate)
+            if unseen >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix)) { part = (fix, 0, 0, 0) }
         } else {
             part.seen += gap
         }
@@ -373,9 +373,11 @@ public struct HikeTracker: Sendable {
             add(walked)
             left = min(moved - walked / config.speedMargin, config.maximumCarry)
         } else {
+            // A fix further from the one before than was measured is a bad one, or that one was. The next will tell.
+            let jump = previous.coordinate.distance(to: fix.coordinate) - Self.accuracy(previous, fix)
+            if let speed, jump > speed * time * config.speedMargin { return }
             guard step <= reach else { return count(from: fix) }
-            // A bad fix after a rest can be further than what was measured and the gaps together.
-            add(hasMissedSpeed ? step : min(step, moved * config.speedMargin + crossed))
+            add(step)
         }
         drawPath { $0[$0.count - 1].append(fix.coordinate) }
         start(at: fix)
@@ -397,7 +399,6 @@ public struct HikeTracker: Sendable {
             }
             return count(from: fix)
         }
-        crossed += move
         let isStill = speed.map { $0 < config.minimumSpeed } ?? false
         // With no speed that shows a move, the last place can also be the one that is out.
         let isUnsure = isStill || speed == nil
@@ -428,7 +429,6 @@ public struct HikeTracker: Sendable {
         counted = fix
         moved = 0
         unmeasured = 0
-        crossed = 0
         hasMissedSpeed = false
     }
 
