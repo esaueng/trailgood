@@ -130,8 +130,9 @@ final class AccessibilityUITests: XCTestCase {
     /// - Parameter isSheet: iOS draws a sheet a little smaller than it is, and the check then takes all its words for cut.
     private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the tabs or the main button are only hard to read there.
-        let bars = [app.tabBars.firstMatch, app.buttons["Find another hike"], app.buttons["Done"]].filter(\.exists).map(
-            \.frame.minY)
+        var under = [app.tabBars.firstMatch, app.buttons["Find another hike"], app.buttons["Done"]]
+        if !isSheet { under.append(app.buttons["Save route"]) }
+        let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
@@ -143,8 +144,8 @@ final class AccessibilityUITests: XCTestCase {
                 if [.contrast, .textClipped].contains(issue.auditType), covered >= 0 { return true }
                 // The names on the map. VoiceOver reads what the screen says about the map instead.
                 if issue.auditType == .elementDetection, app.staticTexts["status"].exists { return true }
-                // Apple's keyboard.
-                if issue.auditType == .elementDetection, app.keyboards.firstMatch.exists { return true }
+                // The same on the map behind a sheet, and Apple's keyboard.
+                if issue.auditType == .elementDetection, isSheet { return true }
                 print("AUDIT \(screen): \(issue.compactDescription), \(issue.detailedDescription)")
                 return false
             }

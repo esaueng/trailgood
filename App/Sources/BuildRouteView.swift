@@ -284,8 +284,9 @@ struct NameSheet: View {
                         name = ""
                         isTyping = true
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.soft).frame(width: 48, height: 56)
-                            .contentShape(.rect)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.soft)
+                            .frame(minWidth: 48, minHeight: 56)
+                            .padding(.trailing, 4).contentShape(.rect)
                     }
                     .accessibilityLabel("Clear the name")
                 }
