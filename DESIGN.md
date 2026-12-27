@@ -159,10 +159,11 @@ below it says otherwise, the rule wins.
 - **A closure is never dropped while we know where you are.** When something else wins, the line under it still says so:
   "Closed part 240 ft northeast."
 - **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
-  its button, its line on the map and its distance stay, also under a red band. With "Turn around" they are there
-  without being asked for. When there is none, say "We know no way back that avoids the closed part" and show no
-  direction. The map still shows where you walked. That is always so on the closed part of a trail that is open
-  elsewhere, and when we can't place a closure.
+  its button, its line on the map and its distance stay, also under a red band. With "Turn around" they are there on the
+  phone without being asked for. On the watch the red face says "turn around", and the way back is on its map, one tap
+  away. When there is none, say "We know no way back that avoids the closed part" and show no direction. The map still
+  shows where you walked. That is always so on the closed part of a trail that is open elsewhere, and when we can't
+  place a closure.
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
   the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
   is led back to it only after asking for the way back. Until then "Off the trail" has no arrow, and says "The trail is
