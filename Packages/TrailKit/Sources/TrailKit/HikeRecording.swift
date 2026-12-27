@@ -185,21 +185,27 @@ public struct HikeStore: Sendable {
         case others(than: UUID?)
     }
 
-    /// Read in one step, as the workout of the watch can come at any moment. What this says of a hike stays true: nothing
-    /// brings back a deleted one, and the watch saves it as one workout.
-    func leftover(of id: HikeRecording.ID) -> Leftover {
-        Self.changes.withLock { _ in
-            guard let recording = saved(id) else {
-                if hasFolder(id) { return .nothing }
-                // Whoever deleted the hike only here wanted to keep the workout there.
-                return .others(than: (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init))
-            }
-            guard let workout = recording.healthWorkout else { return .nothing }
-            if recording.isWorkoutOfWatch == true { return .others(than: workout) }
-            // Its own, which is noted. Only the mark was left.
-            try? settleInHealth(id)
-            return .nothing
+    /// Read in one step, as the workout of the watch can come at any moment. It stays true until the hike is deleted: nothing
+    /// brings that back, and the watch saves it as one workout.
+    func leftover(of id: HikeRecording.ID) -> Leftover { Self.changes.withLock { _ in readLeftover(of: id) } }
+
+    private func readLeftover(of id: HikeRecording.ID) -> Leftover {
+        guard let recording = saved(id) else {
+            if hasFolder(id) { return .nothing }
+            // Whoever deleted the hike only here wanted to keep the workout there.
+            return .others(than: (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init))
         }
+        guard let workout = recording.healthWorkout else { return .nothing }
+        if recording.isWorkoutOfWatch == true { return .others(than: workout) }
+        // Its own, which is noted. Only the mark was left.
+        try? settleInHealth(id)
+        return .nothing
+    }
+
+    /// `leftover` is gone from Apple Health. The mark stays when there is something else to remove by now, as when the hiker
+    /// has deleted the hike there too meanwhile.
+    func settleInHealth(_ id: HikeRecording.ID, without leftover: Leftover) throws {
+        try Self.changes.withLock { _ in if readLeftover(of: id) == leftover { try settleInHealth(id) } }
     }
 
     private func mark(of id: HikeRecording.ID) -> URL { root.appending(path: "\(id.uuidString).health") }

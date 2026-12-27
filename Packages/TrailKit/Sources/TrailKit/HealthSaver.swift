@@ -100,12 +100,13 @@ public actor HealthSaver {
     private func removeLeftovers() async {
         for id in store.unsettledInHealth {
             // One that is still there without a workout is saved like any other.
-            guard case .others(let kept) = store.leftover(of: id) else { continue }
+            let leftover = store.leftover(of: id)
+            guard case .others(let kept) = leftover else { continue }
             do {
                 for workout in try await library.workouts(of: id) where workout != kept {
                     _ = try await library.remove(workout)
                 }
-                try store.settleInHealth(id)
+                try store.settleInHealth(id, without: leftover)
             } catch {
                 // The next round tries again.
             }

@@ -371,6 +371,23 @@ struct HealthSaverTests {
         #expect(store.all().isEmpty && store.unsettledInHealth.isEmpty)
     }
 
+    /// The hiker deletes it everywhere while the phone is cleaning up after the workout of the watch.
+    @Test func removesWhatIsDeletedDuringACleanUp() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        #expect(await saver.saveWaiting(since: 0).saved == 1)
+        let (store, asked) = (store, try #require(store.saved(hike.id)))
+        let watch = UUID()
+        await health.put(watch, for: hike.id)
+        #expect(try store.note(workoutOfWatch: watch, of: hike.id))
+        await health.duringLookup { try? store.delete(asked, alsoFromHealth: true) }
+        _ = await saver.saveWaiting(since: 0)
+        #expect(store.unsettledInHealth == [hike.id] && store.all().isEmpty)
+        await health.duringLookup {}
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await health.all.isEmpty)
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
     @Test func startsNoSaveOfAHikeThatTheWatchHasSaved() throws {
         let hike = try saveHike(in: store, startedAt: 0)
         #expect(try store.note(workoutOfWatch: UUID(), of: hike.id))
