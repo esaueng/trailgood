@@ -7,9 +7,13 @@ public struct Warnings: Sendable {
 
     /// What to tell now. `events` are the new ones, and `tracker` has noticed them already.
     public mutating func toTell(_ events: [HikeTracker.Event], by tracker: HikeTracker) -> [HikeTracker.Event] {
-        guard tracker.status != .waitingForGPS else {
+        switch tracker.status {
+        case .waitingForGPS:
             held += events.filter { !held.contains($0) }
             return []
+        // Nobody knows either whether what is held still holds, so it is kept.
+        case .gpsLost, .paused: return events
+        case .notReached, .onTrail, .offTrail, .onClosed: break
         }
         // The tracker takes a few seconds to be sure that a hiker has left a closed part.
         let isUnclear = tracker.status == .onClosed && !tracker.isCloserPartClosed && !events.contains(.onClosed)

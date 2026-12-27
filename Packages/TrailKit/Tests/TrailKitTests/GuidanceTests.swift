@@ -246,7 +246,7 @@ struct GuidanceTests {
 
     @Test func aWarningWaitsUntilGPSHasFoundTheHiker() {
         let hike = Self.hike(closed: [[at(400, 0), at(700, 0)]], status: .partlyClosed)
-        for goesOn in [true, false] {
+        for (goesOn, losesGPS) in [(true, false), (false, false), (true, true), (false, true)] {
             var tracker = Self.walk(hike, [(0, 0), (300, 0)])
             var warnings = Warnings()
             tracker.resume(at: 1000)
@@ -256,11 +256,16 @@ struct GuidanceTests {
                 #expect(warnings.toTell(events, by: tracker) == [])
             }
             #expect(tracker.status == .waitingForGPS)
-            // Still there, or back on the open trail by now.
             var told: [HikeTracker.Event] = []
+            let found = losesGPS ? 1100.0 : 1001
+            for t in stride(from: 1001, to: found, by: 1) {
+                told += warnings.toTell(tracker.tick(at: t), by: tracker)
+            }
+            #expect(told == (losesGPS ? [.gpsLost] : []))
+            // Still there, or back on the open trail by now.
             for t in 0...10 {
                 let x = goesOn ? 500 + Double(t) : 300 - Double(t)
-                told += warnings.toTell(tracker.ingest(fix(1001 + Double(t), x, 0, speed: 1)), by: tracker)
+                told += warnings.toTell(tracker.ingest(fix(found + Double(t), x, 0, speed: 1)), by: tracker)
             }
             #expect(told.filter { $0 == .onClosed }.count == (goesOn ? 1 : 0), "\(told)")
         }
