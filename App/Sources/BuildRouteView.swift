@@ -374,7 +374,7 @@ private struct RouteList: View {
                             begin(start)
                         }
                     }
-                    Button("Another hike") { self.hike = nil }.buttonStyle(.quiet)
+                    Button("Another trail") { self.hike = nil }.buttonStyle(.quiet)
                 } else {
                     heading("Where do you want to hike?")
                     ForEach(model.nearby.hikes.filter(\.hike.givesDirections)) { near in

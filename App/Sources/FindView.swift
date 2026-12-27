@@ -52,7 +52,7 @@ struct FindView: View {
                     .overlay(alignment: .top) { UnderClock(height: space.safeAreaInsets.top) }
                     .frame(height: high + 26 + space.safeAreaInsets.top)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Map of the hikes. They are all in the list below.")
+                    .accessibilityLabel("Map of the trails. They are all in the list below.")
                     .overlay(alignment: .topTrailing) {
                         Button("Build a route") { draft = RouteDraft() }.buttonStyle(OnMapButton())
                             .padding(.trailing, 12).padding(.top, space.safeAreaInsets.top + 4)
@@ -87,7 +87,7 @@ struct FindView: View {
                 }
                 .padding(.top, 12).padding(.bottom, 4)
                 if hikes.isEmpty {
-                    Text("None of the hikes here fit that.").foregroundStyle(.ink).padding(.vertical, 20)
+                    Text("None of the trails here fit that.").foregroundStyle(.ink).padding(.vertical, 20)
                 }
                 HikeRows(hikes: hikes, pack: pack)
             }
@@ -129,7 +129,7 @@ private struct FindHeading: View {
         let whereabouts = model.whereabouts
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .top) {
-                Text(isNearestFirst ? "Hikes near you" : "Hikes")
+                Text(isNearestFirst ? "Trails near you" : "Trails")
                     .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 NavigationLink {
@@ -250,7 +250,7 @@ struct SearchView: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Hike, park or route")
+        .searchable(text: $search, prompt: "Trail, park or route")
         .task { await model.hurryRoutes() }
     }
 }
