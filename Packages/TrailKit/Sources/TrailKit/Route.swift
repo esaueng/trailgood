@@ -101,12 +101,14 @@ public struct RouteStore: Sendable {
         try JSONEncoder().encode(route).write(to: file(of: route.id), options: .atomic)
     }
 
-    /// Newest first. What cannot be read, or was saved by a newer app, is left alone and out of the list.
+    /// Newest first. What cannot be read, was saved by a newer app, or isn't what its name says, is left alone and out of
+    /// the list: saving or deleting it would change the file of another route.
     public func all() -> [Route] {
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.compactMap { file in
             guard let data = try? Data(contentsOf: file),
                 let route = try? JSONDecoder().decode(Route.self, from: data), route.version <= Route.version,
+                file.lastPathComponent == self.file(of: route.id).lastPathComponent,
                 route.line.allSatisfy({ (-85...85).contains($0.latitude) && (-180...180).contains($0.longitude) })
             else { return nil }
             return route

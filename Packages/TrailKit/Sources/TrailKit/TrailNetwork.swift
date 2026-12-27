@@ -17,8 +17,9 @@ public struct TrailNetwork: Sendable {
         self.hikes = hikes
         graph = TrailGraph(
             owned: hikes.enumerated().flatMap { index, hike in hike.lines.map { (index, $0) } },
-            closed: hikes.flatMap { hike in
-                hike.access.status == .closed || hike.hasUnplacedClosure ? hike.lines : hike.lines(.closed)
+            closed: hikes.enumerated().flatMap { index, hike in
+                (hike.access.status == .closed || hike.hasUnplacedClosure ? hike.lines : hike.lines(.closed))
+                    .map { (index, $0) }
             })
         grid = SegmentGrid(graph)
     }

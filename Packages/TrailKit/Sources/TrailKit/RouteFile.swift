@@ -42,7 +42,7 @@ public enum RouteFile {
         /// Empty when the file has none.
         public var name: String
         public var line: [Coordinate]
-        /// There are more tracks or routes in the file. Only the longest is opened.
+        /// There are more tracks or routes in the file, or parts of one with a gap between. Only the longest is opened.
         public var hasMore = false
     }
 
@@ -51,6 +51,8 @@ public enum RouteFile {
     static let mostPoints = 200_000
     /// Longer than the longest trail here there and back, m.
     static let longest = 500_000.0
+    /// Apps begin a new part of a track after a pause. No further apart than this, m, it goes on where the last one ended.
+    static let gap = 30.0
 
     /// Reads a file from anywhere. It can be anything, so its size is looked at before it is read.
     public static func open(_ url: URL) throws(Problem) -> Opened {
@@ -90,6 +92,7 @@ public enum RouteFile {
         var problem: Problem?
         private var path: [String] = []
         private var points = 0
+        private var isNewPart = false
 
         func parser(
             _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
@@ -105,6 +108,7 @@ public enum RouteFile {
             switch path.dropFirst() {
             case ["trk"]: tracks.append(("", []))
             case ["rte"]: routes.append(("", []))
+            case ["trk", "trkseg"]: isNewPart = true
             case ["trk", "trkseg", "trkpt"], ["rte", "rtept"]:
                 points += 1
                 if points > mostPoints { return stop(parser, .tooLarge) }
@@ -113,6 +117,11 @@ public enum RouteFile {
                 else { return stop(parser, .unreadable) }
                 let place = Coordinate(latitude: latitude, longitude: longitude)
                 if name == "trkpt" {
+                    // Nobody has said how to get over a gap, so nothing is drawn there.
+                    if isNewPart, let last = tracks[tracks.count - 1].line.last, last.distance(to: place) > gap {
+                        tracks.append((tracks[tracks.count - 1].name, []))
+                    }
+                    isNewPart = false
                     tracks[tracks.count - 1].line.append(place)
                 } else {
                     routes[routes.count - 1].line.append(place)

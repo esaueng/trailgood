@@ -171,9 +171,9 @@ public struct RouteBuilder: Sendable {
 
     // MARK: Without the map
 
-    /// Somewhere to begin: a parking, or an end of a trail.
+    /// Somewhere to begin: a parking, an end of a trail or a junction. On a loop with none of them, a place on it.
     public struct Start: Sendable, Hashable, Identifiable {
-        public enum Kind: Sendable, Hashable { case parking(String?), endOfTrail, junction }
+        public enum Kind: Sendable, Hashable { case parking(String?), endOfTrail, junction, trail }
 
         public var kind: Kind
         /// On the trail.
@@ -185,7 +185,7 @@ public struct RouteBuilder: Sendable {
     }
 
     /// The places to begin on the trails of `hike`: its parking, and when there is none the ends of its trails. A trail
-    /// system without either begins at a junction.
+    /// system without either begins at a junction, and a loop anywhere.
     public func starts(on hike: Hike) -> [Start] {
         guard let owner = network.hikes.firstIndex(where: { $0.id == hike.id }) else { return [] }
         let edges = graph.edges.indices.filter { graph.edges[$0].owners.contains(owner) && !graph.edges[$0].isClosed }
@@ -217,6 +217,10 @@ public struct RouteBuilder: Sendable {
                     note(Start(kind: kind, coordinate: stop.coordinate, distance: 0, position: stop))
                 }
             }
+        }
+        if found.isEmpty, let index = edges.first {
+            let stop = graph.position(on: index, at: 0)
+            note(Start(kind: .trail, coordinate: stop.coordinate, distance: 0, position: stop))
         }
         return found
     }

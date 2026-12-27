@@ -59,8 +59,9 @@ struct ChoiceText {
             text = start.distance < 30 ? "On the trail" : "\(Units.short(start.distance)) from the trail"
         case .endOfTrail: (title, text) = ("End \(number) of the trail", hike.name)
         case .junction: (title, text) = ("Junction \(number)", hike.name)
+        case .trail: (title, text) = ("A place on the trail", hike.name)
         }
-        if let place = hike.start, start.kind == .endOfTrail || start.kind == .junction {
+        if let place = hike.start, [.endOfTrail, .junction, .trail].contains(start.kind) {
             let away = place.distance(to: start.coordinate)
             if away > 100 {
                 text += ", \(Units.short(away)) \(Units.direction(place.bearing(to: start.coordinate))) of the start"

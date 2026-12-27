@@ -13,6 +13,10 @@ public struct TrailGraph: Sendable {
     static let bend = 50.0
     /// A closed stretch is cut from the trail's own lines, so it is this close to them, m.
     static let sameLine = 1.0
+    /// Trails are not cut into pieces shorter than this, m.
+    private static let shortest = 0.5
+    /// Two hikes can draw the same trail a little apart. As long as this beside a closed one, m, it is that trail.
+    static let beside = 30.0
 
     /// A place on the trail.
     public struct Position: Sendable, Hashable {
@@ -99,25 +103,30 @@ public struct TrailGraph: Sendable {
 
     /// `closed` are stretches of `lines`.
     public init(lines: [[Coordinate]], closed: [[Coordinate]] = []) {
-        self.init(edges: lines.filter { $0.count >= 2 }.map { Edge($0) }, closed: closed)
+        self.init(
+            edges: lines.filter { $0.count >= 2 }.map { Edge($0) }, closed: closed.filter { $0.count >= 2 }.map { Edge($0) })
     }
 
     /// The trails of several hikes, each with the index of its hike. Where two hikes share a trail, both draw it: it
     /// stays once, with both as its owners.
-    init(owned lines: [(owner: Int, line: [Coordinate])], closed: [[Coordinate]]) {
-        let edges = lines.filter { $0.line.count >= 2 }.map { owner, line in
-            var edge = Edge(line)
-            edge.owners = [owner]
-            return edge
+    init(owned lines: [(owner: Int, line: [Coordinate])], closed: [(owner: Int, line: [Coordinate])]) {
+        func edges(_ lines: [(owner: Int, line: [Coordinate])]) -> [Edge] {
+            lines.filter { $0.line.count >= 2 }.map { owner, line in
+                var edge = Edge(line)
+                edge.owners = [owner]
+                return edge
+            }
         }
-        self.init(edges: edges, closed: closed)
+        self.init(edges: edges(lines), closed: edges(closed))
     }
 
-    private init(edges lines: [Edge], closed: [[Coordinate]]) {
-        let shut = closed.filter { $0.count >= 2 }.map { Edge($0) }
+    private init(edges lines: [Edge], closed: [Edge]) {
+        var shut = closed
         var edges = Self.splitAtJunctions(lines, also: shut.flatMap(\.ends))
         if !shut.isEmpty {
             for i in edges.indices { edges[i].isClosed = edges[i].runs(along: shut) }
+            edges = edges.flatMap { $0.closed(beside: closed) }
+            shut += edges.filter { edge in edge.isClosed && !edge.runs(along: closed) }
         }
         if lines.contains(where: { !$0.owners.isEmpty }) { edges = Self.withoutCopies(edges) }
         let ends = edges.flatMap(\.ends)
@@ -151,7 +160,7 @@ public struct TrailGraph: Sendable {
         for pair in pairs {
             let (a, b) = (root(pair.i), root(pair.j))
             guard a != b,
-                onClosed[a].allSatisfy({ p in onClosed[b].allSatisfy { p.isNear($0, within: 2 * Self.sameLine) } }),
+                onClosed[a].allSatisfy({ p in onClosed[b].allSatisfy { q in Self.isSamePlace(p, q, on: shut) } }),
                 !offClosed[a].contains(where: { p in offClosed[b].contains { isAcross(p, $0) } })
             else { continue }
             parent[a] = b
@@ -185,6 +194,25 @@ public struct TrailGraph: Sendable {
         self.leaving = leaving
         nodeCount = ids.count
         hasClosed = edges.contains(where: \.isClosed)
+    }
+
+    /// Whether two ends on closed stretches can be one place. Where a stretch begins can be a little off the junction it
+    /// begins at. But the two ends of a short one, such as a footbridge, are never the same.
+    private static func isSamePlace(_ p: Coordinate, _ q: Coordinate, on shut: [Edge]) -> Bool {
+        guard p.isNear(q, within: 2 * sameLine) else { return false }
+        // Nothing shorter is cut out of a trail.
+        guard !p.isNear(q, within: shortest) else { return true }
+        return !shut.contains { stretch in
+            guard let a = stretch.nearest(to: p), a.distance <= sameLine, let b = stretch.nearest(to: q),
+                b.distance <= sameLine
+            else { return false }
+            var apart = abs(a.offset - b.offset)
+            // Round a loop, its two ends are one place.
+            if stretch.length > 4 * sameLine, stretch.ends[0].isNear(stretch.ends[1], within: 2 * sameLine) {
+                apart = min(apart, stretch.length - apart)
+            }
+            return apart >= min(2 * sameLine, stretch.length / 2)
+        }
     }
 
     public func isClosed(at position: Position) -> Bool { edges[position.edge].isClosed }
@@ -348,12 +376,12 @@ public struct TrailGraph: Sendable {
             var pieces: [Edge] = []
             var points = [edge.points[0]]
             var next = 1
-            for cut in cuts where cut.offset > 0.5 && cut.offset < edge.length - 0.5 {
+            for cut in cuts where cut.offset > shortest && cut.offset < edge.length - shortest {
                 while next < edge.points.count, edge.along[next] < cut.offset {
                     points.append(edge.points[next])
                     next += 1
                 }
-                guard points[points.count - 1].distance(to: cut.point) > 0.5 || points.count > 1 else { continue }
+                guard points[points.count - 1].distance(to: cut.point) > shortest || points.count > 1 else { continue }
                 pieces.append(Edge(points + [cut.point]))
                 points = [cut.point]
             }
@@ -419,6 +447,68 @@ extension TrailGraph.Edge {
         return (points + middles).allSatisfy { place in
             others.contains { $0.isOn(place) }
         }
+    }
+
+    /// This edge with the parts closed that run beside a closed trail of another owner, close enough to be the same one.
+    /// The owner of that is then one of theirs, too.
+    fileprivate func closed(beside shut: [Self]) -> [Self] {
+        let bounds = Bounds(points)
+        let others = shut.filter { other in
+            !other.owners.isEmpty && Set(other.owners).isDisjoint(with: owners)
+                && bounds.meets(Bounds(other.points), margin: TrailGraph.snap)
+        }
+        guard !isClosed, !others.isEmpty else { return [self] }
+        let steps = max(1, Int((length / 5).rounded(.up)))
+        let step = length / Double(steps)
+        /// The closed trail beside each step.
+        let found = (0..<steps).map { i -> Int? in
+            let ends = [Double(i) * step, Double(i + 1) * step].map(point)
+            return others.indices.first { others[$0].isBeside(ends[0], ends[1]) }
+        }
+        var parts: [(from: Int, to: Int, owners: [Int])] = []
+        for (i, other) in found.enumerated() {
+            guard let other else { continue }
+            // One step without can be where two of its lines meet.
+            if let last = parts.last, i - last.to <= 1 {
+                parts[parts.count - 1].to = i + 1
+            } else {
+                parts.append((i, i + 1, []))
+            }
+            parts[parts.count - 1].owners += others[other].owners
+        }
+        // A trail that only crosses it, or leaves it, is another one.
+        parts = parts.filter { Double($0.to - $0.from) * step >= min(TrailGraph.beside, length - step) }
+        // The closed trail can begin or end within the next step.
+        for i in parts.indices {
+            parts[i].from = max(i > 0 ? parts[i - 1].to : 0, parts[i].from - 1)
+            parts[i].to = min(steps, parts[i].to + 1)
+        }
+        guard !parts.isEmpty else { return [self] }
+        var pieces: [Self] = []
+        func add(from: Int, to: Int, closedFor: [Int]) {
+            guard to > from else { return }
+            var piece = Self(part(from: Double(from) * step, to: Double(to) * step))
+            piece.isClosed = !closedFor.isEmpty
+            piece.owners = owners + Set(closedFor).subtracting(owners).sorted()
+            pieces.append(piece)
+        }
+        var last = 0
+        for part in parts {
+            add(from: last, to: part.from, closedFor: [])
+            add(from: part.from, to: part.to, closedFor: part.owners)
+            last = part.to
+        }
+        add(from: last, to: steps, closedFor: [])
+        return pieces
+    }
+
+    /// Whether a short step goes along this edge and no further from it than a junction is wide.
+    private func isBeside(_ from: Coordinate, _ to: Coordinate) -> Bool {
+        guard let a = nearest(to: from), a.distance <= TrailGraph.snap, let b = nearest(to: to),
+            b.distance <= TrailGraph.snap
+        else { return false }
+        // Across it, or past its end, the nearest place on it hardly moves.
+        return abs(a.offset - b.offset) >= 0.8 * from.distance(to: to)
     }
 
     /// Its straight parts.

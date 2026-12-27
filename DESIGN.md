@@ -243,7 +243,9 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   it is what opens first. A closed part is in the list too, with its reason, and can't be chosen.
 - A route starts out with a name, such as "Norway Ridge Pathway, loop". It is at the top of My hikes and in Search, and
   is hiked like any other hike. Its climb isn't known, so its time is "on level ground".
+- A trail that two hikes draw a little apart is one trail: what closes it for one of them closes it for routes on both.
 - Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker.
+- A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
 - Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
