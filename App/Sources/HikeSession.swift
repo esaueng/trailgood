@@ -140,7 +140,8 @@ final class HikeSession: Identifiable {
         recording.pause(at: now)
         tracker.pause(at: now)
         stopLocating()
-        writer.flush()
+        // First the way here, so that no break is ever saved without it.
+        writer.flushAndWait()
         saveRecording()
         guide()
     }
@@ -263,8 +264,10 @@ final class HikeSession: Identifiable {
     private func receive(_ update: CLLocationUpdate) {
         issue = Issue(update)
         if let line = update.location.flatMap(Self.line) {
-            writer.append(line)
-            tell(tracker.ingest(line.fix))
+            if recording.takes(line.fix) {
+                writer.append(line)
+                tell(tracker.ingest(line.fix))
+            }
             // Also with a place too rough to follow the trail by.
             if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }

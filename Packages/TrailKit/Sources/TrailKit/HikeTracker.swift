@@ -219,9 +219,10 @@ public struct HikeTracker: Sendable {
     public var isWalking: Bool { !isStill && !isLost && (lastFix?.t ?? 0) - headingAt <= config.walkingFor }
 
     /// The shortest way back along the trail to where the hiker joined it. Off the trail it begins at `nearest`, and
-    /// its length has the way there in it. Nil when none is known that keeps clear of every closed part.
+    /// its length has the way there in it. Nil when none is known that keeps clear of every closed part, and after a
+    /// break or a restart until GPS says where the hiker is now: that can be on the other side of one.
     public var wayBack: TrailGraph.Way? {
-        guard let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin) else { return nil }
+        guard resumedAt == nil, let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin) else { return nil }
         if from.distance > config.trailWidth { way.length += from.distance }
         return way
     }

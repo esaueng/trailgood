@@ -168,6 +168,10 @@ below it says otherwise, the rule wins.
   away. When there is none, say "We know no way back that avoids the closed part" and show no direction. The map still
   shows where you walked. That is always so on the closed part of a trail that is open elsewhere, and when we can't
   place a closure. Where nothing is closed, say "We know no way back along the trail".
+- Going straight over a junction that a closed trail also comes to, or crosses, is not walking on it. So the way back may
+  do that. It never uses any length of the closed trail, not even a footbridge of a few feet.
+- After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
+  shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
   the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
   is led back to it only after asking for the way back. Until then "Off the trail" has no arrow, and says "The trail is
@@ -179,6 +183,8 @@ below it says otherwise, the rule wins.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
+- "Keep going" is for straight on and a little to the side. Next to a closed part it is only for straight on, and a
+  little to the side is "Go left" or "Go right".
 - The way back gets a time from a quarter mile on. Before that the distance says enough.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.

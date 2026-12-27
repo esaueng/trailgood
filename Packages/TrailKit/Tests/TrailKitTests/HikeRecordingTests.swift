@@ -215,6 +215,17 @@ struct HikeRecordingTests {
         #expect(try store.lines(of: closed) == live.path.filter { $0.count >= 2 })
     }
 
+    /// Core Location can start again with a place from before the break, further on than the last one saved.
+    @Test func aFixFromBeforeABreakIsNotSavedAfterIt() {
+        var recording = HikeRecording(hike: testHike(), startedAt: 0)
+        #expect(recording.takes(fix(100, 100, 0)))
+        recording.pause(at: 110)
+        #expect(!recording.takes(fix(108, 108, 0)) && !recording.takes(fix(112, 112, 0)))
+        recording.goOn(at: 130)
+        #expect(!recording.takes(fix(108, 108, 0)) && !recording.takes(fix(120, 112, 0)))
+        #expect(recording.takes(fix(130, 112, 0)))
+    }
+
     @Test func readsAHikeFromBeforeThereWereBreaks() throws {
         let json = #"{"id":"6F1D9A60-0000-4000-8000-000000000000","hikeID":"a","hikeName":"A","startedAt":5,"endedAt":65}"#
         let recording = try JSONDecoder().decode(HikeRecording.self, from: Data(json.utf8))

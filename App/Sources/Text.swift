@@ -223,7 +223,9 @@ struct BandText: Equatable {
             line = "No distance, time or warnings until you go on."
         case .finding:
             (tone, sign, title) = (.ink, .gps, "Finding you")
-            line = "This can take a few minutes. Stay in the open."
+            line =
+                guidance.hasPlace
+                ? "Stay in the open. The map shows where you last were." : "This can take a few minutes. Stay in the open."
         case .gpsLost:
             (tone, sign, title) = (.ink, .gpsLost, "GPS signal lost")
             line = "The map shows where you last were."
@@ -255,7 +257,8 @@ struct BandText: Equatable {
                 (sign, turn) = (.arrow, Self.eighth(way))
                 title =
                     switch abs(turn) {
-                    case ...45: "Keep going"
+                    // Next to a closed part, a little to the side is not straight on.
+                    case ...(guidance.closedNearby == nil ? 45 : 0): "Keep going"
                     case 135...: "Turn around"
                     default: turn < 0 ? "Go left" : "Go right"
                     }

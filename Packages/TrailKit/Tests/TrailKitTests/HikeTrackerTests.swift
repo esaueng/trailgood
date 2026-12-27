@@ -880,13 +880,14 @@ struct HikeTrackerTests {
         for t in 0...100 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
         let walked = tracker.distance
         tracker.pause(at: 101)
-        #expect(tracker.status == .paused)
+        #expect(tracker.status == .paused && tracker.wayBack != nil)
         #expect(tracker.tick(at: 1000) == [])
         // To the car for something, and back to another place on the trail.
         for t in 101...300 { #expect(tracker.ingest(fix(Double(t), 100, Double(t) - 100, speed: 1)) == []) }
         #expect(tracker.end(at: 1000).at == 101)
         tracker.goOn(at: 1000)
-        #expect(tracker.status == .waitingForGPS)
+        // Meanwhile a closed part can lie between the hiker and the way back from before.
+        #expect(tracker.status == .waitingForGPS && tracker.wayBack == nil)
         #expect(tracker.tick(at: 1019) == [])
         // An old fix from the break is not where they are.
         #expect(tracker.ingest(fix(999, 100, 300)) == [])

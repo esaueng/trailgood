@@ -39,6 +39,10 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         pauses?[last].to = now
     }
 
+    /// Whether a fix that arrives now is part of the hike. After a break Core Location can still send one from before
+    /// it. The tracker has gone on without that, so it must not be saved either: replayed, it would count.
+    public func takes(_ fix: GPSFix) -> Bool { !isPaused && fix.t >= pauses?.last?.to ?? startedAt }
+
     /// How long the hiker has been hiking at `now` or at the end, s, without the breaks.
     public func duration(at now: Double) -> Double {
         let end = endedAt ?? now

@@ -154,4 +154,17 @@ struct GuidanceTests {
         tracker.goOn(at: 700)
         #expect(Self.guide(tracker).now == .finding)
     }
+
+    @Test func showsNoWayBackThatMayBeOutOfDate() {
+        var tracker = Self.walk(Self.hike(), [(0, 0), (500, 0)])
+        tracker.pause(at: 500)
+        let paused = Self.guide(tracker, wantsWayBack: true)
+        #expect(paused.now == .paused && !paused.showsWayBack && paused.wayBack != nil)
+        tracker.goOn(at: 900)
+        let finding = Self.guide(tracker, wantsWayBack: true)
+        #expect(finding.now == .finding && finding.hasPlace)
+        #expect(!finding.showsWayBack && !finding.offersWayBack && finding.wayBack == nil)
+        tracker.ingest(fix(901, 400, 0, speed: 1))
+        #expect(Self.guide(tracker, wantsWayBack: true).showsWayBack)
+    }
 }

@@ -48,6 +48,8 @@ public struct Guidance: Sendable, Hashable {
     public private(set) var showsWayBack = false
     /// How far to turn from the way the hiker walks to the way back, degrees.
     public private(set) var turnBack: Double?
+    /// There is a place to show on the map, though perhaps an old one.
+    public let hasPlace: Bool
     /// Hardly away from where the way back ends.
     public private(set) var isAtStart = false
     /// The way back ends at the parking.
@@ -76,6 +78,7 @@ public struct Guidance: Sendable, Hashable {
                     turn: facing.map { TrailGraph.turn(from: $0, to: bearing) })
             }
         }
+        hasPlace = tracker.lastFix != nil
         isAllClosed = tracker.isAllClosed || tracker.nearest != nil && !tracker.hasOpenTrail
         hasClosedPart = tracker.hasClosedPart || hike.hasUnplacedClosure
         // It could lead through a closed part that nobody can place.
@@ -121,7 +124,8 @@ public struct Guidance: Sendable, Hashable {
             }
         }
 
-        showsWayBack = way != nil && wantsWayBack && now != .back
+        // During a break the hiker can be anywhere.
+        showsWayBack = way != nil && wantsWayBack && now != .back && now != .paused
         closedNearby = tracker.closedNearby.flatMap(toward)
         switch now {
         case .closedAhead(_, turnsAround: true): (showsWayBack, closedNearby) = (true, nil)

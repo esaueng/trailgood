@@ -115,6 +115,30 @@ struct TrailGraphTests {
         #expect(graph.edges.filter(\.isClosed).count == 1)
     }
 
+    /// Whether the ends meet in one place, or leave a gap that counts as a junction.
+    @Test(arguments: [0.0, 4]) func aClosedTrailAcrossDoesNotEndTheWay(gap: Double) throws {
+        let lines = [
+            [at(0, 0), at(100 - gap, 0)], [at(100 + gap, 0), at(200, 0)], [at(100, -200), at(100, 0), at(100, 200)],
+        ]
+        let graph = TrailGraph(lines: lines, closed: [lines[2]])
+        #expect(abs(try #require(try way(graph, at(10, 0), at(190, 0))) - 180 + 2 * gap) < 0.5)
+        #expect(try way(graph, at(10, 0), at(100, 50)) == nil)
+    }
+
+    @Test func theWaySetsOffAlongTheOpenTrailAtAFork() throws {
+        // The closed trail runs east. The open one goes a little north first, and has its next bend far to the east.
+        for north in [5.0, 6, 7, 8, 10, 15, 30] {
+            let open = [at(-100, 0), at(0, 0), at(0, north), at(300, north)]
+            let closed = [at(0, 0), at(300, 0)]
+            let graph = TrailGraph(lines: [open, closed], closed: [closed])
+            let start = graph.origin(at: try #require(graph.nearest(to: at(290, north), closed: false)))
+            let here = try #require(graph.nearest(to: at(0, 0), closed: false))
+            let heading = try #require(graph.way(from: here, backTo: start)?.heading)
+            // Seen by someone facing the closed trail, that is to the left and not straight on.
+            #expect(heading >= 0 && heading < 90 - 22.5, "\(heading)")
+        }
+    }
+
     @Test func aHikeWithoutLinesHasNoNearestPoint() {
         #expect(TrailGraph(lines: []).nearest(to: at(0, 0)) == nil)
     }
