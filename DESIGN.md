@@ -6,7 +6,7 @@ screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 It comes from the clickable prototype and has not been tried with hikers yet. What they may change is
 [at the end](#still-open).
 
-![Three phone screens and three watch faces: a closed part ahead in red, the way back in green, off the trail in amber.](Design/on-the-trail.png)
+![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
 
 *On the trail, in light and dark, and on the watch. Map data © OpenStreetMap contributors, trails from the Michigan DNR
 and the USDA Forest Service.*
@@ -31,10 +31,11 @@ the bare logo for light and dark grounds and in one color, and the three app ico
   upright and blue, and that one does turn.
 - Dune is only for the logo and the opening screen. Never use it for a button or a notice: it is too close to amber.
 - Leave a quarter of its width free on every side. Where only one color prints, use `logo-one-color.svg`.
-- The opening screen is the fold, as large as the screen, with the name. It is there only while the app loads, never
-  longer.
-- The app icons in `App/Resources/Assets.xcassets` are the `icon-*.svg` files at 1024 by 1024 pixels, without rounded
-  corners: the device cuts those.
+- The opening screen is the fold, as large as the screen, with the name in white. Lake ends at `#0F6067` there, so that
+  the name can be read. The screen is there only while the app loads, never longer.
+- The app uses pictures made from the icon files: `icon.png`, `icon-dark.png` and `icon-tinted.png` in
+  `App/Resources/Assets.xcassets/AppIcon.appiconset`, from `icon-light.svg`, `icon-dark.svg` and `icon-tinted.svg`. Make
+  them again when one changes: 1024 by 1024 pixels, nothing see-through, no rounded corners. The device cuts those.
 
 ## Colors
 
@@ -67,8 +68,8 @@ On the trail, the band at the top and the watch face have one of four colors, th
 | Red | `#941210` | `#FFFFFF` | Closed |
 | Ink | `#0F2226` | `#FFFFFF` | The app isn't guiding you now |
 
-**Contrast.** Words have at least 7 to 1 on everything they stand on. The lowest is 7.2, Stop on Mist in dark mode.
-Work it out again when a color changes.
+**Contrast.** Words have at least 7 to 1 on everything they stand on. The lowest is 7.0, Soft on Stop ground in light
+mode. Stop never stands on Care ground, where it would have 6.8 in dark mode. Work it out again when a color changes.
 
 ## Type
 
@@ -158,9 +159,10 @@ below it says otherwise, the rule wins.
 - **A closure is never dropped while we know where you are.** When something else wins, the line under it still says so:
   "Closed part 240 ft northeast."
 - **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
-  its button, its line on the map and its distance stay, also under a red band. When there is none, say "We know no way
-  back that avoids the closed part" and show no direction. The map still shows where you walked. That is always so on
-  the closed part of a trail that is open elsewhere, and when we can't place a closure.
+  its button, its line on the map and its distance stay, also under a red band. With "Turn around" they are there
+  without being asked for. When there is none, say "We know no way back that avoids the closed part" and show no
+  direction. The map still shows where you walked. That is always so on the closed part of a trail that is open
+  elsewhere, and when we can't place a closure.
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
   the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
   is led back to it only after asking for the way back. Until then "Off the trail" has no arrow, and says "The trail is
