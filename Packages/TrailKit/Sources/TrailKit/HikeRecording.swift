@@ -17,6 +17,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var pauses: [Pause]?
     /// The route it follows, as it was at the start. Nil in hikes without one and from before there were any.
     public private(set) var route: Route?
+    /// The workout in Apple Health that this hike is saved as. Nil when it isn't there.
+    public var healthWorkout: UUID?
 
     public struct Pause: Sendable, Hashable, Codable {
         public var from: Double
@@ -52,6 +54,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         let breaks = (pauses ?? []).reduce(0) { $0 + max(0, min($1.to ?? end, end) - min($1.from, end)) }
         return max(0, end - startedAt - breaks)
     }
+
+    /// Too little to be worth keeping, most likely started by accident: m and s.
+    public static func isTiny(distance: Double, duration: Double) -> Bool { distance < 100 && duration < 600 }
 }
 
 public struct HikeStore: Sendable {
@@ -75,10 +80,32 @@ public struct HikeStore: Sendable {
     /// Newest first. Folders that cannot be read are left alone and out of the list.
     public func all() -> [HikeRecording] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return folders.compactMap { folder in
-            guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
-            return try? JSONDecoder().decode(HikeRecording.self, from: data)
-        }.sorted { $0.startedAt > $1.startedAt }
+        return folders.compactMap(read).sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// The hike as it is saved now. Nil when it was deleted.
+    public func saved(_ id: HikeRecording.ID) -> HikeRecording? {
+        read(root.appending(path: id.uuidString, directoryHint: .isDirectory))
+    }
+
+    private func read(_ folder: URL) -> HikeRecording? {
+        guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
+        return try? JSONDecoder().decode(HikeRecording.self, from: data)
+    }
+
+    /// Notes where a finished hike is in Apple Health. False when it was deleted meanwhile: that must not bring it back.
+    func note(healthWorkout: UUID, of id: HikeRecording.ID) throws -> Bool {
+        guard var recording = saved(id) else { return false }
+        recording.healthWorkout = healthWorkout
+        do {
+            // Without its folder this fails.
+            try JSONEncoder().encode(recording).write(
+                to: folder(of: recording).appending(path: Self.infoFile), options: .atomic)
+        } catch {
+            if saved(id) == nil { return false }
+            throw error
+        }
+        return true
     }
 
     public func delete(_ recording: HikeRecording) throws {
@@ -146,9 +173,10 @@ public struct HikeStore: Sendable {
         replay(try fixes(of: recording), of: recording, on: graph, along: course)
     }
 
-    private func replay(
+    /// - Parameter onStep: Told the distance so far, m, at the time of each fix, and at both ends of each break.
+    func replay(
         _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
-        along course: RouteCourse? = nil
+        along course: RouteCourse? = nil, onStep: (_ time: Double, _ distance: Double) -> Void = { _, _ in }
     ) -> HikeTracker {
         var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt, course: course)
         var pauses = (recording.pauses ?? [])[...]
@@ -156,14 +184,17 @@ public struct HikeStore: Sendable {
         func takeBreaks(until time: Double) {
             while let pause = pauses.first, pause.from < time {
                 tracker.pause(at: pause.from)
+                onStep(pause.from, tracker.distance)
                 guard let to = pause.to, to <= time else { return }
                 tracker.goOn(at: to)
+                onStep(to, tracker.distance)
                 pauses.removeFirst()
             }
         }
         for fix in fixes {
             takeBreaks(until: fix.t)
             tracker.ingest(fix)
+            onStep(fix.t, tracker.distance)
         }
         takeBreaks(until: .infinity)
         return tracker

@@ -1,0 +1,110 @@
+import Foundation
+
+/// Where finished hikes are saved as workouts: Apple Health, or a stand-in for tests. It only ever sees what TrailGood
+/// saved there itself.
+public protocol HealthLibrary: Sendable {
+    /// The workout that a hike was already saved as.
+    func workout(of hike: HikeRecording.ID) async throws -> UUID?
+    /// Saves all of it or nothing. Nil when it is saved, but can't be looked at while the phone is locked.
+    func save(_ workout: HikeWorkout) async throws -> UUID?
+    /// False when it isn't there, or not among what this app saved.
+    func remove(_ workout: UUID) async throws -> Bool
+}
+
+/// Why nothing can be saved now, whatever the hike.
+public enum HealthObstacle: Error {
+    case notAllowed, locked
+}
+
+/// Puts finished hikes into Apple Health, each of them once. Every hike is safe in the app before this begins, and one
+/// that can't be saved now is tried again the next time.
+public actor HealthSaver {
+    public struct Progress: Sendable, Equatable {
+        public var done: Int
+        /// Nothing until the first is done.
+        public var all: Int
+
+        public init(done: Int = 0, all: Int = 0) { (self.done, self.all) = (done, all) }
+    }
+
+    public struct Result: Sendable, Equatable {
+        /// How many hikes are newly noted as saved.
+        public var saved = 0
+        /// How many are still waiting.
+        public var left = 0
+    }
+
+    private let store: HikeStore
+    private let library: any HealthLibrary
+    private var last: Task<Result, Never>?
+    private var stops = 0
+
+    public init(store: HikeStore, library: any HealthLibrary) {
+        self.store = store
+        self.library = library
+    }
+
+    /// Saves every hike that ended at `since` or later and isn't there yet. One round after the other: two at once
+    /// could save the same hike twice.
+    /// - Parameter onProgress: Told after each hike.
+    public func saveWaiting(
+        since: Double, onProgress: @escaping @Sendable (Progress) async -> Void = { _ in }
+    ) async -> Result {
+        let (before, stops) = (last, stops)
+        let round = Task {
+            _ = await before?.value
+            return await self.round(since: since, stops: stops, onProgress: onProgress)
+        }
+        last = round
+        return await round.value
+    }
+
+    /// Nothing more is saved until asked again, except the hike that is being saved now.
+    public func stop() { stops += 1 }
+
+    /// False when it wasn't there.
+    public func remove(_ workout: UUID) async throws -> Bool { try await library.remove(workout) }
+
+    private func round(
+        since: Double, stops: Int, onProgress: @Sendable (Progress) async -> Void
+    ) async -> Result {
+        // Oldest first.
+        let waiting = Array(
+            store.all().filter { $0.healthWorkout == nil && $0.isForHealth && $0.endedAt ?? 0 >= since }.reversed())
+        var result = Result()
+        for (index, hike) in waiting.enumerated() {
+            guard stops == self.stops else {
+                result.left += waiting.count - index
+                return result
+            }
+            do {
+                if try await save(hike.id) { result.saved += 1 }
+            } catch is HealthObstacle {
+                result.left += waiting.count - index
+                return result
+            } catch {
+                result.left += 1
+            }
+            await onProgress(Progress(done: index + 1, all: waiting.count))
+        }
+        return result
+    }
+
+    /// False when there is nothing to save any more. Throws when it has to be tried again.
+    private func save(_ id: HikeRecording.ID) async throws -> Bool {
+        // It can have been deleted since the round began, or have come from the watch with its own workout.
+        guard let hike = store.saved(id), hike.healthWorkout == nil else { return false }
+        // The app can have been closed after saving it there and before noting that here.
+        var workout = try await library.workout(of: id)
+        if workout == nil {
+            guard let new = try store.workout(of: hike) else { return false }
+            workout = try await library.save(new)
+        }
+        // It is there, and the next round finds it.
+        guard let workout else { throw HealthObstacle.locked }
+        if try store.note(healthWorkout: workout, of: id) { return true }
+        // Deleted meanwhile, by someone who couldn't be asked about Apple Health yet.
+        _ = try await library.remove(workout)
+        return false
+    }
+}
