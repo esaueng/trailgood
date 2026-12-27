@@ -10,9 +10,6 @@ struct HikeView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var draft: RouteDraft?
 
-    /// No farther from the trail or its parking than this, m, the hiker is there.
-    static let there = 400.0
-
     var body: some View {
         GeometryReader { space in
             Group {
@@ -80,7 +77,7 @@ struct HikeView: View {
 
     private var whereText: String {
         guard let away else { return hike.place }
-        return "\(hike.place), \(away <= Self.there ? "you’re here" : "\(Units.far(away)) away")"
+        return "\(hike.place), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
     }
 
     private var mapLabel: String {

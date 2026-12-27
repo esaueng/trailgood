@@ -225,3 +225,9 @@ struct AskSheet<Buttons: View>: View {
         .presentationBackground(.paper)
     }
 }
+
+extension AskSheet {
+    init(_ question: StartQuestion, @ViewBuilder buttons: () -> Buttons) {
+        self.init(title: question.title, texts: question.texts, buttons: buttons)
+    }
+}
