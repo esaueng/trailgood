@@ -1,0 +1,148 @@
+import XCTest
+
+/// Hiking with the watch app and simulated GPS. The places are those of the iPhone's tests.
+@MainActor
+extension XCTestCase {
+    /// Towards the closed part of the High Country Pathway, which begins at the last place, 414 m on.
+    static var towardsClosed: [Place] {
+        [
+            (45.119759, -84.381476), (45.119482, -84.381403), (45.11931, -84.381402), (45.119267, -84.3813),
+            (45.119059, -84.381088), (45.11891, -84.380935), (45.118815, -84.380728), (45.118779, -84.380498),
+            (45.118802, -84.38038), (45.11865, -84.38024), (45.118545, -84.38005), (45.118464, -84.379782),
+            (45.118332, -84.37961), (45.11823, -84.379403), (45.1182, -84.379287), (45.118037, -84.3792),
+            (45.117872, -84.379038), (45.117794, -84.378912), (45.117745, -84.378668), (45.117627, -84.378335),
+            (45.117597, -84.378212), (45.1176, -84.378072), (45.117509, -84.377718),
+        ]
+    }
+
+    /// Towards one of its signed ways around, on the same trail. Tests close that too, and then it is 28 m on.
+    static var towardsDeadEnd: [Place] {
+        [
+            (45.107531, -84.381864), (45.10794, -84.38276), (45.10856, -84.38376), (45.108758, -84.383854),
+        ]
+    }
+
+    /// - Parameter largeText: The largest text a watch has in its settings.
+    func launch(_ extra: [String] = [], largeText: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
+        app.launchArguments =
+            extra
+            + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+        app.launch()
+        return app
+    }
+
+    func face(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["face"].firstMatch }
+
+    /// Sends a fix a second from around `place` until the watch says `words`.
+    func stand(at place: Place, untilFaceSays words: String, in app: XCUIApplication, seconds: Int = 45) {
+        let face = face(app)
+        for second in 0..<seconds {
+            self.place((place.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), place.longitude))
+            if face.exists, face.label.contains(words) { return }
+            sleep(1)
+        }
+        XCTFail("Never said “\(words)”, but “\(face.exists ? face.label : app.debugDescription)”")
+    }
+
+    /// The screen as it is, for `build/watch-check`.
+    func picture(_ name: String) {
+        let size = Int(XCUIScreen.main.screenshot().image.size.width) < 180 ? "40mm" : "46mm"
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "\(name)-\(size)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Answers what watchOS asks about the location, notifications and Health.
+    func allow(in app: XCUIApplication, standingAt place: Place, until done: () -> Bool) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
+        for second in 0..<60 {
+            if done() { return }
+            // How much of what is in Health already the app may read.
+            let much = system.cells.matching(NSPredicate(format: "label CONTAINS 'Future Data'")).firstMatch
+            if much.exists {
+                print("HOW MUCH", system.cells.allElementsBoundByIndex.map(\.label))
+                if much.isHittable { much.tap() } else { system.swipeUp() }
+            }
+            self.place((place.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), place.longitude))
+            for name in ["Allow While Using App", "Allow", "Review", "Continue", "Next", "Done"] {
+                for asker in [app, system] {
+                    // In the sheet of Health they are cells.
+                    for button in [asker.buttons[name].firstMatch, asker.cells[name].firstMatch]
+                    where button.exists && button.isHittable { button.tap() }
+                }
+            }
+            // The sheet of Health: everything on, and then its button far below.
+            if let sheet = [app, system].first(where: { $0.switches.firstMatch.exists }) {
+                let all = sheet.switches.firstMatch
+                if all.isHittable, all.value as? String == "0" { all.tap() } else { sheet.swipeUp() }
+            } else if system.alerts.firstMatch.exists {
+                // The button is below the edge.
+                system.swipeUp()
+            } else {
+                sleep(1)
+            }
+        }
+        picture("still-asking")
+        print("ASKING", app.debugDescription, system.debugDescription)
+        XCTFail("Still asking")
+    }
+
+    /// A slow drag, as MadeGood's tests do: the simulator doesn't take a quick swipe for a page.
+    func turnPage(_ app: XCUIApplication, down: Bool) {
+        let window = app.windows.firstMatch
+        let high = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        let low = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        let (from, to) = down ? (low, high) : (high, low)
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.05)
+        sleep(1)
+    }
+
+    /// Scrolls down a little at a time until it can be tapped.
+    /// - Returns: The one that can. A question can lie over a button with the same words.
+    @discardableResult
+    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication) -> XCUIElement {
+        let window = app.windows.firstMatch
+        let screen = window.frame
+        for _ in 0..<20 {
+            let found = elements.allElementsBoundByIndex.first { $0.isHittable && $0.frame.midY < screen.maxY - 20 }
+            if let found { return found }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        picture("cannot-reach")
+        XCTFail("Can’t get to \(elements)")
+        return elements.firstMatch
+    }
+
+    func tap(_ button: String, in app: XCUIApplication) {
+        let buttons = app.buttons.matching(identifier: button)
+        // In a list it only exists once it is near.
+        _ = buttons.firstMatch.waitForExistence(timeout: 10)
+        // Until a question has come up.
+        sleep(1)
+        reach(buttons, in: app).tap()
+    }
+
+    /// A test that failed can leave a hike open, which the app rightly goes on with.
+    func endAnyHike(_ app: XCUIApplication) {
+        let trails = app.staticTexts.matching(
+            NSPredicate(format: "label IN {'Trails', 'Trails near you', 'Other trails'}"))
+        _ = trails.firstMatch.waitForExistence(timeout: 20)
+        guard face(app).exists else { return }
+        // Its face can offer to end the hike before the break too, but only until GPS says something else.
+        if !face(app).label.hasPrefix("Paused") {
+            turnPage(app, down: false)
+            tap("Pause or end", in: app)
+        }
+        tap("End hike", in: app)
+        if app.buttons["Stop without saving"].waitForExistence(timeout: 3) {
+            tap("Stop without saving", in: app)
+        } else {
+            tap("Done", in: app)
+        }
+    }
+}
