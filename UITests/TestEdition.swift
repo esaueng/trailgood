@@ -12,9 +12,10 @@ struct TestEdition {
     /// What can be downloaded. A file named `offline` or `cellular` in it says what connection there is.
     let folder: URL
     /// What the app brings along. The same, unless a test makes it older.
-    private let inApp: URL
+    let inApp: URL
     private let root: URL
     private let key = Curve25519.Signing.PrivateKey()
+    var publicKey: String { key.publicKey.rawRepresentation.base64EncodedString() }
     /// The maps that are on the iPhone from the start.
     var maps: [String] = [northeast]
     /// Before each piece of a file, ms.
@@ -46,7 +47,7 @@ struct TestEdition {
     func use(in app: XCUIApplication) {
         app.launchEnvironment = [
             "TRAILS_FROM": folder.path, "TRAILS_IN_APP": inApp.path, "TRAILS_ROOT": root.path,
-            "TRAILS_KEY": key.publicKey.rawRepresentation.base64EncodedString(),
+            "TRAILS_KEY": publicKey,
             "TRAILS_MAPS": maps.joined(separator: " "), "TRAILS_PAUSE": "\(pause)",
         ]
     }

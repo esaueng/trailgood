@@ -210,7 +210,7 @@ struct NoticeText {
             (title, brief, tone, mark) = ("Closures are old", nil, .care, "!")
             let day = hike.access.asOf.map { "Last read from the Michigan DNR on \(Units.day($0)). " } ?? ""
             text =
-                "\(day)None was listed then, but something may have closed since. Connect to the internet to get new ones."
+                "\(day)None was listed then, but something may have closed since. \(Self.getNew)"
         case .noClosureListed:
             (title, brief, tone, mark) = ("No closure listed", nil, .quiet, nil)
             text = all([read, "That doesn’t mean it is open: posted signs come first."])
@@ -267,6 +267,13 @@ struct NoticeText {
     }
 
     private static let old = "That is long ago, so more may have closed since."
+
+    /// What to do about old closures. The watch app can't connect to anything.
+    #if os(watchOS)
+        static let getNew = "Open TrailGood on your iPhone to get new ones."
+    #else
+        static let getNew = "Connect to the internet to get new ones."
+    #endif
 
     /// "Closed Due To Timber Harvest" as "Closed due to timber harvest."
     static func sentence(_ reason: String) -> String {

@@ -11,7 +11,11 @@ final class AppModel {
         case failed(String)
     }
 
-    private(set) var state = State.opening
+    private(set) var state = State.opening {
+        didSet { if case .ready(let edition) = state { onEdition?(edition) } }
+    }
+    /// The trails in use now, for the watch.
+    @ObservationIgnored var onEdition: ((Edition) -> Void)?
     private(set) var recordings: [HikeRecording] = []
     /// Every hike of the state in outline, the nearest first, from where, and from which edition. Each screen decides when
     /// to show a new order.

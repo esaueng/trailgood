@@ -178,7 +178,7 @@ struct ClosuresRead: View {
                     Text("Closures are old").font(.heading).foregroundStyle(.care)
                 }
                 Text(
-                    "Last read on \(Units.day(edition.closuresRead)). Trails may have closed since. Connect to the internet to get new ones."
+                    "Last read on \(Units.day(edition.closuresRead)). Trails may have closed since. \(NoticeText.getNew)"
                 )
                 .foregroundStyle(.ink)
                 LookAgain()
@@ -399,7 +399,7 @@ private struct HikeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(hike.name).font(.heading).foregroundStyle(.ink)
                 Text(hike.summary).fontWeight(.semibold).foregroundStyle(.ink)
-                Text(whereText).foregroundStyle(.soft)
+                Text(near.whereText).foregroundStyle(.soft)
                 NoticeFlag(notice: NoticeText(hike))
             }
             .font(.callout)
@@ -408,12 +408,6 @@ private struct HikeRow: View {
         .padding(.vertical, 13)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-
-    /// The place also with the distance: many trails have the same name, such as "Red Trail".
-    private var whereText: String {
-        guard let away = near.away else { return near.hike.place }
-        return "\(away <= Hike.there ? "You’re here" : "\(Units.far(away)) away"), \(near.hike.place)"
     }
 }
 

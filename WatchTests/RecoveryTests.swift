@@ -11,10 +11,8 @@ struct RecoveryTests {
     private let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
 
     /// A hike of ten minutes that ended without a word `ago` seconds ago.
-    private func cutOff(ago: Double) throws -> HikeRecording {
-        let folder = try #require(Bundle.main.resourceURL).appending(path: "Trails", directoryHint: .isDirectory)
-        let hike = try #require(
-            try OfflinePack.openTrails(in: folder).hikes.first { $0.id == "cedar-run-nature-trail" })
+    private func cutOff(ago: Double) async throws -> HikeRecording {
+        let hike = try await hikeInTheApp("cedar-run-nature-trail")
         let store = HikeStore(root: root)
         let start = Date.now.timeIntervalSince1970 - ago - 600
         let recording = HikeRecording(hike: hike, startedAt: start)
@@ -31,8 +29,8 @@ struct RecoveryTests {
 
     /// watchOS says twice at the same time that the app has to go on: at launch, and because of the workout.
     @Test func theHikeGoesOnThoughTheAppIsOpenedTwice() async throws {
-        let recording = try cutOff(ago: 60)
-        let model = WatchModel(root: root)
+        let recording = try await cutOff(ago: 60)
+        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
         async let first: Void = model.open()
         async let second: Void = model.open()
         _ = await (first, second)
@@ -45,8 +43,8 @@ struct RecoveryTests {
     }
 
     @Test func aHikeFromLongAgoIsAskedAbout() async throws {
-        let recording = try cutOff(ago: 5 * 3600)
-        let model = WatchModel(root: root)
+        let recording = try await cutOff(ago: 5 * 3600)
+        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
         await model.open()
         #expect(model.session == nil && model.forgotten?.id == recording.id)
         await model.finish(recording)

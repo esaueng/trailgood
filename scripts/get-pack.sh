@@ -1,6 +1,7 @@
 #!/bin/bash
 # Gets what comes with the app: the trails and closures of all Michigan and the coarse map of the state, as they were
-# published last. The TrailGood Data project checks that its key has signed them and that every file is whole.
+# published last. The TrailGood Data project checks that its key has signed them and that every file is whole. The watch
+# app gets the same in a folder of its own, without the coarse map: it draws its maps itself.
 #
 # Usage: scripts/get-pack.sh [--maps] [folder of trailgood-data]
 #   --maps   also gets two regional maps, 97 MB, for the UI tests. They never go into the app.
@@ -39,6 +40,11 @@ PY
     rm -rf "$root/Pack/Maps"
     mv "$new/Maps" "$root/Pack/Maps"
 fi
-rm -rf "$root/Pack/Trails"
+mkdir -p "$new/Watch"
+# On this Mac a copy takes no space.
+cp -Rc "$new/Trails" "$new/Watch/Trails"
+rm "$new"/Watch/Trails/overview-*
+rm -rf "$root/Pack/Trails" "$root/Pack/Watch"
 mv "$new/Trails" "$root/Pack/Trails"
+mv "$new/Watch" "$root/Pack/Watch"
 du -sh "$root/Pack"/*

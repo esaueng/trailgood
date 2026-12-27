@@ -1,4 +1,5 @@
 import Foundation
+import TrailKit
 import WatchConnectivity
 import WatchKit
 
@@ -15,6 +16,9 @@ protocol PhoneLink {
     func takeBack(_ hike: UUID)
     /// The system keeps it until the iPhone has got it.
     func tell(_ message: [String: String])
+    /// Says which trails are on the watch. Only the last word counts, and the iPhone can read it again later.
+    /// - Returns: Whether the system has taken it.
+    func say(_ word: EditionWord) -> Bool
     /// Wakes the app in the background, not before `time`. Only the last one counts.
     func wake(at time: Date)
 }
@@ -36,6 +40,8 @@ struct SystemLink: PhoneLink {
     }
 
     func tell(_ message: [String: String]) { session.transferUserInfo(message) }
+
+    func say(_ word: EditionWord) -> Bool { (try? session.updateApplicationContext(word.message)) != nil }
 
     func wake(at time: Date) {
         // As a string it is the name of the task for `backgroundTask(.appRefresh)`.

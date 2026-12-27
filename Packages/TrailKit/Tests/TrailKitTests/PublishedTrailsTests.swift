@@ -69,6 +69,21 @@ struct PublishedTrailsTests {
         }
     }
 
+    /// On the watch every trail can be found by its region and its place, in lists that end.
+    @Test func everyTrailIsInOnePlace() async throws {
+        let edition = try await Self.edition.value
+        let places = await edition.places()
+        #expect(Set(places.keys) == Set(edition.regions.map(\.id)))
+        #expect(places.values.joined().flatMap(\.hikes).map(\.id).sorted() == edition.hikes.map(\.id).sorted())
+        for (region, places) in places {
+            #expect(!places.contains { $0.name.isEmpty || $0.hikes.isEmpty } && places.count <= 100, "\(region)")
+            for place in places {
+                #expect(place.hikes.allSatisfy { $0.region == region && $0.place == place.name })
+                #expect(place.hikes.count <= 150, "\(place.name)")
+            }
+        }
+    }
+
     /// The app joins the lines itself, so it must agree with what TrailGood Data worked out in Python.
     @Test func everyHikeMatchesTheDataProject() async throws {
         let hikes = try await Self.hikes()

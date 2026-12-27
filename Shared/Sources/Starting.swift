@@ -52,4 +52,6 @@ extension Nearby {
     var isThere: Bool { away.map { $0 <= Hike.there } ?? false }
     /// "You’re here", or how far away. Nil when nobody knows.
     var awayText: String? { away.map { isThere ? "You’re here" : "\(Units.far($0)) away" } }
+    /// The place also with the distance: many trails have the same name, such as "Red Trail".
+    var whereText: String { [awayText, hike.place].compactMap(\.self).joined(separator: ", ") }
 }

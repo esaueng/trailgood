@@ -16,6 +16,7 @@ struct SenderTests {
         var sent: [(hike: UUID, file: String)] = []
         var told: [[String: String]] = []
         var wakes: [Date] = []
+        var said: [EditionWord] = []
         func send(_ file: URL, of hike: UUID) {
             onTheWay.insert(hike)
             sent.append((hike, file.lastPathComponent))
@@ -23,25 +24,32 @@ struct SenderTests {
         }
         func takeBack(_ hike: UUID) { onTheWay.remove(hike) }
         func tell(_ message: [String: String]) { told.append(message) }
+        func say(_ word: EditionWord) -> Bool {
+            if isActive { said.append(word) }
+            return isActive
+        }
         func wake(at time: Date) { wakes.append(time) }
     }
 
     private let store = HikeStore(
         root: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
     private let link = Link()
+    private let library = Library.inTheApp()
     private let sender: HikeSender
 
     init() throws {
         let defaults = try #require(UserDefaults(suiteName: "sender-tests"))
         defaults.removePersistentDomain(forName: "sender-tests")
-        sender = HikeSender(store: store, link: link, defaults: defaults)
+        sender = HikeSender(store: store, trails: library, link: link, defaults: defaults)
     }
 
     /// Ended a minute ago.
     private func finishedHike() throws -> HikeRecording {
-        let folder = try #require(Bundle.main.resourceURL).appending(path: "Trails", directoryHint: .isDirectory)
         let now = Date.now.timeIntervalSince1970
-        var recording = HikeRecording(hike: try OfflinePack.openTrails(in: folder).hikes[0], startedAt: now - 1000)
+        // As the first version of the watch app wrote it.
+        let written =
+            #"{"id": "\#(UUID())", "hikeID": "cedar-run-nature-trail", "hikeName": "Cedar", "startedAt": \#(now - 1000)}"#
+        var recording = try JSONDecoder().decode(HikeRecording.self, from: Data(written.utf8))
         (recording.endedAt, recording.distance) = (now - 60, 900)
         try store.save(recording)
         return recording
@@ -85,7 +93,7 @@ struct SenderTests {
     @Test func aHikeThatMayHaveAWorkoutIsHeldFromTheStart() throws {
         let (unsure, sure) = (try finishedHike(), try finishedHike())
         #expect(try store.note(workoutOfWatch: UUID(), of: sure.id))
-        let model = WatchModel(root: store.root, link: link)
+        let model = WatchModel(root: store.root, library: library, link: link)
         model.sender.send()
         #expect(link.sent.map(\.hike) == [sure.id])
         // An answer to an earlier file must not take it from here either.

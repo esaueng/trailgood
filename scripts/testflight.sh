@@ -61,12 +61,11 @@ diff -r "$app/Trails" "$pack"
 # The maps of the regions are downloaded, and a test edition must never get to people.
 [ -z "$(find "$app" -name 'basemap-*' -o -name 'terrain-*')" ] || { echo "A regional map is in the app" >&2; exit 1; }
 
-# The watch app has the same trails, from the same pack.
+# The watch app has the same edition, without the coarse map.
 watch="$app/Watch/TrailGoodWatch.app"
 [ -e "$watch/PrivacyInfo.xcprivacy" ] || { echo "PrivacyInfo.xcprivacy is not in the watch app" >&2; exit 1; }
-for file in manifest.json hikes.geojson closures.geojson ATTRIBUTION.txt; do
-    unzip -p "$pack" "$file" | cmp - "$watch/Trails/$file"
-done
+diff -r --exclude='overview-*' "$watch/Trails" "$pack"
+[ -z "$(find "$watch" -name 'overview-*')" ] || { echo "The coarse map is in the watch app, which has no use for it" >&2; exit 1; }
 
 # The export gives each app the rights it finds in its signature, so without one it would lose Apple Health. These
 # signatures name nobody and only carry them. Xcode can't make them itself without a profile. From the inside out, as

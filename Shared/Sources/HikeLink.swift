@@ -9,6 +9,8 @@ enum HikeLink {
     /// The workout in Apple Health that the watch has saved a hike as. From the watch with `hike`, when it only came after
     /// the phone had the hike.
     static let workout = "workout"
+    /// With a file from the phone: it has newer trails and closures in it.
+    static let edition = "edition"
 
     static func id(_ key: String, in message: [String: Any]?) -> UUID? {
         (message?[key] as? String).flatMap(UUID.init)
