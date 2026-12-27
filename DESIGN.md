@@ -4,7 +4,7 @@ How TrailGood looks and talks. iPhone, Apple Watch and Android all follow it. Th
 screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 
 It comes from the clickable prototype and has not been tried with hikers yet. What they may change is
-[at the end](#still-open).
+[at the end](#still-open). The app follows it before and after a hike. The screen on the trail comes next.
 
 ![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
 
@@ -100,6 +100,7 @@ letter: "Start hike". No exclamation marks.
 | Hike (what you do and save) | Session, activity, recording |
 | Trail (the path on the ground) | Route, segment, way |
 | The walk (what we suggest there) | Itinerary |
+| 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
@@ -110,7 +111,8 @@ letter: "Start hike". No exclamation marks.
 **Numbers**
 
 - Time: "About 2½ hours", to the nearest quarter hour, and "35 min" to the nearest 5 when it is under an hour. It is two
-  miles an hour, and half an hour more for every 1,000 ft up.
+  miles an hour, and half an hour more for every 1,000 ft up. When the climb isn't known, say "on level ground". Give no
+  time for more than 20 miles: that is more than a day.
 - Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
@@ -180,13 +182,14 @@ below it says otherwise, the rule wins.
 ## Signs
 
 They are in [`Design/signs`](Design/signs), black, to be tinted: `arrow`, `tick`, `closed`, `paused`, `gps`, `gps-lost`,
-and `find` and `my-hikes` for the two tabs. They are our own because Apple's symbols may only be used in apps for Apple
-products, and a sign has to look the same on every device.
+and `find` and `my-hikes` for the two tabs. The app has copies in `Assets.xcassets/Signs`. They are our own because
+Apple's symbols may only be used in apps for Apple products, and a sign has to look the same on every device.
 
 - One meaning, one sign: the eight-sided `closed` sign is the same in the band, in a list, on the map and on the watch.
 - A sign has its word next to it, except on the map. VoiceOver and TalkBack read the word and skip the sign. For the map
   they read what is on it, closed parts first.
-- For everyday things such as back, share and search, use what each device has.
+- For everyday things such as back, share and search, use what each device has. That goes for the bar with the tabs too:
+  Find, My hikes, and the device's own search.
 
 ## Screens
 
@@ -196,6 +199,11 @@ products, and a sign has to look the same on every device.
 - Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
+- The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
+- Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
+  from A to Z.
+- On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
+  is a dot.
 
 ![The opening screen, a saved hike with the map of where you walked, and My hikes with a small map for each hike.](Design/opening-and-after.png)
 
@@ -243,8 +251,12 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 | Sand | `#F3E6BD` | `#3A3524` |
 | Water | `#A5D2EC` | `#123A52` |
 
+- A trail system where the data marks no walk has all its trails drawn as the walk. If something there is closed and we
+  can't show where, they are all drawn as other trails.
+- Height lines need contour data, which the pack doesn't have yet. Until then the hills are lightly shaded.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
+- The signed way around a closed part is drawn as the walk, with "Way around" next to it.
 - Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
   out where it would cover another one.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.

@@ -101,6 +101,14 @@ public struct HikeStore: Sendable {
         }
     }
 
+    /// Where the hiker walked, for a map: the same line as during the hike, so without a drive in between.
+    public func lines(of recording: HikeRecording) throws -> [[Coordinate]] {
+        // The path does not depend on the trail.
+        var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
+        for fix in try track(of: recording) { tracker.ingest(fix) }
+        return tracker.path.filter { $0.count >= 2 }
+    }
+
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
     public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
         let url = gpsFile(of: recording)
@@ -127,7 +135,7 @@ extension RawFormat.GPSLine {
 /// GPX 1.1, for other apps. WaterKit's writer names a water sport, so hikes have their own.
 public enum HikeGPX {
     /// A gap longer than this starts a new segment, s, as in MadeGood.
-    private static let segmentGap = GPXWriter.defaultSegmentGap
+    fileprivate static let segmentGap = GPXWriter.defaultSegmentGap
 
     public static func string(name: String, fixes: [GPSFix]) -> String {
         var xml = """

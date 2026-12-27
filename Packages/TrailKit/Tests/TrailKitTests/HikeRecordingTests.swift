@@ -38,6 +38,46 @@ struct HikeRecordingTests {
         #expect(try document.nodes(forXPath: "//*[local-name()='trkpt']").count == 3)
     }
 
+    @Test func drawsAGapAsTwoLines() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        #expect(try store.lines(of: recording).isEmpty)
+        let writer = try store.writer(for: recording)
+        for t in 0...100 { writer.append(line(Double(t))) }
+        writer.append(line(120, accuracy: 500))
+        for t in 200...250 { writer.append(line(Double(t))) }
+        // Alone after a gap, which is no line.
+        writer.append(line(400))
+        #expect(writer.flushAndWait())
+        let lines = try store.lines(of: recording)
+        #expect(lines.count == 2)
+        #expect(lines.map { $0[0] } == [at(0, 0), at(200, 0)])
+        #expect(lines.map { $0[$0.count - 1].distance(to: $0[0]) }.elementsEqual([100, 50]) { abs($0 - $1) <= 10 })
+    }
+
+    @Test func drawsNoDriveBetweenTwoWalks() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        func add(_ t: Double, _ east: Double, speed: Double) {
+            let place = at(east, 0)
+            writer.append(
+                RawFormat.GPSLine(ts: t, lat: place.latitude, lon: place.longitude, hacc: 5, spd: speed))
+        }
+        // 600 m on foot, 6 km by car, and 600 m on foot again.
+        for t in 0...400 { add(Double(t), 1.5 * Double(t), speed: 1.5) }
+        for t in 1...400 { add(400 + Double(t), 600 + 15 * Double(t), speed: 15) }
+        for t in 1...400 { add(800 + Double(t), 6600 + 1.5 * Double(t), speed: 1.5) }
+        #expect(writer.flushAndWait())
+        let drive = at(700, 0).longitude...at(6500, 0).longitude
+        let lines = try store.lines(of: recording)
+        #expect(lines.count == 2)
+        #expect(!lines.joined().contains { drive.contains($0.longitude) })
+        #expect(!lines.contains { $0[0].longitude < drive.lowerBound && $0[$0.count - 1].longitude > drive.upperBound })
+    }
+
     @Test func aHikeThatCannotGoOnIsClosedAtItsLastFix() throws {
         let store = HikeStore(root: try temporaryFolder())
         let recording = HikeRecording(hike: testHike(), startedAt: 0)

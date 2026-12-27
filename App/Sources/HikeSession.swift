@@ -14,6 +14,19 @@ final class HikeSession: Identifiable {
     enum Issue {
         case off, denied, approximate
 
+        /// Nil when nothing is wrong.
+        init?(_ update: CLLocationUpdate) {
+            if update.authorizationDeniedGlobally {
+                self = .off
+            } else if update.authorizationDenied || update.authorizationRestricted {
+                self = .denied
+            } else if update.accuracyLimited {
+                self = .approximate
+            } else {
+                return nil
+            }
+        }
+
         var text: String {
             switch self {
             case .off: "Location Services is off. Turn it on in Settings."
@@ -30,6 +43,8 @@ final class HikeSession: Identifiable {
     private(set) var tracker: HikeTracker
     private(set) var issue: Issue?
     private(set) var isEnded = false
+    /// How far away the trail was, m, if the hike was started without knowing that this is too far.
+    var farAway: Double?
     /// Set when fixes are not reaching storage, such as when the phone is full.
     private(set) var saveProblem: String?
 
@@ -42,11 +57,26 @@ final class HikeSession: Identifiable {
     private var service: CLServiceSession?
     private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
+    /// For a hike that has just started.
+    private var tooFarCheck: TooFarCheck?
 
-    static func start(_ hike: Hike, store: HikeStore) async throws -> HikeSession {
+    /// - Parameter isThere: The hiker is known to be near enough to start.
+    static func start(_ hike: Hike, isThere: Bool, store: HikeStore) async throws -> HikeSession {
         let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
         try store.save(recording)
-        return try await resume(recording, hike: hike, store: store)
+        do {
+            let (writer, tracker) = try await prepare(recording, hike: hike, store: store)
+            // The hiker can have gone back meanwhile.
+            try Task.checkCancellation()
+            let session = HikeSession(hike: hike, recording: recording, tracker: tracker, writer: writer, store: store)
+            session.tooFarCheck = TooFarCheck(
+                hike: hike, startedAt: recording.startedAt, wasThere: isThere)
+            session.begin()
+            return session
+        } catch {
+            try? store.delete(recording)
+            throw error
+        }
     }
 
     static func resume(_ recording: HikeRecording, hike: Hike, store: HikeStore) async throws -> HikeSession {
@@ -79,6 +109,13 @@ final class HikeSession: Identifiable {
         sessionID = recording.id
     }
 
+    /// Ends the hike and deletes what was recorded.
+    func discard() throws {
+        stop()
+        writer.flushAndWait()
+        try store.delete(recording)
+    }
+
     /// Ends and saves the hike. False if it could not be saved: it stays open so nothing is lost.
     func end() -> Bool {
         guard !isEnded else { return true }
@@ -94,12 +131,16 @@ final class HikeSession: Identifiable {
             return false
         }
         recording = ended
+        stop()
+        return true
+    }
+
+    private func stop() {
         isEnded = true
         updates?.cancel()
         ticks?.cancel()
         background?.invalidate()
         service?.invalidate()
-        return true
     }
 
     func flush() { writer.flush() }
@@ -133,19 +174,12 @@ final class HikeSession: Identifiable {
     }
 
     private func receive(_ update: CLLocationUpdate) {
-        issue =
-            if update.authorizationDeniedGlobally {
-                .off
-            } else if update.authorizationDenied || update.authorizationRestricted {
-                .denied
-            } else if update.accuracyLimited {
-                .approximate
-            } else {
-                nil
-            }
+        issue = Issue(update)
         if let line = update.location.flatMap(Self.line) {
             writer.append(line)
             announce(tracker.ingest(line.fix))
+            // Also with a place too rough to follow the trail by.
+            if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }
         tracker.setStill(update.stationary)
     }

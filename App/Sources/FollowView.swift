@@ -2,7 +2,7 @@ import SwiftUI
 import TrailKit
 
 struct FollowView: View {
-    let session: HikeSession
+    @Bindable var session: HikeSession
     let pack: OfflinePack
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
@@ -12,7 +12,7 @@ struct FollowView: View {
     var body: some View {
         let tracker = session.tracker
         HikeMapView(
-            hike: session.hike, pack: pack, path: tracker.path, showsUser: tracker.lastFix != nil,
+            hike: session.hike, pack: pack, walked: tracker.path, showsUser: tracker.lastFix != nil,
             tracking: $tracking, insets: UIEdgeInsets(top: 150, left: 24, bottom: 220, right: 24)
         )
         .ignoresSafeArea()
@@ -25,8 +25,21 @@ struct FollowView: View {
             .padding(.horizontal)
         }
         .confirmationDialog("End this hike?", isPresented: $asksToEnd, titleVisibility: .visible) {
-            Button("End and Save", role: .destructive) { if session.end() { model.close() } }
-            Button("Keep Going", role: .cancel) {}
+            Button("End and save", role: .destructive) { if session.end() { model.close() } }
+            Button("Keep hiking", role: .cancel) {}
+        }
+        .sheet(isPresented: Binding { session.farAway != nil } set: { if !$0 { session.farAway = nil } }) {
+            AskSheet(
+                title: "You’re \(session.farAway.map(Units.far) ?? "too far") away",
+                texts: ["Start the hike when you get there. Nothing is saved of this one."]
+            ) {
+                Button("Stop this hike") {
+                    session.farAway = nil
+                    model.discard(session)
+                }
+                .buttonStyle(.main)
+                Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+            }
         }
         .onChange(of: phase) { if phase != .active { session.flush() } }
         .interactiveDismissDisabled()
@@ -56,14 +69,14 @@ struct FollowView: View {
             }
             if session.hike.isWarned {
                 Label(
-                    "\(session.hike.access.title). Follow posted signs, even off the mapped trail.",
+                    "\(NoticeText(session.hike).title). Follow posted signs, even off the mapped trail.",
                     systemImage: "exclamationmark.octagon.fill"
                 )
-                .font(.subheadline).foregroundStyle(.red)
+                .font(.subheadline).foregroundStyle(.stop)
             }
             if let problem = session.saveProblem {
                 Label(problem, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(
-                    .red)
+                    .stop)
             }
         }
         // Large text wraps: a direction must never be cut short.
@@ -101,8 +114,8 @@ struct FollowView: View {
                     stat("Back to start", tracker.backToStart.map { Units.long($0) } ?? "–")
                 }
             }
-            Button("End Hike") { asksToEnd = true }
-                .buttonStyle(.bordered).controlSize(.large).tint(.red)
+            Button("End hike") { asksToEnd = true }
+                .buttonStyle(.bordered).controlSize(.large).tint(.stop)
             Text("© OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
         }
         .padding()

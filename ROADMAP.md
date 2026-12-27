@@ -96,7 +96,7 @@ Hikers trust the app with where they are. Every feature follows these rules, and
 | Hikes checked by a person | 0 of 38 (5 need review) | |
 | Map and terrain at today's detail | 46 MB | about 1.7 GB for a box around the state |
 
-- The app lists hikes, follows one offline and records it. All package and UI tests pass. It has not been tested on a
+- The app shows hikes on a map and in a list, follows one offline and records it. All package and UI tests pass. It has not been tested on a
   real iPhone in airplane mode.
 - Closures are read twice a day by the data project, but the app only gets them when a new version is built.
 - The hike list is written by hand. That does not scale to 516 names, and human review scales even less.
@@ -162,34 +162,36 @@ Also in this step:
 ## 2. Make it the easiest
 
 From using today's app on a simulator on December 26, 2026. Large text and dark mode already work, and the "On the
-trail" line is the right idea. The rest was built to prove the tracker, not to be easy.
+trail" line is the right idea. The rest was built to prove the tracker, not to be easy. ✔ means the app does it now.
 
-| Today | Instead |
-|---|---|
-| Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
-| "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
-| "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when nobody reports them (7 of 38 hikes today). With the date it was read, when there is one. |
-| "Parking on the map: 1" | A **Directions** button to the trailhead. |
-| "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
-| Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
-| A hike can start 36 miles away from its trail. | "You're 36 miles away", with directions. |
-| On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
-| The forest is one flat green, with no trail names, junction numbers or height lines. | Trail names, junction numbers where we have them, and height lines. |
-| Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
+| | That day | Instead |
+|---|---|---|
+| ✔ | Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
+| | "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
+| ✔ | "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when nobody reports them (7 of 38 hikes today). With the date it was read, when there is one. |
+| ✔ | "Parking on the map: 1" | A **Directions** button to the trailhead. |
+| ✔ | "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
+| ✔ | Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
+| ✔ | A hike can start 36 miles away from its trail. | "You're 36 miles away", with directions. |
+| | On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
+| | The forest is one flat green, with no trail names, junction numbers or height lines. | Trail names, junction numbers where we have them, and height lines. |
+| | Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
 
 - [ ] Use OpenHikes, Organic Maps and AllTrails on a real phone and do the five tasks. AllTrails isn't open source, but
       it is what hikers will compare us with. So far we have only seen their App Store pictures.
 - [ ] Draw the five main screens (find, hike, on the trail, summary, my hikes) and the watch screen as a clickable
       prototype. Try it with three hikers before writing code.
 - [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
-- [ ] App: a map style of our own that reads well in the sun, in light and dark.
+- [x] App: a map style of our own, in light and dark. Whether it reads well in the sun is still to be tried outside.
+- [ ] Data and app: height lines. They need contour data in the pack.
 - [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 12 of 38 have it.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
       the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
       placed on the map, say so, and give no suggested walk and no directions. Tests cover a closed part, a trail system
       closed from end to end, and a closure that can't be placed. One exception stays as it is today: someone already out
       on a trail that is closed from end to end still sees the way back, with the warning.
-- [ ] App: build the screens, with VoiceOver, large text and contrast checked by tests on each one.
+- [x] App: build the screens before and after a hike, with VoiceOver, large text and contrast checked by tests.
+- [ ] App: build the screen on the trail and the summary, checked the same way.
 
 **Done when** TrailGood passes the five-task test in Northeast Michigan, and the closure tests pass.
 
