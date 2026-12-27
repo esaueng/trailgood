@@ -25,8 +25,10 @@ struct RouteProgress: Sendable {
         var turn = 60.0
         /// What it costs when a fix is just wrong, m: less than a jump, so that one takes two fixes.
         var wrong = 60.0
-        /// What speaks against having begun the other way round, m.
+        /// What speaks against having begun the other way round, m. A loop can be walked either way, so there it only
+        /// decides between two that fit as well. More would hide for long on which of two close sides the hiker is.
         var backwards = 30.0
+        var backwardsOnLoop = 5.0
         /// Unseen for longer than this, s, the hiker can have walked on, at this speed, m/s.
         var unseenAfter = 30.0
         var unseenSpeed = 1.5
@@ -111,7 +113,7 @@ struct RouteProgress: Sendable {
         }
         let step = start.coordinate.distance(to: fix.coordinate)
         defer {
-            // Off the course nobody can tell.
+            // One off the course says nothing about it, either way.
             if !passes.isEmpty { away.note(isAway(fix.coordinate, passes, accuracy: accuracy), at: fix.t) }
             if away.lasts(config.leftAfter) { hasLeft = true }
             atEnd.note(isAtEnd(fix.coordinate, passes, accuracy: accuracy), at: fix.t)
@@ -158,7 +160,7 @@ struct RouteProgress: Sendable {
                 let near = min(pass.offset, length - pass.offset)
                 let isRound = course.kind == .loop && !course.isThereAndBack(for: near)
                 var cost = Self.beside(pass, accuracy) + 10 * (isRound ? near : pass.offset) / length
-                if !isForward { cost += config.backwards }
+                if !isForward { cost += course.kind == .loop ? config.backwardsOnLoop : config.backwards }
                 // Nobody begins with the end.
                 if !course.isClosed, (isForward ? length - pass.offset : pass.offset) < nearEnd { cost += config.turn }
                 return Spot(
@@ -298,17 +300,18 @@ struct RouteProgress: Sendable {
     private func isAtEnd(_ place: Coordinate, _ passes: [RouteCourse.Pass], accuracy: Double) -> Bool {
         guard hasLeft, let believed, let nearest = passes.map(\.distance).min() else { return false }
         let length = course.length
+        // Along a bend it is a little further than straight there.
+        let reach = config.atEnd + 5
         let to = ends(believed).to
         // Someone can go on from where they joined it to the start of the line.
         return Set([short, 0]).contains { rest in
             var left = to - rest
             if course.isClosed, left > length / 2 { left -= length }
-            guard left >= -config.atEnd, left <= config.atEnd + Self.leastStep(accuracy) else { return false }
+            guard left >= -config.atEnd, left <= reach + Self.leastStep(accuracy) else { return false }
             var end = believed.isForward ? believed.offset + left : believed.offset - left
             if course.isClosed { end = end > length ? end - length : end < 0 ? end + length : end }
             guard course.path.point(at: end).distance(to: place) <= config.atEnd else { return false }
-            // Along a bend it is a little further than straight there.
-            return passes.contains { $0.distance <= nearest + 5 && apart($0.offset, end) <= config.atEnd + 5 }
+            return passes.contains { $0.distance <= nearest + 5 && apart($0.offset, end) <= reach }
         }
     }
 

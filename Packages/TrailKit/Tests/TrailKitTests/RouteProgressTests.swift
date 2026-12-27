@@ -426,6 +426,40 @@ struct RouteProgressTests {
         }
     }
 
+    /// However close its two sides are, whichever way it is drawn and walked, and with a first fix between the two.
+    @Test(arguments: [6.0, 10, 16], [8.0, 40, 75, 142]) func aSlimLoopIsFinished(width: Double, joined: Double) {
+        let box = [at(0, 0), at(150, 0), at(150, width), at(0, width), at(0, 0)]
+        for (line, start) in [(box, joined), (box.reversed(), 300 + 2 * width - joined)] {
+            let edge = TrailGraph.Edge(line)
+            for (way, speed, out) in [
+                (1.0, 1.4, 0.0), (1, 2, 0.5), (1, 4.5, 0.5), (-1, 1.4, 0), (-1, 2, 0.5), (-1, 4.5, 0.5),
+            ] {
+                var walker = Walker(line, kind: .loop)
+                walker.fix(at: at(joined, out * width), speed: speed, accuracy: 10)
+                for walked in stride(from: speed, to: edge.length, by: speed) {
+                    let place = (start + way * walked + edge.length).truncatingRemainder(dividingBy: edge.length)
+                    walker.fix(at: edge.point(at: place), speed: speed)
+                }
+                for _ in 0..<20 { walker.fix(at: at(joined, 0), speed: 0) }
+                #expect(walker.place?.isFinished == true, "\(way) \(speed) \(out)")
+                #expect(walker.events.contains(.backAtStart) || walker.events.contains(.endOfRoute))
+            }
+        }
+    }
+
+    /// A wild fix beside the route says nothing about how far the hiker is along it.
+    @Test func aWildFixBesideTheRouteDoesNotHideTheWalk() {
+        let square = [at(0, 0), at(65, 0), at(65, 65), at(0, 65), at(0, 0)]
+        let edge = TrailGraph.Edge(square)
+        var walker = Walker(square, kind: .loop)
+        for offset in [0.0, 5, 10, 22, 34, 46, 57, 62, 67, 80, 127, 205, 235, 245, 250, 255, 260] {
+            walker.time = offset / 5
+            walker.fix(at: offset == 80 ? at(45, -31) : edge.point(at: offset), speed: 5)
+        }
+        for _ in 0..<20 { walker.fix(at: at(0, 0), speed: 0) }
+        #expect(walker.place?.isFinished == true)
+    }
+
     /// Three fixes are enough to tell that the hiker has been away, also with long gaps between them.
     @Test(arguments: [
         [0, 5, 10, 65, 70, 125, 200, 255, 260],
