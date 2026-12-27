@@ -172,9 +172,11 @@ below it says otherwise, the rule wins.
 - Going straight over a junction that a closed trail also comes to, or crosses, is not walking on it. So the way back may
   do that. It never uses any length of the closed trail, not even a footbridge of a few feet. Where the map only shows
   two trails that stop short on either side of a closed one, there is no way across.
-- An arrow is rough: it has eight directions and looks 65 ft ahead. So within 100 ft of a closed part there is none for
-  the way back, and no "straight on" or "to the left" in words. The band then says "Look at the map" and "Follow the
-  yellow line." "The way you came" stays, as that is no guess.
+- An arrow is rough: it has eight directions and looks 65 ft ahead. So within 100 ft of a closed part, or more when GPS
+  is less exact, there is none for the way back, and no "straight on" or "to the left" in words. The band then says "Look
+  at the map" and "Follow the yellow line." "The way you came" stays, as that is no guess.
+- A warning that comes while we are still finding you waits until we know where you are, and is then given if it still
+  holds.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with

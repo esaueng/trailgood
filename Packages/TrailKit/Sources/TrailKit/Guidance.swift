@@ -67,9 +67,6 @@ public struct Guidance: Sendable, Hashable {
 
     /// The way back leads to the parking when that is this close to its end, m.
     private static let atParking = 50.0
-    /// An arrow looks this far ahead, and GPS can be a little off, m. With no closed part that near, following it
-    /// can't lead onto one.
-    private static let nearClosed = TrailGraph.Way.reach + 10
     /// Under this from the end of the way back there is nothing to lead along, m.
     private static let atStart = 25.0
 
@@ -86,7 +83,7 @@ public struct Guidance: Sendable, Hashable {
             }
         }
         hasPlace = tracker.lastFix != nil
-        isNearClosed = tracker.closedNearby.map { $0.distance < Self.nearClosed } ?? false
+        isNearClosed = tracker.isNearClosed
         isAllClosed = tracker.isAllClosed || tracker.nearest != nil && !tracker.hasOpenTrail
         hasClosedPart = tracker.hasClosedPart || hike.hasUnplacedClosure
         // It could lead through a closed part that nobody can place.

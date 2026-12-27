@@ -105,6 +105,9 @@ public struct HikeTracker: Sendable {
     public private(set) var hasLeftStart = false
     /// The nearest closed stretch, when it is close enough to warn about.
     public private(set) var closedNearby: TrailGraph.Position?
+    /// A closed part can be so close to the hiker that a rough direction could lead there: as far as `Way.heading`
+    /// looks ahead, and as far as GPS can be off.
+    public private(set) var isNearClosed = false
     /// Too fast to be on foot, so nothing is counted.
     public private(set) var isDriving = false
     /// Where the hike ended, if the hiker has driven off and not hiked on since.
@@ -324,6 +327,10 @@ public struct HikeTracker: Sendable {
             if noticeOnClosed(isHereClosed, at: fix.t, gap: gap) { events.append(.onClosed) }
         }
         wayBackFrom = isUnsure ? nil : isOff ? (isBehindClosedPart ? nil : nearest) : isOnClosed ? nil : way
+        // The way back is told from the place on the trail, which can be nearer to it than the fix.
+        isNearClosed = [fix.coordinate, wayBackFrom?.coordinate].compactMap(\.self).contains {
+            graph.nearest(to: $0, closed: true)?.distance ?? .infinity < TrailGraph.Way.reach + max(accuracy, 10)
+        }
         if noticeBack(at: fix.coordinate) { events.append(.backAtStart) }
         return events
     }

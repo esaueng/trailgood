@@ -227,4 +227,42 @@ struct GuidanceTests {
         }
         #expect(arrows > 10 && onMap > 0, "\(arrows), \(onMap)")
     }
+
+    /// The hiker is at a bend with a closed trail 8.5 m to the northeast, but GPS puts them 24.5 m further south.
+    @Test func noArrowNearAClosedPartWhenGPSIsRough() {
+        var hike = Self.hike()
+        let shut = [at(6, 6), at(60, 60)]
+        hike.lines = [[at(0, -300), at(0, 0), at(300, 0)], shut]
+        hike.sections = [Hike.Section(kind: .closed, lines: [shut])]
+        hike.access.status = .partlyClosed
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
+        // From the east end to the bend.
+        for t in 0..<290 { tracker.ingest(fix(Double(t), 290 - Double(t), 0, speed: 1)) }
+        for t in 290...330 { tracker.ingest(fix(Double(t), 0, -24.5, accuracy: 25)) }
+        #expect(tracker.isNearClosed)
+        let guidance = Self.guide(tracker, hike, facing: 45, wantsWayBack: true)
+        #expect(guidance.now == .wayBackOnMap, "\(guidance.now)")
+    }
+
+    @Test func aWarningWaitsUntilGPSHasFoundTheHiker() {
+        let hike = Self.hike(closed: [[at(400, 0), at(700, 0)]], status: .partlyClosed)
+        for goesOn in [true, false] {
+            var tracker = Self.walk(hike, [(0, 0), (300, 0)])
+            var warnings = Warnings()
+            tracker.resume(at: 1000)
+            // From while the app was closed: over the edge of the closed part, and on along it.
+            for t in 0...60 {
+                let events = tracker.ingest(fix(420 + Double(t), 420 + Double(t), 0, speed: 1))
+                #expect(warnings.toTell(events, by: tracker) == [])
+            }
+            #expect(tracker.status == .waitingForGPS)
+            // Still there, or back on the open trail by now.
+            var told: [HikeTracker.Event] = []
+            for t in 0...10 {
+                let x = goesOn ? 500 + Double(t) : 300 - Double(t)
+                told += warnings.toTell(tracker.ingest(fix(1001 + Double(t), x, 0, speed: 1)), by: tracker)
+            }
+            #expect(told.filter { $0 == .onClosed }.count == (goesOn ? 1 : 0), "\(told)")
+        }
+    }
 }

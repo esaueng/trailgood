@@ -62,6 +62,7 @@ final class HikeSession: Identifiable {
     private let compass = Compass()
     /// The hiker is back at the start, but goes on.
     private var walksOn = false
+    private var warnings = Warnings()
     /// `recording` has changed and could not be saved yet.
     private var isUnsaved = false
     private var updates: Task<Void, Never>?
@@ -314,11 +315,12 @@ final class HikeSession: Identifiable {
     // MARK: Warnings
 
     private func tell(_ events: [HikeTracker.Event]) {
-        guard !events.isEmpty else { return }
         // Led back, the hiker has arrived.
         if events.contains(.backAtStart) { wantsWayBack = false }
+        let now = warnings.toTell(events, by: tracker)
+        guard !now.isEmpty else { return }
         guide()
-        for event in events { announce(event) }
+        for event in now { announce(event) }
     }
 
     /// A vibration with the app open, a notification with the phone in a pocket.
