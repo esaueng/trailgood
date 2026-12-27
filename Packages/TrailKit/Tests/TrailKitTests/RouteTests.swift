@@ -195,12 +195,62 @@ struct RouteBuilderTests {
         }
     }
 
+    /// The copy has junctions of its own, just before the closed part and just after it.
+    @Test(arguments: [2.0, 6]) func aCopyIsClosedWhereverItsJunctionsAre(apart: Double) {
+        let shut = hike("b", [[at(0, 0), at(220, 0)]], closed: [[at(101, 0), at(121, 0)]])
+        let sides = [[at(100, apart), at(100, 100)], [at(124, apart), at(124, 100)]]
+        for copy in [
+            [[at(0, apart), at(220, apart)]],
+            [[at(0, apart), at(100, apart)], [at(100, apart), at(124, apart)], [at(124, apart), at(220, apart)]],
+            [[at(0, apart), at(110, apart)], [at(110, apart), at(112, apart)], [at(112, apart), at(220, apart)]],
+        ] {
+            var route = builder([hike("a", copy + sides), shut], [at(0, apart)])
+            #expect(route.add(at(220, apart), within: 1) == .noWay(isClosed: true), "\(copy)")
+            #expect(route.add(at(100, 100), within: 1) == nil)
+        }
+    }
+
+    /// A copy that turns off right after the closed part shares it. One that turns off where it begins does not.
+    @Test(arguments: [27.0, 45, 90]) func aCopyThatTurnsOffAtAClosedPart(angle: Double) {
+        func copy(turningAt x: Double) -> Hike {
+            let (east, north) = (200 * cos(angle * .pi / 180), 200 * sin(angle * .pi / 180))
+            return hike("a", [[at(0, 2), at(x, 2), at(x + east, 2 + north)]])
+        }
+        for length in [1.8, 40] {
+            let shut = hike("b", [[at(0, 0), at(400, 0)]], closed: [[at(200, 0), at(200 + length, 0)]])
+            for (x, isShut) in [(200 + length + 1, true), (200, false), (198, false)] {
+                let trail = copy(turningAt: x)
+                var route = builder([trail, shut], [at(0, 2)])
+                let refusal = route.add(trail.lines[0][2], within: 1)
+                #expect(refusal == (isShut ? .noWay(isClosed: true) : nil), "\(length) m, turning at \(x)")
+            }
+        }
+    }
+
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
-    @Test func aTightClosedBendIsNotCutShort() {
-        let bend = [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)]
+    @Test(arguments: [
+        [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)],
+        // 11.5 m, and the banks 1.5 m apart.
+        [at(200, 0), at(205, 0), at(205, 1.5), at(200, 1.5)],
+    ]) func aTightClosedBendIsNotCutShort(_ bend: [Coordinate]) {
         let lines = [[at(0, 0)] + bend + [at(0, 60)]]
-        var route = builder([hike("a", lines, closed: [bend])], [at(50, 0)])
+        let shut = hike("a", lines, closed: [bend])
+        var route = builder([shut], [at(50, 0)])
         #expect(route.add(at(20, 54), within: 3) == .noWay(isClosed: true))
+        // Nor is it on another hike's map, with the whole bend moved to the side.
+        let moved = lines.map { $0.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude + 3e-5) } }
+        var other = builder([hike("b", moved), shut], [moved[0][0]])
+        #expect(other.add(moved[0].last!, within: 1) == .noWay(isClosed: true))
+    }
+
+    /// The crossing is none for the map, but there is a junction a little further on.
+    @Test(arguments: [27.0, 45]) func aCrossingNearAJunctionStaysOpen(angle: Double) {
+        let shut = hike("shut", [[at(-300, 0), at(300, 0)]], status: .closed)
+        func on(_ far: Double) -> Coordinate { at(far * cos(angle * .pi / 180), far * sin(angle * .pi / 180)) }
+        let across = hike("across", [[on(-300), on(300)], [on(22), at(-100, 200)]])
+        let network = TrailNetwork(hikes: [across, shut])
+        #expect(network.graph.edges.filter { $0.owners == [0] }.allSatisfy { !$0.isClosed })
+        #expect(abs(builder([across, shut], [on(-300), on(300)]).length - 600) < 1)
     }
 
     /// However it crosses: nobody walks along the closed one there.
