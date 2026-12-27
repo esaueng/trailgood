@@ -1,29 +1,63 @@
 # Roadmap
 
-**Goal:** the easiest way to find, plan and follow a hike, on iPhone and Apple Watch and later Android. First all of
-Michigan, then the whole US. Open source, no subscription, works with no signal.
+**Goal:** the easiest way to find, plan and track a hike, on iPhone and Apple Watch and later Android. First all of
+Michigan, then the whole US. Open source, free, paid for by donations, and it works with no signal.
 
 Two projects make it. **App** is this repository. **Data** is
 [trailgood-data](https://github.com/esaueng/trailgood-data), the open trail data any app may use.
 
-## What makes it worth using
+## What sets it apart: design
 
-Free offline maps with hiking trails exist already (Organic Maps, CoMaps). TrailGood should not become another general
-map. Its own job is:
+Other open source apps already do most of what is on this list. [OpenHikes](https://github.com/ZsomborRajki/OpenHikes)
+has offline maps, planning and recording on iPhone and Apple Watch. [OpenHiker](https://github.com/hherb/OpenHiker) adds
+an early Android app. [Organic Maps](https://organicmaps.app) and CoMaps are good general offline maps. One more list of
+features would not matter. **TrailGood has to be the one a person can use without being shown how.**
 
-- Real hikes, with a start, a length and a shape, not only lines on a map.
-- Closures and reroutes, and how far each fact can be trusted.
-- Offline always, not as a paid extra.
-- Data that hikers can correct, and that everyone may use.
+It answers one question at each moment, at a glance:
+
+| Moment | Question |
+|---|---|
+| At home | Where can I go near me, how long does it take, and is any of it closed? |
+| At the trailhead | Where do I park, and where does it start? |
+| On the trail | Am I on it, which way now, and how far back? |
+| Afterwards | Where did I go, and is it saved? |
+
+**Rules for every screen**
+
+1. One main action, named in words and not only with an icon.
+2. Everyday words. "About 2½ hours", not "Around the outside 6.0 mi".
+3. A closure comes before anything else about a hike.
+4. On the trail, readable at arm's length in the sun: solid backgrounds, big numbers, contrast of at least 7 to 1.
+5. On the trail, the main buttons are at the bottom and at least 60 points high, for a gloved thumb.
+6. Nothing to set up. No account, no map settings, and a permission is asked for only when it is needed, with the
+   reason.
+7. Works with VoiceOver, the largest text size and dark mode.
+8. A feature that makes one of the five tasks below slower does not go in.
+
+**How we know it is better: the five-task test.** Five hikers who know none of the apps do the same tasks in TrailGood,
+OpenHikes and Organic Maps, in a different order each. We note the time and every mistake.
+
+1. Find a hike near you that takes under two hours.
+2. Say whether any of it is closed.
+3. Get directions to the parking.
+4. Start the hike, then say which way leads back.
+5. End it, and find it again later.
+
+"Better" means that nobody needs help, no task is slower than in the others, and most are faster. The test is repeated
+before every large release.
+
+Design can only show what the data knows. Only 2 of our first 38 hikes are named hiking routes in OpenStreetMap, and in
+December 2026 we found no trail closures in the code of OpenHikes. So named hikes and closures matter as much as the
+screens.
 
 ## Where it stands (December 2026)
 
 | | Today | All of Michigan |
 |---|---|---|
 | Counties | 4 | 83 |
-| Trail names used from the state's hiking layer | 35 | 516 |
-| Miles | 381, from all sources | about 4,200 in the state layer alone |
-| Hikes checked by a person | 0 of 38 (14 need review) | |
+| Trail names used from the state's hiking layer | 31 | 516 |
+| Miles | 392, from all sources | about 4,200 in the state layer alone |
+| Hikes checked by a person | 0 of 38 (5 need review) | |
 | Map and terrain at today's detail | 46 MB | about 1.7 GB for a box around the state |
 
 - The app lists hikes, follows one offline and records it. All package and UI tests pass. It has not been tested on a
@@ -34,16 +68,19 @@ map. Its own job is:
 ## Order
 
 1. [Trust the tracker](#1-trust-the-tracker)
-2. [Fresh data in the app](#2-fresh-data-in-the-app)
-3. [All of Michigan](#3-all-of-michigan), at the same time as 2
-4. [Find and plan](#4-find-and-plan)
-5. [App Store](#5-app-store)
-6. [Apple Watch](#6-apple-watch)
-7. [Hikers add data](#7-hikers-add-data)
-8. [Android](#8-android) and [the whole US](#9-the-whole-us), in either order
+2. [Make it the easiest](#2-make-it-the-easiest)
+3. [Fresh data in the app](#3-fresh-data-in-the-app), then the first testers in Northeast Michigan
+4. [All of Michigan](#4-all-of-michigan)
+5. [Find and plan](#5-find-and-plan)
+6. [App Store](#6-app-store)
+7. [Apple Watch](#7-apple-watch)
+8. [Hikers add data](#8-hikers-add-data)
+9. [Android](#9-android) and [the whole US](#10-the-whole-us), in either order
 
-Safety comes first because people will follow this in the woods. Fresh data comes before more data, because every added
-hike is one more closure that can go stale. Contributions come after launch, because they need hikers.
+Safety comes first because people will follow this in the woods. Design comes next, while there are four screens to
+change and not twenty. Fresh data comes before more data, because every added hike is one more closure that can go
+stale. Real hikers try it as soon as those three are done, not after the whole state is. Contributions come after
+launch, because they need hikers.
 
 ## 1. Trust the tracker
 
@@ -71,50 +108,95 @@ Also in this step:
 - [ ] App: tests on every pull request, with a small test pack so the closure tests are never skipped.
 - [ ] App: a set of recorded hikes with their expected results. Watch and Android must match them later.
 - [ ] A test build on a real iPhone: airplane mode, locked screen, a full day's battery.
+- [ ] A short Apple Watch trial: record for four hours without the phone and measure the battery. If that can't work, we
+      need to know now and not after launch.
 
-**Done when** every row has a fix and a test, and three real hikes of at least two hours record correctly in airplane
-mode.
+**Done when** every row has a fix and a test, and three real hikes of at least two hours record in airplane mode within
+5% of their known length.
 
-## 2. Fresh data in the app
+## 2. Make it the easiest
+
+From using today's app on a simulator on December 26, 2026. Large text and dark mode already work, and the "On the
+trail" line is the right idea. The rest was built to prove the tracker, not to be easy.
+
+| Today | Instead |
+|---|---|
+| Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
+| "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
+| "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed or no closure listed, and the date it was read. |
+| "Parking on the map: 1" | A **Directions** button to the trailhead. |
+| "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
+| Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
+| A hike can start 36 miles away from its trail. | "You're 36 miles away", with directions. |
+| On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
+| The forest is one flat green, with no trail names, junction numbers or height lines. | Trail names, junction numbers where we have them, and height lines. |
+| Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
+
+- [ ] Use OpenHikes, Organic Maps and AllTrails on a real phone and do the five tasks. AllTrails isn't open source, but
+      it is what hikers will compare us with. So far we have only seen their App Store pictures.
+- [ ] Draw the five main screens (find, hike, on the trail, summary, my hikes) as a clickable prototype. Try it with
+      three hikers before writing code.
+- [ ] A short design guide: colors, words, icons and map style. iPhone, Watch and Android all follow it.
+- [ ] App: a map style of our own that reads well in the sun, in light and dark.
+- [ ] Data: a suggested walk for every trail system, and climb for every hike. Today 12 of 38 have it.
+- [ ] App: build the screens, with VoiceOver, large text and contrast checked by tests on each one.
+
+**Done when** TrailGood passes the five-task test in Northeast Michigan.
+
+## 3. Fresh data in the app
 
 - [ ] Data: split the pack. Trails and closures are small (270 KB compressed for today's region) and change daily. Map
       and terrain are large and change slowly.
 - [ ] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
 - [ ] Data: make the project public. Until then its downloads answer "not found" to everyone else.
-- [ ] App: choose, download, update and delete regions. Downloads continue in the background and survive a bad signal.
-- [ ] App: update trails and closures when there is a connection, and say how old they are. Warn when they are too old.
+- [ ] App: get trails and closures by itself whenever it is opened with a connection. Try in the background too, but iOS
+      decides whether that runs, so never count on it.
+- [ ] App: always show how old the closures are, and warn when they are too old.
+- [ ] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
+      after a bad signal.
+- [ ] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed.
 - [ ] App: keep the rule that nothing on the trail needs a connection. The map itself stays blocked from the network.
 
-**Done when** a closure published in the morning is on a phone that was online that day, and the app still does
-everything in airplane mode.
+**Done when** a closure published in the morning shows in the app the next time it is opened with a connection, an
+interrupted update loses nothing, and the app still does everything in airplane mode.
 
-## 3. All of Michigan
+**Then:** a TestFlight for 10 to 20 hikers in Northeast Michigan. What they say may change the order of everything
+below.
+
+## 4. All of Michigan
 
 - [ ] Data: suggest hikes from the official names, places and connections instead of writing the list by hand. A person
       corrects the suggestions.
 - [ ] Data: split Michigan into regions of a sensible size. With less detail (map to zoom 13, terrain to zoom 11) a box
       around the whole state is about 410 MB. Decide after looking at both on a phone.
-- [ ] Data: add what the state layer already has: accessible trails, width, surface, and which permit is needed.
+- [ ] Data: keep surface, width and access for each part of a trail, not one value for all of it. Of the 15 trail names
+      with an accessible part, 10 also have parts that are not.
+- [ ] Data: say what each permit is for. The Recreation Passport is for driving into the park, and the snowmobile and
+      ORV permits are not for hikers.
 - [ ] Data: add national parks and lakeshores, then county, city and land conservancy trails from OpenStreetMap.
 - [ ] Data: handle trails that cross regions. The North Country Trail alone is over 1,000 miles in 25 counties here.
 - [ ] Data: a review page that shows both sources side by side, most-used hikes first, with approval in one step.
+- [ ] Data: publish what is covered and what is missing, for each county and source.
 
-**Done when** every name in the state layer is a hike or is skipped with a reason, and the 100 best-known hikes are
-checked by a person.
+**Done when** every name in the state layer is a hike or is skipped with a reason, the national, county and city trails
+still missing are listed openly, and 100 hikes chosen beforehand are checked by a person.
 
-## 4. Find and plan
+## 5. Find and plan
 
 **Find**
 
-- [ ] A map of all hikes, and hikes near me.
-- [ ] Filters: length, shape, climb, surface, accessible, permit. Dogs only where a source says so.
-- [ ] A hike page with a height profile, trailheads, driving directions in Maps, and the date closures were read.
+- [ ] Filters: time, length, shape, climb, surface, permit. "Accessible" only when the whole walk is. Dogs only where a
+      source says so.
+- [ ] A height profile, and a photo where we may use one.
 - [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report.
 
 **Plan**
 
 - [ ] Choose a route through a trail system by tapping its junctions, with length, climb and estimated time.
+- [ ] **Never through a closed part.** Every new, saved, imported or shared plan is checked against the newest closures
+      on the phone when it is opened and when the hike starts. If a closure can't be placed on the map, say so and give
+      no directions.
 - [ ] Save a plan, download what it needs, and see sunset for that day. All of it works offline afterwards.
 - [ ] Send the plan and expected return time to someone.
 - [ ] Follow a plan, with the next turn. Today the app can only say whether you are on a trail.
@@ -125,33 +207,38 @@ checked by a person.
 - [ ] Climb, moving time and a height chart for finished hikes, and totals over time.
 - [ ] Optional: save hikes to Apple Health.
 
-**Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes, without
-help.
+**Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
+and a test shows that a loop saved before a bridge closed no longer leads over it.
 
-## 5. App Store
+## 6. App Store
 
 - [ ] App icon (there is none), screenshots, support page and privacy policy.
-- [ ] VoiceOver, large text and contrast checked on every screen.
+- [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
-- [ ] A public TestFlight with hikers from Michigan, through at least a month of real hiking.
-- [ ] Optional tips (see [Money](#money)).
+- [ ] A public TestFlight with hikers from all over Michigan, through at least a month of real hiking.
+- [ ] Donations (see [Money](#money)).
 
-**Done when** version 1.0 for iPhone is on the App Store with all of Michigan.
+**Done when** version 1.0 for iPhone is on the App Store with all of Michigan, and still passes the five-task test.
 
-## 6. Apple Watch
+## 7. Apple Watch
 
 `TrailKit` already compiles for watchOS, and MadeGood's watch app has crash-safe recording to build on. MapLibre has no
 watchOS version, so the watch needs its own simple map.
+
+One glance is enough: on the trail or off it, which way, how far back. Everything else is one turn of the crown away.
 
 - [ ] Record a hike on the watch alone, as a hiking workout with heart rate.
 - [ ] On the trail or off it, distance, time, and the way back to the start.
 - [ ] A tap on the wrist for off trail, a closure, or the next turn.
 - [ ] A drawn map: the trail, closures, your path and you. Then pre-made map images under it.
-- [ ] Send hikes from the phone, and finished hikes back.
+- [ ] Send hikes from the phone, and finished hikes back. The watch checks closures again before it gives directions.
 
-**Done when** a four-hour hike with the phone left in the car records fully, with battery to spare.
+**Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left.
 
-## 7. Hikers add data
+## 8. Hikers add data
+
+It has to be as easy as the rest: finish a hike or take a photo, look at what will be sent, tap **Send**. It works with
+no signal and goes out later.
 
 Every contribution is a **suggestion**. It is compared with what is known, and a person approves it before it is
 published. That is already the rule in the data project, and it is what makes the data worth trusting.
@@ -159,15 +246,17 @@ published. That is already the rule in the data project, and it is what makes th
 **Send a hike**
 
 - [ ] Off unless you choose it, for each hike. Show exactly what will be sent.
-- [ ] Remove the start and end near a home, all times, and heart rate, on the phone, before sending.
+- [ ] Remove the start and end near a home, and all times, on the phone, before sending.
+- [ ] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
 - [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
 
 **Photograph a sign or trail map**
 
-- [ ] AI reads facts: trail names, posted lengths, junction numbers, permits, closures and dates. Each keeps its
-      photo as evidence.
+- [ ] AI reads facts: trail names, posted lengths, junction numbers, permits, closures and dates. Each keeps its photo
+      as private evidence.
 - [ ] Match them to lines we already have. The photo's place and direction help.
-- [ ] **Do not draw trail lines from a photographed map**, unless its owner allows it or it is a US federal work:
+- [ ] **Do not draw trail lines from a photographed map**, unless its owner allows it or it is a US federal work, and
+      its accuracy can be shown:
   - Most printed maps are under copyright. OpenStreetMap forbids copying them, and this data includes OpenStreetMap.
   - Trailhead maps are often sketches. The app warns from about 25 m off the trail, so a line has to be better.
   - Lines come from hikers' GPS and from agencies. A photo shows that a trail is missing, and whom to ask for its data.
@@ -179,55 +268,71 @@ published. That is already the rule in the data project, and it is what makes th
       depends on it.
 - [ ] Terms that let contributions be published under the data's license (ODbL).
 - [ ] A new kind of source, "field report", so contributed facts never look like official ones.
-- [ ] A test set of 50 real photos with known answers. Measure mistakes before opening it to everyone.
+- [ ] A test set of 50 real photos with known answers. Before opening it to everyone, 95% of the facts must be right and
+      no closure may be made up.
 
-**Done when** ten hikers who don't know the project have each had a correction published.
+**Done when** ten hikers who don't know the project have each had a correction published, without asking how.
 
-## 8. Android
+## 9. Android
 
 - [ ] Before starting: a short trial of sharing `TrailKit` through the official Swift SDK for Android (Swift 6.3 or
       later). Only two imports in it are Apple's own (`CryptoKit`, `Compression`), and MadeGood's part already runs on
       Linux. If the trial is painful, write it again in Kotlin and prove it with the recorded hikes from step 1.
-- [ ] A native Android interface with MapLibre, using the same packs.
+- [ ] A native Android interface with MapLibre, using the same packs and the same design guide. It should feel like an
+      Android app, not a copy of the iPhone one.
 - [ ] Google Play and F-Droid. Wear OS later, if people ask.
 
-**Done when** the same recorded hikes give the same results on both, and an Android phone passes the airplane mode test.
+**Done when** the same recorded hikes give the same results on both, an Android phone passes the airplane mode test, and
+the app passes the five-task test there too.
 
-## 9. The whole US
+## 10. The whole US
 
 - [ ] One reader for each kind of source, not for each state. The USGS trails dataset is public domain and covers four
-      federal agencies and 36 states, 277,254 miles at the last count found. It has gaps, and is refreshed every one to
-      five years.
+      federal agencies and 36 states, 277,254 miles when last counted in 2022. It has gaps, and is refreshed every one
+      to five years.
 - [ ] Go state by state. A state opens when it has a closure source, or clearly says that it has none.
 - [ ] A volunteer who looks after each state. No single person can review the whole US.
 - [ ] Start with Wisconsin, Minnesota, Ohio and Indiana, which share trails and hikers with Michigan.
+- [ ] A public map of what is covered, so "the whole US" is never claimed too early.
 
-**Done when** a new state takes configuration and review, not new code.
+**First goal:** a new state takes configuration and review, not new code. **Done when** every state is open, with its
+gaps listed.
 
 ## Money
 
-**Plan: free, with nothing locked, and optional tips.** The code and data are open, so anyone could rebuild a paid
-version, and people give data more readily to a free app.
+**Free, with nothing locked and no ads. Donations pay for it.**
+
+- **How:** a donation page on the website, for example GitHub Sponsors, which takes no fee on gifts from personal
+  accounts. In the app, a "tip" through Apple's in-app purchase, of which Apple keeps 15% from small developers. Apps in
+  the US App Store may also link to a page outside the app.
+- **What to call it:** a tip or support for the app. Only approved nonprofits may collect for a charity inside an app,
+  and a gift is not tax-deductible unless there is a nonprofit behind it.
+- **When to ask:** once, on the summary of the third finished hike. Never on the trail, and never a second time. After
+  that it is a quiet line in the settings.
+- **Show it:** publish what came in and what it paid for.
+- **If donations don't cover it:** reading photos pauses first. Everything else has to run for almost nothing.
 
 | Cost | About |
 |---|---|
 | Apple developer account | $99 a year |
 | Google Play account | $25 once |
 | Pack downloads | Free from GitHub Releases for a public project (2 GiB per file, no bandwidth limit) |
-| Other storage, if needed | Cloudflare R2: $0.015 per GB a month, no charge for downloads. 500 GB is about $7.50 a month. |
-| Reading a photo with AI | An estimated 10–20 cents each with a top model, half that when it can wait. Not measured yet. |
+| Other storage, if needed | Cloudflare R2: $0.0185 per GB a month from 2027, no charge for downloads. 500 GB is about $9.25 a month. |
+| Reading a photo with AI | An estimated 10–20 cents each with a top model, half that when it can wait. Not measured yet. Set a monthly limit. |
 
-- Apple allows tips to a developer through in-app purchase. Only approved nonprofits may collect for a cause inside an
-  app, so a donation page belongs on the website.
-- The large cost is people's time to review, not servers. Spend effort there.
+Google has its own rules for donations. Read them before the Android app asks for any.
+
+The large cost is people's time to review, not servers. Spend effort there.
 
 ## Only the owner can do these
 
 - Hike with it: a real phone, real trees, real cold.
+- Find five hikers for the five-task test, and watch them without helping.
 - Approve hikes, until there are other trusted reviewers.
 - Make both projects public, after checking their history for anything private.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 
 ## Not planned
 
-Accounts to use the app, ads, selling location data, a social feed, star ratings, and trail facts made up by AI.
+Accounts to use the app, subscriptions, ads, selling location data, a social feed, star ratings, and trail facts made up
+by AI.
