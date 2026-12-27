@@ -347,7 +347,7 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [ ] A summary worth keeping: map, photos, distance, climb and time, to share as a picture. Say so when the map in it
       shows where you started.
 - [ ] Climb, moving time and a height chart, and totals over time.
-- [ ] Optional: save hikes to Apple Health.
+- [x] Phone: save hikes to Apple Health, if you turn that on. Only adding, never reading.
 
 **Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
 and tests without a connection, on the phone and the watch, show that a loop saved before a bridge closed no longer

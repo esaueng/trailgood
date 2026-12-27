@@ -29,11 +29,15 @@ project, with a map of the whole area inside the app. What is missing for the re
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
+- Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
+  and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings.
 
-Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Only a tap on
-"Directions" hands something on: the trailhead, to Apple Maps. The map is blocked from using the network
-(`NetworkBlock.swift`), so a missing file shows up at home and not on the trail.
+Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Apart from files you
+share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the trailhead to
+Apple Maps, and with "Save hikes to Apple Health" on, Apple Health keeps a copy of each finished hike. Whether that is
+synced follows your Health and iCloud settings. The map is blocked from using the network (`NetworkBlock.swift`), so a
+missing file shows up at home and not on the trail.
 
 ## Build it
 
@@ -53,6 +57,8 @@ again.
 swift test --package-path Packages/TrailKit        # GPS, trail and pack code, in seconds
 xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 'name=iPhone 18 Pro'
 ```
+
+The app has the HealthKit capability, so your app ID needs it too. Xcode adds it when it signs for you.
 
 For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It says at its top which key it needs. Get a
 new pack first: the app can't update its trails and closures yet, so a build shows them as they were on the day of its

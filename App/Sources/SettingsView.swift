@@ -53,6 +53,7 @@ struct SettingsView: View {
                 .background(.mist, in: .rect(cornerRadius: 18))
                 Text("Light is easier to read in the sun, and dark is easier on your eyes at night.")
                     .foregroundStyle(.soft)
+                HealthSection()
                 about
             }
             .foregroundStyle(.ink)
