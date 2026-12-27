@@ -8,7 +8,10 @@ final class FollowHikeUITests: XCTestCase {
     func testFollowsAHikeFromStartToSaved() throws {
         place(Self.onTrail)
         let app = XCUIApplication()
+        // One that still runs, or is just starting, could ask again as soon as this is taken away.
+        app.terminate()
         app.resetAuthorizationStatus(for: .location)
+        sleep(2)
         allowWhatIsAsked()
         app.launch()
         endAnyHike(in: app)
