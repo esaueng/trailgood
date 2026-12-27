@@ -452,8 +452,30 @@ struct HikeTrackerTests {
         #expect(tracker.end(at: 1500) == hiked)
     }
 
-    /// 50 m on foot after the drive, a rest without fixes at the same place, and 250 m more.
-    @Test(arguments: [31, 300]) func aRestSoonAfterADriveKeepsTheWalkBeforeIt(rest: Int) throws {
+    /// A queue of cars seen only once in a while, without a speed. In one case also for a few seconds each time.
+    @Test(arguments: [1, 10]) func creepingInAQueueIsNotTheWalkAfterADrive(seen: Int) throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.end(at: 1100)
+        var step = try #require(tracker.lastFix)
+        step.speed = nil
+        for _ in 0..<12 {
+            step.t += 65
+            step.longitude += 25 / 78_800
+            for _ in 0..<seen {
+                step.t += 1
+                tracker.ingest(step)
+            }
+        }
+        #expect(tracker.distance == hiked.distance)
+        #expect(tracker.end(at: 3000) == hiked)
+    }
+
+    /// 50 m on foot after the drive, a rest without fixes at the same place, and 250 m more. GPS can be rough until
+    /// the rest.
+    @Test(arguments: [31, 300], [5.0, 36]) func aRestSoonAfterADriveKeepsTheWalkBeforeIt(
+        rest: Int, accuracy: Double
+    ) throws {
         var events: [HikeTracker.Event] = []
         var tracker = hikeAndDrive(15, events: &events)
         let hiked = tracker.distance
@@ -462,7 +484,8 @@ struct HikeTrackerTests {
             var step = parked
             step.t += Double(walked + (walked > 50 ? rest : 0))
             step.longitude += Double(walked) / 78_800
-            step.speed = 1
+            step.horizontalAccuracy = walked > 50 ? 5 : accuracy
+            step.speed = walked == 51 ? 0 : 1
             tracker.ingest(step)
         }
         #expect(abs(tracker.distance - hiked - 300) < 15, "\(tracker.distance - hiked)")
@@ -476,6 +499,20 @@ struct HikeTrackerTests {
         tracker.ingest(fix(40, isFirst ? 35 : 100, 0, accuracy: 36, speed: speed))
         for t in 2...6 { tracker.ingest(fix(40 * Double(t), 0, 0, speed: speed)) }
         #expect(tracker.distance == 0)
+    }
+
+    /// Round a square of 25 m, twice, after a rough first fix. Then the same with a rest before it.
+    @Test(arguments: [1, nil], [1, 40]) func aRoughFirstFixDoesNotHideAShortLoop(speed: Double?, rest: Double) {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 10, 0, accuracy: 36, speed: 0))
+        tracker.ingest(fix(rest, 0, 0, speed: 0))
+        for walked in 1...200 {
+            let (side, along) = (walked / 25 % 4, Double(walked % 25))
+            let place = [(along, 0), (25, along), (25 - along, 25), (0, 25 - along)][side]
+            tracker.ingest(fix(rest + Double(walked), place.0, place.1, speed: speed))
+        }
+        // Without a speed only every 15 m counts, which cuts the corners of so small a square.
+        #expect(abs(tracker.distance - 200) < (speed == nil ? 50 : 10), "\(tracker.distance)")
     }
 
     @Test func aWalkSeenOnlyAtItsStopsCounts() {

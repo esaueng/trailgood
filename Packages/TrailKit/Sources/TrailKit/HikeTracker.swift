@@ -16,8 +16,8 @@ public struct HikeTracker: Sendable {
         public var gpsLostAfter = 20.0
         /// Less accurate fixes are left out, m.
         public var maximumAccuracy = 40.0
-        /// Shorter moves are GPS wander, m. So is one shorter than one and a half times the accuracy of its fixes,
-        /// or three times without a speed to check it against.
+        /// Shorter moves are GPS wander, m. So is one shorter than one and a half times the fix's accuracy, or
+        /// three times without a speed to check it against.
         public var minimumStep = 5.0
         /// Standing still after a gap in GPS, a shorter move is drift, m: the first fixes are often further out than
         /// they say. Longer would lose short walks between two rests.
@@ -116,7 +116,8 @@ public struct HikeTracker: Sendable {
     private var moved: Double? = 0
     /// When the hiker got too fast to be on foot, and where the hike ended if that is a drive.
     private var fast: (since: Double, end: End)?
-    private var slowSince: Double?
+    /// The slow part after a drive: how long it was seen, s, and how far it went in gaps, m.
+    private var slow: (seen: Double, unseen: Double)?
     private var origin: TrailGraph.Origin?
     /// The phone is not moving, so Core Location has stopped sending fixes on purpose.
     private var isStill = false
@@ -276,7 +277,7 @@ public struct HikeTracker: Sendable {
         guard let previous, let counted else { return false }
         let gap = fix.t - previous.t
         if let speed, speed > config.maximumSpeed {
-            slowSince = nil
+            slow = nil
             // A drive began after the last fix on foot, not at the first fast one: there can be a gap between them.
             var began = fast ?? (fix.t, End(at: previous.t, distance: distance))
             if gap > config.maxFixGap { began.since = fix.t }
@@ -292,16 +293,20 @@ public struct HikeTracker: Sendable {
         let move = counted.coordinate.distance(to: fix.coordinate) - 2 * (fix.horizontalAccuracy ?? 0)
         let isSlow =
             speed ?? 0 <= config.maximumGapSpeed && move / (fix.t - counted.t) <= config.maximumGapSpeed
-        // A move in a gap can be walked or driven, so the wait starts again after it. A rest in one place can't.
-        let hasMoved =
-            previous.coordinate.distance(to: fix.coordinate)
-            >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix))
-        let since = gap > config.pathGap && hasMoved ? fix.t : slowSince ?? fix.t
-        slowSince = isSlow ? since : nil
-        if isSlow, fix.t - since >= config.driveOverAfter {
-            isDriving = false
-            slowSince = nil
+        guard isSlow, var part = slow else {
+            slow = isSlow ? (0, 0) : nil
+            return false
         }
+        // A gap can be a rest, a walk or a line of cars. So it is no part of the wait, and after more than a rest
+        // the wait starts again.
+        if gap > config.pathGap {
+            part.unseen += previous.coordinate.distance(to: fix.coordinate)
+            if part.unseen >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix)) { part = (0, 0) }
+        } else {
+            part.seen += gap
+        }
+        isDriving = part.seen < config.driveOverAfter
+        slow = isDriving ? part : nil
         return false
     }
 
@@ -310,7 +315,7 @@ public struct HikeTracker: Sendable {
         let here = fix.coordinate
         guard let last = counted, let previous else { return count(from: fix) }
         // The walk after a drive counts from where the slow part began, once it is clear that it was one.
-        if isDriving, slowSince ?? fix.t == fix.t { return count(from: fix) }
+        if isDriving, slow?.seen ?? 0 == 0 { return count(from: fix) }
         let step = last.coordinate.distance(to: here)
         let time = fix.t - previous.t
         let isGap = time > config.pathGap
@@ -331,10 +336,18 @@ public struct HikeTracker: Sendable {
         } else {
             moved = nil
         }
+        guard !isDriving else { return }
 
         let isStill = speed.map { $0 < config.minimumSpeed } ?? false
-        let wander = (moved == nil ? 3 : 1.5) * Self.accuracy(last, fix)
-        guard !isDriving, step >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) else { return }
+        // After a gap, with no speed that shows a move, the last place can also be the one that is out.
+        let isUnsure = isGap && speed ?? 0 < config.minimumSpeed
+        let accuracy = isUnsure ? Self.accuracy(last, fix) : fix.horizontalAccuracy ?? 0
+        let wander = (moved == nil ? 3 : 1.5) * accuracy
+        guard step >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) else {
+            // Not a move, so a much better fix is where the hiker was all along.
+            if isUnsure, last.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) { count(from: fix) }
+            return
+        }
         if let moved {
             let walked = min(step, moved * config.speedMargin)
             distance += walked
