@@ -4,27 +4,10 @@ import UIKit
 
 /// The lines and signs of DESIGN.md's map table, for the large maps and the small ones.
 enum MapLook {
-    struct Line {
-        var color: UIColor
-        var width: Double
-        var edge: Double
-        /// Dash and gap, points. Empty for an unbroken line.
-        var dash: [Double] = []
-        var edgeColor = MapLook.edge
+    typealias Line = MapLine
 
-        static let walk = Line(color: .go, width: 5.5, edge: 9)
-        static let walked = Line(color: .you, width: 4, edge: 7)
-        /// The way back, which stands out by its edge in light mode.
-        static let back = Line(
-            color: .pair(0xFFC12E, 0xFFC12E), width: 7.5, edge: 12, edgeColor: .pair(0x0F2226, 0x0C1210))
-        static let closed = Line(color: .stop, width: 5.5, edge: 9, dash: [9, 8])
-        /// A part of a route that is on no trail we know.
-        static let unknown = Line(color: .pair(0x3C5155, 0xBACACC), width: 3, edge: 6, dash: [3, 7])
-        static let other = Line(color: .pair(0x24563B, 0x6FAE8A), width: 2.4, edge: 5, dash: [7, 5])
-    }
-
-    static let edge = UIColor.pair(0xFFFFFF, 0x0C1210)
-    static let land = UIColor.pair(0xEEF0E2, 0x19211C)
+    static let edge = Shade.mapEdge
+    static let land = UIColor.of(.land)
     /// The same by day and night, like the signs along the road.
     static let blue = UIColor(hex: 0x0A47A9)
 
@@ -32,7 +15,7 @@ enum MapLook {
 
     /// The line on its edge, which also shows between the dashes.
     static func layers(_ id: String, _ source: MLNSource, _ line: Line, dark: Bool) -> [MLNLineStyleLayer] {
-        func layer(_ part: String, _ color: UIColor, _ width: Double) -> MLNLineStyleLayer {
+        func layer(_ part: String, _ color: Shade, _ width: Double) -> MLNLineStyleLayer {
             let layer = MLNLineStyleLayer(identifier: "\(id)-\(part)", source: source)
             layer.lineColor = NSExpression(forConstantValue: color.side(dark: dark))
             layer.lineWidth = NSExpression(forConstantValue: width)
@@ -201,25 +184,6 @@ extension MLNCoordinateBounds {
             ne.latitude = max(ne.latitude, next.latitude)
             ne.longitude = max(ne.longitude, next.longitude)
         }
-    }
-}
-
-extension Hike {
-    /// The lines of a map, by how they look.
-    struct Drawn {
-        var walk: [[Coordinate]] = []
-        var other: [[Coordinate]] = []
-        var closed: [[Coordinate]] = []
-        /// On no trail we know.
-        var unknown: [[Coordinate]] = []
-    }
-
-    /// Where something is closed that can't be shown, no line looks like one to follow.
-    var drawn: Drawn {
-        if let route { return Drawn(walk: [route.line], other: lines, closed: lines(.closed)) }
-        if access.status == .closed { return Drawn(closed: lines) }
-        return hasUnplacedClosure
-            ? Drawn(other: lines, closed: lines(.closed)) : Drawn(walk: lines, closed: lines(.closed))
     }
 }
 

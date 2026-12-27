@@ -339,9 +339,9 @@ final class AppModel {
         }
     }
 
-    func delete(_ recording: HikeRecording) {
+    func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) {
         do {
-            try store.delete(recording)
+            try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
         } catch {
@@ -350,8 +350,18 @@ final class AppModel {
         reload()
     }
 
-    /// False when it is still there: once it is deleted here, nobody could try again to remove it from Apple Health.
+    /// False when it is still there: once it is deleted here, nobody could try again to remove it from Apple Health. One that
+    /// the watch saved there is deleted here all the same, as trying again may never help.
     func deleteAlsoFromHealth(_ recording: HikeRecording) async -> Bool {
+        if recording.isWorkoutOfWatch == true, let workout = recording.healthWorkout {
+            let isRemoved = (try? await health.remove(workout)) == true
+            delete(recording, alsoFromHealth: true)
+            if !isRemoved, problem == nil {
+                problem =
+                    "TrailGood couldn’t remove this hike from Apple Health, as your Apple Watch saved it there. If you still see it there, delete it in the Health app."
+            }
+            return true
+        }
         do {
             if let workout = recording.healthWorkout, try await !health.remove(workout) {
                 problem =
@@ -362,7 +372,7 @@ final class AppModel {
                 "This hike couldn’t be removed from Apple Health, so it’s still in TrailGood too. Check in Settings that TrailGood may add hikes there, then try again."
             return false
         }
-        delete(recording)
+        delete(recording, alsoFromHealth: true)
         return true
     }
 
@@ -384,7 +394,8 @@ final class AppModel {
         try store.lines(of: recording)
     }
 
-    private func reload() {
+    /// Also when a hike has come from the watch.
+    func reload() {
         readHikes()
         health.saveWaiting()
     }

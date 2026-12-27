@@ -1,0 +1,97 @@
+import Foundation
+import SwiftUI
+import Testing
+import TrailKit
+import WaterKit
+
+@testable import TrailGoodWatch
+
+/// The face says less than the band on the phone, but nothing about a closed trail may be lost by that.
+@MainActor
+struct WristTests {
+    private static let pack: OfflinePack? = Bundle.main.resourceURL.flatMap {
+        try? OfflinePack.openTrails(in: $0.appending(path: "Trails", directoryHint: .isDirectory))
+    }
+
+    /// Walks along every line of a hike, now and then beside it, and looks at every face on the way.
+    private func walk(_ id: Hike.ID, _ look: (Guidance, Double?) -> Void) throws {
+        let hike = try #require(Self.pack?.hikes.first { $0.id == id })
+        let graph = TrailGraph(hike: hike)
+        for line in hike.lines.prefix(12) {
+            for wantsWayBack in [false, true] {
+                var tracker = HikeTracker(graph: graph, startedAt: 0, course: hike.course)
+                var t = 0.0
+                for (i, place) in line.prefix(80).enumerated() {
+                    // Every fourth time a little north of the trail, for long enough to count.
+                    let north = (i / 8).isMultiple(of: 4) && i > 8 ? 0.0009 : 0
+                    for _ in 0..<4 {
+                        t += 8
+                        _ = tracker.ingest(
+                            GPSFix(
+                                t: t, latitude: place.latitude + north, longitude: place.longitude,
+                                horizontalAccuracy: 5, speed: 1))
+                    }
+                    for facing in [nil, 90.0] {
+                        look(
+                            Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: false),
+                            facing)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(arguments: ["high-country-pathway", "chippewa-hills-pathway", "cedar-run-nature-trail"])
+    func whatThePhoneSaysAboutAClosureTheWatchSaysToo(id: Hike.ID) throws {
+        var faces = 0
+        var closed = 0
+        try walk(id) { guidance, facing in
+            let band = BandText(guidance, nil)
+            let wrist = WristText(guidance, nil, facing: facing)
+            faces += 1
+            #expect(wrist.tone == band.tone)
+            let isAboutClosure =
+                [band.title, band.line ?? "", BandText.nearby(guidance) ?? ""].joined()
+                .localizedCaseInsensitiveContains("closed")
+            guard isAboutClosure else { return }
+            closed += 1
+            #expect(wrist.spoken.localizedCaseInsensitiveContains("closed"), "\(band.title), \(band.line ?? "")")
+            // Close to a closed part nobody follows a rough arrow.
+            if guidance.isNearClosed, guidance.now == .onTrail { #expect(wrist.sign != .arrow) }
+        }
+        #expect(faces > 50)
+        if id != "cedar-run-nature-trail" { #expect(closed > 0) }
+    }
+
+    /// On the smallest watch and with the largest text, everything a face says is in sight without scrolling.
+    @Test func nothingIsCutOffOnTheSmallestWatch() throws {
+        var faces: [WristText] = []
+        for id in ["high-country-pathway", "cedar-run-nature-trail"] {
+            try walk(id) { guidance, facing in
+                let face = WristText(guidance, nil, facing: facing)
+                if !faces.contains(where: { $0.title == face.title && $0.note == face.note && $0.closed == face.closed }
+                ) {
+                    faces.append(face)
+                }
+            }
+        }
+        #expect(faces.count > 5)
+        for face in faces {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .smallest) {}
+                    .frame(width: 158).environment(\.dynamicTypeSize, size)
+                let height = try #require(ImageRenderer(content: words).uiImage).size.height
+                // 197 points, less 40 for the clock.
+                #expect(height <= 157 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
+            }
+        }
+    }
+
+    @Test func theTapsCanBeToldApart() {
+        let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
+        let patterns = all.map { $0.pattern.map(\.tap) }
+        #expect(Set(patterns).count == all.count)
+        // A closed part begins with a long one, and off the trail has none.
+        #expect(patterns[0].first == .notification && !patterns[1].contains(.notification))
+    }
+}

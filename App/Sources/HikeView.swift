@@ -11,9 +11,6 @@ struct HikeView: View {
     /// As it was last, for when a newer edition no longer has it.
     @State private var last: Hike?
 
-    /// No farther from the trail or its parking than this, m, the hiker is there.
-    static let there = 400.0
-
     var body: some View {
         let known = full.flatMap { $0.edition == edition.number ? $0.hike : nil }
         Group {
@@ -115,7 +112,7 @@ private struct HikePage: View {
 
     private var whereText: String {
         guard let away else { return hike.place }
-        return "\(hike.place), \(away <= HikeView.there ? "you’re here" : "\(Units.far(away)) away")"
+        return "\(hike.place), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
     }
 
     private var mapLabel: String {

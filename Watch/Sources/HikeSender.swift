@@ -1,0 +1,156 @@
+import Foundation
+import Observation
+import TrailKit
+import WatchConnectivity
+
+/// Sends finished hikes to the iPhone, whenever that is near again, and deletes each one here once the iPhone has said
+/// that it is saved there. `HikeOutbox` decides when.
+@MainActor @Observable
+final class HikeSender: NSObject {
+    /// The name of the task that looks again in the background while hikes wait.
+    nonisolated static let refresh = "hikes"
+    private static let sentKey = "sent"
+
+    /// How many hikes are still only on the watch.
+    private(set) var waiting = 0
+
+    private let store: HikeStore
+    private let link: any PhoneLink
+    private let defaults: UserDefaults
+    private let folder = URL.applicationSupportDirectory.appending(path: "Outbox", directoryHint: .isDirectory)
+    /// What came of sending each hike.
+    private var sent: [UUID: HikeOutbox.Sent] {
+        get {
+            defaults.data(forKey: Self.sentKey).flatMap {
+                try? JSONDecoder().decode([UUID: HikeOutbox.Sent].self, from: $0)
+            } ?? [:]
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.sentKey) }
+    }
+    /// Hikes whose workout may still come. Each waits for that, but not forever, so that the iPhone learns of both
+    /// together. The others don't wait.
+    private var held: Set<UUID> = []
+
+    init(store: HikeStore, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard) {
+        (self.store, self.link, self.defaults) = (store, link, defaults)
+        super.init()
+    }
+
+    func activate() {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
+    }
+
+    func hold(_ hike: UUID) { held.insert(hike) }
+
+    /// It has its workout, or gets none.
+    func release(_ hike: UUID) {
+        held.remove(hike)
+        send()
+    }
+
+    private func finished() -> [HikeRecording] { store.all().filter { $0.endedAt != nil } }
+
+    /// Until when a hike waits for its workout. Nil when it doesn't.
+    private func heldUntil(_ recording: HikeRecording) -> Double? {
+        held.contains(recording.id)
+            ? HikeOutbox.waitsForWorkout(recording, now: Date.now.timeIntervalSince1970) : nil
+    }
+
+    /// Sends what is due, and sees to it that the app looks again when the next is. While nothing waits, nothing wakes it.
+    func send() {
+        let kept = finished()
+        waiting = kept.count
+        guard link.isActive else { return }
+        let now = Date.now.timeIntervalSince1970
+        let plan = plan(for: kept, isNear: link.isNear, now: now)
+        for hike in plan.cancel { link.takeBack(hike) }
+        for recording in kept where plan.send.contains(recording.id) {
+            let file = folder.appending(path: "\(recording.id.uuidString)-\(UUID().uuidString)")
+            sent[recording.id] = HikeOutbox.Sent(file.lastPathComponent, at: now, after: sent[recording.id])
+            do {
+                // Each time a new file, as an earlier one may still be on its way.
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try store.parcel(of: recording).write(to: file)
+                link.send(file, of: recording.id)
+            } catch {
+                // Such as on a full watch.
+                hasFailed(recording.id, file.lastPathComponent)
+            }
+        }
+        // What has just failed counts too.
+        let left = self.plan(for: kept, now: now)
+        if let next = left.send.isEmpty ? left.next : now + 60 { link.wake(at: Date(timeIntervalSince1970: next)) }
+    }
+
+    private func plan(for kept: [HikeRecording], isNear: Bool = false, now: Double) -> HikeOutbox.Plan {
+        HikeOutbox.plan(
+            kept: Set(kept.map(\.id)),
+            held: Dictionary(uniqueKeysWithValues: kept.compactMap { hike in heldUntil(hike).map { (hike.id, $0) } }),
+            onTheWay: link.onTheWay, sent: sent, isNear: isNear, now: now)
+    }
+
+    /// - Parameter workout: The one that the hike came to the iPhone with.
+    func isSaved(_ id: UUID, with workout: UUID?) {
+        guard let recording = store.saved(id) else { return sent[id] = nil }
+        // Its workout may still come, or has come since: then it goes there once more.
+        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout) else {
+            sent[id] = nil
+            return send()
+        }
+        try? store.delete(recording)
+        sent[id] = nil
+        waiting = finished().count
+    }
+
+    private func hasFailed(_ id: UUID, _ file: String) {
+        sent[id]?.fail(file, at: Date.now.timeIntervalSince1970)
+    }
+
+    /// The system is done with a file. Also when that has arrived somebody has to look again: the answer can get lost, or the
+    /// iPhone be full.
+    func isDone(with file: String, of id: UUID, hasFailed: Bool) {
+        if hasFailed { self.hasFailed(id, file) }
+        send()
+    }
+
+    /// The iPhone has the hike already, and its workout only came now.
+    func tell(_ workout: UUID, of hike: UUID) {
+        link.tell([HikeLink.hike: hike.uuidString, HikeLink.workout: workout.uuidString])
+    }
+
+    /// The iPhone's answer can wake the app. It stays awake until that is dealt with.
+    func takeAnswers() async {
+        activate()
+        for _ in 0..<20 where WCSession.default.activationState != .activated || WCSession.default.hasContentPending {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+}
+
+extension HikeSender: WCSessionDelegate {
+    nonisolated func session(
+        _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
+    ) {
+        Task { @MainActor in send() }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        if session.isReachable { Task { @MainActor in send() } }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
+        guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
+        let workout = HikeLink.id(HikeLink.workout, in: info)
+        Task { @MainActor in isSaved(id, with: workout) }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {
+        let file = transfer.file.fileURL
+        try? FileManager.default.removeItem(at: file)
+        guard let id = HikeLink.id(HikeLink.hike, in: transfer.file.metadata) else { return }
+        let hasFailed = error != nil
+        Task { @MainActor in isDone(with: file.lastPathComponent, of: id, hasFailed: hasFailed) }
+    }
+}

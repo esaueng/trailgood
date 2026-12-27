@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import WaterKit
 
 /// A hike being recorded, or one already saved: a folder with `hike.json` and the GPS fixes in MadeGood's
@@ -19,6 +20,12 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var route: Route?
     /// The workout in Apple Health that this hike is saved as. Nil when it isn't there.
     public var healthWorkout: UUID?
+    /// Whether the watch saved that workout. The iPhone may not be able to remove it then: Apple only says that an app can
+    /// delete what it saved itself, and not whether that goes for its watch app too.
+    public private(set) var isWorkoutOfWatch: Bool?
+
+    /// Only on the watch, or for what came from there.
+    mutating func take(workoutOfWatch workout: UUID) { (healthWorkout, isWorkoutOfWatch) = (workout, true) }
 
     public struct Pause: Sendable, Hashable, Codable {
         public var from: Double
@@ -61,9 +68,15 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
 
 public struct HikeStore: Sendable {
     private static let infoFile = "hike.json"
+    /// The hikes that came from another device.
+    private static let receivedFile = "received.json"
     /// A hike cut off no longer ago than this, s, goes on by itself. After longer it may have been forgotten.
     private static let goesOnFor = 3600.0
+    /// Reading a hike and writing it back changed is one step: a hike can come from the watch while Apple Health answers.
+    private static let changes = Mutex(())
     public let root: URL
+    /// For what may not be half done.
+    var disk = Disk()
 
     public init(root: URL) { self.root = root }
 
@@ -101,34 +114,111 @@ public struct HikeStore: Sendable {
     /// Notes where a finished hike is in Apple Health. False when it was deleted meanwhile, which must not bring it
     /// back, or has another workout, such as that of the watch, which stays.
     func note(healthWorkout: UUID, of id: HikeRecording.ID) throws -> Bool {
-        guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else { return false }
-        recording.healthWorkout = healthWorkout
+        try Self.changes.withLock { _ in
+            guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else {
+                return false
+            }
+            recording.healthWorkout = healthWorkout
+            guard try rewrite(recording) else { return false }
+            // Settled in the same step: a workout from the watch that comes next unsettles it again.
+            try? settleInHealth(id)
+            return true
+        }
+    }
+
+    /// The watch has saved this hike as a workout. That one counts, as it has the heart rate. On the iPhone `HealthSaver`
+    /// then removes the one it may have saved itself. False when the hike isn't here any more, which must not bring it
+    /// back.
+    @discardableResult
+    public func note(workoutOfWatch workout: UUID, of id: HikeRecording.ID) throws -> Bool {
+        try Self.changes.withLock { _ in try take(workoutOfWatch: workout, of: id) }
+    }
+
+    private func take(workoutOfWatch workout: UUID, of id: HikeRecording.ID) throws -> Bool {
+        guard var recording = saved(id) else { return false }
+        if recording.healthWorkout == workout { return true }
+        // First, so that being cut off now can't leave two. Before the iPhone saves one, `HealthSaver` sets the mark. It
+        // says which workout stays, as the hike can be deleted here before the other one is gone.
+        if recording.healthWorkout != nil || FileManager.default.fileExists(atPath: mark(of: id).path) {
+            try disk.write(Data(workout.uuidString.utf8), to: mark(of: id))
+        }
+        recording.take(workoutOfWatch: workout)
+        return try rewrite(recording)
+    }
+
+    /// False when it was deleted meanwhile: without its folder this fails.
+    private func rewrite(_ recording: HikeRecording) throws -> Bool {
         do {
-            // Without its folder this fails.
-            try JSONEncoder().encode(recording).write(
-                to: folder(of: recording).appending(path: Self.infoFile), options: .atomic)
+            try disk.write(JSONEncoder().encode(recording), to: folder(of: recording).appending(path: Self.infoFile))
         } catch {
-            if saved(id) == nil { return false }
+            if saved(recording.id) == nil { return false }
             throw error
         }
         return true
     }
 
-    /// Hikes that may be in Apple Health without a note of it. Each is an empty file beside the hikes, with only the id
-    /// in its name, so it stays when the hike is deleted.
+    /// Hikes that may be in Apple Health without a note of it. Each is a file beside the hikes with the id in its name, so
+    /// it stays when the hike is deleted. It is empty, or has the id of the watch's workout in it.
     var unsettledInHealth: [HikeRecording.ID] {
         ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "health" }
             .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
     }
 
-    func setUnsettledInHealth(_ id: HikeRecording.ID, _ isUnsettled: Bool) throws {
-        let mark = root.appending(path: "\(id.uuidString).health")
-        if isUnsettled { try Data().write(to: mark) } else { try FileManager.default.removeItem(at: mark) }
+    /// The hike, to save it in Apple Health now. Until that is settled there is a mark. Nil when it was deleted, or has a
+    /// workout.
+    func startSavingInHealth(_ id: HikeRecording.ID) throws -> HikeRecording? {
+        try Self.changes.withLock { _ in
+            guard let recording = saved(id), recording.healthWorkout == nil else { return nil }
+            try Data().write(to: mark(of: id))
+            return recording
+        }
     }
 
-    public func delete(_ recording: HikeRecording) throws {
-        try FileManager.default.removeItem(at: folder(of: recording))
+    func settleInHealth(_ id: HikeRecording.ID) throws { try FileManager.default.removeItem(at: mark(of: id)) }
+
+    /// What has to go from Apple Health of a hike with a mark.
+    enum Leftover: Equatable {
+        /// Nothing, or not now: the hike has no workout yet, or can't be read.
+        case nothing
+        /// Every workout but this one, which is that of the watch.
+        case others(than: UUID?)
+    }
+
+    /// Read in one step, as the workout of the watch can come at any moment. It stays true until the hike is deleted: nothing
+    /// brings that back, and the watch saves it as one workout.
+    func leftover(of id: HikeRecording.ID) -> Leftover { Self.changes.withLock { _ in readLeftover(of: id) } }
+
+    private func readLeftover(of id: HikeRecording.ID) -> Leftover {
+        guard let recording = saved(id) else {
+            if hasFolder(id) { return .nothing }
+            // Whoever deleted the hike only here wanted to keep the workout there.
+            return .others(than: (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init))
+        }
+        guard let workout = recording.healthWorkout else { return .nothing }
+        if recording.isWorkoutOfWatch == true { return .others(than: workout) }
+        // Its own, which is noted. Only the mark was left.
+        try? settleInHealth(id)
+        return .nothing
+    }
+
+    /// `leftover` is gone from Apple Health. The mark stays when there is something else to remove by now, as when the hiker
+    /// has deleted the hike there too meanwhile.
+    func settleInHealth(_ id: HikeRecording.ID, without leftover: Leftover) throws {
+        try Self.changes.withLock { _ in if readLeftover(of: id) == leftover { try settleInHealth(id) } }
+    }
+
+    private func mark(of id: HikeRecording.ID) -> URL { root.appending(path: "\(id.uuidString).health") }
+
+    /// - Parameter alsoFromHealth: It was to go from Apple Health too. When the workout of the watch has come since
+    ///   `recording` was read, `HealthSaver` removes that as well, as far as the iPhone may.
+    public func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) throws {
+        try Self.changes.withLock { _ in
+            if alsoFromHealth, let now = saved(recording.id), now.healthWorkout != recording.healthWorkout {
+                try disk.write(Data(), to: mark(of: recording.id))
+            }
+            try FileManager.default.removeItem(at: folder(of: recording))
+        }
     }
 
     /// Appends fixes to `recording`. One cut off mid-write is repaired first, so nothing after it is lost.
@@ -143,6 +233,54 @@ public struct HikeStore: Sendable {
 
     private func gpsFile(of recording: HikeRecording) -> URL {
         folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
+    }
+
+    /// All there is of a finished hike, to hand to another device.
+    public func parcel(of recording: HikeRecording) throws -> HikeParcel {
+        try repair(recording)
+        let url = gpsFile(of: recording)
+        let hasFixes = FileManager.default.fileExists(atPath: url.path)
+        return HikeParcel(recording: recording, gps: hasFixes ? try Data(contentsOf: url) : Data())
+    }
+
+    /// Saves a hike from the watch. One that came before stays as it is here, also when it was deleted since: the watch
+    /// sends it again until it knows that it has arrived. Only a workout that it has got since is taken over.
+    ///
+    /// Only when this returns is all of it on the disk for good, or was deleted here. It throws whenever anything could
+    /// not be written, and then the watch has to keep the hike.
+    ///
+    /// The receipt comes before the hike is on the list, so whatever the hiker can delete has one and doesn't come back.
+    /// It alone doesn't say that the hike is here: one that was cut off has its folder, and a deleted one has none.
+    public func receive(_ parcel: HikeParcel) throws {
+        try Self.changes.withLock { _ in
+            let recording = parcel.recording
+            let received = try received()
+            let isKnown = received.contains(recording.id)
+            func giveReceipt() throws {
+                if isKnown { return }
+                try disk.write(
+                    JSONEncoder().encode(received + [recording.id]), to: root.appending(path: Self.receivedFile))
+            }
+            if saved(recording.id) != nil {
+                if let workout = recording.healthWorkout { _ = try take(workoutOfWatch: workout, of: recording.id) }
+                return try giveReceipt()
+            }
+            if isKnown, !hasFolder(recording.id) { return }
+            let folder = folder(of: recording)
+            try disk.makeFolder(folder)
+            try disk.write(parcel.gps, to: gpsFile(of: recording))
+            try giveReceipt()
+            // Last, as only this puts it on the list.
+            try disk.write(JSONEncoder().encode(recording), to: folder.appending(path: Self.infoFile))
+        }
+    }
+
+    /// Throws when there are receipts that can't be read now: the next one would replace them all.
+    private func received() throws -> [UUID] {
+        let file = root.appending(path: Self.receivedFile)
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        let data = try Data(contentsOf: file)
+        return (try? JSONDecoder().decode([UUID].self, from: data)) ?? []
     }
 
     /// Whether an unfinished hike was still being recorded shortly before `now`.

@@ -4,7 +4,7 @@ How TrailGood looks and talks. iPhone, Apple Watch and Android all follow it. Th
 screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 
 It comes from the clickable prototype and has not been tried with hikers yet. What they may change is
-[at the end](#still-open). The iPhone app follows it. The watch app comes later.
+[at the end](#still-open). The iPhone app and the watch app follow it.
 
 ![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
 
@@ -304,7 +304,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   it. Then a notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and
   don't use its icon.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
-  "Delete only here".
+  "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
+  TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the rest.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
   from A to Z.
@@ -329,6 +330,34 @@ shape or a drawing of its outline. That hides the trail, and says nothing about 
 counts to. On the trail the sign is the arrow back, and the tick only when there is no way back to show. The map is one
 tap away. When the always-on display is dimmed, the ground is black, and the sign and the number keep the dark-mode
 color of what is happening: Go, `#FFC12E` or Stop.
+
+| On the watch | |
+|---|---|
+| Trails | The nearest first, or by name until the watch may know where you are. At a trailhead that trail is on top with "Start hike" under it. |
+| A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
+| During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
+| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, and what is wrong with the workout, if anything. |
+| Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
+| Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
+| Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
+
+- The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
+  part is on a red line of its own, and the number gets smaller to make room.
+- The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which
+  are large anyway, give way first, and then the lines under them. Only buttons, a closed part and a problem may make it
+  scroll.
+- "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
+  and under it "turn around" or "don't go past it".
+- On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
+  number counts.
+- Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap
+  gesture does what the main button does, but never the tap that ends a hike.
+- Before the first hike one question says what TrailGood needs and why. Then watchOS asks: location, notifications, and
+  last Apple Health, which has several pages. Nothing is asked for on the trail.
+- When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
+- Buttons are at least 50 points high. The ground of every other screen is black.
+- With the wrist down the face stays, never the map.
+- A tap on the wrist is one of Apple's own: the long buzz is `notification`, the short tap `directionUp`.
 
 ## Map
 
@@ -398,3 +427,4 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 | Can the amber line and the names be read in full sun? | A walk outside with a real phone |
 | Can the two warnings be told apart on the wrist? The watch only offers Apple's own taps, so they are built from those. | The Apple Watch trial |
 | Is a week right for "Closures are old"? | The first invited testers, and how often a closure is news |
+| Can the clock be read on the amber face? watchOS draws it white, and an app can't change that. | The Apple Watch trial |

@@ -413,7 +413,7 @@ private struct HikeRow: View {
     /// The place also with the distance: many trails have the same name, such as "Red Trail".
     private var whereText: String {
         guard let away = near.away else { return near.hike.place }
-        return "\(away <= HikeView.there ? "You’re here" : "\(Units.far(away)) away"), \(near.hike.place)"
+        return "\(away <= Hike.there ? "You’re here" : "\(Units.far(away)) away"), \(near.hike.place)"
     }
 }
 

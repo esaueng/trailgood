@@ -5,7 +5,7 @@ import Testing
 @testable import TrailKit
 
 /// Stops the disk at one change, and at every one after it.
-private final class PowerCut: Sendable {
+final class PowerCut: Sendable {
     private let left: Mutex<Int>
     private let error: any Error & Sendable
     var hasCome: Bool { left.withLock { $0 < 0 } }

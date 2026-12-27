@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds TrailGood for iPhones and uploads it to App Store Connect, where it becomes a TestFlight build. After
-# MadeGood's scripts/testflight. Run `tuist install && tuist generate --no-open` first.
+# Builds TrailGood for iPhones, with the watch app in it, and uploads it to App Store Connect, where it becomes a
+# TestFlight build. After MadeGood's scripts/testflight. Run `tuist install && tuist generate --no-open` first.
 #
 # Needs in the environment, and never in this repository:
 #   APPLE_TEAM_ID                  the Apple Developer team
@@ -10,7 +10,8 @@
 # Optional:
 #   UPLOAD=0                       only makes the .ipa, in build/testflight/<build>/export
 #
-# HealthKit has to be on for the app ID (developer.apple.com, Identifiers), or Apple gives no profile for the app.
+# HealthKit has to be on for both app IDs, app.trailgood and app.trailgood.watchkitapp (developer.apple.com, Identifiers),
+# or Apple gives no profile for them.
 #
 # Get new trails and closures first (scripts/get-pack.sh). The app gets newer ones by itself, but someone who installs it
 # without a connection has only these.
@@ -60,16 +61,43 @@ diff -r "$app/Trails" "$pack"
 # The maps of the regions are downloaded, and a test edition must never get to people.
 [ -z "$(find "$app" -name 'basemap-*' -o -name 'terrain-*')" ] || { echo "A regional map is in the app" >&2; exit 1; }
 
-# The export gives the app the rights it finds in its signature, so without one the app would lose Apple Health. This
-# signature names nobody and only carries them. Xcode can't make it itself without a profile.
-entitlements="$root/Derived/Entitlements/TrailGood.entitlements"
-has_health() {
-    [ "$(codesign -d --entitlements - --xml "$1" 2>/dev/null |
-        plutil -extract 'com\.apple\.developer\.healthkit' raw - 2>/dev/null)" = true ]
-}
+# The watch app has the same trails, from the same pack.
+watch="$app/Watch/TrailGoodWatch.app"
+[ -e "$watch/PrivacyInfo.xcprivacy" ] || { echo "PrivacyInfo.xcprivacy is not in the watch app" >&2; exit 1; }
+for file in manifest.json hikes.geojson closures.geojson ATTRIBUTION.txt; do
+    unzip -p "$pack" "$file" | cmp - "$watch/Trails/$file"
+done
+
+# The export gives each app the rights it finds in its signature, so without one it would lose Apple Health. These
+# signatures name nobody and only carry them. Xcode can't make them itself without a profile. From the inside out, as
+# the signature of the iPhone app seals the watch app too.
+rights="$root/Derived/Entitlements"
 for framework in "$app"/Frameworks/*; do codesign --force --sign - "$framework"; done
-codesign --force --sign - --entitlements "$entitlements" "$app"
-has_health "$app" || { echo "The archive has no right to use Apple Health" >&2; exit 1; }
+codesign --force --sign - --generate-entitlement-der --entitlements "$rights/TrailGoodWatch.entitlements" "$watch"
+codesign --force --sign - --generate-entitlement-der --entitlements "$rights/TrailGood.entitlements" "$app"
+
+# info <app> <key>: a list has its values one after the other.
+info() { plutil -extract "$2" json -o - "$1/Info.plist" 2> /dev/null || plutil -extract "$2" raw "$1/Info.plist"; }
+
+# check_rights <iPhone app> <what to look at when it fails>
+# Whether both apps may use Apple Health, and the watch app is the one that belongs to the iPhone app, goes on during a
+# workout, and can't use a connection.
+check_rights() {
+    local watch="$1/Watch/TrailGoodWatch.app" signed id
+    for signed in "$1" "$watch"; do
+        [ "$(codesign -d --entitlements - --xml "$signed" 2> /dev/null |
+            plutil -extract 'com\.apple\.developer\.healthkit' raw - 2> /dev/null)" = true ] ||
+            { echo "$(basename "$signed") has no right to use Apple Health. $2" >&2; exit 1; }
+    done
+    id=$(info "$1" CFBundleIdentifier)
+    [ "$(info "$watch" CFBundleIdentifier)" = "$id.watchkitapp" ] &&
+        [ "$(info "$watch" WKCompanionAppBundleIdentifier)" = "$id" ] ||
+        { echo "The app ID of the watch app isn't $id.watchkitapp" >&2; exit 1; }
+    [[ "$(info "$watch" WKBackgroundModes)" == *'"workout-processing"'* ]] ||
+        { echo "The watch app would stop during a workout with the screen off" >&2; exit 1; }
+    "$root/scripts/check-watch-offline.sh" "$watch"
+}
+check_rights "$app" "See $rights."
 
 # export_app <export or upload>
 export_app() {
@@ -96,8 +124,7 @@ PLIST
 export_app export
 mkdir "$work/look"
 unzip -q "$work"/export/*.ipa -d "$work/look"
-has_health "$work/look/Payload/TrailGood.app" ||
-    { echo "The exported app has no right to use Apple Health. Is HealthKit on for its app ID?" >&2; exit 1; }
+check_rights "$work/look/Payload/TrailGood.app" "Is HealthKit on for its app ID?"
 rm -r "$work/look"
 [ "${UPLOAD:-1}" = 1 ] || { echo "$build: export done"; exit 0; }
 export_app upload

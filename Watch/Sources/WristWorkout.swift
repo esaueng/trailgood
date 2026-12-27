@@ -1,0 +1,215 @@
+import CoreLocation
+import HealthKit
+import OSLog
+import Observation
+import TrailKit
+import WaterKit
+
+/// The hike as a workout. It keeps the app running and lets it tap the wrist with the screen off, and saves the hike in
+/// Apple Health with its route, and with the heart rate and distance that the watch measures by itself. After MadeGood's
+/// `WorkoutSource`.
+@MainActor @Observable
+final class WristWorkout: NSObject {
+    static let shared = WristWorkout()
+
+    /// What the hiker is missing.
+    enum Problem {
+        case notAllowed, stopped
+
+        /// - Parameter mayNotify: Notifications can still warn with the screen off.
+        func text(mayNotify: Bool) -> String {
+            switch (self, mayNotify) {
+            case (.notAllowed, true):
+                "Your watch won’t save this hike in Apple Health, and warnings can come late with the screen off. Allow TrailGood in the Health settings."
+            case (.notAllowed, false):
+                "Your watch won’t save this hike in Apple Health, and can’t warn you with the screen off. Allow TrailGood in the Health settings, or its notifications."
+            case (.stopped, true):
+                "The workout has stopped, as when another app starts one. Warnings can come late with the screen off."
+            case (.stopped, false):
+                "The workout has stopped, as when another app starts one. TrailGood can’t warn you with the screen off, as its notifications are off."
+            }
+        }
+    }
+    /// Nil when all is well.
+    private(set) var problem: Problem?
+    var isRunning: Bool { session != nil }
+
+    private static let saved: Set<HKSampleType> = [.workoutType(), HKSeriesType.workoutRoute()]
+    /// Health only puts into the workout what the app may read. TrailGood itself reads none of it.
+    private static let kept: Set<HKObjectType> = [HKQuantityType(.heartRate), HKQuantityType(.distanceWalkingRunning)]
+    private nonisolated static let log = Logger(subsystem: "app.trailgood", category: "workout")
+
+    private let store = HKHealthStore()
+    private var session: HKWorkoutSession?
+    private var builder: HKLiveWorkoutBuilder?
+
+    private static var isAvailable: Bool {
+        #if DEBUG
+            // For UI tests of a watch without it.
+            if UserDefaults.standard.bool(forKey: "withoutHealth") { return false }
+        #endif
+        return HKHealthStore.isHealthDataAvailable()
+    }
+
+    private var isAllowed: Bool { store.authorizationStatus(for: .workoutType()) == .sharingAuthorized }
+
+    /// Whether the hiker still has to be asked.
+    func hasToAsk() async -> Bool {
+        guard Self.isAvailable else { return false }
+        let status = try? await store.statusForAuthorizationRequest(toShare: Self.saved, read: Self.kept)
+        return status == .shouldRequest
+    }
+
+    func ask() async {
+        guard await hasToAsk() else { return }
+        try? await store.requestAuthorization(toShare: Self.saved, read: Self.kept)
+    }
+
+    /// Without it the hike is still recorded and guided.
+    func begin(_ recording: HikeRecording) async {
+        guard session == nil else { return }
+        guard Self.isAvailable, isAllowed else { return problem = .notAllowed }
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = .hiking
+        configuration.locationType = .outdoor
+        do {
+            let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
+            take(session)
+            // In the past for a hike that goes on after an empty battery.
+            let date = Date(timeIntervalSince1970: recording.startedAt)
+            session.startActivity(with: date)
+            try await builder?.beginCollection(at: date)
+            let breaks = Self.breaks(of: recording)
+            if !breaks.isEmpty { try await builder?.addWorkoutEvents(breaks) }
+        } catch {
+            Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
+            session?.end()
+            (session, builder, problem) = (nil, nil, .notAllowed)
+        }
+    }
+
+    private static func breaks(of recording: HikeRecording) -> [HKWorkoutEvent] {
+        (recording.pauses ?? []).flatMap { pause in
+            [(HKWorkoutEventType.pause, pause.from), (.resume, pause.to)].compactMap { type, at in
+                at.map {
+                    HKWorkoutEvent(
+                        type: type, dateInterval: DateInterval(start: Date(timeIntervalSince1970: $0), duration: 0),
+                        metadata: nil)
+                }
+            }
+        }
+    }
+
+    /// Takes back the workout that went on when the app stopped. Nil when there is none.
+    /// - Returns: When it started, Unix seconds.
+    func recover() async -> Double? {
+        guard session == nil, Self.isAvailable, isAllowed,
+            let found = try? await store.recoverActiveWorkoutSession(), found.state != .ended,
+            // Another hike can have started while Health was looking.
+            session == nil
+        else { return nil }
+        take(found)
+        return (builder?.startDate ?? found.startDate)?.timeIntervalSince1970
+    }
+
+    private func take(_ session: HKWorkoutSession) {
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(
+            healthStore: store, workoutConfiguration: session.workoutConfiguration)
+        session.delegate = self
+        (self.session, self.builder, problem) = (session, builder, nil)
+    }
+
+    // Health takes it for an error to pause what is paused, or to go on with what runs.
+    func pause() { if session?.state == .running { session?.pause() } }
+    func goOn() { if session?.state == .paused { session?.resume() } }
+
+    /// Ends the workout and saves it with the way the hiker went.
+    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch.
+    func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
+        guard let session, let builder else { return nil }
+        (self.session, self.builder) = (nil, nil)
+        // Until then the app keeps running with the wrist down.
+        defer { session.end() }
+        let end = Date(timeIntervalSince1970: recording.endedAt ?? Date.now.timeIntervalSince1970)
+        session.stopActivity(with: end)
+        do {
+            try await builder.endCollection(at: end)
+            // Health keeps only one with the same name, whichever device saves it.
+            try await builder.addMetadata([
+                HKMetadataKeySyncIdentifier: recording.id.uuidString, HKMetadataKeySyncVersion: 1,
+            ])
+            guard let workout = try await builder.finishWorkout() else { return nil }
+            await save(track, in: workout)
+            return workout.uuid
+        } catch {
+            Self.log.error("Workout not saved: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    /// What a hike was already saved as, if anything. Health shows an app what it saved itself. Throws while Health can't
+    /// tell, as on a locked watch.
+    func saved(as hike: HikeRecording.ID) async throws -> UUID? {
+        guard Self.isAvailable, isAllowed else { return nil }
+        let ours = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
+        return try await HKSampleQueryDescriptor(predicates: [.workout(ours)], sortDescriptors: [], limit: 1)
+            .result(for: store).first?.uuid
+    }
+
+    /// The hike is saved without it too, so a route that fails is no reason to lose the workout.
+    private func save(_ track: [GPSFix], in workout: HKWorkout) async {
+        guard !track.isEmpty, store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized
+        else { return }
+        let route = HKWorkoutRouteBuilder(healthStore: store, device: nil)
+        do {
+            for start in stride(from: 0, to: track.count, by: 500) {
+                try await route.insertRouteData(track[start..<min(start + 500, track.count)].map(CLLocation.init))
+            }
+            try await route.finishRoute(with: workout, metadata: nil)
+        } catch {
+            Self.log.error("Route not saved: \(error.localizedDescription, privacy: .public)")
+            route.discard()
+        }
+    }
+
+    /// Ends it without saving anything.
+    func discard() {
+        session?.end()
+        builder?.discardWorkout()
+        (session, builder) = (nil, nil)
+    }
+
+    private func hasEnded(_ ended: HKWorkoutSession) {
+        guard ended === session else { return }
+        // The hike goes on by itself, as without Health.
+        (session, builder, problem) = (nil, nil, .stopped)
+    }
+}
+
+extension WristWorkout: HKWorkoutSessionDelegate {
+    nonisolated func workoutSession(
+        _ session: HKWorkoutSession, didChangeTo state: HKWorkoutSessionState, from: HKWorkoutSessionState, date: Date
+    ) {
+        Self.log.notice("Workout from state \(from.rawValue) to \(state.rawValue)")
+        if state == .ended { Task { @MainActor in hasEnded(session) } }
+    }
+
+    nonisolated func workoutSession(_ session: HKWorkoutSession, didFailWithError error: any Error) {
+        Self.log.error("Workout failed: \(error.localizedDescription, privacy: .public)")
+        // Not every error ends it.
+        if session.state == .ended { Task { @MainActor in hasEnded(session) } }
+    }
+}
+
+extension CLLocation {
+    fileprivate convenience init(_ fix: GPSFix) {
+        self.init(
+            coordinate: CLLocationCoordinate2D(latitude: fix.latitude, longitude: fix.longitude),
+            altitude: fix.altitude ?? 0, horizontalAccuracy: fix.horizontalAccuracy ?? -1,
+            verticalAccuracy: fix.altitude == nil ? -1 : fix.verticalAccuracy ?? -1, course: fix.course ?? -1,
+            courseAccuracy: fix.courseAccuracy ?? -1, speed: fix.speed ?? -1, speedAccuracy: fix.speedAccuracy ?? -1,
+            timestamp: Date(timeIntervalSince1970: fix.t))
+    }
+}

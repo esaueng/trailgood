@@ -15,14 +15,14 @@ struct OpeningView: View {
                         Path(screen),
                         with: .linearGradient(
                             Gradient(colors: [
-                                Color(uiColor: UIColor(hex: 0xFFEBCB)), Color(uiColor: UIColor(hex: 0xF0BE86)),
+                                Color(hex: 0xFFEBCB), Color(hex: 0xF0BE86),
                             ]),
                             startPoint: CGPoint(x: 40, y: 0), endPoint: CGPoint(x: 200, y: 560)))
                     context.fill(
                         Self.lake,
                         with: .linearGradient(
                             Gradient(colors: [
-                                Color(uiColor: UIColor(hex: 0x053038)), Color(uiColor: UIColor(hex: 0x0F6067)),
+                                Color(hex: 0x053038), Color(hex: 0x0F6067),
                             ]),
                             startPoint: CGPoint(x: 90, y: 120), endPoint: CGPoint(x: 380, y: 844)))
                 }

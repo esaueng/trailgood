@@ -1,20 +1,19 @@
 import SwiftUI
 
-/// The colors of DESIGN.md, which says what each is for. Every one has a light and a dark side.
 extension UIColor {
-    static let lake = pair(0x0A4F57, 0x97DDDB)
-    static let onLake = pair(0xFFFFFF, 0x08262B)
-    static let go = pair(0x0F5233, 0x7BE0AB)
-    static let stop = pair(0x941210, 0xFF9A90)
-    static let stopGround = pair(0xFBE6E2, 0x431512)
-    static let care = pair(0x6B4300, 0xFFD27A)
-    static let careGround = pair(0xFDEECB, 0x3A2A08)
-    static let you = pair(0x0A47A9, 0x7DB4FF)
-    static let ink = pair(0x0F2226, 0xF1F6F4)
-    static let soft = pair(0x3C5155, 0xBACACC)
-    static let paper = pair(0xFFFFFF, 0x0B1B1F)
-    static let mist = pair(0xE9F2F1, 0x172B30)
-    static let rule = pair(0xCBD9D8, 0x33494F)
+    static let lake = of(.lake)
+    static let onLake = of(.onLake)
+    static let go = of(.go)
+    static let stop = of(.stop)
+    static let stopGround = of(.stopGround)
+    static let care = of(.care)
+    static let careGround = of(.careGround)
+    static let you = of(.you)
+    static let ink = of(.ink)
+    static let soft = of(.soft)
+    static let paper = of(.paper)
+    static let mist = of(.mist)
+    static let rule = of(.rule)
 
     convenience init(hex: Int) {
         self.init(
@@ -22,14 +21,19 @@ extension UIColor {
             alpha: 1)
     }
 
-    static func pair(_ light: Int, _ dark: Int) -> UIColor {
-        UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) }
+    static func of(_ shade: Shade) -> UIColor {
+        UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? shade.dark : shade.light) }
     }
 
     /// One side of a pair, for maps, which don't change by themselves.
     func side(dark: Bool) -> UIColor {
         resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
     }
+}
+
+extension Shade {
+    /// For maps, which don't change by themselves.
+    func side(dark isDark: Bool) -> UIColor { UIColor(hex: isDark ? dark : light) }
 }
 
 extension ShapeStyle where Self == Color {
@@ -58,13 +62,6 @@ extension Font {
     static let line = Font.custom("NationalPark-SemiBold", size: 20, relativeTo: .title3)
     /// Headings, and names in lists.
     static let heading = Font.custom("NationalPark-Bold", size: 19, relativeTo: .headline)
-}
-
-/// The app's own signs, one for each meaning. They are read out by the word next to them.
-enum Sign: String {
-    case arrow, tick, closed, paused, gps, gpsLost = "gps-lost"
-
-    var image: Image { Image(decorative: rawValue).resizable() }
 }
 
 /// The one main button of a screen.
@@ -235,5 +232,11 @@ struct AskSheet<Buttons: View>: View {
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationBackground(.paper)
+    }
+}
+
+extension AskSheet {
+    init(_ question: StartQuestion, @ViewBuilder buttons: () -> Buttons) {
+        self.init(title: question.title, texts: question.texts, buttons: buttons)
     }
 }

@@ -41,12 +41,23 @@ the [roadmap](ROADMAP.md).
   and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings.
 
-Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Apart from files you
-share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the trailhead to
-Apple Maps, and with "Save hikes to Apple Health" on, Apple Health keeps a copy of each finished hike. Whether that is
-synced follows your Health and iCloud settings. The app connects only to GitHub, to get trails, closures and maps, and
-sends nothing about you with that. The map on the screen is blocked from using the network (`NetworkBlock.swift`), so a
-missing file shows up at home and not on the trail.
+**On Apple Watch**, with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
+trailhead, one large sign that says whether you are on the trail and which way leads back, a drawn map, and a tap on the
+wrist when you leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a
+hiking workout if you allow that, and goes to My hikes on the iPhone by itself. Health only puts the heart rate and
+distance into a workout that the app may read, so on the watch TrailGood asks for those two. It never reads them itself.
+Newer trails and closures come from the iPhone, whenever that is near and has some. The watch checks their signature
+itself, and never uses them in the middle of a hike.
+
+Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
+files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
+trailhead to Apple Maps, and Apple Health keeps a copy of each finished hike, with "Save hikes to Apple Health" on or
+when you allow it on the watch. Whether that is synced follows your Health and iCloud settings.
+
+The iPhone app connects only to GitHub, to get trails, closures and maps, and sends nothing about you with that. The map
+on the screen is blocked from using the network (`NetworkBlock.swift`), so a missing file shows up at home and not on the
+trail. The watch app connects to nothing. watchOS ignores such a block, so its build fails if it contains anything that
+could open a connection (`scripts/check-watch-offline.sh`).
 
 ## Build it
 
@@ -66,12 +77,19 @@ again.
 ```sh
 swift test --package-path Packages/TrailKit        # GPS, trails and downloads, in under a minute
 xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 'name=iPhone 18 Pro'
+xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGoodWatch -destination 'name=Apple Watch Series 11 (46mm)'
 ```
 
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
 only a debug build accepts (`UITests/TestEdition.swift`).
 
-The app has the HealthKit capability, so your app ID needs it too. Xcode adds it when it signs for you.
+The watch tests answer what watchOS asks. Its question about the location only comes up on a watch simulator that is
+paired with an iPhone. On another one, first run
+`xcrun simctl privacy <watch> grant location app.trailgood.watchkitapp`. Run the iPhone tests on a simulator without a
+paired watch: on one with, the tests can't take back the permission for the location.
+
+Both apps have the HealthKit capability, so your app IDs need it too: the one of the iPhone app and the one of the watch
+app, which ends in `.watchkitapp`. Xcode adds it when it signs for you.
 
 For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It says at its top which key it needs. Run
 `scripts/get-pack.sh` first, so that the app starts out with the newest trails and closures.
@@ -81,7 +99,9 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | Path | What's there |
 |---|---|
 | `App/` | The iPhone app (SwiftUI, MapLibre) |
-| `Packages/TrailKit/` | Trails, closures and maps and how they are renewed, trail network, hike tracking and recording. No UI, so a watch app can use it too. |
+| `Watch/` | The watch app (SwiftUI, HealthKit) |
+| `Shared/` | What both apps use: a hike being followed, its words and warnings, colors, signs and fonts |
+| `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording. No UI. |
 | `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with the app, and maps for the tests (not in git) |
@@ -109,9 +129,16 @@ warn once) are the model for the off-trail warning.
 - Nobody has walked with the screen on the trail yet, only simulated GPS. Whether it reads well in the sun is not known.
 - Closures are as new as the last time the app was opened with a connection. If a listed closure can't be placed on the route, the app says so and gives no way
   back to the start, as it could lead through the closed part.
-- Trails and closures are not renewed while the app is closed, only the maps you asked for go on downloading.
+- Trails and closures are not renewed while the app is closed, only the maps you asked for go on downloading. The watch gets
+  newer ones only from the iPhone, so they are as new as those.
 - A trail that goes on in the next region is listed once for each region, with its part there. A route can go over both.
-- No Apple Watch app yet.
+- The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes and new
+  closures get from one device to the other still have to be seen on a real watch.
+- When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
+  can't. Apple doesn't say whether it may.
+- The watch has no routes of your own and no search yet, and its map only has the trails, no roads or water.
+- When the iPhone and the watch both record the same hike, both are kept. My hikes shows two, and so does Apple Health if
+  you let both save there.
 
 What comes next is in the [roadmap](ROADMAP.md).
 

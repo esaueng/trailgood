@@ -242,20 +242,30 @@ struct SavedHikeView: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $asksToDelete) {
-            let isInHealth = recording.healthWorkout != nil
+            let isOfWatch = recording.isWorkoutOfWatch == true
+            // What the watch saved may be out of reach here, and is for sure while TrailGood may not add anything.
+            let canTry = recording.healthWorkout != nil && (!isOfWatch || model.health.access == .allowed)
             AskSheet(
                 title: "Delete this hike?",
                 texts: ["\(recording.hikeName), \(Units.long(recording.distance ?? 0)). You can’t undo this."]
-                    + (isInHealth ? ["It was also saved to Apple Health. Remove it there too?"] : [])
+                    + (recording.healthWorkout == nil
+                        ? []
+                        : [
+                            !isOfWatch
+                                ? "It was also saved to Apple Health. Remove it there too?"
+                                : canTry
+                                    ? "Your Apple Watch also saved it to Apple Health. Remove it there too? If that doesn’t work from your iPhone, TrailGood tells you."
+                                    : "Your Apple Watch also saved it to Apple Health, where it stays. You can delete it in the Health app."
+                        ])
             ) {
-                if isInHealth {
+                if canTry {
                     Button("Delete here and in Apple Health") {
                         asksToDelete = false
                         Task { if await model.deleteAlsoFromHealth(recording) { dismiss() } }
                     }
                     .buttonStyle(OutlineButton(color: .stop))
                 }
-                Button(isInHealth ? "Delete only here" : "Delete") {
+                Button(canTry ? "Delete only here" : "Delete") {
                     asksToDelete = false
                     model.delete(recording)
                     dismiss()

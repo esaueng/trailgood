@@ -243,34 +243,46 @@ of everything below.
 
 ## 4. Apple Watch
 
-The goal is a hike with the phone left in the car, and a wrist that says enough at one glance. `TrailKit` already
-compiles for watchOS, and MadeGood's watch app has crash-safe recording to build on. MapLibre has no watchOS version, so
-the watch needs its own simple map. WorkOutDoors, a paid app, is the one reviews recommend most for the watch alone, and
-the one to beat.
+The goal is a hike with the phone left in the car, and a wrist that says enough at one glance. The first version is
+there, and has only been tried in the simulator, with simulated walks. What only a real watch can show stays open below.
+MapLibre has no watchOS version, so the watch draws its own simple map. WorkOutDoors, a paid app, is the one reviews
+recommend most for the watch alone, and the one to beat.
 
 **Start**
 
-- [ ] The hikes near you, their closures and their maps are already on the watch. There is nothing to send by hand.
-- [ ] At a trailhead it offers that hike. One tap starts it.
+- [x] The trails near you, their closures and their lines are already on the watch. There is nothing to send by hand. They
+      are as old as the app: newer packs come with step 5.
+- [x] At a trailhead it offers that hike. One tap starts it.
 - [ ] Start from the watch face, or with the Action button on an Apple Watch Ultra.
 
 **On the trail**
 
-- [ ] One screen: on the trail or off it, how far back, and which way that is. Readable on the always-on display.
-- [ ] Taps that feel different for "off the trail" and "closed part ahead". You know which without looking. The next
-      turn gets its own tap once plans exist (step 6).
-- [ ] A drawn map: the trail, closures, your path and you. Then pre-made map images under it.
+- [x] One screen: on the trail or off it, how far back, and which way that is.
+- [ ] See on a real watch that it can be read on the always-on display and in the sun.
+- [ ] Taps that feel different for "off the trail" and "closed part ahead". You know which without looking. They are
+      built, but nobody has felt them yet, nor with the wrist down. The next turn gets its own tap once plans exist
+      (step 6).
+- [x] A drawn map: the trail, closures, your path, the way back and you.
+- [ ] Pre-made map images under it.
+- [ ] Your own routes, from the phone.
 - [ ] **Turn around by 4:40** to be back before dark, from your own pace and the sunset. It needs no signal.
 - [ ] Mark a spot with a tap, such as a fallen tree. Add the photo later on the phone.
-- [ ] The main action also works with the double tap gesture, for gloves or a hand on a pole.
+- [ ] The main action also works with the double tap gesture, for gloves or a hand on a pole. Built, but the simulator
+      has no such gesture.
 
 **Record**
 
-- [ ] A hike on the watch alone, as a hiking workout with heart rate, and climb from the barometer.
+- [x] A hike on the watch alone, as a hiking workout with its route in Apple Health. After a crash it goes on by itself.
+- [ ] See on a real watch that the workout has the heart rate, and what a hike takes from the battery.
+- [ ] Climb from the barometer. It needs one more permission.
 - [ ] Each device keeps its own recording through an empty battery. The other one has everything up to the moment they
       last had contact, and the app says so. With the phone in the car, the watch has the only copy until you are back.
-- [ ] Finished hikes go back to the phone. The watch follows the same closure rules as the phone, and has the same offline
-      tests.
+- [x] The watch follows the same closure rules as the phone, and can't use a connection: its build fails if it could.
+- [ ] Finished hikes go back to the phone by themselves, and stay on the watch until the phone has all of them. One that
+      fails is sent again without opening the app. Built and tested, except for Apple's part in between, which only works
+      on real devices.
+- [ ] A hike is in Apple Health once, whichever of the two saves it. Built and tested with a stand-in for Apple Health.
+      Whether the phone can remove what the watch saved there has to be seen on real devices, as Apple doesn't say.
 
 **Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, and five
 hikers can say which way leads back after one look at the watch.
