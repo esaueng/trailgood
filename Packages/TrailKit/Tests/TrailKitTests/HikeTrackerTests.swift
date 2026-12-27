@@ -517,7 +517,8 @@ struct HikeTrackerTests {
         }
         #expect(!tracker.isDriving)
         #expect(tracker.endBeforeDrive == nil)
-        #expect(tracker.distance - hiked > 350, "\(tracker.distance - hiked)")
+        // Without a speed, nothing tells such a fix from a walk there and back.
+        #expect(350...(speed == nil ? 900 : 420) ~= tracker.distance - hiked, "\(tracker.distance - hiked)")
     }
 
     /// 50 s at a light, 100 m without GPS and slowly on, all without a speed. The light must not make up for the rest.
@@ -676,15 +677,15 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 750) < 15, "\(tracker.distance)")
     }
 
-    /// 60 m without GPS and 610 m with it, where the first place after each rest is 26 m to the side. The measured
+    /// 60 m without GPS and 610 m with it, where the first places after each rest are 26 m to the side. The measured
     /// speed and its margin still limit it.
-    @Test func aBadFixAfterARestIsNotAWalk() {
+    @Test(arguments: [1, 5]) func badFixesAfterARestAreNotAWalk(bad: Int) {
         var tracker = tracker()
         tracker.ingest(fix(0, -60, 0, speed: 1))
         var time = 59.0
         for metre in 0...610 {
             time += 1
-            let isAfterRest = metre % 100 == 1 && metre > 100
+            let isAfterRest = 1...bad ~= metre % 100 && metre > 100
             tracker.ingest(fix(time, Double(metre), isAfterRest ? 26 : 0, accuracy: isAfterRest ? 8 : 5, speed: 1))
             if metre % 100 == 0, 1...500 ~= metre {
                 time += 40

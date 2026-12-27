@@ -45,6 +45,9 @@ public struct HikeTracker: Sendable {
         /// After longer, such as with the app closed, a drive could look like a walk.
         public var maximumGapSpeed = 3.0
         public var maximumGap = 600.0
+        /// After a gap, a move counts only once places have not jumped for this long, s: one can be out for several
+        /// seconds.
+        public var steadyAfter = 10.0
         /// This close to a closed stretch, m, is worth a warning: about half a minute's walk.
         public var closedWarning = 50.0
         /// This far from it the warning is ready again, m.
@@ -120,6 +123,8 @@ public struct HikeTracker: Sendable {
     private var unmeasured = 0.0
     /// Some of that was seen, by GPS too poor for a speed, so the hiker may have walked without it showing.
     private var hasMissedSpeed = false
+    /// When a fix was last further from the one before than the measured speed allows.
+    private var jumpedAt: Double?
     /// When the hiker got too fast to be on foot, and where the hike ended if that is a drive.
     private var fast: (since: Double, end: End)?
     /// The slow part after a drive: where it began, how long it was seen, s, and where it went in gaps, degrees north
@@ -357,6 +362,8 @@ public struct HikeTracker: Sendable {
         if time > config.pathGap { return measureGap(to: fix, from: last, after: previous, speed: speed) }
 
         if let speed {
+            let jump = previous.coordinate.distance(to: fix.coordinate) - Self.accuracy(previous, fix)
+            if jump > speed * time * config.speedMargin { jumpedAt = fix.t }
             guard (config.minimumSpeed...config.maximumSpeed).contains(speed) else { return }
             moved += speed * time
         } else {
@@ -373,10 +380,9 @@ public struct HikeTracker: Sendable {
             add(walked)
             left = min(moved - walked / config.speedMargin, config.maximumCarry)
         } else {
-            // A fix further from the one before than was measured is a bad one, or that one was. The next will tell.
-            let jump = previous.coordinate.distance(to: fix.coordinate) - Self.accuracy(previous, fix)
-            if let speed, jump > speed * time * config.speedMargin { return }
             guard step <= reach else { return count(from: fix) }
+            // Either this place or the one before the jump is out. The next ones will tell.
+            if let jumpedAt, fix.t - jumpedAt < config.steadyAfter { return }
             add(step)
         }
         drawPath { $0[$0.count - 1].append(fix.coordinate) }
