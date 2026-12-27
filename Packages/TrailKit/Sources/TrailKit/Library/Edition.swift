@@ -1,0 +1,116 @@
+import Foundation
+
+/// All hikes of the state with their closures, as they were published together. It never changes: a newer one is another
+/// `Edition`.
+public final class Edition: Sendable {
+    /// Only grows.
+    public let number: Int
+    public let published: Date
+    /// When each source of closures was last read.
+    public let read: [String: Date]
+    public let regions: [Region]
+    /// Every hike of the state in outline, by region. Good for a list, a search and the map of the state.
+    public let hikes: [Hike]
+    /// Who made the data and the maps.
+    public let attribution: String
+    /// The coarse map of the whole state, for MapLibre.
+    public let overview: URL
+
+    let index: AppIndex
+    private let closures: ClosureList
+    private let store: LibraryStore
+    private let loader = Loader()
+
+    /// Reads the catalog and the closures. The hikes of a region are read when they are needed.
+    init(_ index: AppIndex, in store: LibraryStore) throws(LibraryProblem) {
+        func decode<Value: Decodable>(_ type: Value.Type, _ file: AppFile) throws(LibraryProblem) -> Value {
+            let data = try store.read(file)
+            do { return try JSONDecoder().decode(type, from: data) } catch { throw .damaged(file.name) }
+        }
+        let closures = try decode(ClosureList.self, index.closures)
+        guard let overview = store.url(of: index.overview) else { throw .damaged(index.overview.name) }
+        (number, published, regions) = (index.edition, index.published, index.regions)
+        read = closures.read.compactMapValues { Date(timestamp: $0) }
+        hikes = try decode(Catalog.self, index.catalog).hikes.map { closures.applied(to: $0.hike) }
+        attribution = String(decoding: try store.read(index.attribution), as: UTF8.self)
+        (self.overview, self.index, self.closures, self.store) = (overview, index, closures, store)
+    }
+
+    public func region(_ id: Region.ID) -> Region? { regions.first { $0.id == id } }
+
+    /// The hikes of a region in full. The last few regions stay in memory.
+    public func hikes(in region: Region.ID) async throws -> [Hike] {
+        guard let region = self.region(region) else { throw LibraryProblem.noRegion }
+        return try await loader.hikes(of: region.id) { try self.readHikes(of: region) }
+    }
+
+    /// A hike in full, such as the one an outline stands for or a recording is on. Nil when this edition hasn't got it.
+    public func hike(_ id: Hike.ID) async throws -> Hike? {
+        guard let region = hikes.first(where: { $0.id == id })?.region else { return nil }
+        return try await hikes(in: region).first { $0.id == id }
+    }
+
+    /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
+    /// on here too, with its closures: the trails of all regions are on the phone, and only the map of one may not be.
+    /// `RoutePlan.regions` says which maps a route needs.
+    ///
+    /// - Parameter reach: How far from the hike the trails can be, m. 20 miles is more than a day's walk.
+    public func network(around hike: Hike, within reach: Double = 32_000) async throws -> TrailNetwork {
+        let around = Bounds(hike.lines.joined())
+        let near = Set(hikes.filter { around.meets(Bounds($0.lines.joined()), margin: reach) }.map(\.id))
+        var full: [Hike] = []
+        for region in regions where hikes.contains(where: { $0.region == region.id && near.contains($0.id) }) {
+            full += try await hikes(in: region.id).filter { near.contains($0.id) }
+        }
+        return await Self.join(full)
+    }
+
+    @concurrent
+    private static func join(_ hikes: [Hike]) async -> TrailNetwork { TrailNetwork(hikes: hikes) }
+
+    private func readHikes(of region: Region) throws(LibraryProblem) -> [Hike] {
+        let data = try store.read(region.trails)
+        guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
+            throw .damaged(region.trails.name)
+        }
+        return trails.features.map { feature in
+            var hike = closures.applied(to: feature.hike)
+            hike.region = region.id
+            return hike
+        }
+    }
+
+    /// Reads all of it once, before it takes the place of one that works. The signature says who made it, and not that
+    /// nothing went wrong there.
+    func check() throws {
+        let listed = Dictionary(grouping: hikes) { $0.region ?? "" }.mapValues { Set($0.map(\.id)) }
+        guard Set(hikes.map(\.id)).count == hikes.count, Set(listed.keys).isSubset(of: regions.map(\.id)) else {
+            throw LibraryProblem.damaged(index.catalog.name)
+        }
+        for region in regions {
+            try Task.checkCancellation()
+            guard try Set(readHikes(of: region).map(\.id)) == listed[region.id] ?? [] else {
+                throw LibraryProblem.damaged(region.trails.name)
+            }
+        }
+    }
+
+    /// Reads each region once, however many ask for it at the same time.
+    private actor Loader {
+        private static let kept = 3
+        private var regions: [(id: Region.ID, hikes: Task<[Hike], any Error>)] = []
+
+        func hikes(of id: Region.ID, read: @escaping @Sendable () throws -> [Hike]) async throws -> [Hike] {
+            let task = regions.first { $0.id == id }?.hikes ?? Task.detached(priority: .userInitiated) { try read() }
+            regions.removeAll { $0.id == id }
+            regions.append((id, task))
+            if regions.count > Self.kept { regions.removeFirst() }
+            do {
+                return try await task.value
+            } catch {
+                regions.removeAll { $0.id == id && $0.hikes == task }
+                throw error
+            }
+        }
+    }
+}
