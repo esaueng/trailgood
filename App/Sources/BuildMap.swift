@@ -68,7 +68,10 @@ struct BuildMap: UIViewRepresentable {
         private var start: MLNShapeSource?
         private var end: MLNShapeSource?
         private var me: MLNShapeSource?
-        private var drawn: [Coordinate]?
+        /// The route and its start, which is there before the route.
+        private var drawn: (line: [Coordinate], start: Coordinate?)?
+        /// Nil until it is drawn, also when that is nowhere.
+        private var drawnPlace: Coordinate??
 
         init(_ parent: BuildMap) { self.parent = parent }
 
@@ -176,18 +179,22 @@ struct BuildMap: UIViewRepresentable {
             style.addLayer(MapLook.words("start-word", start, "Start", dark: isDark))
 
             (self.route, self.start, self.end, self.me) = (route, start, end, me)
-            drawn = nil
+            (drawn, drawnPlace) = (nil, nil)
             draw()
         }
 
         func draw() {
-            me?.shape = parent.place.map { MapLook.points([$0]) }
+            if let me, drawnPlace != .some(parent.place) {
+                drawnPlace = .some(parent.place)
+                me.shape = parent.place.map { MapLook.points([$0]) }
+            }
             guard let route else { return }
             let line = parent.builder.line
-            guard line != drawn || line.isEmpty else { return }
-            drawn = line
+            let start = parent.builder.start
+            if let drawn, drawn == (line, start) { return }
+            drawn = (line, start)
             route.shape = MapLook.shape([line])
-            start?.shape = MapLook.points([parent.builder.start].compactMap(\.self))
+            self.start?.shape = MapLook.points([start].compactMap(\.self))
             end?.shape = MapLook.points([parent.builder.end].compactMap(\.self))
         }
 

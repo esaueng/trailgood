@@ -28,6 +28,8 @@ let project = Project(
                 "UIAppFonts": ["NationalPark-SemiBold.ttf", "NationalPark-Bold.ttf", "NationalPark-ExtraBold.ttf"],
                 "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
                 "ITSAppUsesNonExemptEncryption": false,
+                // Maps move as smoothly as the lists around them, up to 120 times a second.
+                "CADisableMinimumFrameDurationOnPhone": true,
                 // Opens routes from Files, Mail and other apps. iOS hands over a copy.
                 "LSSupportsOpeningDocumentsInPlace": false,
                 "CFBundleDocumentTypes": [

@@ -52,6 +52,8 @@ struct AreaMapView: UIViewRepresentable {
         private var me: MLNShapeSource?
         private var drawn: [Hike.ID] = []
         private var drawnSize: DynamicTypeSize?
+        /// Nil until it is drawn, also when that is nowhere.
+        private var drawnPlace: Coordinate??
 
         init(_ parent: AreaMapView) { self.parent = parent }
 
@@ -112,12 +114,15 @@ struct AreaMapView: UIViewRepresentable {
             style.addLayer(labels)
 
             (self.pins, self.me) = (pins, me)
-            (drawn, drawnSize) = ([], nil)
+            (drawn, drawnSize, drawnPlace) = ([], nil, nil)
             draw(on: mapView)
         }
 
         func draw(on map: MLNMapView) {
-            me?.shape = parent.place.map { MapLook.points([$0]) }
+            if let me, drawnPlace != .some(parent.place) {
+                drawnPlace = .some(parent.place)
+                me.shape = parent.place.map { MapLook.points([$0]) }
+            }
             guard let pins, let style = map.style else { return }
             let ids = parent.hikes.map(\.id)
             guard ids != drawn || parent.textSize != drawnSize else { return }
