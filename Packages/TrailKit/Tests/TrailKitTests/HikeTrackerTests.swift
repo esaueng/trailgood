@@ -822,6 +822,17 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < 21)
     }
 
+    /// GPS begins far away and without a speed, and then has it right.
+    @Test func aBadStartWithoutASpeedIsNoStart() {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        var events: [HikeTracker.Event] = []
+        for t in 0...1 { events += tracker.ingest(fix(Double(t), 70, 0, accuracy: 40, speed: nil)) }
+        for t in 7...25 { events += tracker.ingest(fix(Double(t), 0, 0, accuracy: 20, speed: 0)) }
+        for t in 26...200 { events += tracker.ingest(fix(Double(t), Double(t - 25), 0, accuracy: 20, speed: 1)) }
+        #expect(events == [.reachedTrail] && tracker.hasLeftStart)
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 5 } == true)
+    }
+
     /// Someone who runs from the end of the trail right on into the woods is still told.
     @Test(arguments: [1.4, 4, 6.8], [false, true]) func leavingTheTrailAtOnceIsTold(speed: Double, isMeasured: Bool) {
         var tracker = HikeTracker(graph: TrailGraph(lines: [[at(-200, 0), at(0, 0)]]), startedAt: 0)

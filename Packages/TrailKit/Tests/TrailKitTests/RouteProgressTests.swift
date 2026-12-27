@@ -313,12 +313,43 @@ struct RouteProgressTests {
         #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
     }
 
-    @Test(arguments: [1.4, 3, 4, 5]) func aShortLoopIsFinished(speed: Double) {
+    /// One fix that is out by as much as it says, or a few with none between them.
+    @Test func theEndTakesSomeTimeThere() {
+        let line = [at(0, 0), at(200, 0)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 160), speed: 1)
+        walker.walk(part(line, 161, 170), speed: 1, accuracy: 15)
+        for _ in 0..<10 { walker.fix(at: at(170, 0), speed: 0, accuracy: 15) }
+        walker.fix(at: at(185, 0), speed: 0, accuracy: 15)
+        for _ in 0..<30 { walker.fix(at: at(170, 0), speed: 0, accuracy: 15) }
+        #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+        var other = Walker(line, kind: .oneWay)
+        other.walk(part(line, 0, 160))
+        for _ in 0..<2 {
+            other.fix(at: at(185, 0), speed: 0, accuracy: 20)
+            other.time += 11
+        }
+        #expect(other.place?.isFinished == false)
+        other.fix(at: at(185, 0), speed: 0, accuracy: 20)
+        #expect(other.place?.isFinished == true)
+    }
+
+    /// Two trails that touch before and after a small gap between them are no stem.
+    @Test func aSmallGapBetweenTwoTrailsIsNoStem() {
+        let out = [at(0, 0), at(15, 0), at(16.5, 2), at(18, 0), at(60, 0), at(800, 100)]
+        let back = [at(800, -100), at(60, 0), at(18, 0), at(16.5, -2), at(15, 0), at(0, 0)]
+        let line = out + back
+        var walker = Walker(line, kind: .loop)
+        walker.fix(at: at(38, 0), speed: 1)
+        #expect(abs((walker.place?.total ?? 0) - TrailGraph.Edge(line).length) < 1)
+    }
+
+    @Test(arguments: [1.4, 3, 4, 5, 6.8], [5.0, 15]) func aShortLoopIsFinished(speed: Double, accuracy: Double) {
         let square = [at(0, 0), at(40, 0), at(40, 40), at(0, 40), at(0, 0)]
         for line in [square, square.reversed()] {
             var walker = Walker(line, kind: .loop)
-            walker.walk(line, speed: speed)
-            for _ in 0..<20 { walker.fix(at: at(0, 0), speed: 0) }
+            walker.walk(line, speed: speed, accuracy: accuracy)
+            for _ in 0..<20 { walker.fix(at: at(0, 0), speed: 0, accuracy: accuracy) }
             #expect(walker.place?.isFinished == true)
         }
     }
