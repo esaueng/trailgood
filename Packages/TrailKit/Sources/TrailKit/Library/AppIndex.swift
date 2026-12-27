@@ -88,7 +88,9 @@ struct AppIndex: Sendable {
     let signed: Data
 
     /// What every phone has: all but the maps of the regions.
-    var stateFiles: [AppFile] { [catalog, closures, attribution, overview] + regions.map(\.trails) }
+    var stateFiles: [AppFile] { trailFiles + [overview] }
+    /// What every watch has: that without the coarse map, as it draws its own.
+    var trailFiles: [AppFile] { [catalog, closures, attribution] + regions.map(\.trails) }
 
     private struct Envelope: Decodable {
         struct Signature: Decodable { var key: String, ed25519: String }

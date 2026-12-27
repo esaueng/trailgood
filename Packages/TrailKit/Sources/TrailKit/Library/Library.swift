@@ -68,6 +68,7 @@ public actor Library {
     private var ready: Set<Region.ID> = []
     private var problems: [Region.ID: LibraryProblem] = [:]
     private var updating: Task<Update, any Error>?
+    private var unpacking: Task<Update, Never>?
     private var listeners: [UUID: AsyncStream<[RegionMap]>.Continuation] = [:]
     private var ticker: Task<Void, Never>?
 
@@ -139,10 +140,10 @@ public actor Library {
         // The files of the edition in the app are there, and needn't be here too.
         let isBundled = store.bundledIndex?.edition == current.number
         let used =
-            [isBundled ? nil : current.index, next?.index, fetching].compactMap(\.self).flatMap(\.stateFiles)
+            [isBundled ? nil : current.index, next?.index, fetching].compactMap(\.self).flatMap(store.files)
             + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
         try? store.removeFiles(except: used)
-        try? store.removeParts(except: mapFetches + (fetching?.stateFiles.map(stateFetch) ?? []))
+        try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
     }
 
     /// The files of all maps the hiker has asked for, and those still on their way.
@@ -188,7 +189,7 @@ public actor Library {
         guard let held = newest else { throw LibraryProblem.nothing }
         guard index.edition >= held.number else { throw LibraryProblem.older }
         guard index.edition > held.number else { return try useNext() ?? .upToDate }
-        let missing = index.stateFiles.filter { store.url(of: $0) == nil }.map(stateFetch)
+        let missing = store.files(of: index).filter { store.url(of: $0) == nil }.map(stateFetch)
         try space.check(
             for: missing.reduce(0) { $0 + $1.file.bytes - $1.received(in: store) }, keeping: FreeSpace.keptForTrails,
             at: store.root)
@@ -223,6 +224,64 @@ public actor Library {
         (current, next) = (edition, nil)
         publish()
         return .new(edition)
+    }
+
+    // MARK: From the phone to the watch
+
+    /// To be called right where the system hands over a parcel, as it removes that right after. `unpackParcels` does the
+    /// rest, now or the next time the app opens.
+    public nonisolated func keep(parcel: URL) throws { try store.keep(parcel: parcel) }
+
+    /// What this device has of the trails, for the phone to know what to send. Nil before `open`.
+    public var word: EditionWord? {
+        newest.map { EditionWord(edition: $0.number, files: store.held(of: $0.index)) }
+    }
+
+    /// Takes in what the phone has sent, if that is newer. When anything is missing or wrong, all stays as it was, and the
+    /// phone learns from the next `word` what is still to be sent. During a hike the parcels wait: nothing changes under
+    /// it, and it needs the watch more.
+    public func unpackParcels() async -> Update {
+        if let unpacking { return await unpacking.value }
+        let task = Task {
+            // Together with the last look at the parcels, so that one that comes now begins a new round.
+            defer { unpacking = nil }
+            return await unpackAll()
+        }
+        unpacking = task
+        return await task.value
+    }
+
+    private func unpackAll() async -> Update {
+        var seen: Set<URL> = []
+        while newest != nil, hold == nil, let parcel = store.parcels().first(where: { !seen.contains($0) }) {
+            seen.insert(parcel)
+            if let edition = try? await Self.unpack(parcel, newerThan: newest?.number ?? 0, in: store, space),
+                edition.number > newest?.number ?? 0, (try? store.set(.next, to: edition.index)) != nil
+            {
+                next = edition
+            }
+            // Also when it was of no use: what is wrong with it stays wrong.
+            try? store.disk.remove(parcel)
+        }
+        if hold != nil, !store.parcels().isEmpty { return .waitsForHike }
+        return (try? useNext()) ?? .upToDate
+    }
+
+    /// Nil when it isn't newer. The phone has read every trail of these very files before it sent them, so here it is enough
+    /// that they are the same files. Reading them all takes a watch long, and it can be in the background.
+    @concurrent
+    private static func unpack(
+        _ url: URL, newerThan held: Int, in store: LibraryStore, _ space: FreeSpace
+    ) async throws -> Edition? {
+        let parcel = try EditionParcel(url)
+        defer { parcel.close() }
+        let index = try AppIndex(signed: parcel.index, keys: store.keys)
+        guard index.edition > held else { return nil }
+        try space.check(for: store.disk.size(of: url) ?? 0, keeping: FreeSpace.keptForTrails, at: store.root)
+        try store.prepare()
+        try store.unpack(parcel, of: index)
+        try store.keepCopies(of: index)
+        return try Edition(index, in: store)
     }
 
     // MARK: Hikes
@@ -440,7 +499,7 @@ public actor Library {
 
     private func cleanUpMap() {
         let fetching = store.index(.fetching)
-        try? store.removeParts(except: mapFetches + (fetching?.stateFiles.map(stateFetch) ?? []))
+        try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
     }
 
     // MARK: For the screens

@@ -70,6 +70,24 @@ struct Disk: Sendable {
         try target.synchronize()
     }
 
+    /// Writes the next `bytes` of `source` to a new file, or as many as there are.
+    func write(_ bytes: Int, from source: FileHandle, to url: URL) throws {
+        try willChange()
+        try Data().write(to: url)
+        let target = try FileHandle(forWritingTo: url)
+        defer { try? target.close() }
+        var left = bytes
+        while left > 0,
+            try autoreleasepool(invoking: {
+                guard let part = try source.read(upToCount: min(left, Self.block)), !part.isEmpty else { return false }
+                try target.write(contentsOf: part)
+                left -= part.count
+                return true
+            })
+        {}
+        try target.synchronize()
+    }
+
     private func secure(_ url: URL) throws {
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }

@@ -36,7 +36,8 @@ struct PublishedTrailsTests {
         let edition = try await Self.edition.value
         #expect(edition.regions.count == 13 && edition.hikes.count > 2500)
         #expect(edition.attribution.contains("OpenStreetMap"))
-        #expect(try Data(contentsOf: edition.overview, options: .mappedIfSafe).prefix(7) == Data("PMTiles".utf8))
+        let overview = try #require(edition.overview)
+        #expect(try Data(contentsOf: overview, options: .mappedIfSafe).prefix(7) == Data("PMTiles".utf8))
         for hike in edition.hikes { #expect(hike.mark != nil && !hike.lines.isEmpty, "\(hike.id)") }
         try edition.check()
     }
@@ -46,6 +47,25 @@ struct PublishedTrailsTests {
         let edition = try await Self.edition.value
         for id in ["cedar-run-nature-trail", "chippewa-hills-pathway", "high-country-pathway", "norway-ridge-pathway"] {
             #expect(edition.outline(id)?.region == "northeast-michigan", "\(id)")
+        }
+    }
+
+    /// The watch app has the same files, without the coarse map, and reads one hike at a time.
+    @Test func theWatchHasTheSameTrails() async throws {
+        let app = try temporaryFolder().appending(path: "Trails")
+        try FileManager.default.copyItem(at: folder, to: app)
+        for file in try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
+        where file.lastPathComponent.hasPrefix("overview") { try FileManager.default.removeItem(at: file) }
+        let library = Library.onWatch(root: try temporaryFolder().appending(path: "Library"), bundle: app)
+        let watch = try await library.open(isHiking: false)
+        let phone = try await Self.edition.value
+        #expect(watch.number == phone.number && watch.hikes == phone.hikes && watch.overview == nil)
+        for region in phone.regions {
+            let hikes = try await phone.hikes(in: region.id)
+            // The first, the last and one in between, as each takes a while.
+            for hike in [hikes[0], hikes[hikes.count / 2], hikes[hikes.count - 1]] {
+                #expect(try await watch.hike(hike.id) == hike, "\(hike.id)")
+            }
         }
     }
 
@@ -131,7 +151,8 @@ struct PublishedTrailsTests {
             let own = network.graph.edges.filter { $0.owners.contains(index) }
             let miles = own.reduce(0) { $0 + $1.length } / 1609.344
             #expect(abs(miles - hike.trailMiles) <= max(0.03, hike.trailMiles * 0.01), "\(hike.id): \(miles)")
-            #expect(own.contains(where: \.isClosed) == [.closed, .partlyClosed].contains(hike.access.status), "\(hike.id)")
+            #expect(
+                own.contains(where: \.isClosed) == [.closed, .partlyClosed].contains(hike.access.status), "\(hike.id)")
         }
         // Three pairs of hikes share about 7 miles.
         let total = hikes.reduce(0) { $0 + $1.trailMiles }
@@ -150,7 +171,9 @@ struct PublishedTrailsTests {
             for _ in 0..<3 {
                 var builder = RouteBuilder(network: network)
                 for _ in 0..<4 {
-                    guard let place = hike.lines.randomElement(using: &dice)?.randomElement(using: &dice) else { continue }
+                    guard let place = hike.lines.randomElement(using: &dice)?.randomElement(using: &dice) else {
+                        continue
+                    }
                     _ = builder.add(place, within: 60)
                 }
                 if Bool.random(using: &dice) { builder.closeLoop() } else { builder.goBack() }
@@ -177,7 +200,9 @@ struct PublishedTrailsTests {
         let network = try await Self.network.value
         let hikes = network.hikes
         let index = try #require(hikes.firstIndex { $0.id == "high-country-pathway" })
-        guard hikes[index].access.status == .partlyClosed, let bridge = hikes[index].lines(.closed).first else { return }
+        guard hikes[index].access.status == .partlyClosed, let bridge = hikes[index].lines(.closed).first else {
+            return
+        }
         let (from, to) = (bridge[0], bridge[bridge.count - 1])
         var before = hikes
         before[index].access.status = .noClosureListed

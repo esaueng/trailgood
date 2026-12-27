@@ -105,4 +105,44 @@ struct ClosureList: Decodable {
 /// `trails-<region>-*.json`: every hike of a region in full, without its closures.
 struct RegionTrails: Decodable {
     var features: [HikeCollection.Feature]
+
+    /// Only one hike. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
+    /// for the text of that hike and reads nothing else.
+    static func feature(_ id: Hike.ID, in data: Data) throws -> HikeCollection.Feature? {
+        let name = try JSONEncoder().encode(id)
+        return data.withUnsafeBytes { bytes -> HikeCollection.Feature? in
+            var (depth, start) = (0, 0)
+            var (isInText, isEscaped) = (false, false)
+            for (i, byte) in bytes.enumerated() {
+                if isInText {
+                    if isEscaped {
+                        isEscaped = false
+                    } else if byte == UInt8(ascii: "\\") {
+                        isEscaped = true
+                    } else if byte == UInt8(ascii: "\"") {
+                        isInText = false
+                    }
+                    continue
+                }
+                switch byte {
+                case UInt8(ascii: "\""): isInText = true
+                case UInt8(ascii: "{"), UInt8(ascii: "["):
+                    depth += 1
+                    // The file itself is an object, with a list of them in it.
+                    if depth == 3 { start = i }
+                case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                    depth -= 1
+                    guard depth == 2 else { continue }
+                    let text = Data(bytes[start...i])
+                    guard text.range(of: name) != nil,
+                        let feature = try? JSONDecoder().decode(HikeCollection.Feature.self, from: text),
+                        feature.hike.id == id
+                    else { continue }
+                    return feature
+                default: break
+                }
+            }
+            return nil
+        }
+    }
 }

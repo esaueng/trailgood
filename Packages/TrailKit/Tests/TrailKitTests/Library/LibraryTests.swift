@@ -225,7 +225,7 @@ struct LibraryTests {
         let library = phone.library()
         let edition = try await library.open(isHiking: false)
         #expect(edition.number == 1 && edition.attribution == "© Everyone")
-        #expect(try Data(contentsOf: edition.overview) == Data("coarse map".utf8))
+        #expect(try Data(contentsOf: #require(edition.overview)) == Data("coarse map".utf8))
         #expect(phone.files("files").isEmpty)
         await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
         #expect(await library.regions().allSatisfy { $0.files == nil && $0.download == nil })

@@ -13,14 +13,14 @@ public final class Edition: Sendable {
     public let hikes: [Hike]
     /// Who made the data and the maps.
     public let attribution: String
-    /// The coarse map of the whole state, for MapLibre.
-    public let overview: URL
+    /// The coarse map of the whole state, for MapLibre. Nil on the watch, which draws its own.
+    public let overview: URL?
 
     let index: AppIndex
     /// Where each hike is in `hikes`.
     private let places: [Hike.ID: Int]
     private let closures: ClosureList
-    private let store: LibraryStore
+    let store: LibraryStore
     private let loader = Loader()
 
     /// Reads the catalog and the closures. The hikes of a region are read when they are needed.
@@ -30,13 +30,14 @@ public final class Edition: Sendable {
             do { return try JSONDecoder().decode(type, from: data) } catch { throw .damaged(file.name) }
         }
         let closures = try decode(ClosureList.self, index.closures)
-        guard let overview = store.url(of: index.overview) else { throw .damaged(index.overview.name) }
+        for file in store.files(of: index) where store.url(of: file) == nil { throw .damaged(file.name) }
         (number, published, regions) = (index.edition, index.published, index.regions)
         read = closures.read.compactMapValues { Date(timestamp: $0) }
         hikes = try decode(Catalog.self, index.catalog).hikes.map { closures.applied(to: $0.hike) }
         places = Dictionary(hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
         attribution = String(decoding: try store.read(index.attribution), as: UTF8.self)
-        (self.overview, self.index, self.closures, self.store) = (overview, index, closures, store)
+        (self.index, self.closures, self.store) = (index, closures, store)
+        overview = store.files(of: index).contains(index.overview) ? store.url(of: index.overview) : nil
     }
 
     public func region(_ id: Region.ID) -> Region? { regions.first { $0.id == id } }
@@ -53,7 +54,19 @@ public final class Edition: Sendable {
     /// A hike in full, such as the one an outline stands for or a recording is on. Nil when this edition hasn't got it.
     public func hike(_ id: Hike.ID) async throws -> Hike? {
         guard let region = outline(id)?.region else { return nil }
+        // All of a large region takes more memory for a moment than an app on a watch may have.
+        if store.isOnWatch { return try await readHike(id, of: region) }
         return try await hikes(in: region).first { $0.id == id }
+    }
+
+    @concurrent
+    private func readHike(_ id: Hike.ID, of region: Region.ID) async throws -> Hike? {
+        guard let region = self.region(region) else { throw LibraryProblem.noRegion }
+        // It is in the catalog, so it has to be here.
+        guard let feature = try RegionTrails.feature(id, in: store.read(region.trails)) else {
+            throw LibraryProblem.damaged(region.trails.name)
+        }
+        return full(feature, in: region)
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -114,11 +127,13 @@ public final class Edition: Sendable {
         guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
             throw .damaged(region.trails.name)
         }
-        return trails.features.map { feature in
-            var hike = closures.applied(to: feature.hike)
-            hike.region = region.id
-            return hike
-        }
+        return trails.features.map { full($0, in: region) }
+    }
+
+    private func full(_ feature: HikeCollection.Feature, in region: Region) -> Hike {
+        var hike = closures.applied(to: feature.hike)
+        hike.region = region.id
+        return hike
     }
 
     /// Reads all of it once, before it takes the place of one that works. The signature says who made it, and not that

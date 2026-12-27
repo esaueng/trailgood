@@ -10,11 +10,11 @@ struct Ground: Hashable {
     let maps: [RegionMap.Files]
     /// The coarse map lies under them, where the map of another region is missing.
     let hasGaps: Bool
-    let overview: URL
+    let overview: URL?
 
     /// The same for the same map, also after an update of the app has moved its files.
     var name: String {
-        ((hasGaps ? [overview] : []) + maps.map(\.basemap)).map(\.lastPathComponent).joined(separator: " ")
+        ((hasGaps ? [overview].compactMap(\.self) : []) + maps.map(\.basemap)).map(\.lastPathComponent).joined(separator: " ")
     }
 }
 

@@ -55,7 +55,7 @@ struct PowerCutTests {
         try edition.check()
         #expect(edition.hikes.map(\.id) == (edition.number == 1 ? ["a", "b", "c"] : ["a", "b", "c", "d"]))
         #expect(edition.hikes[0].access.status == (edition.number == 1 ? .noClosureListed : .closed))
-        #expect(try Data(contentsOf: edition.overview) == Data("coarse map".utf8))
+        #expect(try Data(contentsOf: #require(edition.overview)) == Data("coarse map".utf8))
         guard let files = await library.map(of: "east")?.files else { return Seen(edition: edition.number) }
         let maps = [try first.get(), try second.get()].map {
             [$0.files[$0.name("basemap-east")]!, $0.files[$0.name("terrain-east")]!]

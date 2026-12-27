@@ -56,7 +56,7 @@ enum MapStyle {
 
         // The coarse map of the state has no hills.
         let maps: [(basemap: URL, terrain: URL?)] =
-            (key.ground.hasGaps ? [(key.ground.overview, nil)] : [])
+            (key.ground.hasGaps ? [key.ground.overview].compactMap(\.self).map { ($0, nil) } : [])
             + key.ground.maps.map { ($0.basemap, $0.terrain) }
         /// The first map has the ids of the style, as nearly always it is the only one.
         func name(_ id: String, _ map: Int) -> String { map == 0 ? id : "\(id)-\(map)" }

@@ -12,6 +12,7 @@ import WaterKit
 /// downloads.json   the maps the hiker asked for that aren't all here yet
 /// files/           whole, checked files, named by what is in them
 /// parts/           what has come of the others
+/// parcels/         only on the watch: what the phone has sent and nobody has unpacked yet
 /// ```
 ///
 /// A file in `files` never changes, and nothing points to one that isn't there. So changing one of the small files above
@@ -36,16 +37,20 @@ struct LibraryStore: Sendable {
     /// What comes with the app: where each file is, by its hash.
     private let bundled: [String: URL]
     let bundledIndex: AppIndex?
+    /// The watch draws its own map, so it doesn't have the coarse one. And it has little memory.
+    let isOnWatch: Bool
 
     private var files: URL { root.appending(path: "files", directoryHint: .isDirectory) }
     var parts: URL { root.appending(path: "parts", directoryHint: .isDirectory) }
+    private var parcelsFolder: URL { root.appending(path: "parcels", directoryHint: .isDirectory) }
     private var maps: URL { root.appending(path: "maps.json") }
     private var downloads: URL { root.appending(path: "downloads.json") }
     private func url(of pointer: Pointer) -> URL { root.appending(path: "\(pointer.rawValue).json") }
 
-    /// - Parameter bundle: The folder in the app with an edition, without the maps of the regions.
-    init(root: URL, bundle: URL?, keys: [SigningKey]) {
-        (self.root, self.keys) = (root, keys)
+    /// - Parameters:
+    ///   - bundle: The folder in the app with an edition, without the maps of the regions.
+    init(root: URL, bundle: URL?, keys: [SigningKey], isOnWatch: Bool = false) {
+        (self.root, self.keys, self.isOnWatch) = (root, keys, isOnWatch)
         let index = bundle.flatMap { try? Data(contentsOf: $0.appending(path: AppIndex.name)) }
             .flatMap { try? AppIndex(signed: $0, keys: keys) }
         bundledIndex = index
@@ -81,13 +86,21 @@ struct LibraryStore: Sendable {
         return contents
     }
 
-    /// Everything but the maps is here.
-    func isWhole(_ index: AppIndex) -> Bool { index.stateFiles.allSatisfy { url(of: $0) != nil } }
+    /// What this device needs of an edition: everything but the maps of the regions.
+    func files(of index: AppIndex) -> [AppFile] { isOnWatch ? index.trailFiles : index.stateFiles }
+
+    /// All of that is here.
+    func isWhole(_ index: AppIndex) -> Bool { files(of: index).allSatisfy { url(of: $0) != nil } }
+
+    /// The hashes of what is here of an edition, and of the one in the app.
+    func held(of index: AppIndex) -> Set<String> {
+        Set((files(of: index) + (bundledIndex.map(files) ?? [])).filter { url(of: $0) != nil }.map(\.sha256))
+    }
 
     /// Removes files that aren't what they were any more, so that they are fetched again. Not the maps: reading 200 MB
     /// takes too long whenever the app opens.
     func removeDamaged(of index: AppIndex) {
-        for file in index.stateFiles where disk.size(of: place(of: file)) != nil {
+        for file in files(of: index) where disk.size(of: place(of: file)) != nil {
             if (try? disk.sha256(of: place(of: file))) != file.sha256 { try? removeFile(file) }
         }
     }
@@ -104,7 +117,7 @@ struct LibraryStore: Sendable {
 
     /// Keeps an own copy of what only the app has. The next version of the app comes with other files.
     func keepCopies(of index: AppIndex) throws {
-        for file in index.stateFiles where disk.size(of: place(of: file)) != file.bytes {
+        for file in files(of: index) where disk.size(of: place(of: file)) != file.bytes {
             guard let url = bundled[file.sha256] else { throw LibraryProblem.damaged(file.name) }
             try disk.copy(url, to: place(of: file))
         }
@@ -132,6 +145,41 @@ struct LibraryStore: Sendable {
 
     private func read<Value: Decodable>(_ url: URL) -> [String: Value] {
         (try? JSONDecoder().decode([String: Value].self, from: Data(contentsOf: url))) ?? [:]
+    }
+
+    // MARK: Parcels
+
+    /// What the phone has sent, the last to come first.
+    func parcels() -> [URL] {
+        disk.contents(of: parcelsFolder).sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    /// Takes a parcel from where the system has put it, where it doesn't stay.
+    func keep(parcel: URL) throws {
+        try disk.makeFolder(root)
+        try disk.excludeFromBackups(root)
+        try disk.makeFolder(parcelsFolder)
+        let name = "\(Int(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+        try disk.rename(parcel, to: parcelsFolder.appending(path: name))
+    }
+
+    /// Puts what is in a parcel with the other files. Each is checked against `index`, which was in the parcel too.
+    func unpack(_ parcel: EditionParcel, of index: AppIndex) throws {
+        let wanted = Dictionary(files(of: index).map { ($0.sha256, $0) }) { first, _ in first }
+        for hash in parcel.files {
+            // Nothing says how large one is that the index doesn't know.
+            guard let file = wanted[hash] else { throw LibraryProblem.damaged(hash) }
+            guard url(of: file) == nil else {
+                try parcel.skip(file.bytes)
+                continue
+            }
+            let part = parts.appending(path: hash)
+            try disk.write(file.bytes, from: parcel.contents, to: part)
+            guard disk.size(of: part) == file.bytes, try disk.sha256(of: part) == hash else {
+                throw LibraryProblem.damaged(file.name)
+            }
+            try add(file, from: part)
+        }
     }
 
     // MARK: Cleaning up
