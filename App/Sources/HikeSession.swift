@@ -57,7 +57,7 @@ final class HikeSession: Identifiable {
     private var service: CLServiceSession?
     private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
-    /// Until the first place is known.
+    /// Until a place tells whether this was too early.
     private var checksDistance = false
 
     static func start(_ hike: Hike, store: HikeStore) async throws -> HikeSession {
@@ -167,10 +167,13 @@ final class HikeSession: Identifiable {
         if let line = update.location.flatMap(Self.line) {
             writer.append(line)
             announce(tracker.ingest(line.fix))
-            if checksDistance, let fix = tracker.lastFix {
+            // Also with a place too rough to follow the trail by.
+            if checksDistance,
+                let isTooFar = hike.isTooFar(
+                    from: line.fix.coordinate, accuracy: line.fix.horizontalAccuracy ?? .infinity)
+            {
                 checksDistance = false
-                let away = hike.distance(from: fix.coordinate)
-                if away - (fix.horizontalAccuracy ?? 0) > HikeView.far { farAway = away }
+                if isTooFar { farAway = hike.distance(from: line.fix.coordinate) }
             }
         }
         tracker.setStill(update.stationary)

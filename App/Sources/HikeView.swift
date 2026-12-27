@@ -22,8 +22,6 @@ struct HikeView: View {
 
     /// No farther from the trail or its parking than this, m, the hiker is there.
     static let there = 400.0
-    /// Farther than this, m, it is too early to start.
-    static let far = 1609.344
 
     var body: some View {
         GeometryReader { space in
@@ -236,45 +234,44 @@ struct HikeView: View {
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 
-    /// Nothing is recorded from home: too far away, the hike doesn't start.
-    private var isFar: Bool { model.whereabouts.leastDistance(to: hike).map { $0 > Self.far } ?? false }
+    /// One thing after the other, and nothing more once the hiker has gone back.
+    private func run(_ steps: @escaping () async -> Void) {
+        guard starting == nil else { return }
+        starting = Task {
+            await steps()
+            starting = nil
+        }
+    }
 
     private func start() {
-        findFirst {
-            if isFar { ask = .far } else if hike.isWarned { ask = .warned } else { askForPermission() }
+        run {
+            await model.whereabouts.look(for: hike)
+            if Task.isCancelled { return }
+            if isTooFar { ask = .far } else if hike.isWarned { ask = .warned } else { await askForPermission() }
         }
     }
 
-    /// Looks where the hiker is, if the app may, and then goes on.
-    private func findFirst(asking: Bool = false, then goOn: @escaping () -> Void) {
-        guard starting == nil else { return }
-        starting = Task {
-            await model.whereabouts.look(for: hike, asking: asking)
-            starting = nil
-            if !Task.isCancelled { goOn() }
-        }
-    }
+    /// Nothing is recorded from home.
+    private var isTooFar: Bool { model.whereabouts.isTooFar(from: hike) == true }
 
     /// Says why before iOS asks, the first time.
-    private func askForPermission() {
-        Task {
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            if CLLocationManager().authorizationStatus == .notDetermined
-                || settings.authorizationStatus == .notDetermined
-            {
-                ask = .permission
-            } else {
-                begin()
-            }
+    private func askForPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if Task.isCancelled { return }
+        if CLLocationManager().authorizationStatus == .notDetermined || settings.authorizationStatus == .notDetermined {
+            ask = .permission
+        } else {
+            await model.start(hike)
         }
     }
 
-    private func begin() {
-        ask = nil
-        guard starting == nil else { return }
-        starting = Task {
-            await model.start(hike)
-            starting = nil
+    /// After the hiker has said that iOS may ask.
+    private func allowAndStart() {
+        run {
+            // When only the notifications were left to ask for, the app has just looked.
+            if !Whereabouts.isAllowed { await model.whereabouts.look(for: hike, asking: true) }
+            if Task.isCancelled { return }
+            if isTooFar { ask = .far } else { await model.start(hike) }
         }
     }
 
@@ -304,9 +301,9 @@ struct HikeView: View {
                 Button("Start hike") {
                     // The next question comes in the same place, once this one is gone.
                     self.ask = nil
-                    Task {
+                    run {
                         try? await Task.sleep(for: .milliseconds(400))
-                        askForPermission()
+                        await askForPermission()
                     }
                 }
                 .buttonStyle(.main)
@@ -322,9 +319,7 @@ struct HikeView: View {
             ) {
                 Button("Allow and start") {
                     self.ask = nil
-                    // Already looked for, when only the notifications are left to ask for.
-                    if Whereabouts.isAllowed { return begin() }
-                    findFirst(asking: true) { if isFar { self.ask = .far } else { begin() } }
+                    allowAndStart()
                 }
                 .buttonStyle(.main)
                 notNow

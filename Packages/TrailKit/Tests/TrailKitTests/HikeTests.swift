@@ -35,4 +35,13 @@ struct HikeTests {
         hike.sections = [Hike.Section(kind: .closed, lines: [[at(100, 0), at(200, 0)]])]
         #expect(hike.givesDirections == leads)
     }
+
+    /// Metres from the trail, how far out the place can be, and whether that is too far to start.
+    @Test(arguments: [
+        (0.0, 5.0, false), (1500, 30, false), (1700, 30, true), (45_000, 3000, true),
+        // A better place may still come.
+        (3000, 4000, nil), (1600, 30, nil), (0, 5000, nil),
+    ] as [(Double, Double, Bool?)]) func isTooFarOnlyWhenThePlaceSaysSo(away: Double, accuracy: Double, isFar: Bool?) {
+        #expect(testHike().isTooFar(from: at(-away, 0), accuracy: accuracy) == isFar)
+    }
 }

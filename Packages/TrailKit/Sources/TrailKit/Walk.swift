@@ -101,6 +101,16 @@ extension Hike {
         }
     }
 
+    /// Whether someone is too far away to start, more than a mile from the trail and its parking. `accuracy` is how far
+    /// out `place` can be, m. Nil when that leaves it open.
+    public func isTooFar(from place: Coordinate, accuracy: Double) -> Bool? {
+        let away = distance(from: place)
+        if away - accuracy > Self.tooFar { return true }
+        return away + accuracy <= Self.tooFar ? false : nil
+    }
+
+    private static let tooFar = 1609.344
+
     /// How far `place` is from the nearest trail or parking here, m, in a straight line.
     public func distance(from place: Coordinate) -> Double {
         let cars = parking.map { place.distance(to: $0.coordinate) }.min() ?? .infinity
