@@ -98,8 +98,8 @@ letter: "Start hike". No exclamation marks.
 
 | Say | Not |
 |---|---|
-| Hike (what you do and save) | Session, activity, recording |
-| Trail (the path on the ground) | Segment, way |
+| Hike (what you do and save: Start hike, My hikes) | Session, activity, recording |
+| Trail (the path on the ground, and what you look for: Trails near you, Find another trail) | Segment, way, and hike |
 | Route (only what the hiker builds, or opens from a file) | Track, itinerary, plan, course |
 | The walk (what we suggest there) | Itinerary |
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
