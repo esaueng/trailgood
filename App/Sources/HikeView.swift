@@ -206,12 +206,20 @@ struct HikeView: View {
             if hike.access.status == .closed {
                 Button("Find another hike", action: findAnother).buttonStyle(.main)
             } else if let away, away <= Self.there {
-                Button("Start hike", action: start).buttonStyle(.main).disabled(isStarting)
+                startButton.buttonStyle(.main)
             } else {
-                Button(toWhere, action: drive).buttonStyle(.main)
-                Button("Start hike", action: start).buttonStyle(.quiet).disabled(isStarting)
+                if hike.givesDirections {
+                    Button(toWhere, action: drive).buttonStyle(.main)
+                } else {
+                    Button("Find another hike", action: findAnother).buttonStyle(.main)
+                }
+                startButton.buttonStyle(.quiet)
             }
         }
+    }
+
+    private var startButton: some View {
+        Button(isStarting ? "Finding you" : "Start hike") { start() }.disabled(isStarting)
     }
 
     /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
@@ -223,13 +231,23 @@ struct HikeView: View {
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 
+    /// Nothing is recorded from home: too far away, the hike doesn't start.
+    private var isFar: Bool { model.whereabouts.exactPlace.map { hike.distance(from: $0) > Self.far } ?? false }
+
     private func start() {
-        if let place = model.whereabouts.exactPlace, hike.distance(from: place) > Self.far {
-            ask = .far
-        } else if hike.isWarned {
-            ask = .warned
-        } else {
-            askForPermission()
+        findFirst {
+            if isFar { ask = .far } else if hike.isWarned { ask = .warned } else { askForPermission() }
+        }
+    }
+
+    /// Looks where the hiker is, if the app may, and then goes on.
+    private func findFirst(asking: Bool = false, then goOn: @escaping () -> Void) {
+        guard !isStarting else { return }
+        isStarting = true
+        Task {
+            await model.whereabouts.findExactPlace(asking: asking)
+            isStarting = false
+            goOn()
         }
     }
 
@@ -264,12 +282,16 @@ struct HikeView: View {
                 title: "You’re \(away.map(Units.far) ?? "too far") away",
                 texts: ["Start the hike when you get there."]
             ) {
-                Button(toWhere) {
-                    self.ask = nil
-                    drive()
+                if hike.givesDirections {
+                    Button(toWhere) {
+                        self.ask = nil
+                        drive()
+                    }
+                    .buttonStyle(.main)
+                    notNow
+                } else {
+                    Button("Not now") { self.ask = nil }.buttonStyle(.main)
                 }
-                .buttonStyle(.main)
-                notNow
             }
         case .warned:
             let notice = NoticeText(hike)
@@ -295,7 +317,11 @@ struct HikeView: View {
                     "Your hike is saved on this iPhone and in its backups. TrailGood never sends it anywhere.",
                 ]
             ) {
-                Button("Allow and start", action: begin).buttonStyle(.main)
+                Button("Allow and start") {
+                    self.ask = nil
+                    findFirst(asking: true) { if isFar { self.ask = .far } else { begin() } }
+                }
+                .buttonStyle(.main)
                 notNow
             }
         }

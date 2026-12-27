@@ -21,8 +21,20 @@ struct TrailGoodApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(delegate.model)
+            RootView().environment(delegate.model).modifier(InTheChosenColors())
         }
+    }
+}
+
+private struct InTheChosenColors: ViewModifier {
+    @AppStorage(Colors.key) private var colors = Colors.phone
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: colors, initial: true) { colors.use() }
+            // The window can come later than this view.
+            .onChange(of: phase) { colors.use() }
     }
 }
 

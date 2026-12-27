@@ -87,6 +87,9 @@ public struct Hike: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// Whether the app may lead anyone there. Not to a closed hike, and not where the start could be the closed part.
+    public var givesDirections: Bool { access.status != .closed && !hasUnplacedClosure }
+
     public func lines(_ kind: Section.Kind) -> [[Coordinate]] {
         sections.filter { $0.kind == kind }.flatMap(\.lines)
     }

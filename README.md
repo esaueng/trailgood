@@ -16,6 +16,7 @@ Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the 
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
+- Is light or dark like the iPhone, or always one of them if you pick that in Settings.
 
 Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Only a tap on
 "Directions" hands something on: the trailhead, to Apple Maps. The map is blocked from using the network

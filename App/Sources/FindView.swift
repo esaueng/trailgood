@@ -69,8 +69,6 @@ struct FindView: View {
                     Text("None of the hikes here fit that.").foregroundStyle(.ink).padding(.vertical, 20)
                 }
                 HikeRows(hikes: hikes, pack: pack)
-                NavigationLink("About the data") { AboutView(pack: pack) }
-                    .buttonStyle(.quiet).padding(.vertical, 12)
             }
             .padding(.horizontal, 18)
         }
@@ -78,8 +76,18 @@ struct FindView: View {
 
     @ViewBuilder private var heading: some View {
         let whereabouts = model.whereabouts
-        Text(whereabouts.place == nil ? "Hikes" : "Hikes near you")
-            .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .top) {
+            Text(whereabouts.place == nil ? "Hikes" : "Hikes near you")
+                .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            NavigationLink {
+                SettingsView(pack: pack)
+            } label: {
+                Image(systemName: "gearshape").font(.title2).foregroundStyle(.lake)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Settings")
+        }
         if whereabouts.place != nil {
             Text("Nearest first").foregroundStyle(.soft)
         } else {
@@ -284,30 +292,5 @@ struct IssueText: View {
 struct SmallMapsCredit: View {
     var body: some View {
         Text("Maps © OpenStreetMap contributors").font(.caption).foregroundStyle(.soft).padding(.vertical, 20)
-    }
-}
-
-struct AboutView: View {
-    let pack: OfflinePack
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("About the data").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text("\(pack.hikes.count) hikes in Northeast Michigan, put together on \(Units.day(pack.built)).")
-                Text("Trails change and close. Posted signs and official notices come first.")
-                Text(
-                    "Times are for an easy pace: two miles an hour, and half an hour more for every 1,000 feet up. Climbs are estimated from height data, and for most trail systems they are not known."
-                )
-                Text("Credits").font(.heading).padding(.top, 10).accessibilityAddTraits(.isHeader)
-                Text(pack.attribution).font(.footnote).textSelection(.enabled)
-            }
-            .foregroundStyle(.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-        }
-        .background(.paper)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
     }
 }

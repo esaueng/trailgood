@@ -76,6 +76,28 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertEqual(saved.count, count - 1)
     }
 
+    /// The app learns only now where the hiker is, and that is not at the trail.
+    func testAFirstHikeIsNotStartedFromHome() {
+        place(Self.onTrail)
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launch()
+        open("Norway Ridge Pathway", in: app)
+        app.buttons["Start hike"].tap()
+        XCTAssertTrue(app.buttons["Allow and start"].waitForExistence(timeout: 5))
+        app.buttons["Allow and start"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        prompt.tap()
+        let far = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You’re ' AND label ENDSWITH 'away'"))
+        for second in 0..<10 where !far.firstMatch.exists {
+            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            sleep(1)
+        }
+        XCTAssertTrue(far.firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["status"].exists)
+    }
+
     func testAClosedHikeCannotBeStarted() {
         let app = XCUIApplication()
         app.launch()
@@ -100,6 +122,42 @@ final class FollowHikeUITests: XCTestCase {
         notNow.tap()
         XCTAssertTrue(notNow.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Start hike"].exists)
+    }
+
+    func testChoosesTheColors() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Settings"].tap()
+        for (choice, isDark) in [("Dark", true), ("Light", false)] {
+            app.buttons[choice].tap()
+            XCTAssertTrue(app.buttons[choice].isSelected)
+            sleep(1)
+            XCTAssertEqual(brightness() < 0.5, isDark, choice)
+        }
+        // Kept for the next time, and what the iPhone does comes back.
+        app.buttons["Dark"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Dark"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(brightness(), 0.5)
+        app.buttons["Same as the iPhone"].tap()
+        XCTAssertTrue(app.buttons["Same as the iPhone"].isSelected)
+    }
+
+    /// Of the whole screen, from 0 to 1.
+    private func brightness() -> Double {
+        var pixel: UInt8 = 0
+        guard let image = XCUIScreen.main.screenshot().image.cgImage,
+            let context = CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return 0.5 }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(pixel) / 255
     }
 
     private func open(_ hike: String, in app: XCUIApplication) {

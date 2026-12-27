@@ -69,6 +69,20 @@ enum MapLook {
         return layer
     }
 
+    /// Words next to a place, where there is room.
+    static func words(_ id: String, _ source: MLNSource, _ text: String, dark: Bool) -> MLNSymbolStyleLayer {
+        let layer = MLNSymbolStyleLayer(identifier: id, source: source)
+        layer.text = NSExpression(forConstantValue: text)
+        layer.textFontNames = NSExpression(forConstantValue: ["Noto Sans Medium"])
+        layer.textFontSize = NSExpression(forConstantValue: 14)
+        layer.textVariableAnchor = NSExpression(forConstantValue: ["left", "right", "top", "bottom"])
+        layer.textRadialOffset = NSExpression(forConstantValue: 0.8)
+        layer.textColor = NSExpression(forConstantValue: UIColor.ink.side(dark: dark))
+        layer.textHaloColor = NSExpression(forConstantValue: land.side(dark: dark))
+        layer.textHaloWidth = NSExpression(forConstantValue: 2)
+        return layer
+    }
+
     /// You, while nothing says which way you face.
     static func dot(_ source: MLNSource) -> MLNCircleStyleLayer {
         let layer = MLNCircleStyleLayer(identifier: "me", source: source)

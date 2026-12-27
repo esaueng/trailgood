@@ -101,16 +101,12 @@ public struct HikeStore: Sendable {
         }
     }
 
-    /// Where the hiker went, for a map. A gap in the fixes is a gap in the line, as in `HikeGPX`.
+    /// Where the hiker walked, for a map: the same line as during the hike, so without a drive in between.
     public func lines(of recording: HikeRecording) throws -> [[Coordinate]] {
-        var lines: [[Coordinate]] = []
-        var last = -Double.infinity
-        for fix in try track(of: recording) {
-            if fix.t - last > HikeGPX.segmentGap { lines.append([]) }
-            last = fix.t
-            lines[lines.count - 1].append(Coordinate(latitude: fix.latitude, longitude: fix.longitude))
-        }
-        return lines.filter { $0.count >= 2 }
+        // The path does not depend on the trail.
+        var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
+        for fix in try track(of: recording) { tracker.ingest(fix) }
+        return tracker.path.filter { $0.count >= 2 }
     }
 
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.

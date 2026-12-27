@@ -104,6 +104,7 @@ struct TrailGraphTests {
         hike.lines.append([at(1100, 0), at(1100.8, 0)])
         hike.sections = [Hike.Section(kind: .closed, lines: [[at(0, 0), at(1000, 0)]])]
         #expect(try way(TrailGraph(hike: hike), at(10, 0), at(990, 0)) == nil)
+        #expect(!hike.givesDirections)
         hike.access.isPlaced = false
         #expect(hike.hasUnplacedClosure)
     }

@@ -45,6 +45,21 @@ final class Whereabouts {
         } catch {}
     }
 
+    /// Waits for a place that is good enough, but not for long: under trees it can take minutes.
+    func findExactPlace(asking: Bool = false) async {
+        var search: Task<Void, Never>?
+        defer { search?.cancel() }
+        var waits = 0
+        while exactPlace == nil, waits < 16, !Task.isCancelled {
+            let status = CLLocationManager().authorizationStatus
+            // The hiker takes as long as they like to answer.
+            if status != .notDetermined || !asking { waits += 1 }
+            guard Self.isAllowed || asking && status == .notDetermined else { return }
+            if !isLooking { search = Task { await look(asking: asking) } }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
     /// Looks again every minute, for as long as the screen that asks is open.
     func keepLooking() async {
         while !Task.isCancelled {

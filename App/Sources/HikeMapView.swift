@@ -27,16 +27,21 @@ struct HikeMapView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> MLNMapView {
+    func makeUIView(context: Context) -> SizedMapView {
+        let coordinator = context.coordinator
         // Given a style from the start: without one MapLibre asks the web for its demo style.
-        let map = MLNMapView(frame: .zero, styleURL: context.coordinator.styleURL(dark: colorScheme == .dark))
-        map.delegate = context.coordinator
+        let map = SizedMapView(frame: .zero, styleURL: coordinator.styleURL(dark: colorScheme == .dark))
+        map.delegate = coordinator
         map.setUp()
+        map.onResize = { [weak coordinator] in
+            coordinator?.fit($0)
+            coordinator?.track(on: $0)
+        }
         map.accessibilityIdentifier = "map"
         return map
     }
 
-    func updateUIView(_ map: MLNMapView, context: Context) {
+    func updateUIView(_ map: SizedMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
         coordinator.useStyle(on: map, dark: colorScheme == .dark)
@@ -73,8 +78,8 @@ struct HikeMapView: UIViewRepresentable {
         }
 
         /// Shows the whole trail, or the whole hike when it is over, until the map is moved.
-        func fit(_ map: MLNMapView) {
-            let size = map.bounds.size
+        func fit(_ map: SizedMapView) {
+            let size = map.laidOutSize
             guard size.width > 0, fitted != size, !hasFitted || !isMoved && !parent.showsUser else { return }
             let lines = parent.isOver && !parent.walked.isEmpty ? parent.walked : parent.hike?.lines ?? []
             guard let bounds = MLNCoordinateBounds(around: lines.joined()) else { return }
@@ -96,10 +101,7 @@ struct HikeMapView: UIViewRepresentable {
             map.setUserTrackingMode(mode, animated: !parent.reduceMotion, completionHandler: nil)
         }
 
-        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) {
-            fit(mapView)
-            track(on: mapView)
-        }
+        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) { track(on: mapView) }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             func source(_ id: String, _ shape: MLNShape?) -> MLNShapeSource {
@@ -120,6 +122,12 @@ struct HikeMapView: UIViewRepresentable {
                 MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
             ].joined() {
                 if let names { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
+            }
+
+            // It looks like the rest of the walk, so words say which it is.
+            if !parent.isOver, let around = parent.hike?.lines(.reroute).max(by: { $0.count < $1.count }) {
+                let middle = source("around", MapLook.points([around[around.count / 2]]))
+                style.addLayer(MapLook.words("way-around", middle, "Way around", dark: isDark))
             }
 
             // A short closed stretch is too small to see on a long trail, so each has a sign where there is room.
@@ -175,6 +183,20 @@ extension MapStyle {
             assertionFailure("No map style: \(error)")
             return nil
         }
+    }
+}
+
+/// Tells when it has a new size. MapLibre knows it only once the view is laid out, which can be after the last update
+/// by SwiftUI, and fitted before that a map shows far too much.
+final class SizedMapView: MLNMapView {
+    var onResize: ((SizedMapView) -> Void)?
+    private(set) var laidOutSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != laidOutSize else { return }
+        laidOutSize = bounds.size
+        onResize?(self)
     }
 }
 

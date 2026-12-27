@@ -19,11 +19,12 @@ struct AreaMapView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> MLNMapView {
+    func makeUIView(context: Context) -> SizedMapView {
         let coordinator = context.coordinator
-        let map = MLNMapView(frame: .zero, styleURL: coordinator.styleURL(dark: colorScheme == .dark))
+        let map = SizedMapView(frame: .zero, styleURL: coordinator.styleURL(dark: colorScheme == .dark))
         map.delegate = coordinator
         map.setUp()
+        map.onResize = { [weak coordinator] in coordinator?.fit($0) }
         map.allowsRotating = false
         map.allowsTilting = false
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tap))
@@ -32,7 +33,7 @@ struct AreaMapView: UIViewRepresentable {
         return map
     }
 
-    func updateUIView(_ map: MLNMapView, context: Context) {
+    func updateUIView(_ map: SizedMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
         coordinator.useStyle(on: map, dark: colorScheme == .dark)
@@ -74,8 +75,8 @@ struct AreaMapView: UIViewRepresentable {
             return MapStyle.url(of: parent.pack, dark: dark)
         }
 
-        func fit(_ map: MLNMapView) {
-            let now = (size: map.bounds.size, hasPlace: parent.place != nil)
+        func fit(_ map: SizedMapView) {
+            let now = (size: map.laidOutSize, hasPlace: parent.place != nil)
             guard now.size.width > 0, let fitted, fitted != now, let bounds = parent.first else { return }
             self.fitted = now
             map.setVisibleCoordinateBounds(bounds, edgePadding: .zero, animated: false, completionHandler: nil)
@@ -87,8 +88,6 @@ struct AreaMapView: UIViewRepresentable {
             ]
             if !reason.isDisjoint(with: gestures) { fitted = nil }
         }
-
-        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) { fit(mapView) }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             let trails = MLNShapeSource(
@@ -133,7 +132,6 @@ struct AreaMapView: UIViewRepresentable {
             guard ids != drawn || parent.textSize != drawnSize else { return }
             (drawn, drawnSize) = (ids, parent.textSize)
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(parent.textSize))
-            var made: Set<String> = []
             pins.shape = MLNShapeCollectionFeature(
                 shapes: parent.hikes.enumerated().compactMap { order, hike in
                     guard let start = hike.start else { return nil }
@@ -143,9 +141,10 @@ struct AreaMapView: UIViewRepresentable {
                     point.attributes = ["id": hike.id, "closed": isClosed, "order": order]
                     let words = hike.walk.map { Units.duration(hours: $0.hours, brief: true) }
                     if let text = isClosed ? "Closed" : words {
-                        let name = "pin-\(text)"
+                        // Each text size has its own pictures: MapLibre crashes when one in use changes its size.
+                        let name = "pin-\(parent.textSize)-\(text)"
                         point.attributes["pin"] = name
-                        if made.insert(name).inserted {
+                        if style.image(forName: name) == nil {
                             style.setImage(
                                 MapLook.pin(text, closed: isClosed, dark: isDark, traits: traits), forName: name)
                         }

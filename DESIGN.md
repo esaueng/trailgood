@@ -199,6 +199,7 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
 - Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
+- The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
   from A to Z.
 - On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
@@ -255,6 +256,7 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Height lines need contour data, which the pack doesn't have yet. Until then the hills are lightly shaded.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
+- The signed way around a closed part is drawn as the walk, with "Way around" next to it.
 - Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
   out where it would cover another one.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
