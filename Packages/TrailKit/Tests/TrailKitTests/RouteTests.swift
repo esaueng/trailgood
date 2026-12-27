@@ -311,6 +311,20 @@ struct RouteBuilderTests {
         }
     }
 
+    /// Where a closed part ends, others begin, drawn a little over its last steps. They are no copy of it, and the way from
+    /// one to the other stays open.
+    @Test(arguments: [0.0, 2, 4, 4.9], [5.0, 9.98]) func aJunctionAtTheEndOfAClosedPartStaysOpen(
+        over: Double, side: Double
+    ) {
+        let shut = hike("b", [[at(0, 0), at(100, 0)]], closed: [[at(50, 0), at(100, 0)]])
+        let north = hike("c", [[at(100 - over, 200), at(100 - over, side)]])
+        let east = hike("a", [[at(100 - over, side), at(300, side)]])
+        for hikes in [[shut, north, east], [east, north, shut]] {
+            var route = builder(hikes, [at(100 - over, 150)])
+            #expect(route.add(at(200, side), within: 1) == nil)
+        }
+    }
+
     /// 10 m on the real shape of the earth is up to 10.04 m on a sphere.
     @Test func aCopyAtTheLimitOnTheRealEarthIsClosed() {
         func line(_ latitude: Double, _ longitudes: [Double] = [-80.5, -80.49]) -> [Coordinate] {
