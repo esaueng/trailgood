@@ -1,7 +1,8 @@
 # TrailGood
 
-An open-source hiking app for iPhone that works with no connection at all. This is an early prototype. It covers
-Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the whole area inside the app.
+An open-source hiking app for iPhone that works with no connection at all. The first public version will cover all of
+Michigan. This is an early prototype, with one region so far: Northeast Michigan, 53 hikes from the TrailGood Data
+project, with a map of the whole area inside the app. What is missing for the rest is in the [roadmap](ROADMAP.md).
 
 > Not a substitute for posted signs or official notices. Trails change and close.
 
