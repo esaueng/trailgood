@@ -49,6 +49,7 @@ let project = Project(
             sources: ["App/Sources/**"],
             resources: [
                 "App/Resources/Assets.xcassets",
+                "App/Resources/PrivacyInfo.xcprivacy",
                 "App/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),
                 "Pack/northeast-michigan.zip",
