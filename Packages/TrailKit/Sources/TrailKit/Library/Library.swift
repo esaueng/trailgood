@@ -134,10 +134,12 @@ public actor Library {
     private func cleanUp() {
         guard let current else { return }
         let fetching = store.index(.fetching)
-        if hold == nil, let old = store.index(.edition), old.edition < current.number { try? store.remove(.edition) }
+        // The files of the edition in the app are there, and needn't be here too, but for a hike that goes on.
+        let isBundled = hold == nil && store.bundledIndex?.edition == current.number
+        if hold == nil, let old = store.index(.edition), old.edition < current.number || isBundled {
+            try? store.remove(.edition)
+        }
         if let fetching, fetching.edition <= newest?.number ?? 0 { try? store.remove(.fetching) }
-        // The files of the edition in the app are there, and needn't be here too.
-        let isBundled = store.bundledIndex?.edition == current.number
         let used =
             [isBundled ? nil : current.index, next?.index, fetching].compactMap(\.self).flatMap(\.stateFiles)
             + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
@@ -228,7 +230,24 @@ public actor Library {
     // MARK: Hikes
 
     /// From now on neither the edition nor a map changes. `regions` are those whose map shows the hike.
-    public func hikeBegan(in regions: Set<Region.ID>) { hold = .maps(regions) }
+    public func hikeBegan(in regions: Set<Region.ID>) {
+        hold = .maps(regions)
+        keepEdition()
+    }
+
+    /// Until the hike has ended there can be a new version of the app, with another edition in it. The hike goes on with
+    /// this one, so it can't be only in the app. `cleanUp` removes it when the app opens without a hike.
+    private func keepEdition() {
+        guard let index = current?.index else { return }
+        // Where there is no room for it, the hike goes on all the same.
+        do {
+            try space.check(
+                for: index.stateFiles.reduce(0) { $0 + $1.bytes }, keeping: FreeSpace.keptForTrails, at: store.root)
+            try store.prepare()
+            try store.keepCopies(of: index)
+            if store.index(.edition)?.edition != index.edition { try store.set(.edition, to: index) }
+        } catch {}
+    }
 
     /// What has waited is used now. Gives the edition in use from now on.
     @discardableResult
@@ -236,6 +255,10 @@ public actor Library {
         hold = nil
         // Without room for it the old one stays. It is tried again the next time.
         _ = try? useNext()
+        // A new version of the app can have brought a newer one.
+        if let index = store.bundledIndex, let current, index.edition > current.number {
+            self.current = (try? Edition(index, in: store)) ?? current
+        }
         for id in ready { finish(id) }
         publish()
         return current
