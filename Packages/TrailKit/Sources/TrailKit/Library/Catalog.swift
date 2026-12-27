@@ -1,0 +1,108 @@
+import Foundation
+
+/// `catalog-*.json`: every hike of the state, without its closures.
+struct Catalog: Decodable {
+    var hikes: [Entry]
+
+    struct Entry: Decodable {
+        var id: String
+        var region: String
+        var name: String
+        var place: String
+        var shape: String
+        var trail_miles: Double
+        var walk_miles: Double?
+        var circuit_miles: Double?
+        var ends_apart_m: Double?
+        var climb_ft: Double?
+        var surface: String?
+        var confidence: String
+        var point: [Double]
+        var line: OutlineLine
+
+        var hike: Hike {
+            Hike(
+                id: id, name: name, place: place, shape: Hike.Shape(rawValue: shape) ?? .network,
+                trailMiles: trail_miles, walkMiles: walk_miles, endsApart: ends_apart_m, circuitMiles: circuit_miles,
+                climbFeet: climb_ft, surface: surface, access: .unknown, parking: [], sources: [],
+                confidence: Hike.Confidence(rawValue: confidence) ?? .needsReview, issues: [], lines: line.lines,
+                region: region, isOutline: true,
+                mark: point.count >= 2 ? Coordinate(latitude: point[1], longitude: point[0]) : nil)
+        }
+    }
+}
+
+/// The rough line of a hike in the catalog, within about 10 m of its trails. Its parts have no order and no direction. The
+/// only place that knows how it is written: a text for each part, in Google's Encoded Polyline format with five decimals,
+/// latitude first.
+struct OutlineLine: Decodable {
+    var lines: [[Coordinate]]
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.singleValueContainer()
+        lines = try values.decode([String].self).map { text in
+            guard let line = Self.line(text) else {
+                throw DecodingError.dataCorruptedError(in: values, debugDescription: "Not a line")
+            }
+            return line
+        }.filter { $0.count >= 2 }
+    }
+
+    static func line(_ text: String) -> [Coordinate]? {
+        var line: [Coordinate] = []
+        var (latitude, longitude) = (0, 0)
+        var (value, shift, isLongitude) = (0, 0, false)
+        for byte in text.utf8 {
+            let bits = Int(byte) - 63
+            guard (0..<64).contains(bits), shift <= 30 else { return nil }
+            value |= (bits & 0x1F) << shift
+            shift += 5
+            guard bits < 0x20 else { continue }
+            let step = value & 1 == 1 ? ~(value >> 1) : value >> 1
+            (value, shift) = (0, 0)
+            if isLongitude {
+                longitude += step
+                guard abs(latitude) <= 90_00000, abs(longitude) <= 180_00000 else { return nil }
+                line.append(Coordinate(latitude: Double(latitude) / 1e5, longitude: Double(longitude) / 1e5))
+            } else {
+                latitude += step
+            }
+            isLongitude.toggle()
+        }
+        return shift == 0 && !isLongitude ? line : nil
+    }
+}
+
+/// `closures-*.json`: what is known about the closures of every hike.
+struct ClosureList: Decodable {
+    /// When each source was last read.
+    var read: [String: String]
+    var hikes: [Hike.ID: Entry]
+
+    struct Entry: Decodable {
+        struct Section: Decodable {
+            var kind: String
+            var lines: [[[Double]]]
+        }
+        var access: HikeCollection.Feature.Properties.Access
+        var sections: [Section]
+    }
+
+    /// `hike` with its closures. One that isn't in the list has unknown ones: nobody may read that as "none listed".
+    func applied(to hike: Hike) -> Hike {
+        var hike = hike
+        let entry = hikes[hike.id]
+        hike.access = entry?.access.value ?? .unknown
+        hike.sections = (entry?.sections ?? []).map {
+            Hike.Section(
+                kind: Hike.Section.Kind(rawValue: $0.kind) ?? .closed,
+                lines: LineGeometry(coordinates: $0.lines).lines)
+        }
+        return hike
+    }
+}
+
+/// `trails-<region>-*.json`: every hike of a region in full, without its closures.
+struct RegionTrails: Decodable {
+    var features: [HikeCollection.Feature]
+}

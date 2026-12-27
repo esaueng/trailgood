@@ -1,0 +1,152 @@
+import CryptoKit
+import Foundation
+import WaterKit
+
+/// The files of the library on the disk.
+///
+/// ```
+/// edition.json     the signed index of the edition in use; missing while that is the one inside the app
+/// next.json        a newer one, all of it here and checked, for when the hike has ended
+/// fetching.json    the one being downloaded
+/// maps.json        which files are the map of which region
+/// downloads.json   the maps the hiker asked for that aren't all here yet
+/// files/           whole, checked files, named by what is in them
+/// parts/           what has come of the others
+/// ```
+///
+/// A file in `files` never changes, and nothing points to one that isn't there. So changing one of the small files above
+/// changes everything at once, and being cut off anywhere leaves either the old state or the new one.
+struct LibraryStore: Sendable {
+    enum Pointer: String, CaseIterable { case edition, next, fetching }
+
+    /// The map of a region that is on the phone.
+    struct Map: Codable, Hashable { var basemap, terrain: AppFile }
+
+    /// A map the hiker asked for.
+    struct Download: Codable, Hashable {
+        var isPaused = false
+        var onCellular: Bool
+    }
+
+    let root: URL
+    let keys: [SigningKey]
+    var disk = Disk()
+    /// How much of a file one request asks for, bytes. Pieces from before it was changed are of no use after.
+    var pieceSize = 8 << 20
+    /// What comes with the app: where each file is, by its hash.
+    private let bundled: [String: URL]
+    let bundledIndex: AppIndex?
+
+    private var files: URL { root.appending(path: "files", directoryHint: .isDirectory) }
+    var parts: URL { root.appending(path: "parts", directoryHint: .isDirectory) }
+    private var maps: URL { root.appending(path: "maps.json") }
+    private var downloads: URL { root.appending(path: "downloads.json") }
+    private func url(of pointer: Pointer) -> URL { root.appending(path: "\(pointer.rawValue).json") }
+
+    /// - Parameter bundle: The folder in the app with an edition, without the maps of the regions.
+    init(root: URL, bundle: URL?, keys: [SigningKey]) {
+        (self.root, self.keys) = (root, keys)
+        let index = bundle.flatMap { try? Data(contentsOf: $0.appending(path: AppIndex.name)) }
+            .flatMap { try? AppIndex(signed: $0, keys: keys) }
+        bundledIndex = index
+        bundled = Dictionary(
+            (index?.stateFiles ?? []).compactMap { file in bundle.map { (file.sha256, $0.appending(path: file.name)) }
+            },
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    func prepare() throws {
+        for folder in [root, files, parts] { try disk.makeFolder(folder) }
+        try disk.excludeFromBackups(root)
+    }
+
+    // MARK: Whole files
+
+    private func place(of file: AppFile) -> URL {
+        // MapLibre and people looking for a mistake like to see what kind of file it is.
+        let kind = file.name.split(separator: ".").last.map(String.init) ?? "data"
+        return files.appending(path: "\(file.sha256).\(kind)")
+    }
+
+    /// Where a file is, in the app or among what was downloaded. Nil when it isn't here, or not all of it.
+    func url(of file: AppFile) -> URL? {
+        [bundled[file.sha256], place(of: file)].compactMap(\.self).first { disk.size(of: $0) == file.bytes }
+    }
+
+    /// What is in a file, unpacked, after checking that it is what the index says.
+    func read(_ file: AppFile) throws(LibraryProblem) -> Data {
+        guard let url = url(of: file), let data = try? Data(contentsOf: url), data.isFile(file),
+            let contents = try? file.name.hasSuffix(".gz") ? Gzip.decompress(data, limit: 1 << 28) : data
+        else { throw .damaged(file.name) }
+        return contents
+    }
+
+    /// Everything but the maps is here.
+    func isWhole(_ index: AppIndex) -> Bool { index.stateFiles.allSatisfy { url(of: $0) != nil } }
+
+    /// Removes files that aren't what they were any more, so that they are fetched again. Not the maps: reading 200 MB
+    /// takes too long whenever the app opens.
+    func removeDamaged(of index: AppIndex) {
+        for file in index.stateFiles where disk.size(of: place(of: file)) != nil {
+            if (try? disk.sha256(of: place(of: file))) != file.sha256 { try? removeFile(file) }
+        }
+    }
+
+    func removeFile(_ file: AppFile) throws { try disk.remove(place(of: file)) }
+
+    /// Takes in a file that has come whole and was checked.
+    func add(_ file: AppFile, from url: URL) throws { try disk.rename(url, to: place(of: file)) }
+
+    /// Keeps an own copy of what only the app has. The next version of the app comes with other files.
+    func keepCopies(of index: AppIndex) throws {
+        for file in index.stateFiles where disk.size(of: place(of: file)) != file.bytes {
+            guard let url = bundled[file.sha256] else { throw LibraryProblem.damaged(file.name) }
+            try disk.copy(url, to: place(of: file))
+        }
+    }
+
+    // MARK: What is in use
+
+    func index(_ pointer: Pointer) -> AppIndex? {
+        (try? Data(contentsOf: url(of: pointer))).flatMap { try? AppIndex(signed: $0, keys: keys) }
+    }
+
+    func set(_ pointer: Pointer, to index: AppIndex) throws { try disk.write(index.signed, to: url(of: pointer)) }
+
+    func remove(_ pointer: Pointer) throws { try disk.remove(url(of: pointer)) }
+
+    /// The one step in which a new edition takes the place of the old.
+    func useNext() throws { try disk.rename(url(of: .next), to: url(of: .edition)) }
+
+    func readMaps() -> [Region.ID: Map] { read(maps) }
+    func save(_ maps: [Region.ID: Map]) throws { try disk.write(JSONEncoder().encode(maps), to: self.maps) }
+    func readDownloads() -> [Region.ID: Download] { read(downloads) }
+    func save(_ downloads: [Region.ID: Download]) throws {
+        try disk.write(JSONEncoder().encode(downloads), to: self.downloads)
+    }
+
+    private func read<Value: Decodable>(_ url: URL) -> [String: Value] {
+        (try? JSONDecoder().decode([String: Value].self, from: Data(contentsOf: url))) ?? [:]
+    }
+
+    // MARK: Cleaning up
+
+    /// Removes whole files that none of `used` is. The ones in the app are not touched.
+    func removeFiles(except used: some Sequence<AppFile>) throws {
+        let kept = Set(used.map { place(of: $0).lastPathComponent })
+        for url in disk.contents(of: files) where !kept.contains(url.lastPathComponent) { try disk.remove(url) }
+    }
+
+    /// Removes what has come of files that nobody waits for any more, and what a crash left behind.
+    func removeParts(except fetches: some Sequence<FileFetch>) throws {
+        let kept = Set(fetches.map(\.key))
+        for url in disk.contents(of: parts) where !kept.contains(FileFetch.key(of: url)) { try disk.remove(url) }
+        for url in disk.contents(of: root) where url.pathExtension == "new" { try disk.remove(url) }
+    }
+}
+
+extension Data {
+    fileprivate func isFile(_ file: AppFile) -> Bool {
+        count == file.bytes && SHA256.hash(data: self).hex == file.sha256
+    }
+}

@@ -98,8 +98,8 @@ letter: "Start hike". No exclamation marks.
 
 | Say | Not |
 |---|---|
-| Hike (what you do and save) | Session, activity, recording |
-| Trail (the path on the ground) | Segment, way |
+| Hike (what you do and save: Start hike, My hikes) | Session, activity, recording |
+| Trail (the path on the ground, and what you look for: Trails near you, Find another trail) | Segment, way, and hike |
 | Route (only what the hiker builds, or opens from a file) | Track, itinerary, plan, course |
 | The walk (what we suggest there) | Itinerary |
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
@@ -352,6 +352,14 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Every phone screen with a map says "© OpenStreetMap contributors", in the corner of the large map or once under the
   small ones.
 - The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
+
+## Website
+
+[trailgood.app](docs/site.md) uses the same colors, type and words, in light and dark.
+
+- Hikes are shown only by real screenshots of the app, with the credit for the map.
+- The opening of the front page is the fold of the logo. Words stand only on its dark side. Dune is nowhere else.
+- No scripts, no animation and no store badge before the app is in the store.
 
 ## Still open
 

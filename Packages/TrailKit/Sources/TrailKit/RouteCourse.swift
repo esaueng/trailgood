@@ -145,7 +145,7 @@ extension Hike {
                 }
             return RouteCourse(route.line, kind: kind)
         }
-        guard let walk, walk.kind != .around, !hasUnplacedClosure else { return nil }
+        guard !isOutline, let walk, walk.kind != .around, !hasUnplacedClosure else { return nil }
         let graph = TrailGraph(hike: self)
         // It would lead over that.
         guard !graph.hasClosed else { return nil }

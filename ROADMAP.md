@@ -3,6 +3,9 @@
 **Goal:** the easiest way to find, plan and track a hike, on iPhone and Apple Watch and later Android. First all of
 Michigan, then the whole US. Open source, free, paid for by donations, and it works with no signal.
 
+**The first public version covers all of Michigan.** Nothing public comes before that, neither in the App Store nor as
+an open TestFlight. Until then only invited people test it.
+
 Two projects make it. **App** is this repository. **Data** is
 [trailgood-data](https://github.com/esaueng/trailgood-data), the open trail data any app may use.
 
@@ -46,7 +49,7 @@ It answers one question at each moment, at a glance:
 **How we know it is better: the five-task test.** Five hikers who know none of the apps do the same tasks in TrailGood,
 OpenHikes and Organic Maps, in a different order each. We note the time and every mistake.
 
-1. Find a hike near you that takes under two hours.
+1. Find a trail near you that takes under two hours.
 2. Say whether any of it is closed.
 3. Get directions to the parking.
 4. Start the hike, then say which way leads back.
@@ -88,35 +91,45 @@ Hikers trust the app with where they are. Every feature follows these rules, and
 
 ## Where it stands (December 2026)
 
-| | Today | All of Michigan |
+The data covers all of Michigan. The app doesn't yet: it opens the one region it is built with.
+
+| Counted on December 27, 2026 | In the app | In the data |
 |---|---|---|
-| Counties | 4 | 83 |
-| Trail names used from the state's hiking layer | 31 | 516 |
-| Miles | 392, from all sources | about 4,200 in the state layer alone |
-| Hikes checked by a person | 0 of 38 (5 need review) | |
-| Map and terrain at today's detail | 46 MB | about 1.7 GB for a box around the state |
+| Counties | 4 | all 83, in 13 regions |
+| Hikes | 53 | 2,825 |
+| Miles of trail | 424 | about 11,900 |
+| Two sources agree, or a person checked it | 26 | 557 |
+| Checked by a person | 2 | 2 |
+| Need review, as something disagrees | 6 | 98 |
+| No source of ours reports closures | 20 | 2,265 |
+| Offline packs | 46 MB | about 1.2 GB, from 12 to 207 MB a region |
 
 - The app shows hikes on a map and in a list, follows one offline and records it. All package and UI tests pass. It has not been tested on a
   real iPhone in airplane mode.
 - Closures are read twice a day by the data project, but the app only gets them when a new version is built.
-- The hike list is written by hand. That does not scale to 516 names, and human review scales even less.
+- Adding hikes no longer needs a list written by hand. Checking them still needs a person, and that does not scale to
+  2,825.
+- The data is public, and signed files for the app are published twice a day, for all 13 regions. The code that gets
+  them is written. The screens for it are not, and until then the app has only its one region.
 
 ## Order
 
 1. [Trust the tracker](#1-trust-the-tracker)
 2. [Make it the easiest](#2-make-it-the-easiest)
-3. [Fresh data in the app](#3-fresh-data-in-the-app), then the first testers in Northeast Michigan
+3. [Fresh data in the app](#3-fresh-data-in-the-app), for every region, then the first invited testers from all over
+   Michigan
 4. [Apple Watch](#4-apple-watch)
 5. [All of Michigan](#5-all-of-michigan), at the same time as 4
 6. [Find, plan and remember](#6-find-plan-and-remember)
-7. [App Store](#7-app-store), iPhone and Apple Watch together
+7. [App Store](#7-app-store), iPhone and Apple Watch together, with all of Michigan
 8. [Hikers add data](#8-hikers-add-data)
 9. [Android](#9-android) and [the whole US](#10-the-whole-us), in either order
 
 Safety comes first because people will follow this in the woods. Design comes next, while there are four screens to
-change and not twenty. Fresh data comes before more data, because every added hike is one more closure that can go
-stale. Real hikers try it as soon as those three are done. The watch comes before the App Store, because it is one of
-the reasons to choose this app. That makes version 1.0 later, so the test group gets every step as it is finished.
+change and not twenty. Fresh data and the choice of a region are one step, because every added hike is one more closure
+that can go stale. That step puts the whole state in the app, so nothing else decides more about when it can go public.
+Real hikers try it as soon as those three are done. The watch comes before the App Store, because it is one of the
+reasons to choose this app. That makes version 1.0 later, so the test group gets every step as it is finished.
 Contributions come after launch, because they need hikers.
 
 ## 1. Trust the tracker
@@ -166,9 +179,9 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 
 | | That day | Instead |
 |---|---|---|
-| ✔ | Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
+| ✔ | Opens on parks from A to Z. No map, and no distance from you. | Opens on trails near you, on a map and in a list. Closed ones say so. |
 | | "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
-| ✔ | "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when nobody reports them (7 of 38 hikes today). With the date it was read, when there is one. |
+| ✔ | "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when no source of ours reports them (4 of 5 hikes in the data). With the date it was read, when there is one. |
 | ✔ | "Parking on the map: 1" | A **Directions** button to the trailhead. |
 | ✔ | "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
 | ✔ | Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
@@ -184,7 +197,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 - [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [x] App: a map style of our own, in light and dark. Whether it reads well in the sun is still to be tried outside.
 - [ ] Data and app: height lines. They need contour data in the pack.
-- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 12 of 38 have it.
+- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,277 of 2,825 have a climb.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
       the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
       placed on the map, say so, and give no suggested walk and no directions. Tests cover a closed part, a trail system
@@ -193,29 +206,37 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 - [x] App: build the screens before and after a hike, with VoiceOver, large text and contrast checked by tests.
 - [x] App: build the screen on the trail and the summary, checked the same way. Still to be tried on a real iPhone.
 
-**Done when** TrailGood passes the five-task test in Northeast Michigan, and the closure tests pass.
+**Done when** TrailGood passes the five-task test with the region it has now, and the closure tests pass.
 
 ## 3. Fresh data in the app
 
-- [ ] Data: split the pack. Trails and closures are small (270 KB compressed for today's region) and change daily. Map
-      and terrain are large and change slowly.
-- [ ] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
+This is what stands between the app and all of Michigan.
+
+- [x] Data: split the pack. Trails and closures are small and change daily: 0.3 MB compressed for Northeast Michigan,
+      2.3 MB for Southeast Michigan, which has the most hikes. Map and terrain are large and change slowly.
+- [x] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
-- [ ] Data: make the project public. Until then its downloads answer "not found" to everyone else.
+- [x] Data: make the project public, so that every phone can get the files without an account.
 - [ ] App: get trails and closures by itself whenever it is opened with a connection. Try in the background too, but iOS
       decides whether that runs, so never count on it.
 - [ ] App: always show how old the closures are, and warn when they are too old.
 - [ ] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
       after a bad signal.
+- [ ] App: find a trail anywhere in Michigan before downloading a map. The trails and closures of the whole state are
+      about 10 MB compressed, so every phone could have all of them. A trail whose map isn't on the phone yet says so,
+      and gets it in one tap.
+- [ ] App: the first time it opens, offer the region you are in, or let you pick one without giving your location.
+- [ ] App: a trail that goes on in the next region goes on in the app. The North Country Trail has a part in 8 regions.
+- [ ] App: the list, the map and the search stay quick with all 2,825 hikes, on the oldest iPhone the app supports.
 - [ ] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A
       test cuts off an update in the middle of a hike and checks both.
 - [ ] App: keep the rule that nothing on the trail needs a connection. The map itself stays blocked from the network.
 
-**Done when** a closure published in the morning shows in the app the next time it is opened with a connection, an
-interrupted update loses nothing, and the app still does everything in airplane mode.
+**Done when** every region of Michigan can be downloaded and hiked in airplane mode, a closure published in the morning
+shows in the app the next time it is opened with a connection, and an interrupted update loses nothing.
 
-**Then:** a TestFlight for 10 to 20 hikers in Northeast Michigan. What they say may change the order of everything
-below.
+**Then:** a TestFlight for 10 to 20 invited hikers from different parts of Michigan. What they say may change the order
+of everything below.
 
 ## 4. Apple Watch
 
@@ -253,25 +274,33 @@ hikers can say which way leads back after one look at the watch.
 
 ## 5. All of Michigan
 
-- [ ] Data: suggest hikes from the official names, places and connections instead of writing the list by hand. A person
+Every trail that the state and the Forest Service list for people on foot is now a hike in the data, or is skipped with
+a reason. What is left is to make it good enough for the launch.
+
+- [x] Data: suggest hikes from the official names, places and connections instead of writing the list by hand. A person
       corrects the suggestions.
-- [ ] Data: split Michigan into regions of a sensible size. With less detail (map to zoom 13, terrain to zoom 11) a box
-      around the whole state is about 410 MB. Decide after looking at both on a phone.
+- [x] Data: split Michigan into regions of a sensible size. There are 13.
+- [ ] Data: look at the largest regions on a phone. Saginaw Bay and the Thumb is 207 MB and Southeast Michigan 195 MB.
+      Less detail makes them smaller, if it still reads well.
+- [ ] Data: settle the 98 hikes that need review. Until then the app says that the maps don't agree there.
+- [ ] Data: closures from more places than the state, starting with the national forests and national parks. For 2,265
+      of 2,825 hikes no source of ours reports them. The app says so, and has to keep saying so where that stays true.
 - [ ] Data: keep surface, width and access for each part of a trail, not one value for all of it. Of the 15 trail names
       with an accessible part, 10 also have parts that are not.
 - [ ] Data: say "unknown" when a source leaves something out, and never guess. A part where walking is not allowed is
       never used in a walk or a route.
 - [ ] Data: say what each permit is for. The Recreation Passport is for driving into the park, and the snowmobile and
       ORV permits are not for hikers.
-- [ ] Data: add national parks and lakeshores, then county, city and land conservancy trails from OpenStreetMap.
-- [ ] Data: handle trails that cross regions. The North Country Trail alone is over 1,000 miles in 25 counties here.
+- [x] Data: add national parks and lakeshores, then county, city and land conservancy trails from OpenStreetMap. Most of
+      them have no second source, and say so.
+- [x] Data: handle trails that cross regions. Each region has its own part of the trail, with the closures on that part.
 - [ ] Data: say when and where hunting is allowed, with the source. In Michigan the main firearm deer season is November
       15 to 30, and the DNR recommends orange for everyone on the trails.
 - [ ] Data: a review page that shows both sources side by side, most-used hikes first, with approval in one step.
 - [ ] Data: publish what is covered and what is missing, for each county and source.
 
-**Done when** every name in the state layer is a hike or is skipped with a reason, the national, county and city trails
-still missing are listed openly, and 100 hikes chosen beforehand are checked by a person.
+**Done when** no hike is left in review without a reason, the national, county and city trails still missing are listed
+openly, and 100 hikes chosen beforehand, some from every region, are checked by a person.
 
 ## 6. Find, plan and remember
 
@@ -297,7 +326,7 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 
 - [x] Build a route by tapping where to go, on all trails that join, with length and estimated time. Also from a list,
       without the map.
-- [ ] Phone: the climb of such a route. The pack's terrain gives the climb we list for our 12 hikes that have one, but
+- [ ] Phone: the climb of such a route. The pack's terrain gives the climb we list for the hikes that have one, but
       that was worked out from the same terrain, so it proves nothing. It needs a check against another source first.
 - [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
       checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
@@ -327,10 +356,13 @@ leads over it, and that a closure that can't be placed gives no directions.
 ## 7. App Store
 
 - [x] App icon.
-- [ ] Screenshots, support page and privacy policy.
+- [ ] Screenshots for the App Store.
+- [ ] Support page and privacy policy. Both are online, on the [website](docs/site.md). Still to do: link to both from the
+      app.
 - [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
-- [ ] A public TestFlight with hikers from all over Michigan, through at least a month of real hiking.
+- [ ] A public TestFlight with all of Michigan in it and hikers from all over the state, through at least a month of
+      real hiking.
 - [ ] Donations (see [Money](#money)).
 
 **Done when** version 1.0 for iPhone and Apple Watch is on the App Store with all of Michigan, and still passes the
@@ -485,7 +517,7 @@ The large cost is people's time to review, not servers. Spend effort there.
 - Hike with it: a real phone, real trees, real cold.
 - Find five hikers for the five-task test, and watch them without helping.
 - Approve hikes, until there are other trusted reviewers.
-- Make both projects public, after checking their history for anything private.
+- Make the app's project public too, after checking its history for anything private. The data project already is.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 
 ## Ideas to try later

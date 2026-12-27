@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Check the website in site/. Needs only Python; `site.yml` runs it before every deploy.
+
+- site/wrangler.jsonc is still an assets-only Worker named trailgood-site: no code, bindings, routes or IDs.
+- The pages have no scripts, event handlers or inline styles, and load nothing from another origin. `_headers` allows
+  nothing else either. Links that people follow, the canonical address and the social tags may point elsewhere.
+- Every local link, anchor, image, font and stylesheet exists.
+- Every page has a language, title and description, and every image has alt text, a width and a height.
+- Images hold no metadata, which could say who made them, on what and where.
+
+Usage: scripts/check-site [folder]   (default: site)
+"""
+from __future__ import annotations
+
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+import sys
+
+ORIGIN = "https://trailgood.app"
+CONFIG = {
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "trailgood-site",
+    "workers_dev": True,
+    "preview_urls": False,
+    "observability": {"enabled": False},
+    "logpush": False,
+    "assets": {"directory": "./public", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page"},
+}
+POLICY = {
+    "default-src": "'none'", "style-src": "'self'", "img-src": "'self'", "font-src": "'self'", "base-uri": "'none'",
+    "form-action": "'none'", "frame-ancestors": "'none'",
+}
+# Anything else could run or load something.
+TAGS = set(
+    "html head meta title link body header nav main section article div footer h1 h2 h3 p ul ol li a strong em br span "
+    "picture source img figure figcaption".split()
+)
+METADATA = {"EXIF", "XMP ", "eXIf", "tEXt", "zTXt", "iTXt", "tIME"}
+
+
+def check_config(site: Path) -> list[str]:
+    path = site / "wrangler.jsonc"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    # Only comments on a line of their own.
+    config = json.loads("\n".join(line for line in lines if not line.lstrip().startswith("//")))
+    date = config.pop("compatibility_date", "")
+    problems = [] if re.fullmatch(r"\d{4}-\d\d-\d\d", date) else [f"{path}: needs a compatibility_date"]
+    for key in sorted(set(config) | set(CONFIG)):
+        if config.get(key) != CONFIG.get(key):
+            problems.append(f"{path}: {key} must be {json.dumps(CONFIG[key]) if key in CONFIG else 'left out'}")
+    # Wrangler prefers these to wrangler.jsonc.
+    others = [name for name in ("wrangler.json", "wrangler.toml") if (site / name).exists()]
+    return problems + [f"{site / name}: only wrangler.jsonc may be there" for name in others]
+
+
+def check_headers(public: Path) -> list[str]:
+    path = public / "_headers"
+    found = re.findall(r"^/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$", path.read_text(encoding="utf-8"), re.M)
+    policy = dict(part.strip().split(" ", 1) for part in found[0].split(";")) if len(found) == 1 else {}
+    return [] if policy == POLICY else [f"{path}: the Content-Security-Policy is not the one in scripts/check-site"]
+
+
+def target(public: Path, address: str) -> Path | None:
+    """The file that a root path serves. None when it is not a root path."""
+    path = address.split("#", 1)[0].split("?", 1)[0]
+    if not path.startswith("/") or path.startswith("//") or ".." in path:
+        return None
+    file = public / (path.lstrip("/") or "index.html")
+    return file if file.suffix else file.with_suffix(".html")
+
+
+class Page(HTMLParser):
+    def __init__(self, path: Path):
+        super().__init__()
+        self.ids: set[str] = set()
+        self.links: list[str] = []
+        self.loads: list[str] = []
+        self.own: list[str] = []
+        self.meta: dict[str, str] = {}
+        self.title = self.lang = ""
+        self.problems: list[str] = []
+        self.in_title = False
+        self.feed(path.read_text(encoding="utf-8"))
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        values = {name: value or "" for name, value in attrs}
+        if tag not in TAGS:
+            self.problems.append(f"<{tag}> is not allowed")
+        for name in values:
+            if name == "style" or name.startswith("on"):
+                self.problems.append(f"<{tag} {name}> is not allowed")
+        if "http-equiv" in values:
+            self.problems.append("<meta http-equiv> is not allowed")
+        self.in_title = tag == "title"
+        if values.get("id") in self.ids:
+            self.problems.append(f"id {values['id']!r} is there twice")
+        self.ids.add(values.get("id", ""))
+        if tag == "html":
+            self.lang = values.get("lang", "")
+        if tag == "meta":
+            self.meta[values.get("name") or values.get("property", "")] = values.get("content", "")
+        if tag == "img":
+            missing = [name for name in ("alt", "width", "height") if name not in values]
+            if missing:
+                self.problems.append(f"<img src={values.get('src')!r}> has no {', '.join(missing)}")
+        if tag == "a":
+            self.links.append(values.get("href", ""))
+        elif tag == "link" and values.get("rel") == "canonical":
+            self.own.append(values.get("href", ""))
+        else:
+            self.loads += [values[name] for name in ("href", "src", "poster") if name in values]
+            self.loads += [part.split()[0] for part in values.get("srcset", "").split(",") if part.strip()]
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data.strip()
+
+    def handle_endtag(self, tag):
+        self.in_title = False
+
+
+def check_pages(public: Path) -> list[str]:
+    pages = {path: Page(path) for path in sorted(public.rglob("*.html"))}
+    problems = [f"{public}: needs {n}" for n in ("index", "privacy", "support", "404") if public / f"{n}.html" not in pages]
+    for path, page in pages.items():
+        found = list(page.problems)
+        found += [f"needs a {name}" for name in ("lang", "title") if not getattr(page, name)]
+        if not page.meta.get("description"):
+            found.append("needs a description")
+        for address in page.loads:
+            file = target(public, address)
+            if file is None:
+                found.append(f"{address!r} would be loaded from elsewhere")
+            elif not file.is_file():
+                found.append(f"{address!r} is missing")
+        for address in page.links + page.own + [page.meta[key] for key in ("og:url", "og:image") if key in page.meta]:
+            if re.match(r"(https://|mailto:)", address) and not address.startswith(f"{ORIGIN}/"):
+                if address in page.links:
+                    continue
+                found.append(f"{address!r} must be on {ORIGIN}")
+                continue
+            local = address.removeprefix(ORIGIN)
+            file = path if local.startswith("#") else target(public, local)
+            anchor = local.partition("#")[2]
+            if file is None or not file.is_file():
+                found.append(f"{address!r} leads nowhere")
+            elif anchor and anchor not in pages[file].ids:
+                found.append(f"{address!r}: there is no such part of the page")
+        problems += [f"{path}: {problem}" for problem in found]
+    return problems
+
+
+def chunks(data: bytes) -> list[str]:
+    """The names of the parts of a PNG or WebP file."""
+    is_png = data.startswith(b"\x89PNG")
+    at, names = (8 if is_png else 12), []
+    while at + 8 <= len(data):
+        if is_png:
+            size, name = int.from_bytes(data[at : at + 4], "big") + 4, data[at + 4 : at + 8]
+        else:
+            size, name = int.from_bytes(data[at + 4 : at + 8], "little"), data[at : at + 4]
+            size += size % 2
+        names.append(name.decode("latin-1"))
+        at += 8 + size
+    return names
+
+
+def check_files(public: Path) -> list[str]:
+    problems = []
+    for path in sorted(file for file in public.rglob("*") if file.is_file()):
+        if path.suffix == ".css":
+            text = path.read_text(encoding="utf-8")
+            if "@import" in text.lower():
+                problems.append(f"{path}: @import is not allowed")
+            for address in re.findall(r"url\(\s*[\"']?([^\"')]+)", text, re.IGNORECASE):
+                file = target(public, address)
+                if file is None or not file.is_file():
+                    problems.append(f"{path}: {address!r} is not a file of the site")
+        elif path.suffix == ".svg":
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"<(script|style|image|foreignObject|metadata|!)|\son\w+=|href=|url\([^#]", text, re.IGNORECASE):
+                problems.append(f"{path}: only shapes and gradients are allowed")
+        elif path.suffix in {".png", ".webp"}:
+            if found := METADATA.intersection(chunks(path.read_bytes())):
+                problems.append(f"{path}: holds metadata ({', '.join(sorted(found))})")
+        elif path.suffix not in {".html", ".woff2", ".txt", ".xml"} and path.name != "_headers":
+            problems.append(f"{path}: not a kind of file the site uses")
+    return problems
+
+
+def main() -> int:
+    site = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "site"
+    public = site / "public"
+    try:
+        problems = check_config(site) + check_headers(public) + check_pages(public) + check_files(public)
+    except (OSError, ValueError) as error:
+        problems = [str(error)]
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        return 1
+    print("The website is OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
