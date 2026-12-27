@@ -695,6 +695,48 @@ struct HikeTrackerTests {
         #expect(660...(60 + 610 * 1.05) ~= tracker.distance, "\(tracker.distance)")
     }
 
+    /// Places that keep jumping after a gap, `side` m to one side and then the other. The walk goes on counting.
+    @Test(arguments: [3.2, 8]) func jumpingPlacesDoNotStopTheCount(side: Double) {
+        var tracker = tracker()
+        for t in 0...240 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        tracker.ingest(fix(280, 266, -side, speed: 0))
+        for t in 1...160 {
+            tracker.ingest(fix(280 + Double(t), 266 + Double(t), t % 11 == 0 ? -side : side, speed: 1))
+        }
+        // Out by less than twice the accuracy is not a jump. More than that hides the 26 m without GPS, and no more.
+        #expect((side < 5 ? 415 : 395)...(426 * 1.05) ~= tracker.distance, "\(tracker.distance)")
+        #expect(tracker.path.last?.count ?? 0 > 15)
+    }
+
+    /// What was measured since a part without a speed is not counted again when the next gap is too long to count.
+    @Test func whatIsMeasuredBeforeALongGapCountsOnce() {
+        var tracker = tracker()
+        for t in 0...25 {
+            tracker.ingest(fix(Double(t), Double(t), 0, accuracy: 10, speed: 1...2 ~= t ? nil : 1))
+        }
+        tracker.ingest(fix(2000, 3000, 0, accuracy: 10, speed: 1))
+        #expect(20...26 ~= tracker.distance, "\(tracker.distance)")
+    }
+
+    /// Nor when a much better place follows two rests with rough GPS.
+    @Test func whatIsMeasuredBetweenTwoRestsCountsOnce() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0, accuracy: 30, speed: 0))
+        for t in 0...55 { tracker.ingest(fix(40 + Double(t), Double(t), 0, accuracy: 30, speed: t == 0 ? 0 : 1)) }
+        tracker.ingest(fix(140, 55, 0, speed: 0))
+        #expect(50...58 ~= tracker.distance, "\(tracker.distance)")
+    }
+
+    /// A few seconds with no speed, and then a fix 24 m to the side.
+    @Test func aBadFixAfterSecondsWithoutASpeedLosesNothing() {
+        var tracker = tracker()
+        for t in 0...300 {
+            let second = t % 24
+            tracker.ingest(fix(Double(t), Double(t), second == 6 ? 24 : 0, speed: second < 6 ? nil : 1))
+        }
+        #expect(285...315 ~= tracker.distance, "\(tracker.distance)")
+    }
+
     /// 10 m without GPS, too short to count, and then twice round a square of 25 m.
     @Test func aShortGapDoesNotHideTheWalkAfterIt() {
         var tracker = tracker()
