@@ -280,11 +280,14 @@ struct NameSheet: View {
                     .padding(.leading, 14).frame(minHeight: 56)
                     .accessibilityIdentifier("route-name")
                 if !name.isEmpty {
-                    Button("Clear the name", systemImage: "xmark.circle.fill") {
+                    Button {
                         name = ""
                         isTyping = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.soft).frame(width: 48, height: 56)
+                            .contentShape(.rect)
                     }
-                    .labelStyle(.iconOnly).foregroundStyle(.soft).frame(minWidth: 48, minHeight: 56)
+                    .accessibilityLabel("Clear the name")
                 }
             }
             .background(.mist, in: .rect(cornerRadius: 14))

@@ -64,6 +64,16 @@ extension XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch.tap()
     }
 
+    /// Until the main button at the bottom doesn't cover it.
+    func scroll(to button: XCUIElement, in app: XCUIApplication) {
+        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
+        for _ in 0..<5 {
+            let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            if button.isHittable, button.frame.maxY < bar { return }
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        }
+    }
+
     /// Without this XCTest answers the location and notification prompts with Don’t Allow.
     func allowWhatIsAsked() {
         addUIInterruptionMonitor(withDescription: "Permission") { alert in
