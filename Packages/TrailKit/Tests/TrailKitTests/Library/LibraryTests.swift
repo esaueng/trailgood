@@ -489,18 +489,40 @@ struct LibraryTests {
         #expect(FileManager.default.fileExists(atPath: files.basemap.path))
     }
 
-    @Test func aMapAskedForWhileItIsDeletedIsThere() async throws {
-        let (phone, library, _) = try await libraryWithANewerMapOnItsWay()
+    /// The hiker deletes a map and asks for it again before that is done. The new download has ended before the deletion
+    /// goes on, or only after.
+    @Test(arguments: [true, false]) func aMapAskedForWhileItIsDeletedIsThere(endsFirst: Bool) async throws {
+        let phone = try Phone(.make())
+        let (isWaiting, isHeld) = (Flag(), Flag(true))
+        let library = Library(store: phone.store, quick: phone.server, slow: phone.server) {
+            isWaiting.set(true)
+            while isHeld.isSet { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        _ = try await library.open(isHiking: false)
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.rest()["east"]?.files != nil)
+        if !endsFirst {
+            // There is something to download, and it doesn't come yet.
+            phone.server.set { state in
+                state.edition = try! .make {
+                    $0.number = 2
+                    $0.maps["east"] = 2
+                }
+            }
+            _ = try await library.update()
+            phone.server.set { $0.isStuck = true }
+        }
         let deleting = Task { try await library.deleteMap(of: "east") }
-        while await library.map(of: "east")?.download != nil { try await Task.sleep(for: .milliseconds(1)) }
-        let asking = Task { try await library.getMap(of: "east", onCellular: false) }
-        while await library.map(of: "east")?.download == nil { try await Task.sleep(for: .milliseconds(1)) }
-        phone.server.set { $0.isStuck = false }
+        while !isWaiting.isSet { try await Task.sleep(for: .milliseconds(1)) }
+        try await library.getMap(of: "east", onCellular: false)
+        if endsFirst { #expect(await library.rest()["east"]?.download == nil) }
+        isHeld.set(false)
         try await deleting.value
-        try await asking.value
+        phone.server.set { $0.isStuck = false }
         let map = try #require(await library.rest()["east"])
         let files = try #require(map.files)
         #expect(!map.hasNewer && map.download == nil)
+        #expect(FileManager.default.fileExists(atPath: files.basemap.path))
         #expect(FileManager.default.fileExists(atPath: files.terrain.path))
     }
 
@@ -725,6 +747,13 @@ struct LibraryTests {
         for await regions in changes where regions.last?.files != nil { break }
         #expect(await library.map(of: "west")?.files != nil)
     }
+}
+
+private final class Flag: Sendable {
+    private let value: Mutex<Bool>
+    init(_ isSet: Bool = false) { value = Mutex(isSet) }
+    var isSet: Bool { value.withLock { $0 } }
+    func set(_ isSet: Bool) { value.withLock { $0 = isSet } }
 }
 
 extension GPSFix {

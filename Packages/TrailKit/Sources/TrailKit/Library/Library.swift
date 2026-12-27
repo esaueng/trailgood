@@ -50,6 +50,8 @@ public actor Library {
     private let quick: any AssetSource
     private let slow: any AssetSource
     private let space: FreeSpace
+    /// Where a test can hold a deletion that has waited for the download to stop.
+    private let beforeDeleting: @Sendable () async -> Void
 
     private var current: Edition?
     /// Newer, whole, and waiting for the hike to end.
@@ -58,6 +60,8 @@ public actor Library {
     private var maps: [Region.ID: LibraryStore.Map] = [:]
     private var downloads: [Region.ID: LibraryStore.Download] = [:]
     private var jobs: [Region.ID: Job] = [:]
+    /// How often the map of a region was asked for.
+    private var requests: [Region.ID: Int] = [:]
     /// Maps that are here, whole, until they are in use.
     private var finished: [Region.ID: LibraryStore.Map] = [:]
     /// Those of them that wait for the hike to end, as it uses the old ones.
@@ -70,8 +74,12 @@ public actor Library {
     /// - Parameters:
     ///   - quick: Gets the trails while the app is open.
     ///   - slow: Gets the maps, also while the app is closed.
-    init(store: LibraryStore, quick: any AssetSource, slow: any AssetSource, space: FreeSpace = FreeSpace()) {
+    init(
+        store: LibraryStore, quick: any AssetSource, slow: any AssetSource, space: FreeSpace = FreeSpace(),
+        beforeDeleting: @escaping @Sendable () async -> Void = {}
+    ) {
         (self.store, self.quick, self.slow, self.space) = (store, quick, slow, space)
+        self.beforeDeleting = beforeDeleting
     }
 
     // MARK: Opening
@@ -241,6 +249,7 @@ public actor Library {
     /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi.
     public func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
+        requests[region, default: 0] += 1
         let download = LibraryStore.Download(onCellular: onCellular)
         if downloads[region] == download, jobs[region] != nil || ready.contains(region) { return }
         try set(download, for: region)
@@ -270,10 +279,12 @@ public actor Library {
     /// Removes the map of a region and stops its download. Its trails stay: they are there for the whole state.
     public func deleteMap(of region: Region.ID) async throws(LibraryProblem) {
         guard !isInUse(region) else { throw .inUse }
+        let request = requests[region]
         try await cancelMap(of: region)
+        await beforeDeleting()
         // While the download stopped, a hike can have begun, or the hiker wants the map after all.
         guard !isInUse(region) else { throw .inUse }
-        guard downloads[region] == nil, let map = maps[region] else { return }
+        guard requests[region] == request, let map = maps[region] else { return }
         var others = maps
         others[region] = nil
         do { try store.save(others) } catch { throw LibraryProblem(error) }
