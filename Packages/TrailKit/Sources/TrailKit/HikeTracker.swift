@@ -20,8 +20,8 @@ public struct HikeTracker: Sendable {
         /// three times without a speed to check it against.
         public var minimumStep = 5.0
         /// Standing still after a gap in GPS, a shorter move is drift, m: the first fixes are often further out than
-        /// they say.
-        public var minimumStillStep = 50.0
+        /// they say. Longer would lose short walks between two rests.
+        public var minimumStillStep = 30.0
         /// Slower than this is standing still, m/s.
         public var minimumSpeed = 0.3
         /// Distance is at most this times what the measured speed adds up to. Under trees, places jump about far
@@ -288,12 +288,12 @@ public struct HikeTracker: Sendable {
         }
         fast = nil
         guard isDriving else { return false }
-        // Judged by places too, as there can be no measured speed, or a gap. Both can be out by their accuracy.
+        // Judged by places too, as there can be no measured speed. Both can be out by their accuracy.
         let move = counted.at.distance(to: fix.coordinate) - 2 * (fix.horizontalAccuracy ?? 0)
         let isSlow =
-            speed ?? 0 <= config.maximumGapSpeed && gap <= config.maximumGap
-            && move / (fix.t - counted.t) <= config.maximumGapSpeed
-        let since = slowSince ?? fix.t
+            speed ?? 0 <= config.maximumGapSpeed && move / (fix.t - counted.t) <= config.maximumGapSpeed
+        // A gap does not show whether it was walked or driven, so the wait starts again after it.
+        let since = gap > config.pathGap ? fix.t : slowSince ?? fix.t
         slowSince = isSlow ? since : nil
         if isSlow, fix.t - since >= config.driveOverAfter {
             isDriving = false

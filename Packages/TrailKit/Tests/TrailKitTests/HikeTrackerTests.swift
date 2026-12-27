@@ -391,6 +391,21 @@ struct HikeTrackerTests {
         #expect(!tracker.isBehindClosedPart)
     }
 
+    /// A closed part right before the way ends: one across it, and a short footbridge along it.
+    @Test(arguments: [[(-3.0, -50.0), (-3, 50)], [(-6, 0), (0, 0)]], [-35.0, -9])
+    func givesNoDirectionPastAClosedPartAtTheTrail(closed: [(Double, Double)], from: Double) throws {
+        let part = closed.map { at($0.0, $0.1) }
+        let graph = TrailGraph(lines: [[at(0, 0), at(1000, 0)], part], closed: [part])
+        var tracker = HikeTracker(graph: graph, startedAt: 0)
+        tracker.ingest(fix(0, from, 0))
+        #expect(abs(try #require(tracker.nearest).distance + from) < 0.1)
+        #expect(tracker.bearingToTrail == nil)
+        // From the other side it is not in the way.
+        tracker = HikeTracker(graph: graph, startedAt: 0)
+        tracker.ingest(fix(0, 20, -from))
+        #expect(tracker.bearingToTrail != nil)
+    }
+
     @Test func aDriveThatBeginsWithoutGPSEndsTheHikeBeforeTheGap() {
         var tracker = tracker()
         for t in 0...500 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
@@ -416,6 +431,31 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 500 - 720) < 40, "\(tracker.distance)")
         #expect(!tracker.isDriving)
         #expect(tracker.end(at: 1700).at == 1700)
+    }
+
+    /// At a red light, then without GPS until 300 m further on, and parked there. No speed is measured.
+    @Test func aGapInADriveIsNotTheWalkAfterIt() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.end(at: 1100)
+        let light = try #require(tracker.lastFix)
+        for (time, east) in [(1.0, 0.0), (301, 300)] + (302...420).map({ (Double($0), 300.0) }) {
+            var step = light
+            step.t += time
+            step.longitude += east / 78_800
+            step.speed = nil
+            tracker.ingest(step)
+            if time == 301 { #expect(tracker.isDriving && tracker.end(at: step.t) == hiked) }
+        }
+        #expect(!tracker.isDriving)
+        #expect(tracker.distance == hiked.distance)
+        #expect(tracker.end(at: 1500) == hiked)
+    }
+
+    @Test func aWalkSeenOnlyAtItsStopsCounts() {
+        var tracker = tracker()
+        for t in 0...10 { tracker.ingest(fix(40 * Double(t), t % 2 == 0 ? 0 : 40, 0, speed: 0)) }
+        #expect(abs(tracker.distance - 400) < 20, "\(tracker.distance)")
     }
 
     @Test func driftWhileAtRestWithFewFixesIsNotAWalk() {

@@ -132,18 +132,25 @@ public struct TrailGraph: Sendable {
         return best
     }
 
-    /// Whether going straight from one place to another leads along or across a closed stretch. One that only
-    /// starts where the way ends does not count.
+    /// Whether going straight from one place to another leads along or across a closed stretch, or within 5 m of
+    /// one. Close to where the way ends only 1 m counts, as one that starts there is not in the way.
     public func hasClosed(between place: Coordinate, and end: Coordinate) -> Bool {
         let length = place.distance(to: end)
-        guard hasClosed, length > Self.snap else { return false }
-        let share = 1 - Self.snap / length
-        let last = Coordinate(
-            latitude: place.latitude + share * (end.latitude - place.latitude),
-            longitude: place.longitude + share * (end.longitude - place.longitude))
-        let way = Edge([place, last])
+        guard hasClosed else { return false }
+        let ways = [(short: Self.snap, near: Self.snap / 2), (2 * Self.sameLine, Self.sameLine)].compactMap {
+            way -> (line: Edge, near: Double)? in
+            guard length > way.short else { return nil }
+            let share = 1 - way.short / length
+            let last = Coordinate(
+                latitude: place.latitude + share * (end.latitude - place.latitude),
+                longitude: place.longitude + share * (end.longitude - place.longitude))
+            return (Edge([place, last]), way.near)
+        }
         return edges.contains { edge in
-            edge.isClosed && zip(edge.points, edge.points.dropFirst()).contains { way.isNear(Edge([$0, $1])) }
+            edge.isClosed
+                && zip(edge.points, edge.points.dropFirst()).contains { a, b in
+                    ways.contains { $0.line.isNear(Edge([a, b]), within: $0.near) }
+                }
         }
     }
 
@@ -238,8 +245,8 @@ extension TrailGraph.Edge {
         }
     }
 
-    /// Whether two straight lines cross, or come within half of `snap` of each other.
-    fileprivate func isNear(_ other: Self) -> Bool {
+    /// Whether two straight lines cross, or come this close to each other, m.
+    fileprivate func isNear(_ other: Self, within limit: Double) -> Bool {
         func side(_ a: Coordinate, _ b: Coordinate, _ p: Coordinate) -> Double {
             (b.longitude - a.longitude) * (p.latitude - a.latitude)
                 - (b.latitude - a.latitude) * (p.longitude - a.longitude)
@@ -248,7 +255,7 @@ extension TrailGraph.Edge {
         if side(a, b, c) * side(a, b, d) < 0, side(c, d, a) * side(c, d, b) < 0 { return true }
         // Lines that do not cross are nearest to each other at one of their ends.
         return zip([self, self, other, other], [c, d, a, b]).contains { line, end in
-            (line.nearest(to: end)?.distance ?? .infinity) <= TrailGraph.snap / 2
+            (line.nearest(to: end)?.distance ?? .infinity) <= limit
         }
     }
 
