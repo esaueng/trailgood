@@ -44,9 +44,11 @@ private struct HikePage: View {
                 if textSize.isAccessibilitySize {
                     // The words need all the room, so the map scrolls away.
                     ScrollView {
-                        map(space, share: 0.2).allowsHitTesting(false)
-                        MissingMaps(regions: regions)
-                        words
+                        VStack(spacing: 0) {
+                            map(space, share: 0.2).allowsHitTesting(false)
+                            MissingMaps(regions: regions)
+                            words
+                        }
                     }
                 } else {
                     VStack(spacing: 0) {

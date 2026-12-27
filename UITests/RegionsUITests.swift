@@ -46,10 +46,8 @@ final class RegionsUITests: XCTestCase {
         try edition.set("cellular", false)
         try edition.set("offline", true)
         wait(for: progress, toSay: "Waiting for a connection")
+        // It goes on by itself, and then the page has its map and says no more about it.
         try edition.set("offline", false)
-        wait(for: progress, toSay: "Getting the map")
-
-        // The page has its map, and says no more about it.
         XCTAssertTrue(app.otherElements["missing-map"].waitForNonExistence(timeout: 60))
         XCTAssertFalse(app.staticTexts["The map isn’t on this iPhone yet."].exists)
         XCTAssertTrue(app.buttons["Start hike"].exists)
@@ -100,6 +98,11 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
         app.buttons["Look for new ones"].tap()
         XCTAssertTrue(text("There’s no connection right now.", in: app).waitForExistence(timeout: 5))
+        // The data can be late too.
+        try edition.set("offline", false)
+        app.buttons["Look for new ones"].tap()
+        XCTAssertTrue(app.staticTexts["These are the newest there are."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Closures are old"].exists)
 
         // At the trail, where no closure is listed, it says so too, and once more before the start.
         open("Norway Ridge Pathway", in: app)

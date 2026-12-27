@@ -24,9 +24,11 @@ struct RouteView: View {
             Group {
                 if textSize.isAccessibilitySize {
                     ScrollView {
-                        map(space, share: 0.2).allowsHitTesting(false)
-                        MissingMaps(regions: plan.regions)
-                        words
+                        VStack(spacing: 0) {
+                            map(space, share: 0.2).allowsHitTesting(false)
+                            MissingMaps(regions: plan.regions)
+                            words
+                        }
                     }
                 } else {
                     VStack(spacing: 0) {

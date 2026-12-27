@@ -353,6 +353,8 @@ private struct ChooseHike: View {
                 .accessibilityLabel("Map of the trails. The list has the same without the map.")
                 .accessibilityIdentifier("choose-map")
                 Hint.where
+                    // The map gives way, not the words.
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .background(.paper)

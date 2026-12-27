@@ -24,7 +24,7 @@ final class AppModel {
     /// Nil for a moment after the app has opened.
     private(set) var search: HikeSearch?
     /// Looking for newer trails and closures.
-    enum Look: Equatable { case idle, looking, failed(String) }
+    enum Look: Equatable { case idle, looking, isNewest, failed(String) }
     private(set) var look = Look.idle
     /// The hike being followed.
     var session: HikeSession?
@@ -195,9 +195,11 @@ final class AppModel {
             case .new(let edition): await use(edition)
             // Someone is just putting a new one there. It is asked again the next time.
             case .notNow: return look = .idle
-            case .upToDate, .waitsForHike: break
+            case .upToDate: break
+            // It is used once the hike has ended.
+            case .waitsForHike: return (look, lookedAt) = (.idle, .now)
             }
-            (look, lookedAt) = (.idle, .now)
+            (look, lookedAt) = (.isNewest, .now)
         } catch {
             look = .failed(
                 error == .noConnection

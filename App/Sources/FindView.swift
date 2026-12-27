@@ -200,7 +200,11 @@ struct LookAgain: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if case .failed(let reason) = model.look { Text(reason).fontWeight(.semibold).foregroundStyle(.ink) }
+        switch model.look {
+        case .failed(let reason): Text(reason).fontWeight(.semibold).foregroundStyle(.ink)
+        case .isNewest: Text("These are the newest there are.").foregroundStyle(.ink)
+        case .idle, .looking: EmptyView()
+        }
         Button(model.look == .looking ? "Looking" : "Look for new ones") { Task { await model.update() } }
             .buttonStyle(ChipButton()).disabled(model.look == .looking)
     }

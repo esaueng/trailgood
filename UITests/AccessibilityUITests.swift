@@ -101,6 +101,85 @@ final class AccessibilityUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    /// Everything about the maps of the regions and the age of the closures.
+    func testScreensOfTheMaps() throws { try auditMaps("L", "light") }
+
+    func testScreensOfTheMapsInDarkColors() throws { try auditMaps("L", "dark") }
+
+    func testScreensOfTheMapsWithTheLargestText() throws { try auditMaps("AccessibilityXXXL", "light") }
+
+    private func auditMaps(_ textSize: String, _ colors: String) throws {
+        var edition = try TestEdition(daysOld: 10)
+        addTeardownBlock { @MainActor [edition] in edition.remove() }
+        edition.pause = 60_000
+        try edition.set("cellular", true)
+        // At this trail, so that nothing says that it is too far away.
+        place((45.163724, -84.462977))
+        let app = edition.app([
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+        ])
+        app.launch()
+        func check(_ screen: String, isSheet: Bool = false) throws {
+            sleep(1)
+            let picture = XCTAttachment(screenshot: app.screenshot())
+            (picture.name, picture.lifetime) = ("\(screen), \(colors), \(textSize)", .keepAlways)
+            add(picture)
+            try audit(app, picture.name ?? screen, isSheet: isSheet)
+        }
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        sleep(1)
+        try check("Find with old closures")
+
+        open("Shingle Mill Pathway", in: app)
+        XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForExistence(timeout: 5))
+        try check("Trail without its map")
+        app.buttons["Start hike"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))
+        try check("Old closures before the start", isSheet: true)
+        pressInSheet("Start hike", in: app)
+        let without = app.buttons["Start without it"]
+        XCTAssertTrue(without.waitForExistence(timeout: 5))
+        try check("No map before the start", isSheet: true)
+        pressInSheet("Get the map", in: app)
+        XCTAssertTrue(app.buttons["Use cellular now"].waitForExistence(timeout: 10))
+        try check("Map waits for Wi-Fi")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Find"].firstMatch.tap()
+        app.buttons["Settings"].tap()
+        let maps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Maps, '")).firstMatch
+        XCTAssertTrue(maps.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !maps.isHittable || maps.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        try check("Settings")
+        maps.tap()
+        XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
+        try check("Maps")
+        let delete = app.buttons["Delete"].firstMatch
+        // In small steps, as the page forgets what is above it.
+        for _ in 0..<15 where !delete.exists || delete.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        try check("Maps, further down")
+        delete.tap()
+        XCTAssertTrue(app.buttons["Keep it"].waitForExistence(timeout: 5))
+        try check("Delete a map", isSheet: true)
+        app.terminate()
+    }
+
+    /// With the largest text the buttons of a sheet are below its words. The page behind it can have the same button.
+    private func pressInSheet(_ name: String, in app: XCUIApplication) {
+        let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name))
+        let last = { buttons.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY < app.frame.maxY } }
+        for _ in 0..<6 where last() == nil { app.scrollViews.allElementsBoundByIndex.last?.swipeUp() }
+        guard let button = last() else { return XCTFail("No “\(name)” to tap") }
+        button.tap()
+    }
+
     private func auditScreens(textSize: String, colors: String = "light") throws {
         let app = try appWithTrails()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize, "-colors", colors]
@@ -131,7 +210,11 @@ final class AccessibilityUITests: XCTestCase {
     private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the tabs or the main button are only hard to read there.
         var under = [app.tabBars.firstMatch, app.buttons["Find another trail"], app.buttons["Done"]]
-        if !isSheet { under.append(app.buttons["Save route"]) }
+        if !isSheet {
+            under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
+                app.buttons[$0].firstMatch
+            }
+        }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
         // The check of the contrast can't always name such words, but there are never more of them than are there.
