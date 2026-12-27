@@ -58,7 +58,7 @@ final class HikeSession: Identifiable {
     var farAway: Double?
     /// Set when fixes are not reaching storage, such as when the phone is full.
     private(set) var saveProblem: String?
-    /// The hike goes on with a newer pack, in which the route it began with can't be walked.
+    /// The hike goes on with newer trails, in which the route it began with can't be walked.
     var routeProblem: String? {
         recording.route != nil && hike.route == nil
             ? "Your route can’t be followed any more: a part of it is closed, or its trail is gone." : nil
@@ -172,7 +172,7 @@ final class HikeSession: Identifiable {
     /// Too little to be worth keeping: most likely started by accident.
     var isTiny: Bool {
         let now = Date.now.timeIntervalSince1970
-        return tracker.end(at: now).distance < 100 && recording.duration(at: now) < 600
+        return HikeRecording.isTiny(distance: tracker.end(at: now).distance, duration: recording.duration(at: now))
     }
 
     private func saveRecording() {

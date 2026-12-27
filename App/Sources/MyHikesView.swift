@@ -120,9 +120,13 @@ private struct MineView: View {
 
     var body: some View {
         switch mine {
-        case .hike(let recording): SavedHikeView(recording: recording, edition: edition)
+        case .hike(let recording):
+            // It can have come into Apple Health since it was opened.
+            SavedHikeView(recording: model.recordings.first { $0.id == recording.id } ?? recording, edition: edition)
         case .route(let id):
-            if let edition, let plan = model.routes.first(where: { $0.id == id }) { RouteView(plan: plan, edition: edition) }
+            if let edition, let plan = model.routes.first(where: { $0.id == id }) {
+                RouteView(plan: plan, edition: edition)
+            }
         case .opened:
             if let edition, let opened = model.opened {
                 RouteView(plan: opened.plan, edition: edition, opened: opened)
@@ -238,11 +242,20 @@ struct SavedHikeView: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $asksToDelete) {
+            let isInHealth = recording.healthWorkout != nil
             AskSheet(
                 title: "Delete this hike?",
                 texts: ["\(recording.hikeName), \(Units.long(recording.distance ?? 0)). You can’t undo this."]
+                    + (isInHealth ? ["It was also saved to Apple Health. Remove it there too?"] : [])
             ) {
-                Button("Delete") {
+                if isInHealth {
+                    Button("Delete here and in Apple Health") {
+                        asksToDelete = false
+                        Task { if await model.deleteAlsoFromHealth(recording) { dismiss() } }
+                    }
+                    .buttonStyle(OutlineButton(color: .stop))
+                }
+                Button(isInHealth ? "Delete only here" : "Delete") {
                     asksToDelete = false
                     model.delete(recording)
                     dismiss()

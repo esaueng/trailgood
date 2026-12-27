@@ -72,6 +72,7 @@ struct SettingsView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                HealthSection()
                 about
             }
             .foregroundStyle(.ink)
@@ -107,7 +108,9 @@ struct SettingsView: View {
 
     @ViewBuilder private var about: some View {
         Text("About the data").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        Text("\(edition.hikes.count.formatted()) trails in all of Michigan, put together on \(Units.day(edition.published)).")
+        Text(
+            "\(edition.hikes.count.formatted()) trails in all of Michigan, put together on \(Units.day(edition.published))."
+        )
         ClosuresRead(edition: edition)
         if !edition.closureAge(at: .now).isOld { LookAgain() }
         Text(

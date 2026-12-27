@@ -75,7 +75,9 @@ final class AppModel {
     /// What iOS has downloaded while the app was closed. Nil in a UI test.
     private let events: LibraryEvents?
     let whereabouts = Whereabouts()
-    let store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+    let store: HikeStore
+    /// Copies of finished hikes in Apple Health, if the hiker wants them.
+    let health: HealthHikes
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
@@ -84,11 +86,14 @@ final class AppModel {
     #endif
 
     init() {
+        store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+        health = HealthHikes(store: store)
         #if DEBUG
             if let test = TestLibrary() {
                 (library, events) = (test.library, nil)
                 maps = Maps(library, connection: Connection(from: test.folder))
                 (self.test, waiting) = (test, test.route)
+                health.onSaved = { [weak self] in self?.readHikes() }
                 return
             }
         #endif
@@ -97,6 +102,7 @@ final class AppModel {
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil))
         maps = Maps(library, connection: Connection())
+        health.onSaved = { [weak self] in self?.readHikes() }
     }
 
     /// Opens the trails once, however often it is called, and waits until they are open.
@@ -342,6 +348,22 @@ final class AppModel {
         reload()
     }
 
+    /// False when it is still there: once it is deleted here, nobody could try again to remove it from Apple Health.
+    func deleteAlsoFromHealth(_ recording: HikeRecording) async -> Bool {
+        do {
+            if let workout = recording.healthWorkout, try await !health.remove(workout) {
+                problem =
+                    "TrailGood didn’t find this hike among those it saved in Apple Health. If you still see it there, delete it in the Health app."
+            }
+        } catch {
+            problem =
+                "This hike couldn’t be removed from Apple Health, so it’s still in TrailGood too. Check in Settings that TrailGood may add hikes there, then try again."
+            return false
+        }
+        delete(recording)
+        return true
+    }
+
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
         if let lines = walked[recording.id] { return lines }
@@ -360,7 +382,12 @@ final class AppModel {
         try store.lines(of: recording)
     }
 
-    private func reload() { recordings = store.all().filter { $0.endedAt != nil } }
+    private func reload() {
+        readHikes()
+        health.saveWaiting()
+    }
+
+    private func readHikes() { recordings = store.all().filter { $0.endedAt != nil } }
 
     // MARK: Routes
 

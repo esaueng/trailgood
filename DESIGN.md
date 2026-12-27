@@ -272,6 +272,11 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
 - The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
+- Settings also has "Save hikes to Apple Health", off at first. It is never shown as on while Apple Health doesn't allow
+  it. Then a notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and
+  don't use its icon.
+- A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
+  "Delete only here".
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
   from A to Z.

@@ -37,12 +37,16 @@ the [roadmap](ROADMAP.md).
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
+- Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
+  and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings.
 
-Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Only a tap on
-"Directions" hands something on: the trailhead, to Apple Maps. The app connects only to GitHub, to get trails, closures
-and maps, and sends nothing about you with that. The map on the screen is blocked from using the network
-(`NetworkBlock.swift`), so a missing file shows up at home and not on the trail.
+Location stays on the phone and in its backups. Where you are before a hike is not saved at all. Apart from files you
+share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the trailhead to
+Apple Maps, and with "Save hikes to Apple Health" on, Apple Health keeps a copy of each finished hike. Whether that is
+synced follows your Health and iCloud settings. The app connects only to GitHub, to get trails, closures and maps, and
+sends nothing about you with that. The map on the screen is blocked from using the network (`NetworkBlock.swift`), so a
+missing file shows up at home and not on the trail.
 
 ## Build it
 
@@ -66,6 +70,8 @@ xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 
 
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
 only a debug build accepts (`UITests/TestEdition.swift`).
+
+The app has the HealthKit capability, so your app ID needs it too. Xcode adds it when it signs for you.
 
 For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It says at its top which key it needs. Run
 `scripts/get-pack.sh` first, so that the app starts out with the newest trails and closures.

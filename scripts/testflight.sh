@@ -10,6 +10,8 @@
 # Optional:
 #   UPLOAD=0                       only makes the .ipa, in build/testflight/<build>/export
 #
+# HealthKit has to be on for the app ID (developer.apple.com, Identifiers), or Apple gives no profile for the app.
+#
 # Get new trails and closures first (scripts/get-pack.sh). The app gets newer ones by itself, but someone who installs it
 # without a connection has only these.
 set -euo pipefail
@@ -58,15 +60,26 @@ diff -r "$app/Trails" "$pack"
 # The maps of the regions are downloaded, and a test edition must never get to people.
 [ -z "$(find "$app" -name 'basemap-*' -o -name 'terrain-*')" ] || { echo "A regional map is in the app" >&2; exit 1; }
 
-destination="upload"
-[ "${UPLOAD:-1}" = 1 ] || destination="export"
-cat > "$work/ExportOptions.plist" <<PLIST
+# The export gives the app the rights it finds in its signature, so without one the app would lose Apple Health. This
+# signature names nobody and only carries them. Xcode can't make it itself without a profile.
+entitlements="$root/Derived/Entitlements/TrailGood.entitlements"
+has_health() {
+    [ "$(codesign -d --entitlements - --xml "$1" 2>/dev/null |
+        plutil -extract 'com\.apple\.developer\.healthkit' raw - 2>/dev/null)" = true ]
+}
+for framework in "$app"/Frameworks/*; do codesign --force --sign - "$framework"; done
+codesign --force --sign - --entitlements "$entitlements" "$app"
+has_health "$app" || { echo "The archive has no right to use Apple Health" >&2; exit 1; }
+
+# export_app <export or upload>
+export_app() {
+    cat > "$work/$1.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>$destination</string>
+  <key>destination</key><string>$1</string>
   <key>teamID</key><string>$APPLE_TEAM_ID</string>
   <key>signingStyle</key><string>automatic</string>
   <key>uploadSymbols</key><true/>
@@ -74,7 +87,18 @@ cat > "$work/ExportOptions.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-xcodebuild -exportArchive -archivePath "$work/TrailGood.xcarchive" -exportOptionsPlist "$work/ExportOptions.plist" \
-    -exportPath "$work/export" "${key[@]}" > "$work/export.log" 2>&1 ||
-    failed EXPORT "$work/export.log"
-echo "$build: $destination done"
+    xcodebuild -exportArchive -archivePath "$work/TrailGood.xcarchive" -exportOptionsPlist "$work/$1.plist" \
+        -exportPath "$work/$1" "${key[@]}" > "$work/$1.log" 2>&1 ||
+        failed EXPORT "$work/$1.log"
+}
+
+# First a copy to look at: an upload leaves none. Both are signed the same way.
+export_app export
+mkdir "$work/look"
+unzip -q "$work"/export/*.ipa -d "$work/look"
+has_health "$work/look/Payload/TrailGood.app" ||
+    { echo "The exported app has no right to use Apple Health. Is HealthKit on for its app ID?" >&2; exit 1; }
+rm -r "$work/look"
+[ "${UPLOAD:-1}" = 1 ] || { echo "$build: export done"; exit 0; }
+export_app upload
+echo "$build: upload done"
