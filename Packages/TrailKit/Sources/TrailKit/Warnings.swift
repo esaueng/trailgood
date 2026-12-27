@@ -34,6 +34,8 @@ extension HikeTracker {
         case .driving: isDriving
         case .gpsLost: status == .gpsLost
         case .gpsBack: status != .gpsLost
+        case .offRoute: if case .off = onRoute { true } else { false }
+        case .endOfRoute: isAtEnd
         }
     }
 }

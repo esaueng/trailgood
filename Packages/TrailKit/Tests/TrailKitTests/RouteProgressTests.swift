@@ -1,0 +1,363 @@
+import Foundation
+import Testing
+import WaterKit
+
+@testable import TrailKit
+
+/// Walks along lines with a fix every second, and tells how far it still was at each.
+private struct Walker {
+    var tracker: HikeTracker
+    var time = 0.0
+    var last: Coordinate?
+    /// How far it still was after each fix, m. Nil when nothing was said.
+    var left: [Double?] = []
+    var events: [HikeTracker.Event] = []
+    var fixes: [GPSFix] = []
+
+    init(_ course: [Coordinate], kind: RouteCourse.Kind, trails: [[Coordinate]]? = nil, walk: Hike.Walk? = nil) {
+        tracker = HikeTracker(
+            graph: TrailGraph(lines: trails ?? [course]), startedAt: 0,
+            course: RouteCourse(course, kind: kind, walk: walk))
+    }
+
+    var place: HikeTracker.Place? { if case .on(let place) = tracker.onRoute { place } else { nil } }
+    var isOff: Bool { if case .off = tracker.onRoute { true } else { false } }
+
+    mutating func fix(at place: Coordinate, speed: Double?, accuracy: Double = 5) {
+        let fix = GPSFix(
+            t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: accuracy, speed: speed)
+        events += tracker.ingest(fix)
+        fixes.append(fix)
+        left.append(self.place?.left)
+        last = place
+        time += 1
+    }
+
+    /// - Parameter wander: How far each fix is out, m, to one side and then the other.
+    mutating func walk(_ line: [Coordinate], speed: Double = 1.4, wander: Double = 0) {
+        let edge = TrailGraph.Edge(line)
+        for (i, offset) in stride(from: 0, through: edge.length, by: speed).enumerated() {
+            let here = edge.point(at: offset)
+            let out = wander * sin(Double(i) * 0.7) / 111_195
+            fix(at: Coordinate(latitude: here.latitude + out, longitude: here.longitude + out), speed: speed)
+        }
+    }
+
+    mutating func stand(_ seconds: Int) {
+        for i in 0..<seconds {
+            guard let last else { return }
+            let out = 3 * sin(Double(i)) / 111_195
+            let here = last
+            fix(at: Coordinate(latitude: here.latitude + out, longitude: here.longitude), speed: 0)
+            self.last = here
+        }
+    }
+}
+
+private func part(_ line: [Coordinate], _ from: Double, _ to: Double) -> [Coordinate] {
+    TrailGraph.Edge(line).part(from: from, to: to)
+}
+
+private let straight = [at(0, 0), at(2000, 0)]
+private let thereAndBack = straight + [at(0, 0)]
+/// 2,000 m round.
+private let round = [at(0, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 0)]
+
+private func near(_ value: Double?, _ wanted: Double, within limit: Double = 25) -> Bool {
+    value.map { abs($0 - wanted) <= limit } ?? false
+}
+
+struct RouteProgressTests {
+    @Test func countsDownFromTheStartToTheEnd() {
+        var walker = Walker(straight, kind: .oneWay)
+        walker.walk(straight, wander: 6)
+        let left = walker.left.compactMap(\.self)
+        #expect(left.count == walker.left.count)
+        #expect(near(left.first, 2000) && zip(left, left.dropFirst()).allSatisfy { $1 <= $0 + 8 && $1 >= $0 - 40 })
+        #expect(walker.place?.isFinished == true && walker.place?.left == 0)
+        #expect(walker.events.filter { $0 == .endOfRoute }.count == 1)
+    }
+
+    /// Both ways run over the same ground, so the nearest place says nothing.
+    @Test func thereAndBackNeverJumps() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(thereAndBack, wander: 6)
+        let left = walker.left.compactMap(\.self)
+        #expect(near(left.first, 4000) && near(left[left.count / 4], 3000, within: 40))
+        #expect(near(left[left.count * 3 / 4], 1000, within: 40))
+        #expect(zip(left, left.dropFirst()).allSatisfy { abs($1 - $0) <= 45 })
+        #expect(walker.place?.isFinished == true)
+    }
+
+    @Test func turningRoundEarlyGoesHomeFromThere() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(part(straight, 0, 700))
+        #expect(near(walker.place?.left, 3300))
+        // A few steps back for something dropped are not the way home.
+        walker.walk(part(straight, 700, 660))
+        #expect(near(walker.place?.left, 3300, within: 60))
+        walker.walk(part(straight, 660, 300))
+        #expect(near(walker.place?.left, 300))
+        walker.walk(part(straight, 300, 0))
+        #expect(walker.place?.isFinished == true)
+    }
+
+    @Test(arguments: [false, true]) func aLoopCanBeWalkedEitherWay(isBackwards: Bool) {
+        var walker = Walker(round, kind: .loop)
+        let way = isBackwards ? round.reversed() : round
+        walker.walk(part(way, 0, 30))
+        #expect(near(walker.place?.left, 2000, within: 45))
+        walker.walk(part(way, 30, 800))
+        #expect(near(walker.place?.left, 1200))
+        walker.walk(part(way, 800, 2000))
+        #expect(walker.place?.isFinished == true)
+        let left = walker.left.compactMap(\.self)
+        #expect(zip(left, left.dropFirst()).allSatisfy { abs($1 - $0) <= 80 })
+    }
+
+    /// Parked half way round, the loop ends there again.
+    @Test(arguments: [false, true]) func aLoopBegunInTheMiddleEndsThere(isBackwards: Bool) {
+        var walker = Walker(round, kind: .loop)
+        let way = part(round, 900, 2000) + part(round, 0, 900).dropFirst()
+        walker.walk(isBackwards ? way.reversed() : way)
+        let left = walker.left.compactMap(\.self)
+        #expect(near(left.first, 2000) && near(left[left.count / 2], 1000, within: 40))
+        #expect(walker.place?.isFinished == true)
+        #expect(walker.left[100...(left.count - 60)].allSatisfy { ($0 ?? 0) > 20 })
+    }
+
+    /// The way from the car to the start of the loop comes on top.
+    @Test func walkingToTheStartFirstIsNoEnd() {
+        var walker = Walker(round, kind: .loop)
+        walker.walk(part(round, 200, 0))
+        #expect(near(walker.place?.left, 2000, within: 40) && walker.place?.isFinished == false)
+        walker.walk(part(round, 0, 600))
+        #expect(near(walker.place?.left, 1400))
+    }
+
+    @Test func thereAndBackBegunOnTheWayEndsThere() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(part(straight, 800, 2000))
+        #expect(near(walker.place?.left, 1200, within: 40))
+        walker.walk(part(straight, 2000, 800))
+        #expect(walker.place?.isFinished == true)
+    }
+
+    @Test func aOneWayRouteCanBeWalkedFromItsEnd() {
+        var walker = Walker(straight, kind: .oneWay)
+        walker.walk(part(straight, 2000, 1900))
+        #expect(near(walker.place?.left, 1900))
+        walker.walk(part(straight, 1900, 0))
+        #expect(walker.place?.isFinished == true)
+    }
+
+    /// A figure of eight comes by its middle three times. Being there is not the end, nor a way to skip a half.
+    @Test func aFigureOfEightKeepsItsOrder() {
+        let right = [at(0, 0), at(300, -200), at(300, 200), at(0, 0)]
+        let left = [at(0, 0), at(-300, -200), at(-300, 200), at(0, 0)]
+        let eight = right + left.dropFirst()
+        let length = TrailGraph.Edge(eight).length
+        var walker = Walker(eight, kind: .loop)
+        walker.walk(right, wander: 5)
+        #expect(near(walker.place?.left, length / 2, within: 30) && walker.place?.isFinished == false)
+        #expect(!walker.events.contains(.backAtStart) && walker.tracker.isMidway)
+        walker.walk(left, wander: 5)
+        #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+        let seen = walker.left.compactMap(\.self)
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($1 - $0) <= 45 })
+    }
+
+    /// A trail that crosses itself: at the crossing both are equally near.
+    @Test func aCrossingChangesNothing() {
+        let line = [at(0, 0), at(600, 0), at(600, 300), at(300, 300), at(300, -300)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(line, wander: 6)
+        let left = walker.left.compactMap(\.self)
+        #expect(zip(left, left.dropFirst()).allSatisfy { $1 <= $0 + 10 && $1 >= $0 - 40 })
+    }
+
+    @Test func aStemBeforeALoopIsWalkedTwice() {
+        let stem = [at(-400, 0), at(0, 0)]
+        let line = stem + round.dropFirst() + [at(-400, 0)]
+        var walker = Walker(line, kind: .loop, trails: [stem, round])
+        // Round the loop the other way than the line goes.
+        walker.walk(stem + round.reversed().dropFirst() + [at(-400, 0)])
+        let left = walker.left.compactMap(\.self)
+        #expect(near(left.first, 2800) && near(left[left.count / 2], 1400, within: 40))
+        #expect(zip(left, left.dropFirst()).allSatisfy { abs($1 - $0) <= 70 })
+        #expect(walker.place?.isFinished == true)
+    }
+
+    @Test func aShortCutSkipsWhatItCutsOff() {
+        let cut = [at(500, 100), at(0, 100)]
+        var walker = Walker(round, kind: .loop, trails: [round, cut])
+        walker.walk(part(round, 0, 600))
+        #expect(near(walker.place?.left, 1400))
+        walker.walk(cut)
+        #expect(walker.left.suffix(200).prefix(100).allSatisfy { $0 == nil })
+        walker.walk([at(0, 100), at(0, 40)])
+        #expect(near(walker.place?.left, 40, within: 30))
+    }
+
+    @Test func offTheRouteItLeadsBackToWhereItWasLeft() {
+        let side = [at(800, 0), at(800, 600)]
+        var walker = Walker(straight, kind: .oneWay, trails: [straight, side])
+        walker.walk(part(straight, 0, 800))
+        walker.walk(part(side, 0, 200))
+        #expect(walker.isOff && walker.place == nil && walker.tracker.status == .onTrail)
+        #expect(walker.events.filter { $0 == .offRoute }.count == 1)
+        guard case .off(let way?) = walker.tracker.onRoute else { return #expect(Bool(false)) }
+        #expect(near(way.length, 180, within: 30))
+        walker.walk(part(side, 200, 0))
+        walker.walk(part(straight, 800, 900))
+        #expect(near(walker.place?.left, 1100))
+        #expect(!walker.events.contains(.offTrail))
+    }
+
+    @Test func beforeTheRouteNothingIsSaid() {
+        let side = [at(800, 600), at(800, 0)]
+        var walker = Walker(straight, kind: .oneWay, trails: [straight, side])
+        walker.walk(part(side, 0, 500))
+        #expect(walker.tracker.onRoute == nil && !walker.events.contains(.offRoute))
+        #expect(walker.tracker.ahead.map { $0.count } == 1)
+        walker.walk(part(side, 500, 600))
+        walker.walk(part(straight, 800, 1000))
+        #expect(near(walker.place?.left, 1000))
+    }
+
+    @Test func saysNothingWithoutGPSAndAfterItUntilThereIsANewPlace() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(part(straight, 0, 900))
+        walker.events += walker.tracker.tick(at: walker.time + 30)
+        #expect(walker.tracker.status == .gpsLost && walker.tracker.onRoute == nil)
+        // Walked on for five minutes unseen.
+        walker.time += 300
+        walker.walk(part(straight, 1300, 1330))
+        #expect(near(walker.place?.left, 4000 - 1330, within: 30))
+    }
+
+    @Test func aBreakChangesNothing() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(part(straight, 0, 900))
+        walker.tracker.pause(at: walker.time)
+        #expect(walker.tracker.onRoute == nil)
+        walker.time += 3600
+        walker.tracker.goOn(at: walker.time)
+        #expect(walker.tracker.onRoute == nil)
+        walker.walk(part(straight, 905, 1000))
+        #expect(near(walker.place?.left, 3000))
+        // Ten minutes at the hiker's own pace, which is faster than the rule, and none of the break.
+        #expect(near(walker.place?.time, 2920, within: 60))
+    }
+
+    /// Saved hikes are replayed through it.
+    @Test func theSameFixesGiveTheSamePlace() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(thereAndBack.dropLast() + [at(700, 0)], wander: 9)
+        var again = HikeTracker(
+            graph: TrailGraph(lines: [thereAndBack]), startedAt: 0,
+            course: RouteCourse(thereAndBack, kind: .thereAndBack))
+        var plain = HikeTracker(graph: TrailGraph(lines: [thereAndBack]), startedAt: 0)
+        for fix in walker.fixes {
+            again.ingest(fix)
+            plain.ingest(fix)
+        }
+        #expect(again.onRoute == walker.tracker.onRoute && again.onRoute != nil)
+        // And a route changes nothing about the hike.
+        #expect(plain.distance == again.distance && plain.path == again.path && plain.onRoute == nil)
+        again.resume(at: walker.time)
+        #expect(again.onRoute == nil)
+    }
+
+    /// What the fixes change may not depend on when the app was opened again.
+    @Test func openingTheAppAgainChangesNothing() {
+        let round = [at(0, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 0)]
+        let more = [at(500, 0), at(1200, 0)]
+        let course = RouteCourse(round, kind: .loop)
+        var walker = Walker(round, kind: .loop, trails: [round, more])
+        // Off along the other trail, back, and on.
+        walker.walk([at(0, 0), at(700, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 20)])
+        for opened in [300, 480, 520, 640, 900] {
+            var other = HikeTracker(graph: TrailGraph(lines: [round, more]), startedAt: 0, course: course)
+            for (i, fix) in walker.fixes.enumerated() {
+                // The first ones after that are from while the app was closed.
+                if i == opened { other.resume(at: fix.t + 60) }
+                other.ingest(fix)
+            }
+            #expect(other.onRoute == walker.tracker.onRoute, "\(opened)")
+            #expect(other.ahead == walker.tracker.ahead && other.isBackAtStart == walker.tracker.isBackAtStart)
+            #expect(other.isAtEnd == walker.tracker.isAtEnd)
+        }
+        #expect(walker.events.filter { $0 == .offRoute }.count == 1)
+    }
+
+    /// Off the route while the app was closed: told once GPS has found the hiker, if it is still so.
+    @Test(arguments: [false, true]) func offTheRouteIsToldWhenItIsStillSo(isBack: Bool) {
+        let route = [at(0, 0), at(500, 0), at(500, 500)]
+        var walker = Walker(route, kind: .oneWay, trails: [route, [at(500, 0), at(1200, 0)]])
+        var warnings = Warnings()
+        walker.walk([at(0, 0), at(490, 0)])
+        walker.tracker.resume(at: walker.time + 1000)
+        var told: [HikeTracker.Event] = []
+        func hear() { told += warnings.toTell(walker.events, by: walker.tracker); walker.events = [] }
+        walker.events = []
+        walker.walk([at(490, 0), at(700, 0)])
+        #expect(walker.events == [.offRoute])
+        hear()
+        #expect(told == [])
+        walker.time += 1000
+        for _ in 0..<15 {
+            walker.fix(at: isBack ? at(300, 0) : at(700, 0), speed: 0)
+            hear()
+        }
+        #expect(told == (isBack ? [] : [.offRoute]))
+    }
+
+    @Test func poorGPSDoesNotMoveIt() {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        walker.walk(part(straight, 0, 1000))
+        for i in 0..<40 {
+            walker.fix(at: at(1000 + 25 * sin(Double(i)), 20 * cos(Double(i) * 1.3)), speed: 0, accuracy: 35)
+        }
+        #expect(near(walker.place?.left, 3000, within: 60))
+        walker.walk(part(straight, 1000, 1100))
+        #expect(near(walker.place?.left, 2900))
+    }
+}
+
+struct WalkingPaceTests {
+    /// 2 mph is 0.894 m/s.
+    @Test func beginsWithTheRuleAndLearnsTheHikersOwn() {
+        var walker = Walker(straight, kind: .oneWay)
+        walker.walk(part(straight, 0, 20))
+        #expect(near(walker.place?.time, 1980 / 0.894, within: 60))
+        #expect(walker.place?.isClimbKnown == false)
+        // Half an hour at half the speed of the rule.
+        walker.walk(part(straight, 20, 800), speed: 0.55)
+        let own = 1200 / 0.55
+        let rule = 1200 / 0.894
+        let time = walker.place?.time ?? 0
+        #expect(time > rule * 1.15 && time < own * 0.95)
+    }
+
+    @Test func restsDoNotCount() {
+        var walker = Walker(straight, kind: .oneWay)
+        walker.walk(part(straight, 0, 600))
+        let before = walker.place?.time ?? 0
+        walker.stand(1200)
+        #expect(near(walker.place?.time, before, within: 30))
+    }
+
+    @Test func theClimbInTheDataCounts() {
+        let miles = 2000 / 1609.344
+        let course = RouteCourse(straight, kind: .oneWay, walk: .init(kind: .nearLoop, miles: miles, climbFeet: 1000))
+        #expect(
+            near(course.map { $0.pace * 2000 }, (miles / 2 + 0.5) * 3600, within: 1) && course?.isClimbKnown == true)
+    }
+
+    @Test func moreThanADayGivesNoTime() {
+        var walker = Walker([at(0, 0), at(40_000, 0)], kind: .oneWay)
+        walker.walk([at(0, 0), at(50, 0)])
+        #expect(near(walker.place?.left, 39_950) && walker.place?.time == nil)
+    }
+}

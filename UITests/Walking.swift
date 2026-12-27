@@ -25,12 +25,12 @@ extension XCTestCase {
                 speed: speed, speedAccuracy: speed < 0 ? -1 : 0.5, timestamp: .now))
     }
 
-    /// Sends a fix a second from around `place`, as a phone does, until the app shows `label`.
-    func stand(at place: Place, until label: String, in app: XCUIApplication) {
+    /// Sends a fix a second from around `place`, as a phone does, until the app shows `label`, or one of `others`.
+    func stand(at place: Place, until label: String, or others: [String] = [], in app: XCUIApplication) {
         let status = app.staticTexts["status"]
         for second in 0..<40 {
             self.place((place.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), place.longitude))
-            if status.exists, status.label == label { return }
+            if status.exists, ([label] + others).contains(status.label) { return }
             sleep(1)
         }
         XCTFail("Never showed “\(label)”, but “\(status.exists ? status.label : "nothing")”")
@@ -53,6 +53,11 @@ extension XCTestCase {
                 usleep(900_000)
             }
         }
+    }
+
+    /// One of the three numbers under the map, by the words below it.
+    func figure(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", ", \(name)")).firstMatch
     }
 
     func open(_ hike: String, in app: XCUIApplication) {

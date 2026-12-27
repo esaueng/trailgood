@@ -14,6 +14,9 @@ Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the 
   started.
 - Follows a hike: one band of color with a sign says how it is going, readable at arm's length. Below it are the map,
   how far you have walked, for how long, and how far it is back.
+- On a route of your own, and on a hike with only one way to walk it, those numbers are how far is left, about how long
+  that takes at your own pace, and about when you are done. The map shows what is still to come. In a trail system
+  without a set walk you get the same for the way back.
 - Warns when you leave the trail and points to it. **Way back** leads you along the trail to where you started.
 - Builds a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
   join, with its length and time. Go round a loop or back the same way in one tap. It never goes over a closed part. A
@@ -72,10 +75,11 @@ warn once) are the model for the off-trail warning.
 
 ## Known limits
 
-- Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get
-  back, but not which way to go next, also not on a route you built. For some it knows how long a walk around the
-  outside is, but it can't show that walk on the map.
-- The climb of a route you build isn't known, so its time is for level ground.
+- Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
+  route you built it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
+  walk around the outside is, but it can't show that walk on the map.
+- The climb of a route you build isn't known, so its time starts out for level ground. Your own pace then counts more the
+  longer you walk, but a hill that is still to come isn't in it.
 - A file that is opened during a hike shows once the hike has ended.
 - The map has no height lines yet, only shaded hills.
 - Nobody has walked with the screen on the trail yet, only simulated GPS. Whether it reads well in the sun is not known.

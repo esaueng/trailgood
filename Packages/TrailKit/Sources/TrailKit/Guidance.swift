@@ -18,6 +18,13 @@ public struct Guidance: Sendable, Hashable {
         case wayBackOnMap
         /// On a trail that is listed as closed from end to end.
         case allClosed
+        /// On another trail than the hiker's own route. `distance` is how far along the trails it is to where they left
+        /// it, and `toward` which way that is, when one is known that stays clear of every closed part.
+        case offRoute(distance: Double?, toward: Toward?)
+        /// At the end of the walk, when that is somewhere else than where the hiker joined the trail.
+        case routeEnd
+        /// How far along the walk the hiker is.
+        case onRoute(HikeTracker.Place)
         /// Not there yet since the start.
         case notReached(ToTrail?)
         case onTrail
@@ -64,16 +71,23 @@ public struct Guidance: Sendable, Hashable {
     public let isAllClosed: Bool
     /// Some of it is, so there can be no way back that avoids that.
     public let hasClosedPart: Bool
+    /// The hiker follows a route of their own, and not a hike's walk.
+    public let isOwnRoute: Bool
+    /// How long it still takes, s: to the end of the walk, or else back to the start. An estimate, and nil whenever it
+    /// would be wrong or says no more than the distance does.
+    public private(set) var timeLeft: Double?
 
     /// The way back leads to the parking when that is this close to its end, m.
     private static let atParking = 50.0
     /// Under this from the end of the way back there is nothing to lead along, m.
     private static let atStart = 25.0
+    /// From this far on the way back has a time, m: a quarter mile.
+    private static let worthTiming = 400.0
 
     /// - Parameters:
     ///   - facing: Which way the hiker faces, degrees true, when the phone knows.
     ///   - wantsWayBack: The hiker has asked for it.
-    ///   - walksOn: The hiker is back, but goes on.
+    ///   - walksOn: The hiker is back, or at the end of the walk, but goes on.
     public init(_ tracker: HikeTracker, on hike: Hike, facing: Double?, wantsWayBack: Bool, walksOn: Bool) {
         func toward(_ place: TrailGraph.Position) -> Toward? {
             tracker.bearing(to: place).map { bearing in
@@ -86,6 +100,7 @@ public struct Guidance: Sendable, Hashable {
         isNearClosed = tracker.isNearClosed
         isAllClosed = tracker.isAllClosed || tracker.nearest != nil && !tracker.hasOpenTrail
         hasClosedPart = tracker.hasClosedPart || hike.hasUnplacedClosure
+        isOwnRoute = hike.route != nil
         // It could lead through a closed part that nobody can place.
         let way = hike.hasUnplacedClosure ? nil : tracker.wayBack
         wayBack = way
@@ -107,7 +122,10 @@ public struct Guidance: Sendable, Hashable {
             return .toward(toward, isCloserPartClosed: tracker.isCloserPartClosed)
         }
 
-        let isBack = tracker.isBackAtStart && !walksOn
+        // A walk can come by its start on the way, and that is not being back, unless the hiker wants to be.
+        let isBack = tracker.isBackAtStart && !walksOn && (wantsWayBack || !tracker.isMidway)
+        // Nobody is led along a walk that a closed part could be on.
+        let onRoute = hike.hasUnplacedClosure ? nil : tracker.onRoute
         switch tracker.status {
         case .paused: now = .paused
         case .waitingForGPS: now = .finding
@@ -126,8 +144,23 @@ public struct Guidance: Sendable, Hashable {
                 now = .wayBackOnMap
             } else if wantsWayBack, let bearing = way?.heading {
                 now = .wayBack(bearing: bearing, turn: facing.map { TrailGraph.turn(from: $0, to: bearing) })
+            } else if isAllClosed {
+                now = .allClosed
             } else {
-                now = isAllClosed ? .allClosed : .onTrail
+                switch onRoute {
+                case .on(let place) where !place.isFinished: now = .onRoute(place)
+                case .on where !walksOn: now = .routeEnd
+                case .off(let way) where isOwnRoute:
+                    let bearing = isNearClosed ? nil : way?.heading
+                    now = .offRoute(
+                        distance: way?.length,
+                        toward: bearing.map { bearing in
+                            Toward(
+                                distance: way?.length ?? 0, bearing: bearing,
+                                turn: facing.map { TrailGraph.turn(from: $0, to: bearing) })
+                        })
+                default: now = .onTrail
+                }
             }
         }
 
@@ -137,6 +170,12 @@ public struct Guidance: Sendable, Hashable {
         switch now {
         case .closedAhead(_, turnsAround: true): (showsWayBack, closedNearby) = (true, nil)
         case .paused, .finding, .gpsLost, .onClosed, .closedAhead, .offTrail(.pastClosed): closedNearby = nil
+        default: break
+        }
+        switch now {
+        case .onRoute(let place): timeLeft = place.time
+        case .onTrail, .wayBack, .wayBackOnMap, .routeEnd:
+            timeLeft = way.flatMap { $0.length >= Self.worthTiming ? tracker.time(for: $0.length) : nil }
         default: break
         }
     }

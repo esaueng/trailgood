@@ -140,14 +140,17 @@ public struct HikeStore: Sendable {
     }
 
     /// The tracker as it was after the last saved fix and break.
-    public func tracker(of recording: HikeRecording, on graph: TrailGraph) throws -> HikeTracker {
-        replay(try fixes(of: recording), of: recording, on: graph)
+    public func tracker(
+        of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil
+    ) throws -> HikeTracker {
+        replay(try fixes(of: recording), of: recording, on: graph, along: course)
     }
 
     private func replay(
-        _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: [])
+        _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
+        along course: RouteCourse? = nil
     ) -> HikeTracker {
-        var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt)
+        var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt, course: course)
         var pauses = (recording.pauses ?? [])[...]
         /// The breaks up to `time`, in the order in which they came.
         func takeBreaks(until time: Double) {

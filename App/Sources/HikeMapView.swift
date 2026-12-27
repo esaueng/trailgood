@@ -27,6 +27,8 @@ struct HikeMapView: UIViewRepresentable {
     var me: Me?
     /// The way back, when it is to be seen.
     var back: [Coordinate] = []
+    /// What is still to come of the walk during the hike. Nil when there is none to follow.
+    var ahead: [[Coordinate]]?
     var isOnTrail = false
     var shown: Binding<Shown> = .constant(.whole)
     /// Space covered by panels, kept clear when the map is fitted or centered.
@@ -80,8 +82,10 @@ struct HikeMapView: UIViewRepresentable {
         private var walked: MLNShapeSource?
         private var back: MLNShapeSource?
         private var me: MLNShapeSource?
+        private var ahead: MLNShapeSource?
         private var drawnPoints = -1
         private var drawnBack: [Coordinate]?
+        private var drawnAhead: [[Coordinate]]?
         let location = GivenLocation()
         private var showing: Shown?
 
@@ -89,7 +93,7 @@ struct HikeMapView: UIViewRepresentable {
 
         func useStyle(on map: MLNMapView, dark: Bool) {
             guard isDark != dark else { return }
-            (walked, back, me) = (nil, nil, nil)
+            (walked, back, me, ahead) = (nil, nil, nil, nil)
             map.styleURL = styleURL(dark: dark)
         }
 
@@ -149,12 +153,18 @@ struct HikeMapView: UIViewRepresentable {
                 style.addSource(source)
                 return source
             }
-            let lines =
+            var lines =
                 parent.isOver
-                ? Hike.Drawn(other: parent.hike?.lines ?? [])
-                : parent.plan?.drawn ?? parent.hike?.drawn ?? .init()
+                ? Hike.Drawn(other: parent.hike?.lines ?? []) : parent.plan?.drawn ?? parent.hike?.drawn ?? .init()
+            // Only what is still to come is loud.
+            if parent.ahead != nil {
+                // A route is on trails that are there already.
+                if parent.hike?.route == nil { lines.other += lines.walk }
+                lines.walk = []
+            }
             let walked = source("walked", nil)
             let back = source("back", nil)
+            let ahead = source("ahead", nil)
             let me = source("me", nil)
 
             // Under the names, so they stay readable. On the trail no name may hide the way back or a closed part.
@@ -167,6 +177,8 @@ struct HikeMapView: UIViewRepresentable {
                 ),
                 (MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark), false),
                 (MapLook.layers("walked", walked, .walked, dark: isDark), false),
+                // Above it: there and back, the same ground is both.
+                (MapLook.layers("ahead", ahead, .walk, dark: isDark), false),
                 (MapLook.layers("back", back, .back, dark: isDark), parent.isOnTrail),
                 (
                     MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
@@ -204,8 +216,8 @@ struct HikeMapView: UIViewRepresentable {
             }
             style.addLayer(MapLook.dot(me))
 
-            (self.walked, self.back, self.me) = (walked, back, me)
-            (drawnPoints, drawnBack) = (-1, nil)
+            (self.walked, self.back, self.me, self.ahead) = (walked, back, me, ahead)
+            (drawnPoints, drawnBack, drawnAhead) = (-1, nil, nil)
             draw()
         }
 
@@ -215,6 +227,10 @@ struct HikeMapView: UIViewRepresentable {
             if let back, drawnBack != parent.back {
                 drawnBack = parent.back
                 back.shape = MapLook.shape([parent.back])
+            }
+            if let ahead, drawnAhead != parent.ahead {
+                drawnAhead = parent.ahead
+                ahead.shape = MapLook.shape(parent.ahead ?? [])
             }
             let points = parent.walked.reduce(0) { $0 + $1.count }
             guard let walked, points != drawnPoints else { return }

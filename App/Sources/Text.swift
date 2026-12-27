@@ -28,8 +28,18 @@ enum Units {
         return "\(max(1, Int((value / 10).rounded())) * 10)\u{00A0}\(isMetric ? "m" : "ft")"
     }
 
-    /// How long it takes to walk a distance, on level ground.
-    static func walkingTime(_ metres: Double) -> String { duration(hours: metres / mile / 2) }
+    /// "1.2 of 3.6 mi", of a way with this much still left. It fits what is shown as left.
+    static func share(left: Double, of total: Double) -> String {
+        let unit = isMetric ? 1000 : mile
+        func tenths(_ metres: Double) -> Double { (metres / unit * 10).rounded() / 10 }
+        let done = max(0, tenths(total) - tenths(left))
+        return "\(done.formatted(.number.precision(.fractionLength(1)))) of \(long(total))"
+    }
+
+    /// The time of day, such as "2:35 PM".
+    static func clock(_ time: Double) -> String {
+        Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened)
+    }
 
     static func height(feet: Double) -> String {
         isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
@@ -256,7 +266,8 @@ struct BandText: Equatable {
     let title: String
     let line: String?
 
-    init(_ guidance: Guidance) {
+    /// - Parameter estimate: How long it still takes, when that is known.
+    init(_ guidance: Guidance, _ estimate: Estimate?) {
         let nearby = Self.nearby(guidance)
         let noWayBack =
             guidance.hasClosedPart
@@ -273,7 +284,8 @@ struct BandText: Equatable {
             (tone, sign, title) = (.ink, .gps, "Finding you")
             line =
                 guidance.hasPlace
-                ? "Stay in the open. The map shows where you last were." : "This can take a few minutes. Stay in the open."
+                ? "Stay in the open. The map shows where you last were."
+                : "This can take a few minutes. Stay in the open."
         case .gpsLost:
             (tone, sign, title) = (.ink, .gpsLost, "GPS signal lost")
             line = "The map shows where you last were."
@@ -312,16 +324,37 @@ struct BandText: Equatable {
             } else {
                 title = "Go \(Units.direction(bearing))"
             }
-            line = all(Self.toStart(guidance), guidance.isAllClosed ? "The trail is listed as closed." : nil)
+            line = all(
+                Self.toStart(guidance), Self.time(estimate),
+                guidance.isAllClosed ? "The trail is listed as closed." : nil)
         case .wayBackOnMap:
             (tone, title) = (.green, "Look at the map")
-            line = all("Follow the yellow line.", Self.toStart(guidance))
+            line = all("Follow the yellow line.", Self.toStart(guidance), Self.time(estimate))
         case .allClosed:
             (tone, sign, title) = (.red, .closed, "This trail is closed")
             line = all(Self.back(guidance), "Follow posted signs.")
         case .onTrail:
             (tone, sign, title) = (.green, .tick, "On the trail")
-            line = all(guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack)
+            line = all(
+                guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack, Self.time(estimate))
+        case .offRoute(let distance, let toward):
+            (tone, title) = (.amber, "Off your route")
+            (sign, turn) = (toward?.turn.map { _ in .arrow }, toward?.turn.map(Self.eighth) ?? 0)
+            line = all(
+                distance.map { "You left it \(Units.short($0)) from here\(toward.map { ", \(Self.side($0))" } ?? "")." }
+                    ?? "The map shows it.")
+        case .routeEnd:
+            (tone, sign) = (.green, .tick)
+            title = guidance.isOwnRoute ? "End of your route" : "End of the walk"
+            line = all(Self.back(guidance), Self.time(estimate))
+        case .onRoute(let place):
+            (tone, sign) = (.green, .tick)
+            title = guidance.isOwnRoute ? "On your route" : "On the trail"
+            line = all(
+                guidance.isAtStart
+                    ? "You’re at the start." : "\(Units.share(left: place.left, of: place.total)) along it.",
+                guidance.wayBack == nil ? noWayBack : nil
+            )
         }
     }
 
@@ -339,11 +372,15 @@ struct BandText: Equatable {
         guidance.closedNearby.map { "Closed part \(way($0))." }
     }
 
-    /// "1.1 mi to the start, about 35 min."
+    /// "1.1 mi to the start."
     private static func toStart(_ guidance: Guidance) -> String {
-        let length = guidance.wayBack?.length ?? 0
-        let time = length >= 400 ? ", about \(Units.walkingTime(length))" : ""
-        return "\(Units.short(length)) to \(guidance.isParkingAtStart ? "the parking" : "the start")\(time)."
+        let to = guidance.isParkingAtStart ? "the parking" : "the start"
+        return "\(Units.short(guidance.wayBack?.length ?? 0)) to \(to)."
+    }
+
+    /// "About 35 min, there at about 2:35 PM."
+    private static func time(_ estimate: Estimate?) -> String? {
+        estimate.map { "About \(Units.duration(hours: $0.time / 3600)), there at about \(Units.clock($0.finish))." }
     }
 
     /// "1.1 mi back, the way you came."
@@ -368,13 +405,15 @@ struct BandText: Equatable {
             let but = isAllClosed ? ", but listed as closed" : ""
             let closer = isCloserPartClosed ? " The part closer to you is closed." : ""
             return (
-                trail.turn.map { _ in .arrow }, trail.turn.map(eighth) ?? 0, "The trail is \(way(trail))\(but).\(closer)"
+                trail.turn.map { _ in .arrow }, trail.turn.map(eighth) ?? 0,
+                "The trail is \(way(trail))\(but).\(closer)"
             )
         case .pastClosed(let distance):
             return (.closed, 0, "The trail is \(Units.short(distance)) away, past a closed part. Stay off that part.")
         case .unplacedClosure(let distance):
             return (
-                .closed, 0, "The trail is \(Units.short(distance)) away. A part of it is closed, and we can’t show where."
+                .closed, 0,
+                "The trail is \(Units.short(distance)) away. A part of it is closed, and we can’t show where."
             )
         case .closed: return (.closed, 0, "The trail is listed as closed.")
         case nil: return (nil, 0, nil)
@@ -383,14 +422,16 @@ struct BandText: Equatable {
 
     /// "200 ft to your left", or "200 ft northwest" while nobody knows which way the hiker is facing.
     private static func way(_ to: Guidance.Toward) -> String {
-        let side: String =
-            switch to.turn.map(eighth) {
-            case nil: Units.direction(to.bearing)
-            case 0?: "straight ahead"
-            case let turn? where abs(turn) == 180: "behind you"
-            case let turn?: turn < 0 ? "to your left" : "to your right"
-            }
-        return "\(Units.short(to.distance)) \(side)"
+        "\(Units.short(to.distance)) \(side(to))"
+    }
+
+    private static func side(_ to: Guidance.Toward) -> String {
+        switch to.turn.map(eighth) {
+        case nil: Units.direction(to.bearing)
+        case 0?: "straight ahead"
+        case let turn? where abs(turn) == 180: "behind you"
+        case let turn?: turn < 0 ? "to your left" : "to your right"
+        }
     }
 
     /// The nearest of eight directions, so that an arrow doesn't tremble.

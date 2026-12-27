@@ -43,8 +43,12 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Way back"].exists)
         walk(Array(Self.trail.dropLast(4)))
         XCTAssertEqual(app.staticTexts["status"].label, "On the trail")
-        XCTAssertTrue(line.label.hasSuffix("ft back, the way you came."), line.label)
+        // It has only one way to walk it, so the app knows how far that still is.
+        XCTAssertTrue(line.label.contains(" of ") && line.label.hasSuffix("along it."), line.label)
+        XCTAssertTrue(figure("left", in: app).exists && figure("finish, about", in: app).exists)
         stand(at: Self.offTrail, until: "Off the trail", in: app)
+        XCTAssertTrue(figure("hiked", in: app).exists && figure("back", in: app).exists)
+        XCTAssertFalse(figure("left", in: app).exists)
 
         // The app is killed mid-hike and goes on where it was.
         app.terminate()
@@ -55,6 +59,7 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Way back"].tap()
         XCTAssertTrue(app.buttons["Keep hiking"].waitForExistence(timeout: 5))
         XCTAssertTrue(line.label.hasSuffix("ft to the start."), line.label)
+        XCTAssertTrue(figure("back", in: app).exists)
         app.buttons["Keep hiking"].tap()
         XCTAssertTrue(app.buttons["Way back"].waitForExistence(timeout: 5))
 
@@ -156,7 +161,9 @@ final class FollowHikeUITests: XCTestCase {
             throw XCTSkip("The simulator still knows a better place from before.")
         }
         for second in 0..<3 {
-            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude), accuracy: 100_000)
+            place(
+                (Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude),
+                accuracy: 100_000)
             sleep(1)
         }
         XCTAssertTrue(app.buttons["Finding you"].exists)

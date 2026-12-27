@@ -17,7 +17,7 @@ struct GuidanceTests {
 
     /// Walks from place to place at 1 m/s, a fix a second.
     private static func walk(_ hike: Hike, _ places: [(Double, Double)]) -> HikeTracker {
-        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0, course: hike.course)
         var t = 0.0
         for (from, to) in zip(places, places.dropFirst()) {
             let length = hypot(to.0 - from.0, to.1 - from.1)
@@ -269,5 +269,169 @@ struct GuidanceTests {
             }
             #expect(told.filter { $0 == .onClosed }.count == (goesOn ? 1 : 0), "\(told)")
         }
+    }
+
+    // MARK: Along a route
+
+    /// 600 m of the trail and then 400 m north on another, while the first goes on east.
+    private static func routeHike(closed: [[Coordinate]] = [], route: [Coordinate]? = nil) -> Hike {
+        var hike = hike(closed: closed, status: closed.isEmpty ? .noClosureListed : .partlyClosed)
+        hike.lines = [[at(0, 0), at(600, 0)], [at(600, 0), at(1000, 0)], [at(600, 0), at(600, 400)]]
+        hike.route = Route(name: "Mine", savedAt: 0, line: route ?? [at(0, 0), at(600, 0), at(600, 400)])
+        return hike
+    }
+
+    @Test func tellsHowFarAlongTheRouteTheHikerIs() throws {
+        let hike = Self.routeHike()
+        let tracker = Self.walk(hike, [(0, 0), (300, 0)])
+        let guidance = Self.guide(tracker, hike)
+        guard case .onRoute(let place) = guidance.now else {
+            Issue.record("\(guidance.now)")
+            return
+        }
+        #expect(guidance.isOwnRoute && !place.isClimbKnown)
+        #expect(abs(place.total - 1000) < 5 && abs(place.left - 700) < 15)
+        #expect(guidance.timeLeft == place.time)
+        // Led back, the time is that of the way back.
+        let back = Self.guide(tracker, hike, wantsWayBack: true)
+        guard case .wayBack = back.now else {
+            Issue.record("\(back.now)")
+            return
+        }
+        #expect(back.timeLeft == nil, "300 m are too few for a time")
+        let far = Self.walk(hike, [(0, 0), (500, 0)])
+        #expect(Self.guide(far, hike, wantsWayBack: true).timeLeft.map { abs($0 - far.time(for: 499)) < 5 } == true)
+    }
+
+    @Test func leavingTheRouteLeadsBackToItAndNoTimeIsGiven() throws {
+        let hike = Self.routeHike()
+        let tracker = Self.walk(hike, [(0, 0), (600, 0), (800, 0)])
+        #expect(tracker.status == .onTrail)
+        for (facing, expected) in [(90.0, 180.0), (270, 0)] {
+            let guidance = Self.guide(tracker, hike, facing: facing)
+            guard case .offRoute(let distance?, let toward?) = guidance.now else {
+                Issue.record("\(guidance.now)")
+                continue
+            }
+            #expect(abs(distance - 200) < 45 && abs(toward.bearing - 270) < 1)
+            #expect(abs(abs(try #require(toward.turn)) - expected) < 1)
+            #expect(guidance.timeLeft == nil)
+        }
+        // Off every trail, that matters more.
+        let off = Self.walk(hike, [(0, 0), (600, 0), (800, 0), (800, -90)])
+        guard case .offTrail = Self.guide(off, hike).now else {
+            Issue.record("Says nothing about leaving the trail")
+            return
+        }
+    }
+
+    @Test func aClosureComesBeforeTheRoute() throws {
+        // The route turns off before the closed part. The hiker walks on towards it, onto it, and past it.
+        let hike = Self.routeHike(closed: [[at(700, 0), at(900, 0)]])
+        let ahead = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (670, 0)]), hike)
+        guard case .closedAhead = ahead.now else {
+            Issue.record("\(ahead.now)")
+            return
+        }
+        #expect(ahead.timeLeft == nil)
+        let on = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (800, 0)]), hike)
+        #expect(on.now == .onClosed && on.timeLeft == nil)
+        let past = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (990, 0)]), hike)
+        #expect(past.now == .offRoute(distance: nil, toward: nil), "\(past.now)")
+        // On the route beside it, the band still says that it is there.
+        let beside = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (600, 20)]), hike)
+        #expect(Self.guide(Self.walk(hike, [(0, 0), (300, 0)]), hike).closedNearby == nil)
+        if case .onRoute = beside.now {} else { Issue.record("\(beside.now)") }
+    }
+
+    @Test func leadsNobodyAlongARouteThatAnUnplacedClosureCouldBeOn() {
+        var hike = Self.routeHike(closed: [[at(700, 0), at(900, 0)]])
+        hike.access.isPlaced = false
+        for places in [[(0.0, 0.0), (300, 0)], [(0, 0), (600, 0), (680, 0)]] {
+            let guidance = Self.guide(Self.walk(hike, places), hike)
+            switch guidance.now {
+            case .onRoute, .offRoute, .routeEnd: Issue.record("\(guidance.now)")
+            default: #expect(guidance.timeLeft == nil && guidance.wayBack == nil)
+            }
+        }
+    }
+
+    @Test func saysWhenTheRouteEndsUntilTheHikerWalksOn() {
+        let hike = Self.routeHike()
+        let end = Self.walk(hike, [(0, 0), (600, 0), (600, 399)])
+        #expect(Self.guide(end, hike).now == .routeEnd)
+        #expect(Self.guide(end, hike, walksOn: true).now == .onTrail)
+        guard case .wayBack = Self.guide(end, hike, wantsWayBack: true).now else {
+            Issue.record("No way back from the end")
+            return
+        }
+    }
+
+    /// A route that comes by the parking in the middle.
+    @Test func comingByTheStartOnTheWayIsNotBeingBack() {
+        var hike = Self.hike()
+        hike.lines = [
+            [at(0, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 0)],
+            [at(0, 0), at(-500, 0), at(-500, -500), at(0, -500), at(0, 0)],
+        ]
+        hike.route = Route(name: "Eight", savedAt: 0, line: hike.lines[0] + hike.lines[1].dropFirst())
+        let first = [(0.0, 0.0), (500.0, 0.0), (500, 500), (0, 500), (0, 0)]
+        let midway = Self.walk(hike, first)
+        guard case .onRoute(let place) = Self.guide(midway, hike).now else {
+            Issue.record("\(Self.guide(midway, hike).now)")
+            return
+        }
+        #expect(abs(place.left - 2000) < 30)
+        // Unless the hiker was on the way back.
+        #expect(Self.guide(midway, hike, wantsWayBack: true).now == .back)
+        let done = Self.walk(hike, first + [(-500, 0), (-500, -500), (0, -500), (0, 0)])
+        #expect(Self.guide(done, hike).now == .back)
+    }
+
+    @Test func aWalkOverAClosedPartIsNotFollowed() {
+        var hike = Self.hike()
+        hike.shape = .loop
+        hike.lines = [[at(0, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 0)]]
+        hike.walkMiles = 2000 / 1609.344
+        #expect(hike.course != nil)
+        hike.access.status = .partlyClosed
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(500, 100), at(500, 200)]])]
+        #expect(hike.course == nil)
+    }
+}
+
+struct EstimateTests {
+    @Test func saysNoMoreThanItKnows() {
+        #expect(Estimate(33 * 60, at: 0).time == 35 * 60)
+        #expect(Estimate(40, at: 0).time == 5 * 60, "Never nothing")
+        #expect(Estimate(54 * 60, at: 0).time == 60 * 60)
+        #expect(Estimate(100 * 60, at: 0).time == 105 * 60)
+        #expect(Estimate(33 * 60, at: 1000 * 60).finish == 1035 * 60)
+        #expect(Estimate(100 * 60, at: 1000 * 60).finish == 1095 * 60)
+    }
+
+    @Test func theTwoFitTogether() {
+        for now in stride(from: 0.0, to: 3600, by: 70) {
+            for time in stride(from: 60.0, to: 3000, by: 50) {
+                let estimate = Estimate(time, at: now)
+                #expect(abs(now + estimate.time - estimate.finish) <= 150)
+                let later = estimate.next(time - 60, at: now + 200)
+                #expect(abs(now + 200 + later.time - later.finish) <= 210)
+            }
+        }
+    }
+
+    @Test func staysUntilItIsClearlyOut() {
+        var estimate = Estimate(32 * 60, at: 0)
+        #expect(estimate.time == 30 * 60)
+        for minutes in [32.8, 32.2, 33.3, 29, 27] {
+            estimate = estimate.next(minutes * 60, at: 0)
+            #expect(estimate.time == 30 * 60, "\(minutes)")
+        }
+        #expect(estimate.next(26 * 60, at: 0).time == 25 * 60)
+        #expect(estimate.next(34 * 60, at: 0).time == 35 * 60)
+        // Standing still, the way stays as long, and it gets later.
+        let later = estimate.next(27 * 60, at: 20 * 60)
+        #expect(later.time == estimate.time && later.finish == 50 * 60)
     }
 }

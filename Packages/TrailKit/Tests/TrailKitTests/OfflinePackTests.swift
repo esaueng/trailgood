@@ -207,4 +207,41 @@ struct OfflinePackTests {
             }
         }
     }
+
+    /// Only a hike with one way to walk it tells how far it still is. A trail system never does: its total is no walk.
+    @Test func hikesWithOneWayToWalkThemHaveACourse() throws {
+        var found: Set<String> = []
+        for hike in try Self.network.get().hikes {
+            guard let course = hike.course else { continue }
+            let walk = try #require(hike.walk)
+            #expect(walk.kind != .around && hike.shape != .network, "\(hike.id)")
+            #expect(abs(course.total - walk.miles * 1609.344) < 1, "\(hike.id)")
+            found.insert(hike.id)
+            // Walked from its beginning to its end, and the other way round, it counts down without a jump.
+            for line in [course.path.points, course.path.points.reversed()] {
+                var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0, course: course)
+                var left: [Double] = []
+                let length = min(course.length, 6000)
+                for (second, offset) in stride(from: 0, through: length, by: 3).enumerated() {
+                    let place = TrailGraph.Edge(line).point(at: offset)
+                    let out = 5 * sin(Double(second) * 0.7) / 111_195
+                    tracker.ingest(
+                        GPSFix(
+                            t: Double(second), latitude: place.latitude + out, longitude: place.longitude,
+                            horizontalAccuracy: 5, speed: 3))
+                    if case .on(let place) = tracker.onRoute { left.append(place.left) }
+                }
+                #expect(left.count > Int(length / 3) - 30, "\(hike.id)")
+                #expect(zip(left, left.dropFirst()).allSatisfy { abs($1 - $0) <= 130 }, "\(hike.id)")
+                #expect(abs(left[0] - course.total) < 30, "\(hike.id): \(left[0])")
+                #expect(abs((left.last ?? 0) - (course.length - length) * course.scale) < 40, "\(hike.id)")
+            }
+        }
+        #expect(
+            found == [
+                "cedar-run-nature-trail", "hillman-alpena-state-trail", "hoeft-mountain-bike-trail",
+                "hoeft-nagel-creek-trail", "horseshoe-lake-nature-trail", "jewell-lake-nature-trail", "lake-avalon-loop",
+                "ossineke-pathway", "potawatomi-trail-negwegon", "seagull-point-park-trail",
+            ])
+    }
 }
