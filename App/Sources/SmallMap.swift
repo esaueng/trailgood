@@ -102,7 +102,9 @@ final class SmallMaps {
     private var gone: Set<String> = []
     private var uses = 0
     private var jobs: [Job] = []
-    private var isDrawing = false
+    private var drawing: Job?
+    /// How often the app went to the background, where nothing can be drawn.
+    private var timesLeft = 0
 
     private init() {
         Self.skipCredits()
@@ -111,8 +113,11 @@ final class SmallMaps {
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { _ in MainActor.assumeIsolated { SmallMaps.shared.forgetAll() } }
         NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.drawNext(isInFront: true) } }
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.timesLeft += 1 } }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.drawNext() } }
     }
 
     // MARK: Keeping them
@@ -229,37 +234,56 @@ final class SmallMaps {
 
     private func leave(_ id: UUID) {
         for job in jobs { job.waiting.removeValue(forKey: id)?.resume(returning: nil) }
-        jobs.removeAll { $0.waiting.isEmpty && !$0.isAhead }
+        dropUnwanted()
     }
 
+    /// The one being drawn is kept when it's done, so whoever comes back meanwhile waits for that.
+    private func dropUnwanted() { jobs.removeAll { $0.waiting.isEmpty && !$0.isAhead && $0 !== drawing } }
+
     /// Only with the app open: iOS stops one that draws maps in the background, as after a restart during a hike.
-    private func drawNext(isInFront: Bool = UIApplication.shared.applicationState != .background) {
-        guard isInFront, !isDrawing, let job = jobs.first(where: { !$0.waiting.isEmpty }) ?? jobs.first else { return }
-        isDrawing = true
+    private func drawNext() {
+        guard Self.isInFront, drawing == nil, let job = jobs.first(where: { !$0.waiting.isEmpty }) ?? jobs.first
+        else { return }
+        drawing = job
         Task {
-            let image = await make(job.request)
-            if let image { keep(image, for: job.request.key) }
-            jobs.removeAll { $0 === job }
-            for done in job.waiting.values { done.resume(returning: image) }
-            isDrawing = false
+            do {
+                let image = try await make(job.request)
+                if let image { keep(image, for: job.request.key) }
+                jobs.removeAll { $0 === job }
+                for done in job.waiting.values { done.resume(returning: image) }
+                drawing = nil
+            } catch {
+                // It stays in the queue until the app is back.
+                drawing = nil
+                dropUnwanted()
+            }
             drawNext()
         }
     }
 
-    private func make(_ request: Request) async -> UIImage? {
-        guard let file = request.file else { return await draw(request) }
+    private static var isInFront: Bool { UIApplication.shared.applicationState != .background }
+
+    /// The app went to the background before the map was done.
+    private struct Left: Error {}
+
+    private func make(_ request: Request) async throws(Left) -> UIImage? {
+        if let image = kept(request) { return image }
+        guard let file = request.file else { return try await draw(request) }
         if let image = await Self.read(file, scale: request.scale) { return image }
-        let image = await draw(request)
+        let image = try await draw(request)
         if let image { Self.write(image, to: file) }
         return image
     }
 
-    private func draw(_ request: Request) async -> UIImage? {
+    private func draw(_ request: Request) async throws(Left) -> UIImage? {
         let size = request.size
         let short = min(size.width, size.height)
         guard short >= 1 else { return nil }
         let detail: MapStyle.Detail = short < 90 ? .tiny : .small
+        let before = timesLeft
         let sketch = await Self.sketch(request)
+        // The phone can have been locked while the recording or the file was read, and a locked one doesn't give all.
+        guard Self.isInFront, timesLeft == before else { throw Left() }
         guard let bounds = sketch.bounds, let url = MapStyle.url(of: request.pack, dark: request.dark, detail: detail)
         else { return nil }
 
@@ -271,10 +295,13 @@ final class SmallMaps {
         options.showsLogo = false
         options.showsAttribution = false
         let snapshotter = MLNMapSnapshotter(options: options)
-        return await withCheckedContinuation { done in
+        let image: UIImage? = await withCheckedContinuation { done in
             // The lines are drawn on a queue of MapLibre, and not on the main thread.
             snapshotter.start(overlayHandler: sketch.drawing) { snapshot, _ in done.resume(returning: snapshot?.image) }
         }
+        // One that was being drawn then can be empty.
+        guard timesLeft == before else { throw Left() }
+        return image
     }
 
     private static func sketch(_ request: Request) async -> Sketch {
