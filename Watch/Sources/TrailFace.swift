@@ -13,32 +13,58 @@ struct TrailFace<Buttons: View>: View {
         GeometryReader { space in
             // Of the whole screen, also under the clock.
             let height = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
-            let room = space.size.height
             // Text gives way before a line is out of sight: first the word and the number, which are large anyway.
             ViewThatFits(in: .vertical) {
-                all(of: height, in: room, large: .accessibility5, small: .accessibility5)
-                all(of: height, in: room, large: .large, small: .accessibility5)
-                all(of: height, in: room, large: .xSmall, small: .accessibility5)
-                all(of: height, in: room, large: .xSmall, small: .large)
-                all(of: height, in: room, large: .xSmall, small: .large, titleLines: 1)
+                all(height, .init(large: .accessibility5, small: .accessibility5))
+                all(height, .init(large: .large, small: .accessibility5))
+                all(height, .init(large: .xSmall, small: .accessibility5))
+                all(height, .init(large: .xSmall, small: .large))
+                all(height, .smallest)
                 // With buttons. Or near a closed part, which then has to be in sight.
                 ScrollView {
-                    all(of: height, in: room, large: .large, small: text.closed == nil ? .accessibility5 : .large)
+                    all(height, .init(large: .large, small: text.closed == nil ? .accessibility5 : .large))
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // There is room under the text for a little more, where the corners are not in the way.
+        .padding(.bottom, FaceWords<Buttons>.atBottom)
+        .ignoresSafeArea(.container, edges: .bottom)
         .foregroundStyle(isDimmed ? .ink : text.tone.words)
         .containerBackground(isDimmed ? .black : text.tone.ground, for: .tabView)
     }
 
-    /// - Parameters:
-    ///   - large: How far the word and the number grow with the text size of the watch.
-    ///   - small: The same for the lines under them.
-    private func all(
-        of height: CGFloat, in room: CGFloat, large: DynamicTypeSize, small: DynamicTypeSize,
-        titleLines: Int? = nil
-    ) -> some View {
-        VStack(spacing: 2) {
+    private func all(_ height: CGFloat, _ limits: FaceWords<Buttons>.Limits) -> some View {
+        FaceWords(text: text, problems: problems, height: height, limits: limits) { buttons }
+    }
+}
+
+/// The sign and everything under it.
+struct FaceWords<Buttons: View>: View {
+    /// How far text grows with the text size of the watch.
+    struct Limits {
+        /// The word and the number.
+        var large: DynamicTypeSize
+        /// The lines under them.
+        var small: DynamicTypeSize
+        var titleLines: Int?
+
+        static var smallest: Limits { Limits(large: .xSmall, small: .large, titleLines: 1) }
+    }
+
+    /// What stays free under the text.
+    static var atBottom: CGFloat { 8 }
+
+    let text: WristText
+    var problems: [String] = []
+    /// Of the screen.
+    let height: CGFloat
+    let limits: Limits
+    @ViewBuilder var buttons: Buttons
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    var body: some View {
+        VStack(spacing: 0) {
             if let sign = text.sign {
                 // The sign itself is a third of the height. Its picture has a little room around it.
                 let picture = height * (sign == .tick ? 0.46 : 0.4)
@@ -48,16 +74,17 @@ struct TrailFace<Buttons: View>: View {
                     .padding(.vertical, (height / 3 - picture) / 2)
                     .foregroundStyle(strong)
             }
-            Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...large)
-                .lineLimit(titleLines).minimumScaleFactor(0.75)
+            Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...limits.large)
+                .lineLimit(limits.titleLines).minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
             // In a break the buttons matter more than what a break is.
             if text.sign == .paused { choices }
-            details(large).dynamicTypeSize(...small)
+            details.dynamicTypeSize(...limits.small)
             if text.sign != .paused { choices }
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, minHeight: room)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 6)
     }
 
@@ -66,16 +93,15 @@ struct TrailFace<Buttons: View>: View {
         if !isDimmed { VStack(spacing: 0) { Group { buttons }.padding(.vertical, 4) } }
     }
 
-    @ViewBuilder private func details(_ large: DynamicTypeSize) -> some View {
+    @ViewBuilder private var details: some View {
         if let closed = text.closed {
             // The closed part matters more than how far it is to somewhere, which gets smaller.
             Text(closed).font(.line).lineHeight(.tight).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10).padding(.vertical, 3)
                 .foregroundStyle(isDimmed ? .stop : .white)
                 .background(isDimmed ? .black : BandText.Tone.red.ground, in: .rect(cornerRadius: 10))
-            Text([text.number, text.note].compactMap(\.self).joined(separator: " ")).font(.line).lineHeight(.tight)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+            line([text.number, text.note].compactMap(\.self).joined(separator: " "))
         } else {
             if let number = text.number {
                 HStack(spacing: 6) {
@@ -83,13 +109,11 @@ struct TrailFace<Buttons: View>: View {
                         Sign.arrow.image.frame(width: 30, height: 30).rotationEffect(.degrees(way))
                     }
                     Text(number).font(.figure).lineHeight(.tight).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                        .dynamicTypeSize(...large)
+                        .dynamicTypeSize(...limits.large)
                 }
                 .foregroundStyle(strong)
             }
-            if let note = text.note {
-                Text(note).font(.line).lineHeight(.tight).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            }
+            if let note = text.note { line(note) }
         }
         ForEach(problems, id: \.self) { problem in
             Text(problem).font(.line).foregroundStyle(.care).fixedSize(horizontal: false, vertical: true)
@@ -97,6 +121,11 @@ struct TrailFace<Buttons: View>: View {
                 .background(.careGround, in: .rect(cornerRadius: 10))
                 .padding(.top, 6)
         }
+    }
+
+    private func line(_ words: String) -> some View {
+        Text(words).font(.line).lineHeight(.tight).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
     }
 
     /// The sign and the number keep the color of what is happening on the dimmed display, where the ground is black.

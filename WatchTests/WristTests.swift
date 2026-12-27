@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import TrailKit
 import WaterKit
@@ -60,6 +61,30 @@ struct WristTests {
         }
         #expect(faces > 50)
         if id != "cedar-run-nature-trail" { #expect(closed > 0) }
+    }
+
+    /// On the smallest watch and with the largest text, everything a face says is in sight without scrolling.
+    @Test func nothingIsCutOffOnTheSmallestWatch() throws {
+        var faces: [WristText] = []
+        for id in ["high-country-pathway", "cedar-run-nature-trail"] {
+            try walk(id) { guidance, facing in
+                let face = WristText(guidance, nil, facing: facing)
+                if !faces.contains(where: { $0.title == face.title && $0.note == face.note && $0.closed == face.closed }
+                ) {
+                    faces.append(face)
+                }
+            }
+        }
+        #expect(faces.count > 5)
+        for face in faces {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let words = FaceWords(text: face, height: 197, limits: .smallest) {}
+                    .frame(width: 158).environment(\.dynamicTypeSize, size)
+                let height = try #require(ImageRenderer(content: words).uiImage).size.height
+                // 197 points, less 40 for the clock.
+                #expect(height <= 157 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
+            }
+        }
     }
 
     @Test func theTapsCanBeToldApart() {
