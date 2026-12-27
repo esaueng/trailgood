@@ -97,6 +97,7 @@ struct BuildRouteView: View {
         }
         .tint(.lake)
         .task(id: model.network == nil) { begin() }
+        .task { await model.hurryRoutes() }
         .onChange(of: changes) { tell() }
         .onChange(of: refusal) { tell() }
         .sheet(isPresented: $asksForName) { nameSheet }
@@ -376,8 +377,7 @@ private struct RouteList: View {
                     Button("Another hike") { self.hike = nil }.buttonStyle(.quiet)
                 } else {
                     heading("Where do you want to hike?")
-                    let hikes = builder.network.hikes.filter(\.givesDirections).sorted(from: model.whereabouts.place)
-                    ForEach(hikes) { near in
+                    ForEach(model.nearby.hikes.filter(\.hike.givesDirections)) { near in
                         row(ChoiceText(title: near.hike.name, text: near.hike.place)) { hike = near.hike }
                     }
                 }

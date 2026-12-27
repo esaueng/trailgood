@@ -15,6 +15,12 @@ enum Colors: String, CaseIterable {
         }
     }
 
+    /// What was chosen in Settings.
+    static var current: Colors { UserDefaults.standard.string(forKey: key).flatMap(Colors.init) ?? .phone }
+
+    /// Nil when the phone decides.
+    var isDark: Bool? { self == .phone ? nil : self == .dark }
+
     /// For the whole app. `preferredColorScheme` would leave out open sheets.
     @MainActor func use() {
         let style: UIUserInterfaceStyle =

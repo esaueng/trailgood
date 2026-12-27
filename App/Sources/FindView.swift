@@ -18,25 +18,36 @@ struct FindView: View {
         }
     }
 
+    /// How much of the screen the tabs take, with what is below them.
+    private static let tabs = 83.0
+
     let pack: OfflinePack
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var filter: Filter?
-    @State private var path: [Hike] = []
+    @State private var path: [Hike.ID] = []
     @State private var draft: RouteDraft?
+    @State private var list: NearbyList
+
+    init(pack: OfflinePack, nearby: NearbyList) {
+        self.pack = pack
+        _list = State(initialValue: nearby)
+    }
 
     var body: some View {
-        let place = model.whereabouts.place
-        let hikes = pack.hikes.sorted(from: place).filter { filter?.shows($0.hike) ?? true }
+        let hikes = list.hikes.filter { filter?.shows($0.hike) ?? true }
         NavigationStack(path: $path) {
             GeometryReader { space in
+                // Of the whole screen: without the tabs, as while a hike is open, there is more room for the page. If that
+                // changed it, the map and the list would jump on the way back.
+                let screen = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
                 // Large words need the room more than the map.
-                let high = space.size.height * (textSize.isAccessibilitySize ? 0.22 : 0.41)
+                let high = screen * (textSize.isAccessibilitySize ? 0.185 : 0.342)
                 VStack(spacing: -26) {
                     AreaMapView(
-                        hikes: hikes.map(\.hike), pack: pack, place: place,
+                        hikes: hikes.map(\.hike), pack: pack, place: model.whereabouts.place,
                         insets: UIEdgeInsets(top: space.safeAreaInsets.top + 20, left: 34, bottom: 52, right: 34)
-                    ) { path = [$0] }
+                    ) { path = [$0.id] }
                     .overlay(alignment: .bottomTrailing) { MapCredit().padding(.bottom, 26) }
                     .overlay(alignment: .top) { UnderClock(height: space.safeAreaInsets.top) }
                     .frame(height: high + 26 + space.safeAreaInsets.top)
@@ -46,8 +57,10 @@ struct FindView: View {
                         Button("Build a route") { draft = RouteDraft() }.buttonStyle(OnMapButton())
                             .padding(.trailing, 12).padding(.top, space.safeAreaInsets.top + 4)
                     }
-                    list(hikes)
-                        .contentMargins(.bottom, space.safeAreaInsets.bottom, for: .scrollContent)
+                    rows(hikes)
+                        .contentMargins(
+                            .bottom, max(space.safeAreaInsets.bottom, Self.tabs), for: .scrollContent
+                        )
                         .background(.paper, in: .rect(topLeadingRadius: 26, topTrailingRadius: 26))
                         .clipShape(.rect(topLeadingRadius: 26, topTrailingRadius: 26))
                 }
@@ -57,15 +70,17 @@ struct FindView: View {
             .background(.paper)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Find")
-            .navigationDestination(for: Hike.self) { HikeView(hike: $0, pack: pack) { path = [] } }
+            .navigationDestination(for: Hike.ID.self) { id in
+                if let hike = pack.hike(id) { HikeView(hike: hike, pack: pack) { path = [] } }
+            }
         }
         .buildsRoute($draft)
     }
 
-    private func list(_ hikes: [Nearby]) -> some View {
+    private func rows(_ hikes: [Nearby]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) { heading }.padding(.top, 20)
+                FindHeading(pack: pack, isNearestFirst: list.place != nil).padding(.top, 20)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { chips }
                     VStack(alignment: .leading, spacing: 8) { chips }
@@ -78,40 +93,7 @@ struct FindView: View {
             }
             .padding(.horizontal, 18)
         }
-    }
-
-    @ViewBuilder private var heading: some View {
-        let whereabouts = model.whereabouts
-        HStack(alignment: .top) {
-            Text(whereabouts.place == nil ? "Hikes" : "Hikes near you")
-                .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            NavigationLink {
-                SettingsView(pack: pack)
-            } label: {
-                Image(systemName: "gearshape").font(.title2).foregroundStyle(.lake)
-                    .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityLabel("Settings")
-        }
-        if whereabouts.place != nil {
-            Text("Nearest first").foregroundStyle(.soft)
-        } else {
-            Text("Northeast Michigan, from A to Z").foregroundStyle(.soft)
-            if let issue = whereabouts.issue {
-                IssueText(issue: issue).padding(.top, 10)
-            } else {
-                Button {
-                    Task { await whereabouts.look(asking: true) }
-                } label: {
-                    Label(whereabouts.isLooking ? "Finding you" : "Show the nearest first", systemImage: "location")
-                        .font(.heading).foregroundStyle(.lake).frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .disabled(whereabouts.isLooking)
-            }
-        }
+        .keepsStill($list)
     }
 
     private var chips: some View {
@@ -135,16 +117,96 @@ struct FindView: View {
     }
 }
 
+/// What the list of Find shows, and how to have the nearest first. A view of its own, so that looking for the hiker
+/// changes nothing else.
+private struct FindHeading: View {
+    let pack: OfflinePack
+    /// As the hikes below it stand now, which can be a moment after the hiker was found.
+    let isNearestFirst: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let whereabouts = model.whereabouts
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top) {
+                Text(isNearestFirst ? "Hikes near you" : "Hikes")
+                    .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                NavigationLink {
+                    SettingsView(pack: pack)
+                } label: {
+                    Image(systemName: "gearshape").font(.title2).foregroundStyle(.lake)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Settings")
+            }
+            if isNearestFirst {
+                Text("Nearest first").foregroundStyle(.soft)
+            } else {
+                Text("Northeast Michigan, from A to Z").foregroundStyle(.soft)
+                if let issue = whereabouts.issue {
+                    IssueText(issue: issue).padding(.top, 10)
+                } else {
+                    Button {
+                        Task { await whereabouts.look(asking: true) }
+                    } label: {
+                        Label(whereabouts.isLooking ? "Finding you" : "Show the nearest first", systemImage: "location")
+                            .font(.heading).foregroundStyle(.lake).frame(minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(whereabouts.isLooking)
+                }
+            }
+        }
+    }
+}
+
+/// Shows a new order of the hikes only when it moves nothing under the finger (`NearbyList`).
+private struct KeepsStill: ViewModifier {
+    @Binding var list: NearbyList
+    @Environment(AppModel.self) private var model
+    @State private var isMoving = false
+    @State private var isAtTop = true
+
+    private var moment: NearbyList.Moment { isMoving ? .moving : isAtTop ? .atTop : .furtherDown }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in isMoving = phase != .idle }
+            // So far that the first hikes are still there.
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top < 120
+            } action: {
+                isAtTop = $1
+            }
+            .onChange(of: model.nearby.place, initial: true) {
+                if let place = model.nearby.place { list.offer(model.nearby.hikes, from: place, at: moment) }
+            }
+            .onChange(of: moment) { list.settle(at: moment) }
+    }
+}
+
+extension View {
+    fileprivate func keepsStill(_ list: Binding<NearbyList>) -> some View { modifier(KeepsStill(list: list)) }
+}
+
 /// All hikes by name or park, and the hiker's own routes.
 struct SearchView: View {
     let pack: OfflinePack
     let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @State private var search = ""
-    @State private var path: [Hike] = []
+    @State private var path: [Hike.ID] = []
+    @State private var list: NearbyList
+
+    init(pack: OfflinePack, nearby: NearbyList, findAnother: @escaping () -> Void) {
+        (self.pack, self.findAnother) = (pack, findAnother)
+        _list = State(initialValue: nearby)
+    }
 
     var body: some View {
-        let hikes = pack.hikes.sorted(from: model.whereabouts.place).filter {
+        let hikes = list.hikes.filter {
             search.isEmpty || $0.hike.name.localizedStandardContains(search)
                 || $0.hike.place.localizedStandardContains(search)
         }
@@ -170,6 +232,7 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, 18)
             }
+            .keepsStill($list)
             .background(.paper)
             .overlay {
                 if isEmpty {
@@ -178,35 +241,22 @@ struct SearchView: View {
             }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Hike.self) {
-                HikeView(hike: $0, pack: pack) {
-                    (path, search) = ([], "")
-                    findAnother()
+            .navigationDestination(for: Hike.ID.self) { id in
+                if let hike = pack.hike(id) {
+                    HikeView(hike: hike, pack: pack) {
+                        (path, search) = ([], "")
+                        findAnother()
+                    }
                 }
             }
         }
         .searchable(text: $search, prompt: "Hike, park or route")
+        .task { await model.hurryRoutes() }
     }
 }
 
-struct Nearby: Identifiable {
-    let hike: Hike
-    /// In a straight line, m.
-    let away: Double?
-
-    var id: Hike.ID { hike.id }
-}
-
-extension [Hike] {
-    /// The nearest first, or by name when the app doesn't know where the hiker is.
-    func sorted(from place: Coordinate?) -> [Nearby] {
-        guard let place else {
-            return sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
-                Nearby(hike: $0, away: nil)
-            }
-        }
-        return map { Nearby(hike: $0, away: $0.distance(from: place)) }.sorted { ($0.away ?? 0) < ($1.away ?? 0) }
-    }
+extension OfflinePack {
+    func hike(_ id: Hike.ID) -> Hike? { hikes.first { $0.id == id } }
 }
 
 private struct HikeRows: View {
@@ -215,7 +265,7 @@ private struct HikeRows: View {
 
     var body: some View {
         ForEach(hikes) { near in
-            NavigationLink(value: near.hike) { HikeRow(near: near, pack: pack) }
+            NavigationLink(value: near.id) { HikeRow(near: near, pack: pack) }
                 .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
@@ -231,7 +281,9 @@ private struct HikeRow: View {
         let hike = near.hike
         HStack(spacing: 12) {
             if !textSize.isAccessibilitySize {
-                SmallMap(hike: hike, pack: pack).frame(width: 68, height: 68).clipShape(.rect(cornerRadius: 16))
+                SmallMap(subject: .hike(hike), pack: pack)
+                    .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
+                    .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(hike.name).font(.heading).foregroundStyle(.ink)
