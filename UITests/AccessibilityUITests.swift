@@ -101,6 +101,53 @@ final class AccessibilityUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    /// While the app looks for the hiker, on Find and at the start of a hike. Runs before the others, as they leave a
+    /// place behind.
+    func testFindingYou() throws {
+        XCUIDevice.shared.location = nil
+        let app = try appWithTrails()
+        takeLocationAway(from: app)
+        let finding = app.buttons["Finding you"]
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20))
+            let show = app.buttons["Show the nearest first"]
+            if (textSize, colors) == ("L", "light") {
+                XCTAssertTrue(show.waitForExistence(timeout: 5))
+                show.tap()
+                let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+                XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+                prompt.tap()
+            }
+            guard finding.waitForExistence(timeout: 5) else {
+                throw XCTSkip("The simulator still knows a location from before. This needs one that never had any.")
+            }
+            XCTAssertFalse(finding.isEnabled)
+            sleep(1)
+            keepPicture(of: app, "Find while finding you, \(colors), \(textSize)")
+            try audit(app, "Find while finding you, \(colors), \(textSize)")
+
+            // Only for some seconds, and going back stops it.
+            open("Norway Ridge Pathway", in: app)
+            XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
+            app.buttons["Start hike"].tap()
+            XCTAssertTrue(finding.waitForExistence(timeout: 2))
+            keepPicture(of: app, "Start while finding you, \(colors), \(textSize)")
+            try app.performAccessibilityAudit(for: .contrast) { $0.element?.label != "Finding you" }
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    private func keepPicture(of app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
+
     /// Everything about the maps of the regions and the age of the closures.
     func testScreensOfTheMaps() throws { try auditMaps("L", "light") }
 
@@ -121,10 +168,8 @@ final class AccessibilityUITests: XCTestCase {
         app.launch()
         func check(_ screen: String, isSheet: Bool = false) throws {
             sleep(1)
-            let picture = XCTAttachment(screenshot: app.screenshot())
-            (picture.name, picture.lifetime) = ("\(screen), \(colors), \(textSize)", .keepAlways)
-            add(picture)
-            try audit(app, picture.name ?? screen, isSheet: isSheet)
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)", isSheet: isSheet)
         }
         XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
         sleep(1)

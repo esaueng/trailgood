@@ -6,7 +6,10 @@ final class RegionsUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
     func testTheFirstStartGoesStraightToTheTrails() throws {
-        let app = try launched { $0.maps = [] }
+        let app = try edition { $0.maps = [] }.app()
+        // Another test can have allowed it. On a first start, nobody has, and nothing may ask.
+        takeLocationAway(from: app)
+        app.launch()
         XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["All of Michigan, from A to Z"].exists)
         XCTAssertTrue(text("Closures read on", in: app).exists)

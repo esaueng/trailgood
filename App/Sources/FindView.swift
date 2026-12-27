@@ -152,10 +152,10 @@ private struct FindHeading: View {
                         Task { await whereabouts.look(asking: true) }
                     } label: {
                         Label(whereabouts.isLooking ? "Finding you" : "Show the nearest first", systemImage: "location")
-                            .font(.heading).foregroundStyle(.lake).frame(minHeight: 44)
-                            .contentShape(.rect)
+                            .font(.heading).foregroundStyle(whereabouts.isLooking ? Color.ink : .lake)
+                            .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(WordsButton())
                     .disabled(whereabouts.isLooking)
                 }
             }

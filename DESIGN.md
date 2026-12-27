@@ -254,6 +254,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
 
 - The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
   screen. Another button has an outline. On the watch the main button is as wide as the screen.
+- A button that says what the app is doing, such as "Finding you", can't be tapped but has to be read: its words are Ink
+  and never dimmed, and the main button is then filled with Mist.
 - **The three numbers** are how far you have walked, for how long, and how far it is back. On a walk to follow they are
   how far is left, how long that takes, and about when you are done: "2.4 mi left", "1¼ h to go, about", "3:45 PM finish,
   about". When the climb isn't known, it says "on level ground".

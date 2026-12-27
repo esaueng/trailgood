@@ -195,7 +195,7 @@ final class RouteUITests: XCTestCase {
         let hike = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
         let field = list.textFields["Trail or park"]
         field.tap()
-        field.typeText("ridge")
+        field.typeText("norway")
         XCTAssertTrue(hike.waitForExistence(timeout: 5))
         hike.tap()
         XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
@@ -203,7 +203,7 @@ final class RouteUITests: XCTestCase {
         list.buttons["Another trail"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("ridge")
+        field.typeText("norway")
         XCTAssertTrue(hike.waitForExistence(timeout: 5))
         hike.tap()
         XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())

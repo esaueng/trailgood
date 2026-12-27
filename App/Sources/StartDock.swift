@@ -31,18 +31,18 @@ struct StartDock: View {
                 // For the moment until all of it is read. The same buttons as after it, so that nothing jumps.
                 Group {
                     Button(hike.isShut ? "Find another trail" : "Directions", action: findAnother).buttonStyle(.main)
-                    startButton.buttonStyle(.quiet)
+                    startButton.buttonStyle(QuietButton(color: starting == nil ? .lake : .ink))
                 }
                 .disabled(true)
             } else if let away, away <= HikeView.there {
-                startButton.buttonStyle(.main)
+                startButton.buttonStyle(MainButton(isBusy: starting != nil))
             } else {
                 if hike.givesDirections {
                     Button(toWhere, action: drive).buttonStyle(.main)
                 } else {
                     Button("Find another trail", action: findAnother).buttonStyle(.main)
                 }
-                startButton.buttonStyle(.quiet)
+                startButton.buttonStyle(QuietButton(color: starting == nil ? .lake : .ink))
             }
         }
         // Nothing starts once the hiker has gone back.
