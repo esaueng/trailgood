@@ -4,11 +4,31 @@ import UniformTypeIdentifiers
 
 struct SavedHikesView: View {
     @Environment(AppModel.self) private var model
+    @State private var toDelete: HikeRecording?
 
     var body: some View {
         List {
-            ForEach(model.recordings) { SavedHikeRow(recording: $0, store: model.store) }
-                .onDelete { offsets in offsets.map { model.recordings[$0] }.forEach(model.delete) }
+            ForEach(model.recordings) { recording in
+                SavedHikeRow(recording: recording, store: model.store)
+                    // Without the destructive role, which takes the row away before the hiker has answered.
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("Delete", systemImage: "trash") { toDelete = recording }.tint(.red)
+                    }
+            }
+        }
+        .alert(
+            "Delete this hike?",
+            isPresented: Binding {
+                toDelete != nil
+            } set: {
+                if !$0 { toDelete = nil }
+            },
+            presenting: toDelete
+        ) { recording in
+            Button("Delete", role: .destructive) { model.delete(recording) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\($0.hikeName) will be gone for good.")
         }
         .overlay {
             if model.recordings.isEmpty {
@@ -58,7 +78,7 @@ private struct GPXFile: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { file in
-            let xml = HikeGPX.string(name: file.recording.hikeName, fixes: try file.store.fixes(of: file.recording))
+            let xml = HikeGPX.string(name: file.recording.hikeName, fixes: try file.store.track(of: file.recording))
             let name = file.recording.hikeName.replacing("/", with: "-")
             let url = URL.temporaryDirectory.appending(path: "\(name).gpx")
             try xml.write(to: url, atomically: true, encoding: .utf8)

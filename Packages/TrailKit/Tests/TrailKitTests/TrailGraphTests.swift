@@ -27,6 +27,23 @@ struct TrailGraphTests {
         #expect(abs(graph.length - 1294) < 1)
     }
 
+    /// One line that goes out 300 m and round a loop, ending 4 m from its own side. Drawn both ways round.
+    @Test(arguments: [false, true]) func joinsALineThatEndsBesideItself(reversed: Bool) throws {
+        let line = [at(0, 0), at(300, 0), at(500, 0), at(500, 200), at(300, 200), at(300, 4)]
+        let graph = TrailGraph(lines: [reversed ? line.reversed() : line])
+        #expect(graph.edges.count == 2)
+        // Back along the last side of the loop, not all the way round it.
+        #expect(abs(try #require(try way(graph, at(0, 0), at(300, 100))) - 396) < 1)
+        #expect(abs(graph.length - 1096) < 1)
+    }
+
+    @Test func aBendAtTheEndOfALineIsNotALoop() throws {
+        let graph = TrailGraph(lines: [[at(0, 0), at(300, 0), at(300, 6), at(285, 6)]])
+        #expect(graph.edges.count == 1)
+        // A loop that already meets itself needs no junction.
+        #expect(TrailGraph(lines: [[at(0, 0), at(300, 0), at(300, 300), at(0, 0)]]).edges.count == 1)
+    }
+
     @Test func hasNoWayBetweenSeparatePieces() throws {
         let graph = TrailGraph(lines: [[at(0, 0), at(100, 0)], [at(150, 0), at(250, 0)]])
         let start = graph.origin(at: try #require(graph.nearest(to: at(0, 0))))

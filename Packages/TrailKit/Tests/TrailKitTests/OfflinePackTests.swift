@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WaterKit
 
 @testable import TrailKit
 
@@ -79,6 +80,34 @@ struct OfflinePackTests {
         for line in hike.lines {
             let place = try #require(graph.nearest(to: line[line.count / 2]))
             #expect((graph.distance(from: start, to: place) != nil) == !graph.isClosed(at: place))
+        }
+    }
+
+    /// Both trails come back to their own side, as one line each.
+    @Test(arguments: [("jewell-lake-nature-trail", 260.0), ("horseshoe-lake-nature-trail", 160)])
+    func aLoopOnAStickLeadsBackTheShortWay(id: String, most: Double) throws {
+        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+        let line = try #require(hikes.first { $0.id == id }).lines[0]
+        let graph = TrailGraph(lines: [line])
+        let start = graph.origin(at: try #require(graph.nearest(to: line[0])))
+        let end = try #require(graph.nearest(to: line[line.count - 1]))
+        let back = try #require(graph.distance(from: start, to: end))
+        #expect(back < most, "\(back) of \(graph.length) m")
+    }
+
+    /// Beside every closed stretch, the way to the trail is to a part that is not closed.
+    @Test func offTheTrailNeverPointsToAClosedPart() throws {
+        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+        for hike in hikes where hike.access.status == .partlyClosed {
+            let graph = TrailGraph(hike: hike)
+            for place in hike.lines(.closed).flatMap(\.self) {
+                var tracker = HikeTracker(graph: graph, startedAt: 0)
+                tracker.ingest(
+                    GPSFix(t: 0, latitude: place.latitude + 0.0006, longitude: place.longitude, horizontalAccuracy: 5))
+                let near = try #require(tracker.nearest)
+                #expect(tracker.hasOpenTrail)
+                #expect(!graph.isClosed(at: near))
+            }
         }
     }
 }
