@@ -60,7 +60,8 @@ final class HikeSession: Identifiable {
     /// For a hike that has just started.
     private var tooFarCheck: TooFarCheck?
 
-    static func start(_ hike: Hike, store: HikeStore) async throws -> HikeSession {
+    /// - Parameter isThere: The hiker is known to be near enough to start.
+    static func start(_ hike: Hike, isThere: Bool, store: HikeStore) async throws -> HikeSession {
         let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
         try store.save(recording)
         do {
@@ -68,7 +69,8 @@ final class HikeSession: Identifiable {
             // The hiker can have gone back meanwhile.
             try Task.checkCancellation()
             let session = HikeSession(hike: hike, recording: recording, tracker: tracker, writer: writer, store: store)
-            session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt)
+            session.tooFarCheck = TooFarCheck(
+                hike: hike, startedAt: recording.startedAt, wasThere: isThere)
             session.begin()
             return session
         } catch {

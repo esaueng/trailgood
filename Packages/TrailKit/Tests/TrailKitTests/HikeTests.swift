@@ -54,7 +54,7 @@ struct HikeTests {
         ([(1, 0, 5), (2, 45_000, 5)], [nil, nil]),
     ] as [([(Double, Double, Double)], [Double?])])
     func asksOnceWhenAHikeStartedTooFarAway(fixes: [(Double, Double, Double)], expected: [Double?]) {
-        var check = TooFarCheck(hike: testHike(), startedAt: 1000)
+        var check = TooFarCheck(hike: testHike(), startedAt: 1000, wasThere: false)
         for (fix, expected) in zip(fixes, expected) {
             let place = at(-fix.1, 0)
             let away = check.distanceIfTooFar(
@@ -63,5 +63,12 @@ struct HikeTests {
             #expect((away == nil) == (expected == nil))
             #expect(abs((away ?? 0) - (expected ?? 0)) < 100)
         }
+    }
+
+    @Test func aHikeStartedCloseEnoughCanLeadFurtherAway() {
+        var check = TooFarCheck(hike: testHike(), startedAt: 1000, wasThere: true)
+        let place = at(-2500, 0)
+        let fix = GPSFix(t: 1600, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5)
+        #expect(check.distanceIfTooFar(fix) == nil)
     }
 }

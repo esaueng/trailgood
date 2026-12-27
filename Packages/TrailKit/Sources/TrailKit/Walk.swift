@@ -154,11 +154,13 @@ extension Coordinate {
 public struct TooFarCheck: Sendable {
     private let hike: Hike
     private let startedAt: Double
-    private var isDone = false
+    private var isDone: Bool
 
-    public init(hike: Hike, startedAt: Double) {
+    /// - Parameter wasThere: The hiker was known to be near enough at the start. Then nothing after it is too far.
+    public init(hike: Hike, startedAt: Double, wasThere: Bool) {
         self.hike = hike
         self.startedAt = startedAt
+        isDone = wasThere
     }
 
     /// How far away the hiker is, m, once a fix tells that this is too far. Only once, and nil until then.

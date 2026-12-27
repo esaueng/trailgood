@@ -39,7 +39,8 @@ final class AppModel {
     func start(_ hike: Hike) async {
         guard session == nil else { return }
         do {
-            session = try await HikeSession.start(hike, store: store)
+            let isThere = whereabouts.isTooFar(from: hike) == false
+            session = try await HikeSession.start(hike, isThere: isThere, store: store)
         } catch is CancellationError {
             // The hiker has gone back.
         } catch {
