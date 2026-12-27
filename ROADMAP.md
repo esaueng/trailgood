@@ -148,7 +148,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 |---|---|
 | Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
 | "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
-| "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed or no closure listed, and the date it was read. |
+| "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when nobody reports them (7 of 38 hikes today). With the date it was read, when there is one. |
 | "Parking on the map: 1" | A **Directions** button to the trailhead. |
 | "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
 | Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
@@ -163,10 +163,15 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
       prototype. Try it with three hikers before writing code.
 - [ ] A short design guide: colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [ ] App: a map style of our own that reads well in the sun, in light and dark.
-- [ ] Data: a suggested walk for every trail system, and climb for every hike. Today 12 of 38 have it.
+- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 12 of 38 have it.
+- [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
+      the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
+      placed on the map, say so, and give no suggested walk and no directions. Tests cover a closed part, a trail system
+      closed from end to end, and a closure that can't be placed. One exception stays as it is today: someone already out
+      on a trail that is closed from end to end still sees the way back, with the warning.
 - [ ] App: build the screens, with VoiceOver, large text and contrast checked by tests on each one.
 
-**Done when** TrailGood passes the five-task test in Northeast Michigan.
+**Done when** TrailGood passes the five-task test in Northeast Michigan, and the closure tests pass.
 
 ## 3. Fresh data in the app
 
@@ -180,7 +185,8 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 - [ ] App: always show how old the closures are, and warn when they are too old.
 - [ ] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
       after a bad signal.
-- [ ] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed.
+- [ ] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A
+      test cuts off an update in the middle of a hike and checks both.
 - [ ] App: keep the rule that nothing on the trail needs a connection. The map itself stays blocked from the network.
 
 **Done when** a closure published in the morning shows in the app the next time it is opened with a connection, an
@@ -215,8 +221,10 @@ the one to beat.
 **Record**
 
 - [ ] A hike on the watch alone, as a hiking workout with heart rate, and climb from the barometer.
-- [ ] If the phone or the watch runs out of battery, the other one has the hike.
-- [ ] Finished hikes go back to the phone. The watch checks closures again before it gives directions.
+- [ ] Each device keeps its own recording through an empty battery. The other one has everything up to the moment they
+      last had contact, and the app says so. With the phone in the car, the watch has the only copy until you are back.
+- [ ] Finished hikes go back to the phone. The watch follows the same closure rules as the phone, and has the same offline
+      tests.
 
 **Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, and five
 hikers can say which way leads back after one look at the watch.
@@ -229,6 +237,8 @@ hikers can say which way leads back after one look at the watch.
       around the whole state is about 410 MB. Decide after looking at both on a phone.
 - [ ] Data: keep surface, width and access for each part of a trail, not one value for all of it. Of the 15 trail names
       with an accessible part, 10 also have parts that are not.
+- [ ] Data: say "unknown" when a source leaves something out, and never guess. A part where walking is not allowed is
+      never used in a walk or a route.
 - [ ] Data: say what each permit is for. The Recreation Passport is for driving into the park, and the snowmobile and
       ORV permits are not for hikers.
 - [ ] Data: add national parks and lakeshores, then county, city and land conservancy trails from OpenStreetMap.
@@ -246,8 +256,8 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 **Find**
 
 - [ ] Ask in your own words, and see and correct the filters it understood (see [AI on the phone](#ai-on-the-phone)).
-- [ ] Filters: time, length, shape, climb, surface, permit. "Accessible" only when the whole walk is. Dogs only where a
-      source says so.
+- [ ] Filters: time, length, shape, climb, surface, permit. "Accessible" only when the whole walk is, and "not
+      known" when a part is missing. Dogs only where a source says so.
 - [ ] A height profile, and a photo where we may use one.
 - [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report.
 
@@ -263,9 +273,8 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 **Plan**
 
 - [ ] Choose a route through a trail system by tapping its junctions, with length, climb and estimated time.
-- [ ] **Never through a closed part.** Every new, saved, imported or shared plan is checked against the newest closures
-      on the phone when it is opened and when the hike starts. If a closure can't be placed on the map, say so and give
-      no directions.
+- [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
+      checked against the newest closures on the device when it is opened and when the hike starts.
 - [ ] Save a plan, download what it needs, and see sunset for that day. All of it works offline afterwards.
 - [ ] Send the plan and expected return time to someone.
 - [ ] Follow a plan, with the next turn, on the phone and the watch. Today the app can only say whether you are on a
@@ -282,7 +291,8 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 - [ ] Optional: save hikes to Apple Health.
 
 **Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
-and a test shows that a loop saved before a bridge closed no longer leads over it.
+and tests without a connection, on the phone and the watch, show that a loop saved before a bridge closed no longer
+leads over it, and that a closure that can't be placed gives no directions.
 
 ## 7. App Store
 
@@ -318,6 +328,7 @@ published. That is already the rule in the data project, and it is what makes th
 - [ ] Off unless you choose it, for each hike. Show exactly what will be sent.
 - [ ] Remove the start and end near a home, and all times, on the phone, before sending.
 - [ ] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
+- [ ] The path itself stays private evidence. Only the trail line that a person approved is published.
 - [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
 
 **Photograph a sign or trail map**
