@@ -12,8 +12,9 @@ class WorkflowTrustTests(unittest.TestCase):
         self.events = self.text.split("\npermissions:", 1)[0]
 
     def test_only_main_defined_triggers(self):
-        # Each of these runs the copy of this file on main. pull_request and
-        # merge_group would run a branch-controlled copy.
+        # These run the copy of this file on main, except a manual run started
+        # from another branch, which the environment refuses. pull_request and
+        # merge_group would always run a branch-controlled copy.
         for event in ("pull_request_target:", "workflow_dispatch:", "schedule:"):
             self.assertIn(event, self.events)
         self.assertIn("  push:\n    branches: [main]\n", self.events)

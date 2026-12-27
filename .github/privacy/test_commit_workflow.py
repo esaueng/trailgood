@@ -12,6 +12,12 @@ import unittest
 from unittest.mock import patch
 
 
+def policy_fixture(clean, **changes):
+    token = {"length": 9, "prefix_digest": "1" * 64, "digest": "2" * 64}
+    policy = {"version": 2, "baseline": clean, "verification_digest": "3" * 64, "identifiers": [token], **changes}
+    return {name: value for name, value in policy.items() if value is not None}
+
+
 class MetadataWorkflowTests(unittest.TestCase):
     def test_head_reporting_and_unrecognized_protected_display_name(self):
         script = Path(__file__).with_name("commit_privacy.py")
@@ -45,7 +51,7 @@ class MetadataWorkflowTests(unittest.TestCase):
                                   "author": None, "committer": None}]}
                     return io.BytesIO(json.dumps(result).encode())
 
-                with patch.dict(os.environ, env), patch("urllib.request.urlopen", side_effect=respond), patch.object(module.Path, "read_text", return_value=json.dumps({"baseline": base})):
+                with patch.dict(os.environ, env), patch("urllib.request.urlopen", side_effect=respond), patch.object(module.Path, "read_text", return_value=json.dumps(policy_fixture(base))):
                     with contextlib.redirect_stdout(io.StringIO()):
                         result = scope["main"]()
                 self.assertEqual(bool(result), not compliant)
@@ -64,8 +70,13 @@ class MetadataWorkflowTests(unittest.TestCase):
         spec.loader.exec_module(module)
         head, main = "b" * 40, "a" * 40
         good = {"name": "Peter", "email": "123+petertoday@users.noreply.github.com"}
-        for policy in ({"side_effect": FileNotFoundError()}, {"return_value": "{}"},
-                       {"return_value": json.dumps({"baseline": "main"})}):
+        # The baseline equals the head, so nothing but the policy itself can fail.
+        damaged = [policy_fixture(head, **change) for change in (
+            {"baseline": "main"}, {"baseline": None}, {"version": 1}, {"version": None}, {"verification_digest": None},
+            {"verification_digest": "short"}, {"identifiers": []}, {"identifiers": None}, {"identifiers": "text"},
+            {"identifiers": [{"length": 9}]})]
+        for policy in ({"side_effect": FileNotFoundError()}, {"return_value": "{}"}, {"return_value": "[]"},
+                       {"return_value": "not json"}, *({"return_value": json.dumps(value)} for value in damaged)):
             with self.subTest(policy=policy), tempfile.TemporaryDirectory() as directory:
                 event = Path(directory) / "event.json"
                 event.write_text(json.dumps({"pull_request": {"head": {"sha": head, "ref": "topic"}}}))
@@ -127,7 +138,7 @@ class MetadataWorkflowTests(unittest.TestCase):
                         result = {"total_commits": 1, "commits": [commit(target, raw)]}
                     return io.BytesIO(json.dumps(result).encode())
                 with patch.dict(os.environ, env), patch("urllib.request.urlopen", side_effect=respond), \
-                        patch.object(module.Path, "read_text", return_value=json.dumps({"baseline": base})):
+                        patch.object(module.Path, "read_text", return_value=json.dumps(policy_fixture(base))):
                     with contextlib.redirect_stdout(io.StringIO()):
                         result = module.main()
                 self.assertEqual(sorted(compared), sorted([main, branch, tag]))

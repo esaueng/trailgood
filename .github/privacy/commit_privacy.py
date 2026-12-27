@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from history_privacy import audit_all_refs, select_event
+from history_privacy import HEX256, POLICY_VERSION, audit_all_refs, select_event
 
 # Public GitHub handles and approved public display names only.
 # Never put private names, emails, or the denylist here.
@@ -93,6 +93,24 @@ def collect_commits(base, head, request):
     if len(commits) != total or len({c["sha"] for c in commits}) != total:
         raise CheckError("Incomplete or duplicate commit range; check refused.")
     return commits
+
+
+def read_baseline(path):
+    """The audited clean commit, from a policy.json that is whole.
+
+    Only history-privacy gets the key and proves the fingerprints. This check
+    needs just the baseline, but it must not pass on a damaged policy.
+    """
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+        tokens = policy["identifiers"]
+        if (policy["version"] != POLICY_VERSION or not SHA.fullmatch(policy["baseline"]) or
+                not HEX256.fullmatch(policy["verification_digest"]) or not isinstance(tokens, list) or not tokens or
+                not all(HEX256.fullmatch(t[k]) for t in tokens for k in ("digest", "prefix_digest"))):
+            raise ValueError()
+        return policy["baseline"]
+    except (KeyError, TypeError, ValueError, OSError):
+        raise CheckError("Privacy policy is missing or invalid.") from None
 
 
 def regression_checks():
@@ -193,7 +211,7 @@ def main():
         "name": "commit-privacy", "head_sha": head, "status": "in_progress"})
     passed = False
     try:
-        baseline = json.loads(Path(__file__).with_name("policy.json").read_text(encoding="utf-8"))["baseline"]
+        baseline = read_baseline(Path(__file__).with_name("policy.json"))
         targets = [head]
         if audit_all_refs(name, event):
             # Full audits cover every branch and tag, like history-privacy:

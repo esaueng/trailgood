@@ -22,7 +22,8 @@ the lower-cased value and of its first two bytes. The 256-bit key is the `histor
 `HISTORY_PRIVACY_HMAC_KEY`, used only by this repository. The scanner recovers the two-byte prefixes in memory to find
 candidate offsets and compares full values by HMAC only. A failure never prints the value, path or object ID.
 
-Both checks fail without a `policy.json`. `history-privacy` also fails when the key is missing or does not match it.
+Both checks fail when `policy.json` is missing or damaged. Only `history-privacy` gets the key, and it also fails when
+the key is missing or does not match the policy. `commit-privacy` compares no fingerprints, so it is not given the key.
 
 `baseline` in `policy.json` is an audited clean commit. Pull requests are scanned from the baseline to their head, so
 earlier commits on a branch cannot hide behind a clean tip. Because a check run belongs to a commit, not a branch, a
@@ -33,16 +34,21 @@ unmerged branches become public if the repository does.
 
 ## Trust boundary
 
-- Every trigger (`pull_request_target`, `push` to `main`, `schedule`, `workflow_dispatch`) runs the workflow and scanner
-  as they exist on `main`; the scanner is checked out at `github.workflow_sha`, never the pull request's head. A pull
-  request that edits the scanner is audited by the current one.
-- The `history-privacy` environment releases its secrets to `main` only.
+- `pull_request_target`, `push` to `main` and `schedule` run the workflow and scanner as they exist on `main`; the scanner
+  is checked out at `github.workflow_sha`, never the pull request's head. A pull request that edits the scanner is audited
+  by the current one.
+- The `history-privacy` environment releases its secrets to `main` only. That limit is what protects a manual run
+  (`workflow_dispatch`): someone can start one from another branch, which then uses that branch's copy of the workflow, but
+  the environment refuses the job.
 - Incoming objects are fetched into a fresh bare repository as data. Nothing is checked out, built or executed. Git
   subprocesses get no key or App token; only `git fetch` and `git ls-remote` get the job's read-only `GITHUB_TOKEN`,
   through Git's environment configuration, because this repository is private.
 - `pull_request_target` runs on the base commit, so the job publishes both checks on the exact pull request head through
   the App. The rule on `main` must bind both checks to that App: a check with the same name from any other source, such
   as a workflow on a pull request branch, does not satisfy it.
+- Each check is opened on the commit before its work starts, so a run that breaks off halfway cannot leave an older pass
+  in place. If GitHub does not accept the new check at all (an outage, a bad App key), nothing can be recorded: the run is
+  red, but an earlier result for that same commit stays. Run the audit again before you merge.
 
 ## Setup
 
@@ -64,13 +70,24 @@ Merge queues are not supported: candidates would never receive these checks.
 ## Changing the policy
 
 - **Denylist entries:** make `policy.json` again with the current key. Never commit plaintext values or unkeyed hashes.
-- **Key rotation:** make `policy.json` with the new key, then replace the secret. Rotating only the secret makes every
-  run fail.
+- **Key rotation:** pull requests are audited with the policy on `main`, so the key there has to match until the new policy
+  is merged. Keep this order:
+  1. Make `policy.json` with the new key and open a pull request. Leave the secret alone; the checks pass with the old key.
+  2. Merge it, then replace the secret right away. Every run in between fails.
+  3. Run the audit on `main` by hand (`gh workflow run history-privacy.yml --ref main`) and run any failed ones again.
 - **Approved identities:** edit `PROTECTED_LOGINS`, `PUBLIC_DISPLAY_NAMES` or the bot tables in `commit_privacy.py`.
   Public handles only.
 
-This reads the local denylist and writes only fingerprints. Run it at the root of an up-to-date checkout, with the
-64-digit hex key in `HISTORY_PRIVACY_HMAC_KEY` (`openssl rand -hex 32` makes a new one):
+Make a new key without showing it on screen or typing it, so that it stays out of the shell history. Use one terminal
+for all of this, with command tracing off:
+
+```sh
+set +x
+export HISTORY_PRIVACY_HMAC_KEY="$(openssl rand -hex 32)"
+printf %s "$HISTORY_PRIVACY_HMAC_KEY" | pbcopy   # paste it into the password manager, then copy something else
+```
+
+This reads the local denylist and writes only fingerprints. Run it at the root of an up-to-date checkout:
 
 ```sh
 PYTHONPATH=.github/privacy python3 - <<'EOF'
@@ -94,6 +111,13 @@ Then audit the whole history with it. The baseline is only valid if this passes:
 
 ```sh
 python3 .github/privacy/history_privacy.py --repo . --full --head "$(git rev-parse origin/main)"
+```
+
+Store the key at the moment the steps above say so, then forget it:
+
+```sh
+printf %s "$HISTORY_PRIVACY_HMAC_KEY" | gh secret set HISTORY_PRIVACY_HMAC_KEY --env history-privacy
+unset HISTORY_PRIVACY_HMAC_KEY
 ```
 
 ## Auditing one commit by hand
