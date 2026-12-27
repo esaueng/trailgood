@@ -74,11 +74,11 @@ struct RouteProgress: Sendable {
     /// The hiker has walked away from the start of the course, so being there again is its end.
     private var hasLeft = false
     private var leftSince: Double?
-    /// Since when every fix was away from there. That is sooner than a move can tell.
-    private var awaySince: Double?
-    private var seemsFinished = false
-    /// For how long every fix was at the end, s. A while without fixes counts for little, so it takes three of them.
+    /// For how long every fix was away from there, s, which begins sooner than a move can tell, and for how long at the end.
+    /// A while without fixes counts for little, so it takes three of them.
+    private var awayFor: Double?
     private var endFor: Double?
+    private var seemsFinished = false
     private(set) var isFinished = false
 
     private(set) var isOff = false
@@ -111,19 +111,14 @@ struct RouteProgress: Sendable {
         }
         let step = start.coordinate.distance(to: fix.coordinate)
         defer {
-            awaySince = isAway(fix.coordinate, passes) ? awaySince ?? fix.t : nil
-            if let leftSince, let awaySince, fix.t - awaySince >= config.leftAfter,
-                fix.t - leftSince >= config.leftAfter / 2
-            {
+            let isAway = isAway(fix.coordinate, passes)
+            awayFor = isAway ? awayFor.map { $0 + min(gap, config.leftAfter / 2) } ?? 0 : nil
+            if let leftSince, let awayFor, awayFor >= config.leftAfter, fix.t - leftSince >= config.leftAfter / 2 {
                 hasLeft = true
             }
-            if isAtEnd(fix.coordinate, passes, accuracy: accuracy) {
-                let time = endFor.map { $0 + min(gap, config.endAfter / 2) } ?? 0
-                endFor = time
-                if time >= config.endAfter { isFinished = true }
-            } else {
-                endFor = nil
-            }
+            let isAtEnd = isAtEnd(fix.coordinate, passes, accuracy: accuracy)
+            endFor = isAtEnd ? endFor.map { $0 + min(gap, config.endAfter / 2) } ?? 0 : nil
+            if let endFor, endFor >= config.endAfter { isFinished = true }
         }
         if passes.isEmpty { seemsFinished = false }
         // Less can be GPS wander. After a while unseen it says where the hiker is now.

@@ -335,13 +335,15 @@ struct RouteProgressTests {
     }
 
     /// A few steps from the start and back, with one rough fix and one wild one on the way: nobody has walked the loop.
-    @Test func aRoughAndAWildFixAreNotLeavingTheStart() {
+    @Test(arguments: [1.0, 11, 25]) func aRoughAndAWildFixAreNotLeavingTheStart(gap: Double) {
         let square = [at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(0, 0)]
         for back in [[37.0], [40, 38, 36, 35, 35, 35, 35, 35, 35, 35, 35, 35]] {
             var walker = Walker(square, kind: .loop)
             for _ in 0..<22 { walker.fix(at: at(0, 0), speed: 0) }
             for x in stride(from: 5.0, through: 35, by: 5) { walker.fix(at: at(x, 0), speed: 5) }
-            for (out, accuracy) in [(66.0, 20.0), (100, 20)] + back.map({ ($0, 23) }) {
+            walker.fix(at: at(66, 0), speed: 0, accuracy: 20)
+            walker.time += gap - 1
+            for (out, accuracy) in [(100.0, 20.0)] + back.map({ ($0, 23) }) {
                 walker.fix(at: at(out, 0), speed: 0, accuracy: accuracy)
             }
             for x in stride(from: 25.0, through: 0, by: -5) { walker.fix(at: at(x, 0), speed: 5) }
