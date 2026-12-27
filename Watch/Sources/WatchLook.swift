@@ -1,0 +1,87 @@
+import SwiftUI
+
+/// The dark side of every color: the watch is always dark.
+extension ShapeStyle where Self == Color {
+    static var lake: Color { Color(hex: Shade.lake.dark) }
+    static var onLake: Color { Color(hex: Shade.onLake.dark) }
+    static var go: Color { Color(hex: Shade.go.dark) }
+    static var stop: Color { Color(hex: Shade.stop.dark) }
+    static var stopGround: Color { Color(hex: Shade.stopGround.dark) }
+    static var care: Color { Color(hex: Shade.care.dark) }
+    static var careGround: Color { Color(hex: Shade.careGround.dark) }
+    static var amber: Color { Color(hex: Shade.amber.dark) }
+    static var ink: Color { Color(hex: Shade.ink.dark) }
+    static var soft: Color { Color(hex: Shade.soft.dark) }
+    static var mist: Color { Color(hex: Shade.mist.dark) }
+}
+
+/// The sizes of DESIGN.md for the watch. They all grow with the text size the hiker has set.
+extension Font {
+    /// What is happening now, and the name of a hike.
+    static let now = Font.custom("NationalPark-ExtraBold", size: 23, relativeTo: .title3)
+    /// The number that matters now.
+    static let figure = Font.custom("NationalPark-ExtraBold", size: 36, relativeTo: .title)
+    static let line = Font.custom("NationalPark-SemiBold", size: 15, relativeTo: .body)
+    static let button = Font.custom("NationalPark-Bold", size: 20, relativeTo: .title3)
+    static let heading = Font.custom("NationalPark-Bold", size: 17, relativeTo: .headline)
+    static let words = Font.caption
+}
+
+/// The main button of a screen, as wide as it.
+struct MainButton: ButtonStyle {
+    var color = Color.lake
+    var words = Color.onLake
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.button).multilineTextAlignment(.center)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(words)
+            .background(color, in: .rect(cornerRadius: 18))
+            .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.5)
+    }
+}
+
+struct OutlineButton: ButtonStyle {
+    var color = Color.ink
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.button).multilineTextAlignment(.center)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(color)
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(color, lineWidth: 2) }
+            .contentShape(.rect(cornerRadius: 18))
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == MainButton {
+    static var main: MainButton { MainButton() }
+}
+
+extension ButtonStyle where Self == OutlineButton {
+    static var outline: OutlineButton { OutlineButton() }
+}
+
+/// Something to know first, with its buttons.
+struct QuestionView<Buttons: View>: View {
+    let question: StartQuestion
+    @ViewBuilder var buttons: Buttons
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(question.title).font(.now).lineHeight(.tight).accessibilityAddTraits(.isHeader)
+                ForEach(question.texts, id: \.self) { Text($0).font(.words) }
+                VStack(spacing: 8) { buttons }.padding(.top, 2)
+            }
+            .foregroundStyle(.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+        }
+    }
+}

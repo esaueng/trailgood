@@ -1,5 +1,9 @@
 import ProjectDescription
 
+/// The hikes, closures and lines of the pack, without its map. The watch draws its own.
+let trails = ["manifest.json", "hikes.geojson", "closures.geojson", "ATTRIBUTION.txt"]
+let fonts: Plist.Value = ["NationalPark-SemiBold.ttf", "NationalPark-Bold.ttf", "NationalPark-ExtraBold.ttf"]
+
 let project = Project(
     name: "TrailGood",
     options: .options(automaticSchemesOptions: .enabled(), developmentRegion: "en"),
@@ -25,7 +29,7 @@ let project = Project(
                 "UIBackgroundModes": ["location"],
                 // The color of the opening screen, so that nothing flashes before it.
                 "UILaunchScreen": ["UIColorName": "Opening"],
-                "UIAppFonts": ["NationalPark-SemiBold.ttf", "NationalPark-Bold.ttf", "NationalPark-ExtraBold.ttf"],
+                "UIAppFonts": fonts,
                 "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
                 "ITSAppUsesNonExemptEncryption": false,
                 // Opens routes from Files, Mail and other apps. iOS hands over a copy.
@@ -55,7 +59,82 @@ let project = Project(
                 .folderReference(path: "App/Resources/MapAssets"),
                 "Pack/northeast-michigan.zip",
             ],
-            dependencies: [.external(name: "TrailKit"), .external(name: "MapLibre")]),
+            dependencies: [
+                .external(name: "TrailKit"), .external(name: "MapLibre"), .target(name: "TrailGoodWatch"),
+            ]),
+        .target(
+            name: "TrailGoodWatch",
+            destinations: [.appleWatch],
+            product: .app,
+            bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp",
+            deploymentTargets: .watchOS("26.0"),
+            infoPlist: .extendingDefault(with: [
+                "CFBundleDisplayName": "TrailGood",
+                "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+                "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+                "WKApplication": true,
+                "WKCompanionAppBundleIdentifier": "$(BUNDLE_ID_PREFIX)",
+                // It works without the iPhone near, but its hikes end up there.
+                "WKRunsIndependentlyOfCompanionApp": false,
+                "WKBackgroundModes": ["workout-processing"],
+                // Audio, as Apple asks for it when a workout taps the wrist with the screen off.
+                "UIBackgroundModes": ["location", "audio"],
+                "NSLocationWhenInUseUsageDescription":
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups. TrailGood never sends them anywhere else.",
+                "NSHealthUpdateUsageDescription":
+                    "TrailGood saves your hike as a workout with its route. The workout also lets it tap your wrist with the screen off.",
+                "NSHealthShareUsageDescription":
+                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them. TrailGood doesn’t show them or use them for anything else.",
+                "UIAppFonts": fonts,
+                "ITSAppUsesNonExemptEncryption": false,
+            ]),
+            sources: ["Watch/Sources/**", "Shared/Sources/**"],
+            resources: [
+                "Watch/Resources/Assets.xcassets",
+                "Watch/Resources/PrivacyInfo.xcprivacy",
+                "Shared/Resources/Signs.xcassets",
+                "Shared/Resources/Fonts/*.ttf",
+            ],
+            entitlements: .dictionary(["com.apple.developer.healthkit": true]),
+            scripts: [
+                .post(
+                    script: """
+                        set -e
+                        to="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Trails"
+                        mkdir -p "$to"
+                        unzip -o -q "$SRCROOT/Pack/northeast-michigan.zip" \(trails.joined(separator: " ")) -d "$to"
+                        """,
+                    name: "Trails of the pack",
+                    inputPaths: ["$(SRCROOT)/Pack/northeast-michigan.zip"],
+                    outputPaths: trails.map {
+                        "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Trails/\($0)"
+                    }),
+                .post(
+                    script: "\"$SRCROOT/scripts/check-watch-offline.sh\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"",
+                    name: "Nothing that could use a connection",
+                    inputPaths: [
+                        "$(SRCROOT)/scripts/check-watch-offline.sh", "$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+                        "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/$(PRODUCT_NAME).debug.dylib",
+                    ],
+                    basedOnDependencyAnalysis: false),
+            ],
+            dependencies: [.external(name: "TrailKit")]),
+        .target(
+            name: "TrailGoodWatchTests",
+            destinations: [.appleWatch],
+            product: .unitTests,
+            bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
+            deploymentTargets: .watchOS("26.0"),
+            sources: ["WatchTests/**"],
+            dependencies: [.target(name: "TrailGoodWatch")]),
+        .target(
+            name: "TrailGoodWatchUITests",
+            destinations: [.appleWatch],
+            product: .uiTests,
+            bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.uitests",
+            deploymentTargets: .watchOS("26.0"),
+            sources: ["WatchUITests/**", "UITests/Walking.swift"],
+            dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodUITests",
             destinations: [.iPhone],

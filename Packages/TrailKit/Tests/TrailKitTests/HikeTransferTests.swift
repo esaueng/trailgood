@@ -122,7 +122,7 @@ struct HikeTransferTests {
     }
 
     @Test func hikesFromBeforeHealthStillOpen() throws {
-        let old = #"{"id":"6F0B7C1E-0000-4000-8000-000000000001","hikeID":"a","hikeName":"A","startedAt":0,"endedAt":9}"#
+        let old = #"{"id":"6F0B7C1E-0000-4000-8000-000000000001","hikeID":"a","hikeName":"A","startedAt":0}"#
         #expect(try JSONDecoder().decode(HikeRecording.self, from: Data(old.utf8)).healthWorkout == nil)
     }
 }
