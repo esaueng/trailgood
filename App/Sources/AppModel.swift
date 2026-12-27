@@ -37,6 +37,8 @@ final class AppModel {
     private(set) var network: TrailNetwork?
     /// The saved routes, each checked against the closures of this pack. Newest first.
     private(set) var routes: [RoutePlan] = []
+    /// Until then nothing may say that there are none.
+    private(set) var hasReadRoutes = false
     private(set) var opened: Opened?
     /// A file that came before the trails were ready.
     private var waiting: URL?
@@ -167,6 +169,7 @@ final class AppModel {
     private func loadRoutes() async {
         guard let network else { return }
         routes = await Self.plans(for: routeStore.all(), on: network)
+        hasReadRoutes = true
     }
 
     func plan(_ route: Route) async -> RoutePlan? {

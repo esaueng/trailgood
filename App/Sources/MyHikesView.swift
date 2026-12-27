@@ -62,7 +62,9 @@ struct MyHikesView: View {
     private func routes(_ pack: OfflinePack) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Your routes")
-            if model.routes.isEmpty {
+            if !model.hasReadRoutes {
+                ProgressView().padding(.top, 6)
+            } else if model.routes.isEmpty {
                 Text("Build a route on the trails, or open one that a friend has sent you.")
                     .foregroundStyle(.ink).padding(.top, 6)
             }

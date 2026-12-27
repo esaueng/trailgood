@@ -171,7 +171,11 @@ struct SearchView: View {
                 .padding(.horizontal, 18)
             }
             .background(.paper)
-            .overlay { if isEmpty { ContentUnavailableView.search(text: search) } }
+            .overlay {
+                if isEmpty {
+                    if model.hasReadRoutes { ContentUnavailableView.search(text: search) } else { ProgressView() }
+                }
+            }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Hike.self) {

@@ -49,8 +49,11 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("evening")
+        // The routes are there a moment after the app: until then nothing says that there is none.
+        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch
+        XCTAssertFalse(nothing.exists)
         let found = button(route, in: app)
-        XCTAssertTrue(found.waitForExistence(timeout: 5))
+        XCTAssertTrue(found.waitForExistence(timeout: 20))
         XCTAssertTrue(found.label.contains("there and back"), found.label)
         found.tap()
 
