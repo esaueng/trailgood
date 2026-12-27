@@ -250,7 +250,8 @@ public struct HikeTracker: Sendable {
             events.append(.gpsBack)
         }
         isStill = false
-        resumedAt = nil
+        // One from while the app was closed counts, but doesn't say where the hiker is now.
+        if let since = resumedAt, fix.t > since - config.gpsLostAfter { resumedAt = nil }
         let previous = lastFix
         let gap = previous.map { fix.t - $0.t } ?? 0
         if gap > config.maxFixGap { isUnsure = true }

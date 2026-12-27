@@ -115,14 +115,42 @@ struct TrailGraphTests {
         #expect(graph.edges.filter(\.isClosed).count == 1)
     }
 
-    /// Whether the ends meet in one place, or leave a gap that counts as a junction.
-    @Test(arguments: [0.0, 4]) func aClosedTrailAcrossDoesNotEndTheWay(gap: Double) throws {
-        let lines = [
-            [at(0, 0), at(100 - gap, 0)], [at(100 + gap, 0), at(200, 0)], [at(100, -200), at(100, 0), at(100, 200)],
-        ]
-        let graph = TrailGraph(lines: lines, closed: [lines[2]])
-        #expect(abs(try #require(try way(graph, at(10, 0), at(190, 0))) - 180 + 2 * gap) < 0.5)
-        #expect(try way(graph, at(10, 0), at(100, 50)) == nil)
+    @Test func theWayGoesOnPastAClosedTrailAcross() throws {
+        // As one line, and as one on each side.
+        for closed in [[[at(100, -200), at(100, 200)]], [[at(100, -200), at(100, 0)], [at(100, 0), at(100, 200)]]] {
+            let graph = TrailGraph(
+                lines: [[at(0, 0), at(100, 0)], [at(100, 0), at(200, 0)]] + closed, closed: closed)
+            #expect(abs(try #require(try way(graph, at(10, 0), at(190, 0))) - 180) < 0.5)
+            #expect(try way(graph, at(10, 0), at(100, 50)) == nil)
+            // The arrow stays straight on, all the way over the junction.
+            let start = graph.origin(at: try #require(graph.nearest(to: at(190, 0), closed: false)))
+            for x in 60...130 {
+                let here = try #require(graph.nearest(to: at(Double(x), 0), closed: false))
+                let heading = try #require(graph.way(from: here, backTo: start)?.heading, "\(x) m")
+                #expect(abs(heading - 90) < 1)
+            }
+        }
+    }
+
+    /// Such as at the fences of a railway without a crossing.
+    @Test(arguments: [3.0, 8]) func noWayLeadsAcrossAClosedTrailThatOthersOnlyComeNear(gap: Double) throws {
+        let (west, east) = ([at(0, 0), at(100 - gap / 2, 0)], [at(100 + gap / 2, 0), at(200, 0)])
+        for closed in [[[at(100, -200), at(100, 200)]], [[at(100, -200), at(100, 0)], [at(100, 0), at(100, 200)]]] {
+            let graph = TrailGraph(lines: [west, east] + closed, closed: closed)
+            #expect(try way(graph, at(10, 0), at(190, 0)) == nil)
+        }
+        // Without a closed trail in between, such a gap is a junction.
+        #expect(try way(TrailGraph(lines: [west, east]), at(10, 0), at(190, 0)) != nil)
+    }
+
+    @Test func hasNoDirectionRightBesideAClosedTrail() throws {
+        let open = [at(-100, 0), at(0, 0), at(0, 1.2), at(18, 1.2), at(18, 51.2)]
+        let closed = [at(0, 0), at(300, 0)]
+        let graph = TrailGraph(lines: [open, closed], closed: [closed])
+        let start = graph.origin(at: try #require(graph.nearest(to: at(18, 50), closed: false)))
+        let here = try #require(graph.nearest(to: at(0, 0), closed: false))
+        let way = try #require(graph.way(from: here, backTo: start))
+        #expect(way.heading == nil && way.line.count >= 4)
     }
 
     @Test func theWaySetsOffAlongTheOpenTrailAtAFork() throws {

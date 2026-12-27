@@ -140,9 +140,11 @@ final class HikeSession: Identifiable {
         recording.pause(at: now)
         tracker.pause(at: now)
         stopLocating()
-        // First the way here, so that no break is ever saved without it.
-        writer.flushAndWait()
+        // First the way here, so that being closed now loses none of it. On a full phone that fails, and then the break
+        // is still worth saving.
+        let isWritten = writer.flushAndWait()
         saveRecording()
+        if !isWritten { saveProblem = Self.notSaving }
         guide()
     }
 

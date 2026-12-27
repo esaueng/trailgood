@@ -897,4 +897,16 @@ struct HikeTrackerTests {
         #expect(tracker.path.count == 2)
         #expect(abs((tracker.wayBack?.length ?? 0) - 300) < 1)
     }
+
+    @Test func aPlaceFromWhileTheAppWasClosedIsNotWhereTheHikerIsNow() {
+        var tracker = tracker()
+        for t in 0...100 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        tracker.resume(at: 1000)
+        let distance = tracker.distance
+        tracker.ingest(fix(160, 160, 0, speed: 1))
+        #expect(tracker.status == .waitingForGPS && tracker.wayBack == nil)
+        #expect(tracker.distance > distance + 50)
+        tracker.ingest(fix(1001, 300, 0, speed: 1))
+        #expect(tracker.status == .onTrail && tracker.wayBack != nil)
+    }
 }

@@ -43,7 +43,8 @@ public struct TrailGraph: Sendable {
     public struct Way: Sendable, Hashable {
         public var length: Double
         public var line: [Coordinate]
-        /// Which way it sets off, degrees true. Nil at its end.
+        /// Which way it sets off, degrees true. Nil at its end, and where that can't be told from the way along a closed
+        /// part.
         public var heading: Double?
     }
 
@@ -106,6 +107,12 @@ public struct TrailGraph: Sendable {
         // Ends this close meet, nearest first. Places apart from each other on a closed stretch never do, not
         // even through a third end: that would lead over a closed footbridge shorter than a junction.
         var onClosed = ends.map { end in shut.contains { $0.isOn(end) } ? [end] : [] }
+        // Nor do two that stop short of a closed stretch on either side of it: nothing says that one can cross there.
+        var offClosed = zip(ends, onClosed).map { shut.isEmpty || !$1.isEmpty ? [] : [$0] }
+        func isAcross(_ p: Coordinate, _ q: Coordinate) -> Bool {
+            let gap = Edge([p, q])
+            return p.distance(to: q) > 2 * Self.sameLine && shut.contains { $0.isNear(gap, within: Self.sameLine) }
+        }
         var pairs: [(i: Int, j: Int, apart: Double)] = []
         for i in ends.indices {
             for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) {
@@ -116,10 +123,12 @@ public struct TrailGraph: Sendable {
         for pair in pairs {
             let (a, b) = (root(pair.i), root(pair.j))
             guard a != b,
-                onClosed[a].allSatisfy({ p in onClosed[b].allSatisfy { p.isNear($0, within: 2 * Self.sameLine) } })
+                onClosed[a].allSatisfy({ p in onClosed[b].allSatisfy { p.isNear($0, within: 2 * Self.sameLine) } }),
+                !offClosed[a].contains(where: { p in offClosed[b].contains { isAcross(p, $0) } })
             else { continue }
             parent[a] = b
             onClosed[b] += onClosed[a]
+            offClosed[b] += offClosed[a]
         }
         var ids: [Int: Int] = [:]
         func node(_ end: Int) -> Int {
@@ -244,17 +253,18 @@ public struct TrailGraph: Sendable {
     }
 
     /// It sets off to where it is 20 m on, not to its next bend, which can be far away and past a closed trail that
-    /// begins at the same junction. Nearer still where going straight there would lead over a closed part.
+    /// begins at the same junction. An arrow has eight directions, so that place has to be half of one to the side of
+    /// every closed part. If it isn't, one nearer by may be.
     private func way(_ length: Double, along line: [Coordinate]) -> Way {
         var way = Way(length: length, line: line)
         guard let first = line.first, line.count >= 2 else { return way }
         let all = Edge(line)
         for reach in [20.0, 10, 5] {
-            guard let place = all.part(from: 0, to: min(reach, all.length)).last, place.distance(to: first) >= 1 else {
-                continue
-            }
+            guard let place = all.part(from: 0, to: min(reach, all.length)).last, place.distance(to: first) >= 1,
+                nearest(to: place, closed: true)?.distance ?? .infinity >= 0.4 * place.distance(to: first)
+            else { continue }
             way.heading = first.bearing(to: place)
-            if !hasClosed(between: place, and: first) { break }
+            break
         }
         return way
     }

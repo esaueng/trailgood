@@ -169,7 +169,10 @@ below it says otherwise, the rule wins.
   shows where you walked. That is always so on the closed part of a trail that is open elsewhere, and when we can't
   place a closure. Where nothing is closed, say "We know no way back along the trail".
 - Going straight over a junction that a closed trail also comes to, or crosses, is not walking on it. So the way back may
-  do that. It never uses any length of the closed trail, not even a footbridge of a few feet.
+  do that. It never uses any length of the closed trail, not even a footbridge of a few feet. Where the map only shows
+  two trails that stop short on either side of a closed one, there is no way across.
+- No arrow points along a closed part. Where the way back runs right beside one, there is no arrow. The band says how far
+  back it is, and the way is on the map.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
