@@ -37,8 +37,9 @@ public struct HikeTracker: Sendable {
         public var driveOverAfter = 60.0
         /// Walking this far after a drive goes on with the hike, m. Less is the way from the car to the door.
         public var hikeOnAfter = 200.0
-        /// Driving on before walking this far, m, takes that back: a line of cars can look like a walk.
-        public var minimumHikeOn = 500.0
+        /// Driving on before walking this far, m, takes that back: a line of cars can look like a walk. It is meant to
+        /// keep a walk of 500 m, of which rough GPS can miss a tenth.
+        public var minimumHikeOn = 450.0
         /// Fixes further apart than this are a gap in the path, s.
         public var pathGap = 30.0
         /// A gap in GPS counts as walked in a straight line only up to this speed, m/s, and this long, s.

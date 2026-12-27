@@ -471,6 +471,39 @@ struct HikeTrackerTests {
         #expect(tracker.end(at: 3000) == hiked)
     }
 
+    /// 510 m on foot between two drives, 50 m of it out and back with rough GPS, which can't be told from standing.
+    @Test func aSecondWalkOf500MetresIsKeptWhenGPSMissesATenth() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.distance
+        var step = try #require(tracker.lastFix)
+        func go(_ metres: Int, _ speed: Double, accuracy: Double = 5) {
+            for _ in 0..<Int(Double(metres) / abs(speed)) {
+                step.t += 1
+                step.longitude += speed / 78_800
+                step.horizontalAccuracy = accuracy
+                step.speed = abs(speed)
+                tracker.ingest(step)
+            }
+        }
+        func rest() {
+            step.t += 40
+            step.speed = 0
+            tracker.ingest(step)
+        }
+        go(230, 1)
+        rest()
+        go(25, 1, accuracy: 20)
+        go(25, -1, accuracy: 20)
+        rest()
+        go(230, 1)
+        let walked = tracker.distance - hiked
+        #expect(450..<500 ~= walked, "\(walked)")
+        go(900, 15)
+        #expect(tracker.end(at: step.t).at == step.t - 60)
+        #expect(abs(tracker.distance - hiked - walked) < 1, "\(tracker.distance - hiked)")
+    }
+
     /// Lines of cars at walking pace, each further than a hiker has to walk for the hike to go on, and then home.
     @Test func crawlingInTrafficDoesNotMoveTheEndOfTheHike() throws {
         var events: [HikeTracker.Event] = []
