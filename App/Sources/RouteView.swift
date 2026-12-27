@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// A route: whether it can be walked today, how long it is, and what to do with it. Saved, or just opened from a file.
 struct RouteView: View {
     let plan: RoutePlan
-    let pack: OfflinePack
+    let edition: Edition
     /// Opened from a file and not saved. `hasMore` when the file has other lines too.
     var opened: AppModel.Opened?
     @Environment(AppModel.self) private var model
@@ -25,12 +25,16 @@ struct RouteView: View {
                 if textSize.isAccessibilitySize {
                     ScrollView {
                         map(space, share: 0.2).allowsHitTesting(false)
+                        MissingMaps(regions: plan.regions)
                         words
                     }
                 } else {
                     VStack(spacing: 0) {
                         map(space, share: 0.4)
-                        ScrollView { words }
+                        ScrollView {
+                            MissingMaps(regions: plan.regions)
+                            words
+                        }
                     }
                 }
             }
@@ -61,7 +65,8 @@ struct RouteView: View {
 
     private func map(_ space: GeometryProxy, share: Double) -> some View {
         HikeMapView(
-            hike: plan.hike, pack: pack, plan: plan, place: model.whereabouts.place,
+            hike: plan.hike, ground: model.maps.ground(for: plan.regions, in: edition), plan: plan,
+            place: model.whereabouts.place,
             insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 44, right: 36)
         )
         // A changed route is a new map: its lines are drawn once.
@@ -132,7 +137,7 @@ struct RouteView: View {
                 }
             }
         } else if isSaved {
-            StartDock(hike: plan.hike, notice: NoticeText(plan)) { model.screen = .find }
+            StartDock(hike: plan.hike, notice: NoticeText(plan), regions: plan.regions) { model.screen = .find }
         } else {
             Dock {
                 Button("Save route") {
@@ -213,13 +218,13 @@ struct SharedRoute: Transferable {
 /// A saved route in a list.
 struct RouteRow: View {
     let plan: RoutePlan
-    let pack: OfflinePack
+    let edition: Edition
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 12) {
             if !textSize.isAccessibilitySize {
-                SmallMap(subject: .route(plan), pack: pack)
+                SmallMap(subject: .route(plan), edition: edition)
                     .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
                     .clipShape(.rect(cornerRadius: 16))
             }

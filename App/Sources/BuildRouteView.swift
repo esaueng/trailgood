@@ -4,7 +4,7 @@ import TrailKit
 /// What a hiker begins to build: on the trails of a hike, anywhere, or from a route there is already.
 struct RouteDraft: Identifiable {
     let id = UUID()
-    /// The hike to show first. Nil shows the area.
+    /// The hike to show first. Nil asks for one.
     var hike: Hike?
     /// The route to change.
     var plan: RoutePlan?
@@ -42,7 +42,10 @@ struct BuildRouteView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    /// The trails around this one are the ones to build on: those of the whole state would take many seconds to join.
+    @State private var hike: Hike?
     @State private var builder: RouteBuilder?
+    @State private var isUnreadable = false
     @State private var refusal: RouteBuilder.Refusal?
     /// Nil until the hiker has chosen: then it is the list with VoiceOver, and else the map.
     @State private var listChosen: Bool?
@@ -58,12 +61,15 @@ struct BuildRouteView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { space in
-                if let builder {
+                if let hike, let builder {
                     VStack(spacing: 0) {
                         if showsList {
-                            RouteList(builder: builder, hike: draft.hike, begin: begin, take: take)
+                            // With its parking, which an outline hasn't.
+                            RouteList(
+                                builder: builder, hike: builder.network.hikes.first { $0.id == hike.id } ?? hike,
+                                begin: begin, take: take, another: another)
                         } else {
-                            map(builder)
+                            map(builder, hike)
                         }
                         panel(builder)
                             .frame(
@@ -72,8 +78,13 @@ struct BuildRouteView: View {
                             )
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                } else {
+                } else if isUnreadable {
+                    Text("TrailGood can’t read the trails here. Look for new trails in Settings.")
+                        .foregroundStyle(.ink).padding(18)
+                } else if hike != nil {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if case .ready(let edition) = model.state {
+                    ChooseHike(edition: edition, showsList: showsList) { hike = $0 }
                 }
             }
             .background(.paper)
@@ -96,8 +107,7 @@ struct BuildRouteView: View {
             }
         }
         .tint(.lake)
-        .task(id: model.network == nil) { begin() }
-        .task { await model.hurryRoutes() }
+        .task(id: hike?.id) { await begin() }
         .onChange(of: changes) { tell() }
         .onChange(of: refusal) { tell() }
         .sheet(isPresented: $asksForName) { nameSheet }
@@ -114,19 +124,39 @@ struct BuildRouteView: View {
         .interactiveDismissDisabled()
     }
 
-    private func begin() {
-        guard builder == nil, let network = model.network else { return }
-        builder = draft.plan.map { RouteBuilder(network: network, changing: $0) } ?? RouteBuilder(network: network)
+    init(draft: RouteDraft, saved: Binding<Route.ID?>) {
+        self.draft = draft
+        _saved = saved
+        // Around a route are the trails that its own hike has.
+        _hike = State(initialValue: draft.plan.map(\.hike) ?? draft.hike)
+    }
+
+    private func begin() async {
+        guard builder == nil, let hike else { return }
+        let new = await model.builder(around: hike, changing: draft.plan?.route)
+        guard !Task.isCancelled, self.hike?.id == hike.id else { return }
+        (builder, isUnreadable) = (new, new == nil)
+    }
+
+    /// Nothing is built yet, and the hiker wants to do it somewhere else.
+    private var another: (() -> Void)? {
+        guard draft.hike == nil, draft.plan == nil else { return nil }
+        return { (hike, builder, refusal, isFar) = (nil, nil, nil, false) }
     }
 
     // MARK: Map
 
-    private func map(_ builder: RouteBuilder) -> some View {
-        BuildMap(
-            builder: builder, pack: builder.network.hikes, folder: packToShow, hike: draft.hike, plan: draft.plan,
-            place: model.whereabouts.place, isFar: $isFar
-        ) { place, reach in
-            change { $0.add(place, within: reach) }
+    @ViewBuilder private func map(_ builder: RouteBuilder, _ hike: Hike) -> some View {
+        Group {
+            if case .ready(let edition) = model.state {
+                BuildMap(
+                    builder: builder,
+                    ground: model.maps.ground(for: builder.network.hikes.compactMap(\.region), in: edition),
+                    hike: hike, plan: draft.plan, place: model.whereabouts.place, isFar: $isFar
+                ) { place, reach in
+                    change { $0.add(place, within: reach) }
+                }
+            }
         }
         .overlay(alignment: .bottomTrailing) { MapCredit() }
         .accessibilityElement(children: .ignore)
@@ -134,28 +164,32 @@ struct BuildRouteView: View {
         .accessibilityIdentifier("build-map")
     }
 
-    private var packToShow: OfflinePack? {
-        if case .ready(let pack) = model.state { pack } else { nil }
-    }
-
     // MARK: What it is so far
 
     private func panel(_ builder: RouteBuilder) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let refusal {
-                    RefusalView(text: RefusalText(refusal))
-                } else if !builder.isRoute, !showsList {
-                    hint(builder)
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let refusal {
+                        RefusalView(text: RefusalText(refusal))
+                    } else if !builder.isRoute, !showsList {
+                        hint(builder)
+                    }
+                    if builder.isRoute {
+                        let route = Route(name: "", savedAt: 0, line: builder.line)
+                        RouteFigures(route: route)
+                    }
+                    if !builder.isEmpty {
+                        steps(builder)
+                    } else if let another, !showsList {
+                        Button("Another trail", action: another).buttonStyle(ChipButton())
+                    }
                 }
-                if builder.isRoute {
-                    let route = Route(name: "", savedAt: 0, line: builder.line)
-                    RouteFigures(route: route)
-                }
-                if !builder.isEmpty { steps(builder) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                // Later it would only be in the way.
+                if builder.isEmpty, let region = hike?.region { MissingMaps(regions: [region]) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 14)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(.paper)
@@ -163,20 +197,12 @@ struct BuildRouteView: View {
     }
 
     private func hint(_ builder: RouteBuilder) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(isFar ? "Where do you want to hike?" : builder.isEmpty ? "Where do you start?" : "Where to?")
-                .font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            Text(
-                isFar
-                    ? "Tap a trail to look closer."
-                    : builder.isEmpty
-                        ? "Tap a trail. Then tap where you want to go, and the route follows the trails."
-                        : "Tap a trail or a junction. The route takes the shortest way there."
-            )
-            .foregroundStyle(.ink)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("hint")
+        if isFar { return Hint.where }
+        return builder.isEmpty
+            ? Hint(
+                title: "Where do you start?",
+                text: "Tap a trail. Then tap where you want to go, and the route follows the trails.")
+            : Hint(title: "Where to?", text: "Tap a trail or a junction. The route takes the shortest way there.")
     }
 
     private func steps(_ builder: RouteBuilder) -> some View {
@@ -266,6 +292,81 @@ struct BuildRouteView: View {
     }
 }
 
+/// What to tap now.
+private struct Hint: View {
+    static let `where` = Hint(title: "Where do you want to hike?", text: "Tap a trail to look closer.")
+
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            Text(text).foregroundStyle(.ink)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hint")
+    }
+}
+
+/// First of all, where in Michigan: on the map of the state, or from the list.
+private struct ChooseHike: View {
+    let edition: Edition
+    let showsList: Bool
+    let choose: (Hike) -> Void
+    @Environment(AppModel.self) private var model
+    @State private var search = ""
+    @State private var found: [Nearby]?
+
+    var body: some View {
+        if showsList {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ListHeading(text: "Where do you want to hike?")
+                    TextField("Trail or park", text: $search)
+                        .font(.button).foregroundStyle(.ink).submitLabel(.search).autocorrectionDisabled()
+                        .padding(.horizontal, 14).frame(minHeight: 56)
+                        .background(.mist, in: .rect(cornerRadius: 14))
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.soft, lineWidth: 1.5) }
+                        .padding(.vertical, 6)
+                    let hikes = (found ?? model.nearby.hikes).filter { !$0.hike.isShut }
+                    if hikes.isEmpty { Text("No trail has that name.").foregroundStyle(.ink).padding(.vertical, 12) }
+                    ForEach(hikes) { near in
+                        ChoiceRow(text: ChoiceText(title: near.hike.name, text: near.hike.place)) { choose(near.hike) }
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 14)
+            }
+            .accessibilityIdentifier("route-list")
+            .task(id: search) {
+                guard !search.isEmpty, let words = model.search else { return found = nil }
+                let hikes = await Self.find(search, in: model.nearby.hikes, with: words)
+                if !Task.isCancelled { found = hikes }
+            }
+        } else {
+            VStack(spacing: 0) {
+                AreaMapView(
+                    hikes: model.nearby.hikes, edition: edition, place: model.whereabouts.place, open: choose
+                )
+                .overlay(alignment: .bottomTrailing) { MapCredit() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Map of the trails. The list has the same without the map.")
+                .accessibilityIdentifier("choose-map")
+                Hint.where
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(.paper)
+                    .overlay(alignment: .top) { Rectangle().fill(.rule).frame(height: 1) }
+            }
+        }
+    }
+
+    @concurrent
+    private static func find(_ text: String, in hikes: [Nearby], with words: HikeSearch) async -> [Nearby] {
+        words.find(text, in: hikes)
+    }
+}
+
 /// Asks what to call a route.
 struct NameSheet: View {
     let title: String
@@ -342,56 +443,53 @@ struct RefusalView: View {
 /// The same as on the map, one junction after the other, for those who can't see or tap it.
 private struct RouteList: View {
     let builder: RouteBuilder
+    let hike: Hike
     let begin: (RouteBuilder.Start) -> Void
     let take: (RouteBuilder.Choice) -> Void
-    @State private var hike: Hike?
-    @Environment(AppModel.self) private var model
-
-    init(
-        builder: RouteBuilder, hike: Hike?, begin: @escaping (RouteBuilder.Start) -> Void,
-        take: @escaping (RouteBuilder.Choice) -> Void
-    ) {
-        (self.builder, self.begin, self.take) = (builder, begin, take)
-        _hike = State(initialValue: hike)
-    }
+    /// Nil when the route is to be on this very trail.
+    let another: (() -> Void)?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !builder.isEmpty {
-                    heading("Where to?")
+                    ListHeading(text: "Where to?")
                     let choices = builder.choices
                     ForEach(choices.filter { !$0.isBack } + choices.filter(\.isBack)) { choice in
-                        row(ChoiceText(choice, of: builder.hikes.count)) { take(choice) }
+                        ChoiceRow(text: ChoiceText(choice, of: builder.hikes.count)) { take(choice) }
                             .disabled(choice.refusal != nil)
                     }
-                } else if let hike {
-                    heading("Where do you start?")
+                } else {
+                    ListHeading(text: "Where do you start?")
                     let starts = builder.starts(on: hike)
                     if starts.isEmpty { Text("We know no place to start here.").foregroundStyle(.ink) }
                     ForEach(starts) { start in
-                        row(ChoiceText(start, of: hike, number: starts.firstIndex(of: start).map { $0 + 1 } ?? 1)) {
-                            begin(start)
-                        }
+                        ChoiceRow(
+                            text: ChoiceText(start, of: hike, number: starts.firstIndex(of: start).map { $0 + 1 } ?? 1)
+                        ) { begin(start) }
                     }
-                    Button("Another trail") { self.hike = nil }.buttonStyle(.quiet)
-                } else {
-                    heading("Where do you want to hike?")
-                    ForEach(model.nearby.hikes.filter(\.hike.givesDirections)) { near in
-                        row(ChoiceText(title: near.hike.name, text: near.hike.place)) { hike = near.hike }
-                    }
+                    if let another { Button("Another trail", action: another).buttonStyle(.quiet) }
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 14)
         }
         .accessibilityIdentifier("route-list")
     }
+}
 
-    private func heading(_ text: String) -> some View {
+private struct ListHeading: View {
+    let text: String
+
+    var body: some View {
         Text(text).font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
     }
+}
 
-    private func row(_ text: ChoiceText, act: @escaping () -> Void) -> some View {
+private struct ChoiceRow: View {
+    let text: ChoiceText
+    let act: () -> Void
+
+    var body: some View {
         Button(action: act) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {

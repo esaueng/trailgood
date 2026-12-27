@@ -99,11 +99,11 @@ enum MapLook {
         return layer
     }
 
-    /// Each hike with its name, where it starts.
+    /// Each hike with its name, where it starts, or where an outline is marked.
     static func names(_ hikes: [Hike]) -> MLNShape {
         MLNShapeCollectionFeature(
             shapes: hikes.compactMap { hike in
-                guard let start = hike.start else { return nil }
+                guard let start = hike.mark ?? hike.start else { return nil }
                 let point = MLNPointFeature()
                 point.coordinate = start.location
                 point.attributes = ["name": hike.name]

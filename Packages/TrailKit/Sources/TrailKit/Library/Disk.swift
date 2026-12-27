@@ -128,3 +128,7 @@ struct FreeSpace: Sendable {
         if free < needed + kept { throw .noSpace(needed + kept - free) }
     }
 }
+
+extension Sequence<UInt8> {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
+}

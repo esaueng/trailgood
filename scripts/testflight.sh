@@ -10,15 +10,16 @@
 # Optional:
 #   UPLOAD=0                       only makes the .ipa, in build/testflight/<build>/export
 #
-# The trails and closures in the pack are as old as the pack: get a new one first (scripts/get-pack.sh).
+# Get new trails and closures first (scripts/get-pack.sh). The app gets newer ones by itself, but someone who installs it
+# without a connection has only these.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-pack="$root/Pack/northeast-michigan.zip"
+pack="$root/Pack/Trails"
 for name in APPLE_TEAM_ID APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_PATH; do
     [ -n "${!name:-}" ] || { echo "Set $name" >&2; exit 1; }
 done
 [ -f "$APP_STORE_CONNECT_KEY_PATH" ] || { echo "No key at APP_STORE_CONNECT_KEY_PATH" >&2; exit 1; }
-[ -f "$pack" ] || { echo "No pack: run scripts/get-pack.sh" >&2; exit 1; }
+[ -f "$pack/index-1.json" ] || { echo "No trails: run scripts/get-pack.sh" >&2; exit 1; }
 
 # A build is made of what is committed, so that a crash report can be traced to its code.
 [ -z "$(git -C "$root" status --porcelain)" ] || { echo "Commit or remove your changes first" >&2; exit 1; }
@@ -53,7 +54,9 @@ app="$work/TrailGood.xcarchive/Products/Applications/TrailGood.app"
 for needed in PrivacyInfo.xcprivacy MapAssets; do
     [ -e "$app/$needed" ] || { echo "$needed is not in the app" >&2; exit 1; }
 done
-cmp "$app/northeast-michigan.zip" "$pack"
+diff -r "$app/Trails" "$pack"
+# The maps of the regions are downloaded, and a test edition must never get to people.
+[ -z "$(find "$app" -name 'basemap-*' -o -name 'terrain-*')" ] || { echo "A regional map is in the app" >&2; exit 1; }
 
 destination="upload"
 [ "${UPLOAD:-1}" = 1 ] || destination="export"

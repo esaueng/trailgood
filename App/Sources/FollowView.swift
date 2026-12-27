@@ -4,15 +4,15 @@ import TrailKit
 /// The screen during a hike, and what was saved once it is over.
 struct FollowView: View {
     let session: HikeSession
-    let pack: OfflinePack
+    let edition: Edition
     /// The hiker has seen what was saved.
     let onDone: () -> Void
 
     var body: some View {
         if session.isSaved {
-            JustSavedView(recording: session.recording, pack: pack, onDone: onDone)
+            JustSavedView(recording: session.recording, edition: edition, onDone: onDone)
         } else {
-            TrailView(session: session, pack: pack)
+            TrailView(session: session, edition: edition)
         }
     }
 }
@@ -20,7 +20,7 @@ struct FollowView: View {
 /// The band, the map, three numbers and two buttons.
 private struct TrailView: View {
     @Bindable var session: HikeSession
-    let pack: OfflinePack
+    let edition: Edition
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
@@ -99,7 +99,7 @@ private struct TrailView: View {
         let tracker = session.tracker
         let guidance = session.guidance
         return HikeMapView(
-            hike: session.hike, pack: pack, walked: tracker.path,
+            hike: session.hike, ground: model.maps.ground(for: model.sessionRegions, in: edition), walked: tracker.path,
             me: tracker.lastFix.map { HikeMapView.Me(place: $0.coordinate, facing: session.facing) },
             back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead, isOnTrail: true,
             shown: $shown,

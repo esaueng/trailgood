@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 /// The routes and hikes on this phone, each with its map.
 struct MyHikesView: View {
-    /// Nil when the map could not be opened. The hikes don't need it.
-    let pack: OfflinePack?
+    /// Nil when the trails could not be opened. The hikes don't need them.
+    let edition: Edition?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var draft: RouteDraft?
@@ -19,8 +19,8 @@ struct MyHikesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("My hikes").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                    if let pack { routes(pack) }
-                    if pack != nil { heading("Finished hikes").padding(.top, 8) }
+                    if let edition { routes(edition) }
+                    if edition != nil { heading("Finished hikes").padding(.top, 8) }
                     if hikes.isEmpty {
                         Text("Hikes you finish show up here.").foregroundStyle(.ink)
                     } else {
@@ -33,7 +33,7 @@ struct MyHikesView: View {
                             ForEach(hikes.dropFirst()) { card($0, height: 146, corner: 22) }
                         }
                     }
-                    if pack != nil, !hikes.isEmpty || !model.routes.isEmpty { SmallMapsCredit() }
+                    if edition != nil, !hikes.isEmpty || !model.routes.isEmpty { SmallMapsCredit() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18).padding(.vertical, 22)
@@ -41,7 +41,7 @@ struct MyHikesView: View {
             .background(.paper)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("My hikes")
-            .navigationDestination(for: AppModel.Mine.self) { MineView(mine: $0, pack: pack) }
+            .navigationDestination(for: AppModel.Mine.self) { MineView(mine: $0, edition: edition) }
         }
         .onAppear {
             isShown = true
@@ -60,7 +60,7 @@ struct MyHikesView: View {
         Text(text).font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
     }
 
-    private func routes(_ pack: OfflinePack) -> some View {
+    private func routes(_ edition: Edition) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Your routes")
             if !model.hasReadRoutes {
@@ -70,7 +70,7 @@ struct MyHikesView: View {
                     .foregroundStyle(.ink).padding(.top, 6)
             }
             ForEach(model.routes) { plan in
-                NavigationLink(value: AppModel.Mine.route(plan.id)) { RouteRow(plan: plan, pack: pack) }
+                NavigationLink(value: AppModel.Mine.route(plan.id)) { RouteRow(plan: plan, edition: edition) }
                     .buttonStyle(.plain)
                 Rectangle().fill(.rule).frame(height: 1)
             }
@@ -91,11 +91,11 @@ struct MyHikesView: View {
     private func card(_ recording: HikeRecording, height: Double, corner: Double) -> some View {
         NavigationLink(value: AppModel.Mine.hike(recording)) {
             VStack(alignment: .leading, spacing: 2) {
-                if let pack {
+                if let edition {
                     SmallMap(
-                        subject: .walked(recording.id, on: pack.hike(recording.hikeID)) {
+                        subject: .walked(recording.id, on: edition.outline(recording.hikeID)) {
                             await model.lines(of: recording)
-                        }, pack: pack
+                        }, edition: edition
                     )
                     .frame(height: height).clipShape(.rect(cornerRadius: corner)).padding(.bottom, 7)
                 }
@@ -115,16 +115,18 @@ struct MyHikesView: View {
 /// the moment it is saved.
 private struct MineView: View {
     let mine: AppModel.Mine
-    let pack: OfflinePack?
+    let edition: Edition?
     @Environment(AppModel.self) private var model
 
     var body: some View {
         switch mine {
-        case .hike(let recording): SavedHikeView(recording: recording, pack: pack)
+        case .hike(let recording): SavedHikeView(recording: recording, edition: edition)
         case .route(let id):
-            if let pack, let plan = model.routes.first(where: { $0.id == id }) { RouteView(plan: plan, pack: pack) }
+            if let edition, let plan = model.routes.first(where: { $0.id == id }) { RouteView(plan: plan, edition: edition) }
         case .opened:
-            if let pack, let opened = model.opened { RouteView(plan: opened.plan, pack: pack, opened: opened) }
+            if let edition, let opened = model.opened {
+                RouteView(plan: opened.plan, edition: edition, opened: opened)
+            }
         }
     }
 }
@@ -132,17 +134,19 @@ private struct MineView: View {
 /// The map of where the hiker walked, the words under it, and the buttons.
 private struct WalkedView<Words: View, Buttons: View>: View {
     let recording: HikeRecording
-    let pack: OfflinePack?
+    let edition: Edition?
     @ViewBuilder let words: Words
     @ViewBuilder let buttons: Buttons
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var walked: [[Coordinate]]?
+    /// All of the hike, a moment after its outline.
+    @State private var full: Hike?
 
     var body: some View {
         GeometryReader { space in
             VStack(spacing: 0) {
-                if let pack { map(pack, space) }
+                if let edition { map(edition, space) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         words
@@ -152,7 +156,7 @@ private struct WalkedView<Words: View, Buttons: View>: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.top, pack == nil ? space.safeAreaInsets.top + 20 : 20)
+                    .padding(.horizontal, 18).padding(.top, edition == nil ? space.safeAreaInsets.top + 20 : 20)
                 }
             }
             .ignoresSafeArea(edges: .top)
@@ -160,13 +164,16 @@ private struct WalkedView<Words: View, Buttons: View>: View {
         .background(.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) { Dock { buttons } }
         .task { walked = await model.lines(of: recording) }
+        .task { full = try? await edition?.hike(recording.hikeID) }
     }
 
-    private func map(_ pack: OfflinePack, _ space: GeometryProxy) -> some View {
-        Group {
+    private func map(_ edition: Edition, _ space: GeometryProxy) -> some View {
+        let hike = full ?? edition.outline(recording.hikeID)
+        return Group {
             if let walked = walked ?? model.knownLines(of: recording) {
                 HikeMapView(
-                    hike: pack.hike(recording.hikeID), pack: pack, walked: walked, isOver: true,
+                    hike: hike, ground: model.maps.ground(for: [hike?.region].compactMap(\.self), in: edition),
+                    walked: walked, isOver: true,
                     insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 52, right: 36))
             } else {
                 Color(uiColor: MapLook.land)
@@ -183,11 +190,11 @@ private struct WalkedView<Words: View, Buttons: View>: View {
 /// Right after the hike.
 struct JustSavedView: View {
     let recording: HikeRecording
-    let pack: OfflinePack
+    let edition: Edition
     let onDone: () -> Void
 
     var body: some View {
-        WalkedView(recording: recording, pack: pack) {
+        WalkedView(recording: recording, edition: edition) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Saved").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 Text("It’s in My hikes, on this iPhone.").foregroundStyle(.soft)
@@ -204,13 +211,13 @@ struct JustSavedView: View {
 
 struct SavedHikeView: View {
     let recording: HikeRecording
-    let pack: OfflinePack?
+    let edition: Edition?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var asksToDelete = false
 
     var body: some View {
-        WalkedView(recording: recording, pack: pack) {
+        WalkedView(recording: recording, edition: edition) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(recording.hikeName).font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 Text(recording.began).foregroundStyle(.soft)

@@ -1,6 +1,7 @@
 // Usage: node make-style.mjs <light|dark> <out.json>
-// The map style in the colors of DESIGN.md. {PACK} and {ASSETS} are replaced with file URLs by the app
-// (MapStyle.swift), which also leaves out layers for the small maps, by the start of their id.
+// The map style in the colors of DESIGN.md. {BASEMAP}, {TERRAIN} and {ASSETS} are replaced with file URLs by the app
+// (MapStyle.swift). It also leaves out layers for the small maps, by the start of their id, and repeats sources and
+// layers where a hike needs the maps of two regions.
 import { writeFileSync } from "node:fs";
 
 const [name, out] = process.argv.slice(2);
@@ -55,10 +56,10 @@ const style = {
   name: `TrailGood ${name}`,
   glyphs: "{ASSETS}/fonts/{fontstack}/{range}.pbf",
   sources: {
-    basemap: { type: "vector", url: "pmtiles://{PACK}/basemap.pmtiles" },
+    basemap: { type: "vector", url: "pmtiles://{BASEMAP}" },
     // OpenStreetMap has drawn only some of the woods up close, so those of the wide map stay under them.
-    wide: { type: "vector", url: "pmtiles://{PACK}/basemap.pmtiles", maxzoom: 7 },
-    terrain: { type: "raster-dem", url: "pmtiles://{PACK}/terrain.pmtiles", encoding: "terrarium", tileSize: 512 },
+    wide: { type: "vector", url: "pmtiles://{BASEMAP}", maxzoom: 7 },
+    terrain: { type: "raster-dem", url: "pmtiles://{TERRAIN}", encoding: "terrarium", tileSize: 512 },
   },
   layers: [
     { id: "land", type: "background", paint: { "background-color": color.land } },

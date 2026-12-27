@@ -4,45 +4,54 @@ import WaterKit
 
 @testable import TrailKit
 
-/// The pack from `scripts/get-pack.sh`. It is not in git, so these tests are skipped without it.
-private let packURL = URL(filePath: #filePath).deletingLastPathComponent()
-    .appending(path: "../../../../Pack/northeast-michigan.zip").standardizedFileURL
+/// The trails from `scripts/get-pack.sh`, as they were published. They are not in git, so these tests are skipped without
+/// them.
+private let folder = URL(filePath: #filePath).deletingLastPathComponent()
+    .appending(path: "../../../../Pack/Trails", directoryHint: .isDirectory).standardizedFileURL
 
-@Suite(.enabled(if: FileManager.default.fileExists(atPath: packURL.path), "run scripts/get-pack.sh first"))
-struct OfflinePackTests {
-    @Test func unpacksOnceAndRemovesOldPacks() throws {
-        let root = try temporaryFolder()
-        let old = root.appending(path: "old", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
-        let pack = try OfflinePack.install(zip: packURL, in: root)
-        #expect(!pack.hikes.isEmpty)
-        #expect(pack.attribution.contains("OpenStreetMap"))
-        #expect(!FileManager.default.fileExists(atPath: old.path))
-
-        let map = pack.folder.appending(path: "basemap.pmtiles")
-        #expect(try Data(contentsOf: map, options: .mappedIfSafe).prefix(7) == Data("PMTiles".utf8))
-        let before = try map.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        _ = try OfflinePack.install(zip: packURL, in: root)
-        #expect(try map.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == before)
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: folder.path), "run scripts/get-pack.sh first"))
+struct PublishedTrailsTests {
+    /// Opened once, by the key that the app has.
+    private static let edition = Task {
+        let library = Library.inApp(root: try temporaryFolder().appending(path: "Library"), bundle: folder).library
+        return try await library.open(isHiking: false)
     }
 
-    @Test func refusesADamagedPackAndLeavesNothingBehind() throws {
-        let root = try temporaryFolder()
-        var bytes = try Data(contentsOf: packURL)
-        bytes[bytes.count / 2] ^= 0xFF
-        let bad = root.appending(path: "bad.zip")
-        try bytes.write(to: bad)
-        let packs = root.appending(path: "Packs", directoryHint: .isDirectory)
-        #expect(throws: OfflinePack.Problem.self) { try OfflinePack.install(zip: bad, in: packs) }
-        let left = try FileManager.default.contentsOfDirectory(atPath: packs.path)
-        #expect(left.allSatisfy { $0.hasSuffix(".part") })
-        #expect(try OfflinePack.install(zip: packURL, in: packs).hikes.count > 0)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: packs.path).count == 1)
+    /// The region that the routes and walks below are tried in.
+    private static func hikes() async throws -> [Hike] {
+        try await edition.value.hikes(in: "northeast-michigan")
+    }
+
+    /// All hikes of the state on which something is closed.
+    private static func shut() async throws -> [Hike] {
+        let edition = try await edition.value
+        var hikes: [Hike] = []
+        for outline in edition.hikes where [.closed, .partlyClosed, .rerouted].contains(outline.access.status) {
+            if let hike = try await edition.hike(outline.id) { hikes.append(hike) }
+        }
+        return hikes
+    }
+
+    @Test func theAppComesWithAllOfMichigan() async throws {
+        let edition = try await Self.edition.value
+        #expect(edition.regions.count == 13 && edition.hikes.count > 2500)
+        #expect(edition.attribution.contains("OpenStreetMap"))
+        #expect(try Data(contentsOf: edition.overview, options: .mappedIfSafe).prefix(7) == Data("PMTiles".utf8))
+        for hike in edition.hikes { #expect(hike.mark != nil && !hike.lines.isEmpty, "\(hike.id)") }
+        try edition.check()
+    }
+
+    /// Whoever hiked with the version that had one region still finds each of its trails.
+    @Test func theTrailsOfTheFirstVersionAreStillThere() async throws {
+        let edition = try await Self.edition.value
+        for id in ["cedar-run-nature-trail", "chippewa-hills-pathway", "high-country-pathway", "norway-ridge-pathway"] {
+            #expect(edition.outline(id)?.region == "northeast-michigan", "\(id)")
+        }
     }
 
     /// The app joins the lines itself, so it must agree with what TrailGood Data worked out in Python.
-    @Test func everyHikeMatchesTheDataProject() throws {
-        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+    @Test func everyHikeMatchesTheDataProject() async throws {
+        let hikes = try await Self.hikes()
         for hike in hikes {
             #expect((hike.access.asOf == nil) == (hike.access.status == .unknown), "\(hike.id)")
             let graph = TrailGraph(lines: hike.lines)
@@ -54,11 +63,16 @@ struct OfflinePackTests {
         }
     }
 
-    /// Every closed stretch must be found on the lines, or a way could lead along it.
-    @Test func closedStretchesAreFoundOnTheTrail() throws {
-        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+    /// Every closed stretch must be found on the lines, or a way could lead along it. Where the data says that it can't
+    /// place one, nobody is led along any part of the trail.
+    @Test func closedStretchesAreFoundOnTheTrail() async throws {
+        let hikes = try await Self.shut()
         for hike in hikes {
-            #expect(!hike.hasUnplacedClosure, "\(hike.id)")
+            if hike.hasUnplacedClosure {
+                #expect(!hike.givesDirections && hike.course == nil, "\(hike.id)")
+                #expect(TrailNetwork(hikes: [hike]).open.isEmpty, "\(hike.id)")
+                continue
+            }
             let listed = TrailGraph(lines: hike.lines(.closed)).length
             let graph = TrailGraph(lines: hike.lines, closed: hike.lines(.closed))
             let found = graph.edges.filter(\.isClosed).reduce(0) { $0 + $1.length }
@@ -69,8 +83,8 @@ struct OfflinePackTests {
         }
     }
 
-    @Test func highCountryPathwayGoesRoundItsClosedBridge() throws {
-        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+    @Test func highCountryPathwayGoesRoundItsClosedBridge() async throws {
+        let hikes = try await Self.hikes()
         let hike = try #require(hikes.first { $0.id == "high-country-pathway" })
         guard hike.access.status == .partlyClosed else { return }
         let graph = TrailGraph(hike: hike)
@@ -86,8 +100,8 @@ struct OfflinePackTests {
 
     /// Both trails come back to their own side, as one line each.
     @Test(arguments: [("jewell-lake-nature-trail", 260.0), ("horseshoe-lake-nature-trail", 160)])
-    func aLoopOnAStickLeadsBackTheShortWay(id: String, most: Double) throws {
-        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+    func aLoopOnAStickLeadsBackTheShortWay(id: String, most: Double) async throws {
+        let hikes = try await Self.hikes()
         let line = try #require(hikes.first { $0.id == id }).lines[0]
         let graph = TrailGraph(lines: [line])
         let start = graph.origin(at: try #require(graph.nearest(to: line[0])))
@@ -99,9 +113,7 @@ struct OfflinePackTests {
     // MARK: Routes
 
     /// Once for all of these tests, as it takes seconds without optimization.
-    private static let network = Result {
-        try TrailNetwork(hikes: OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes)
-    }
+    private static let network = Task { try await TrailNetwork(hikes: hikes()) }
 
     /// The same places every time, but any of them.
     private struct Dice: RandomNumberGenerator {
@@ -112,8 +124,8 @@ struct OfflinePackTests {
         }
     }
 
-    @Test func theNetworkHasEveryTrailOnce() throws {
-        let network = try Self.network.get()
+    @Test func theNetworkHasEveryTrailOnce() async throws {
+        let network = try await Self.network.value
         let hikes = network.hikes
         for (index, hike) in hikes.enumerated() {
             let own = network.graph.edges.filter { $0.owners.contains(index) }
@@ -127,8 +139,8 @@ struct OfflinePackTests {
     }
 
     /// Whatever is tapped, no route lies on a closed part, and each is found again when it is opened.
-    @Test(arguments: 0..<6) func noRouteLeadsOverAClosedPart(part: Int) throws {
-        let network = try Self.network.get()
+    @Test(arguments: 0..<6) func noRouteLeadsOverAClosedPart(part: Int) async throws {
+        let network = try await Self.network.value
         let hikes = network.hikes
         let closed = TrailGraph(lines: hikes.flatMap { $0.lines(.closed) })
         var dice = Dice(state: 42 + UInt64(part))
@@ -161,8 +173,8 @@ struct OfflinePackTests {
     }
 
     /// Next to the closed bridge: a route takes the way around it, and one from before it closed is refused.
-    @Test func highCountryRoutesStayOffTheClosedBridge() throws {
-        let network = try Self.network.get()
+    @Test func highCountryRoutesStayOffTheClosedBridge() async throws {
+        let network = try await Self.network.value
         let hikes = network.hikes
         let index = try #require(hikes.firstIndex { $0.id == "high-country-pathway" })
         guard hikes[index].access.status == .partlyClosed, let bridge = hikes[index].lines(.closed).first else { return }
@@ -193,8 +205,8 @@ struct OfflinePackTests {
     }
 
     /// Beside every closed stretch, the way to the trail is to a part that is not closed.
-    @Test func offTheTrailNeverPointsToAClosedPart() throws {
-        let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
+    @Test func offTheTrailNeverPointsToAClosedPart() async throws {
+        let hikes = try await Self.shut()
         for hike in hikes where hike.access.status == .partlyClosed {
             let graph = TrailGraph(hike: hike)
             for place in hike.lines(.closed).flatMap(\.self) {
@@ -209,9 +221,9 @@ struct OfflinePackTests {
     }
 
     /// Only a hike with one way to walk it tells how far it still is. A trail system never does: its total is no walk.
-    @Test func hikesWithOneWayToWalkThemHaveACourse() throws {
+    @Test func hikesWithOneWayToWalkThemHaveACourse() async throws {
         var found: Set<String> = []
-        for hike in try Self.network.get().hikes {
+        for hike in try await Self.network.value.hikes {
             guard let course = hike.course else { continue }
             let walk = try #require(hike.walk)
             #expect(walk.kind != .around && hike.shape != .network, "\(hike.id)")

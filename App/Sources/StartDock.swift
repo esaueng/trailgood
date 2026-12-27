@@ -7,12 +7,14 @@ import UserNotifications
 /// The buttons to get to a hike and to start it, with what has to be asked first.
 struct StartDock: View {
     private enum Ask: String, Identifiable {
-        case far, warned, permission
+        case far, warned, noMap, permission
         var id: Self { self }
     }
 
     let hike: Hike
     let notice: NoticeText
+    /// Whose maps show it.
+    let regions: Set<Region.ID>
     let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @State private var ask: Ask?
@@ -25,6 +27,13 @@ struct StartDock: View {
         Dock {
             if hike.access.status == .closed {
                 Button("Find another trail", action: findAnother).buttonStyle(.main)
+            } else if hike.isOutline {
+                // For the moment until all of it is read. The same buttons as after it, so that nothing jumps.
+                Group {
+                    Button(hike.isShut ? "Find another trail" : "Directions", action: findAnother).buttonStyle(.main)
+                    startButton.buttonStyle(.quiet)
+                }
+                .disabled(true)
             } else if let away, away <= HikeView.there {
                 startButton.buttonStyle(.main)
             } else {
@@ -47,7 +56,7 @@ struct StartDock: View {
         Button(starting == nil ? "Start hike" : "Finding you") { start() }.disabled(starting != nil)
     }
 
-    /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
+    /// Opens Apple Maps, which needs a connection.
     private func drive() {
         let parking = hike.parking(from: model.whereabouts.place)
         guard let end = parking?.coordinate ?? hike.start else { return }
@@ -69,7 +78,23 @@ struct StartDock: View {
         run {
             await model.whereabouts.look(for: hike)
             if Task.isCancelled { return }
-            if isTooFar { ask = .far } else if notice.asksFirst { ask = .warned } else { await askForPermission() }
+            if isTooFar { ask = .far } else if notice.asksFirst { ask = .warned } else { await askAboutTheMap() }
+        }
+    }
+
+    private var missing: [RegionMap] { model.maps.missing(regions) }
+
+    /// Once, right before the hike: on the trail it's too late.
+    private func askAboutTheMap() async {
+        if missing.isEmpty { await askForPermission() } else { ask = .noMap }
+    }
+
+    /// The next question comes in the same place, once this one is gone.
+    private func after(_ steps: @escaping () async -> Void) {
+        ask = nil
+        run {
+            try? await Task.sleep(for: .milliseconds(400))
+            await steps()
         }
     }
 
@@ -124,16 +149,29 @@ struct StartDock: View {
             AskSheet(
                 title: notice.title, texts: [notice.text, "Posted signs come first, even off the trail on the map."]
             ) {
-                Button("Start hike") {
-                    // The next question comes in the same place, once this one is gone.
-                    self.ask = nil
-                    run {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        await askForPermission()
-                    }
-                }
-                .buttonStyle(.main)
+                Button("Start hike") { after(askAboutTheMap) }.buttonStyle(.main)
                 notNow
+            }
+        case .noMap:
+            // Nothing was asked for yet, or it is on its way.
+            let wanted = missing.filter { model.maps.state(of: $0) == .none }
+            AskSheet(
+                title: wanted.isEmpty ? "The map isn’t here yet" : "The map isn’t on this iPhone yet",
+                texts: [
+                    "Without it you see the trail and where you are, but no paths, small roads or streams around it.",
+                    "You can’t get it on the way where there’s no signal.",
+                ]
+            ) {
+                if wanted.isEmpty {
+                    Button("Wait for the map") { self.ask = nil }.buttonStyle(.main)
+                } else {
+                    Button("Get the map, \(Units.size(wanted.reduce(0) { $0 + $1.region.mapBytes }))") {
+                        self.ask = nil
+                        for map in wanted { model.maps.get(map) }
+                    }
+                    .buttonStyle(.main)
+                }
+                Button("Start without it") { after(askForPermission) }.buttonStyle(.quiet)
             }
         case .permission:
             AskSheet(

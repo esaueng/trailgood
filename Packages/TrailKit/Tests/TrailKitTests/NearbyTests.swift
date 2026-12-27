@@ -19,6 +19,18 @@ extension NearbyList {
     }
 }
 
+@Test func namesWithoutALetterInFrontComeAfterZ() {
+    let names = ["7-11 Loop", "Zeeland Trail", ".38 Special", "Écorse River Trail", "(North) Park trails", "a loop"]
+    let hikes = names.map { name in
+        var hike = testHike([[at(0, 0), at(100, 0)]])
+        hike.name = name
+        return hike
+    }
+    let sorted = hikes.sorted(from: nil).map(\.hike.name)
+    #expect(sorted.prefix(3) == ["a loop", "Écorse River Trail", "Zeeland Trail"])
+    #expect(Set(sorted.suffix(3)) == ["7-11 Loop", ".38 Special", "(North) Park trails"])
+}
+
 @Test func hikesAreByNameUntilTheHikerIsFound() {
     var list = list(from: nil)
     #expect(list.ids == ["middle", "east", "west"])

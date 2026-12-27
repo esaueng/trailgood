@@ -9,13 +9,20 @@ public struct Nearby: Sendable, Identifiable {
     public var id: Hike.ID { hike.id }
 }
 
+extension Hike {
+    fileprivate var startsWithLetter: Bool { name.first?.isLetter == true }
+}
+
 extension [Hike] {
     /// The nearest first, or by name when the app doesn't know where the hiker is.
     public func sorted(from place: Coordinate?) -> [Nearby] {
         guard let place else {
-            return sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
-                Nearby(hike: $0, away: nil)
+            // From A to Z, so ".38 Special" and "7-11 Loop" come after that.
+            let (named, others) = (filter(\.startsWithLetter), filter { !$0.startsWithLetter })
+            return [named, others].flatMap { hikes in
+                hikes.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             }
+            .map { Nearby(hike: $0, away: nil) }
         }
         return map { Nearby(hike: $0, away: $0.distance(from: place)) }.sorted { ($0.away ?? 0) < ($1.away ?? 0) }
     }
@@ -34,7 +41,9 @@ public struct NearbyList: Sendable {
     /// Farther than this, m, the old order says little, so it changes wherever the list is.
     private static let far = 1609.344
 
-    public private(set) var hikes: [Nearby]
+    public private(set) var hikes: [Nearby] { didSet { version += 1 } }
+    /// Changes whenever `hikes` does, which is quicker to compare.
+    public private(set) var version = 0
     /// Where the hiker was for this order. Nil while it is by name.
     public private(set) var place: Coordinate?
     /// What is to be shown once it may. `isNew` when the hikes themselves are others, from newer data.

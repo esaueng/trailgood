@@ -36,7 +36,8 @@ enum Colors: String, CaseIterable {
 }
 
 struct SettingsView: View {
-    let pack: OfflinePack
+    let edition: Edition
+    @Environment(AppModel.self) private var model
     @AppStorage(Colors.key) private var colors = Colors.phone
 
     var body: some View {
@@ -53,6 +54,24 @@ struct SettingsView: View {
                 .background(.mist, in: .rect(cornerRadius: 18))
                 Text("Light is easier to read in the sun, and dark is easier on your eyes at night.")
                     .foregroundStyle(.soft)
+                Text("On this iPhone").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
+                NavigationLink {
+                    MapsView(edition: edition)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Maps").fontWeight(.semibold)
+                            Text(mapsText).foregroundStyle(.soft)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.forward").fontWeight(.bold).foregroundStyle(.lake)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 52)
+                    .background(.mist, in: .rect(cornerRadius: 18))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
                 about
             }
             .foregroundStyle(.ink)
@@ -62,6 +81,12 @@ struct SettingsView: View {
         .background(.paper)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+    }
+
+    private var mapsText: String {
+        let count = model.maps.files.count
+        return count == 0
+            ? "None yet" : "\(count) of \(edition.regions.count) regions, \(Units.size(model.maps.bytesOnPhone))"
     }
 
     private func row(_ choice: Colors) -> some View {
@@ -82,12 +107,17 @@ struct SettingsView: View {
 
     @ViewBuilder private var about: some View {
         Text("About the data").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        Text("\(pack.hikes.count) trails in Northeast Michigan, put together on \(Units.day(pack.built)).")
+        Text("\(edition.hikes.count.formatted()) trails in all of Michigan, put together on \(Units.day(edition.published)).")
+        ClosuresRead(edition: edition)
+        if !edition.closureAge(at: .now).isOld { LookAgain() }
+        Text(
+            "TrailGood looks for newer trails and closures when you open it, never during a hike. They always come for all of Michigan, so nobody learns from that where you hike."
+        )
         Text("Trails change and close. Posted signs and official notices come first.")
         Text(
             "Times are for an easy pace: two miles an hour, and half an hour more for every 1,000 feet up. Climbs are estimated from height data, and for most trail systems they are not known."
         )
         Text("Credits").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        Text(pack.attribution).font(.footnote).textSelection(.enabled)
+        Text(edition.attribution).font(.footnote).textSelection(.enabled)
     }
 }

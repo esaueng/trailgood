@@ -41,6 +41,14 @@ enum Units {
         Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened)
     }
 
+    /// What a map takes, such as "46 MB".
+    static func size(_ bytes: Int) -> String {
+        let megabytes = Double(bytes) / 1_000_000
+        return megabytes < 999.5
+            ? "\(max(1, Int(megabytes.rounded())))\u{00A0}MB"
+            : "\((megabytes / 1000).formatted(.number.precision(.fractionLength(1))))\u{00A0}GB"
+    }
+
     static func height(feet: Double) -> String {
         isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
     }
@@ -170,29 +178,39 @@ struct NoticeText {
         let reasons = hike.access.reasons.map(Self.sentence)
         let unplaced = hike.hasUnplacedClosure ? "We can’t show where on the map." : nil
         let unknown = "None of our sources reports closures for this trail."
+        let isOld = hike.access.age(at: date).isOld
+        // What is listed is still said, but it may not be all.
+        let old = isOld ? Self.old : nil
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
 
-        asksFirst = hike.isWarned
+        asksFirst = hike.isWarned || isOld
         switch hike.notice(on: date) {
         case .closed:
             (title, brief, tone, mark) = ("Closed", "Closed", .stop, nil)
-            text = all(reasons + [read, season])
+            text = all(reasons + [read, old, season])
         case .partlyClosed:
-            title = "Partly closed: \(Units.long(miles: hike.access.closedMiles))"
+            let length = hike.access.closedMiles
+            // Without a length nobody knows how much of it.
+            title = length < 0.05 ? "Partly closed" : "Partly closed: \(Units.long(miles: length))"
             (brief, tone, mark) = ("Partly closed", .stop, nil)
             let shown =
                 hike.lines(.reroute).isEmpty
                 ? "The map shows where." : "The map shows where, and the signed way around it."
-            text = all(reasons + [unplaced ?? shown, "Follow the signs there.", read, season])
+            text = all(reasons + [unplaced ?? shown, "Follow the signs there.", read, old, season])
         case .rerouted:
             (title, brief, tone, mark) = ("Rerouted", "Rerouted", .care, "!")
-            text = all(reasons + ["Follow the signs there.", unplaced, read, season])
+            text = all(reasons + ["Follow the signs there.", unplaced, read, old, season])
         case .outOfSeason:
             (title, brief, tone, mark) = ("Out of season", "Out of season", .care, "!")
-            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read]))
+            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read, old]))
         case .closuresUnknown:
             (title, brief, tone, mark) = ("Closures unknown", "Closures unknown", .care, "?")
             text = "\(unknown) Look at the sign at the start."
+        case .noClosureListed where isOld:
+            (title, brief, tone, mark) = ("Closures are old", nil, .care, "!")
+            let day = hike.access.asOf.map { "Last read from the Michigan DNR on \(Units.day($0)). " } ?? ""
+            text =
+                "\(day)None was listed then, but something may have closed since. Connect to the internet to get new ones."
         case .noClosureListed:
             (title, brief, tone, mark) = ("No closure listed", nil, .quiet, nil)
             text = all([read, "That doesn’t mean it is open: posted signs come first."])
@@ -202,7 +220,11 @@ struct NoticeText {
     /// What matters most about a route: what is wrong on it, and else what is known of the trails it uses.
     init(_ plan: RoutePlan, on date: Date = .now) {
         let reasons = plan.reasons.map(Self.sentence)
-        let read = plan.along.compactMap(\.access.asOf).min().map { "Read from the Michigan DNR on \(Units.day($0))." }
+        let lastRead = plan.along.compactMap(\.access.asOf).min()
+        let read = lastRead.map {
+            let day = "Read from the Michigan DNR on \(Units.day($0))."
+            return ClosureAge(read: $0, now: date).isOld ? "\(day) \(Self.old)" : day
+        }
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
         let closed = plan.along.filter { $0.access.status == .partlyClosed }
 
@@ -239,10 +261,12 @@ struct NoticeText {
             let notice = NoticeText(worst ?? plan.hike, on: date)
             (title, brief, tone, mark) = (notice.title, notice.brief, notice.tone, notice.mark)
             asksFirst = notice.asksFirst
-            let isOne = plan.along.count < 2 || notice.tone == .quiet
+            let isOne = plan.along.count < 2 || notice.tone == .quiet || notice.brief == nil
             text = isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)"
         }
     }
+
+    private static let old = "That is long ago, so more may have closed since."
 
     /// "Closed Due To Timber Harvest" as "Closed due to timber harvest."
     static func sentence(_ reason: String) -> String {

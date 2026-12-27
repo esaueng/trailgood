@@ -54,7 +54,8 @@ let project = Project(
                 "App/Resources/PrivacyInfo.xcprivacy",
                 "App/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),
-                "Pack/northeast-michigan.zip",
+                // From scripts/get-pack.sh.
+                .folderReference(path: "Pack/Trails"),
             ],
             dependencies: [.external(name: "TrailKit"), .external(name: "MapLibre")]),
         .target(

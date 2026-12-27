@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// Opens the pack at launch and not when a screen appears: iOS can start the app again in the background after a
+/// Opens the trails at launch and not when a screen appears: iOS can start the app again in the background after a
 /// crash, and the hike has to go on being recorded with the phone still in a pocket.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     let model = AppModel()
@@ -25,6 +25,8 @@ struct TrailGoodApp: App {
             RootView().environment(delegate.model).modifier(InTheChosenColors())
                 .onOpenURL { url in Task { await delegate.model.open(url) } }
         }
+        // A map has come while the app was closed.
+        .backgroundTask(.urlSession(LibraryEvents.session)) { await delegate.model.takeDownloads() }
     }
 }
 
@@ -45,6 +47,17 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
+        content
+            .onChange(of: phase, initial: true) {
+                switch phase {
+                case .active: Task { await model.cameToFront() }
+                case .background: model.wentAway()
+                default: break
+                }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         @Bindable var model = model
         switch model.state {
         case .opening:
@@ -52,24 +65,24 @@ struct RootView: View {
         case .failed(let reason):
             TabView {
                 Tab("Find", image: "find") { failure(reason) }
-                Tab("My hikes", image: "my-hikes") { MyHikesView(pack: nil) }
+                Tab("My hikes", image: "my-hikes") { MyHikesView(edition: nil) }
             }
             .tint(.lake)
-        case .ready(let pack):
+        case .ready(let edition):
             TabView(selection: $model.screen) {
                 Tab("Find", image: "find", value: AppModel.Screen.find) {
-                    FindView(pack: pack, nearby: NearbyList(model.nearby.hikes, from: model.nearby.place))
+                    FindView(edition: edition, nearby: model.nearby)
                 }
-                Tab("My hikes", image: "my-hikes", value: AppModel.Screen.mine) { MyHikesView(pack: pack) }
+                Tab("My hikes", image: "my-hikes", value: AppModel.Screen.mine) { MyHikesView(edition: edition) }
                 Tab("Search", systemImage: "magnifyingglass", value: AppModel.Screen.search, role: .search) {
-                    SearchView(pack: pack, nearby: NearbyList(model.nearby.hikes, from: model.nearby.place)) {
+                    SearchView(edition: edition, nearby: model.nearby) {
                         model.screen = .find
                     }
                 }
             }
             .tint(.lake)
             .fullScreenCover(item: $model.session) {
-                FollowView(session: $0, pack: pack) {
+                FollowView(session: $0, edition: edition) {
                     (model.screen, model.mine) = (.mine, [])
                     model.close()
                 }
@@ -82,7 +95,7 @@ struct RootView: View {
 
     private func failure(_ reason: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("The map can’t be opened").font(.name).accessibilityAddTraits(.isHeader)
+            Text("The trails can’t be opened").font(.name).accessibilityAddTraits(.isHeader)
             Text(reason)
             Text("Your saved hikes are still in My hikes.")
         }

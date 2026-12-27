@@ -3,15 +3,40 @@ import TrailKit
 
 /// One hike before it starts: whether something is closed, how long it takes, and how to get there.
 struct HikeView: View {
+    let id: Hike.ID
+    let edition: Edition
+    let findAnother: () -> Void
+    /// All of it, a moment after its outline is on screen. From which edition, as a newer one can have other closures.
+    @State private var full: (hike: Hike, edition: Int)?
+    /// As it was last, for when a newer edition no longer has it.
+    @State private var last: Hike?
+
+    /// No farther from the trail or its parking than this, m, the hiker is there.
+    static let there = 400.0
+
+    var body: some View {
+        let known = full.flatMap { $0.edition == edition.number ? $0.hike : nil }
+        Group {
+            // One view for both, so that the map is only drawn once.
+            if let hike = known ?? edition.outline(id) ?? last {
+                HikePage(hike: hike, edition: edition, findAnother: findAnother)
+            }
+        }
+        .task(id: edition.number) {
+            last = edition.outline(id) ?? last
+            if let hike = try? await edition.hike(id) { full = (hike, edition.number) }
+        }
+    }
+}
+
+private struct HikePage: View {
+    /// In outline at first: then it says less, and can't be started.
     let hike: Hike
-    let pack: OfflinePack
+    let edition: Edition
     let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var draft: RouteDraft?
-
-    /// No farther from the trail or its parking than this, m, the hiker is there.
-    static let there = 400.0
 
     var body: some View {
         GeometryReader { space in
@@ -20,12 +45,16 @@ struct HikeView: View {
                     // The words need all the room, so the map scrolls away.
                     ScrollView {
                         map(space, share: 0.2).allowsHitTesting(false)
+                        MissingMaps(regions: regions)
                         words
                     }
                 } else {
                     VStack(spacing: 0) {
                         map(space, share: 0.37)
-                        ScrollView { words }
+                        ScrollView {
+                            MissingMaps(regions: regions)
+                            words
+                        }
                     }
                 }
             }
@@ -33,7 +62,7 @@ struct HikeView: View {
         }
         .background(.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            StartDock(hike: hike, notice: NoticeText(hike), findAnother: findAnother)
+            StartDock(hike: hike, notice: NoticeText(hike), regions: regions, findAnother: findAnother)
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.visible, for: .navigationBar)
@@ -43,9 +72,11 @@ struct HikeView: View {
         .buildsRoute($draft)
     }
 
+    private var regions: Set<Region.ID> { Set([hike.region].compactMap(\.self)) }
+
     private func map(_ space: GeometryProxy, share: Double) -> some View {
         HikeMapView(
-            hike: hike, pack: pack, place: model.whereabouts.place,
+            hike: hike, ground: model.maps.ground(for: regions, in: edition), place: model.whereabouts.place,
             insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 44, right: 36)
         )
         .overlay(alignment: .bottomTrailing) { MapCredit() }
@@ -68,8 +99,10 @@ struct HikeView: View {
             VStack(alignment: .leading, spacing: 24) {
                 if let walk = hike.walk { walkBlock(walk) }
                 if hike.givesDirections { ownRoute }
-                facts
-                notes
+                if !hike.isOutline {
+                    facts
+                    notes
+                }
             }
             .padding(.horizontal, 18).padding(.vertical, 24)
         }
@@ -80,7 +113,7 @@ struct HikeView: View {
 
     private var whereText: String {
         guard let away else { return hike.place }
-        return "\(hike.place), \(away <= Self.there ? "you’re here" : "\(Units.far(away)) away")"
+        return "\(hike.place), \(away <= HikeView.there ? "you’re here" : "\(Units.far(away)) away")"
     }
 
     private var mapLabel: String {
