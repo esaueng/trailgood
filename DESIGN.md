@@ -131,8 +131,8 @@ The band says one thing at a time. If two are true, the one higher up wins.
 - **A warning doesn't take the way back away.** With a closed part ahead, and on a trail that is closed from end to end,
   its button, its line on the map and its distance stay. On such a trail the watch has the arrow back and the distance
   under the `closed` sign.
-- Two times there is no way back to show, because it could lead along a closed part: on the closed part of a trail that
-  is open elsewhere, and when we can't place a closure. The map still shows where you walked.
+- In two cases there is no way back to show, because it could lead along a closed part: on the closed part of a trail
+  that is open elsewhere, and when we can't place a closure. The map still shows where you walked.
 - "Closed part ahead" and "Turn around" are only for a closed part on the way you are walking. One that is only near,
   such as another branch at a junction, goes in the line under the band, with the same buzz and taps.
 - No direction leads along or over a closed part, neither as an arrow nor in words: "The trail is 200 ft away, past a
