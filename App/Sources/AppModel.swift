@@ -66,6 +66,16 @@ final class AppModel {
         reload()
     }
 
+    /// Ends the hike without keeping it.
+    func discard(_ session: HikeSession) {
+        do {
+            try session.discard()
+        } catch {
+            problem = "Couldn’t delete the hike. \(error.localizedDescription)"
+        }
+        close()
+    }
+
     func close() {
         session = nil
         reload()

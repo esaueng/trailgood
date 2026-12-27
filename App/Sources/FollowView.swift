@@ -2,7 +2,7 @@ import SwiftUI
 import TrailKit
 
 struct FollowView: View {
-    let session: HikeSession
+    @Bindable var session: HikeSession
     let pack: OfflinePack
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
@@ -27,6 +27,19 @@ struct FollowView: View {
         .confirmationDialog("End this hike?", isPresented: $asksToEnd, titleVisibility: .visible) {
             Button("End and save", role: .destructive) { if session.end() { model.close() } }
             Button("Keep hiking", role: .cancel) {}
+        }
+        .sheet(isPresented: Binding { session.farAway != nil } set: { if !$0 { session.farAway = nil } }) {
+            AskSheet(
+                title: "You’re \(session.farAway.map(Units.far) ?? "too far") away",
+                texts: ["Start the hike when you get there. Nothing is saved of this one."]
+            ) {
+                Button("Stop this hike") {
+                    session.farAway = nil
+                    model.discard(session)
+                }
+                .buttonStyle(.main)
+                Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+            }
         }
         .onChange(of: phase) { if phase != .active { session.flush() } }
         .interactiveDismissDisabled()

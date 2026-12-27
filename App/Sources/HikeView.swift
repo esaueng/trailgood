@@ -17,12 +17,13 @@ struct HikeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var ask: Ask?
-    @State private var isStarting = false
+    /// Finds the hiker, and then starts.
+    @State private var starting: Task<Void, Never>?
 
     /// No farther from the trail or its parking than this, m, the hiker is there.
     static let there = 400.0
     /// Farther than this, m, it is too early to start.
-    private static let far = 1609.344
+    static let far = 1609.344
 
     var body: some View {
         GeometryReader { space in
@@ -49,6 +50,8 @@ struct HikeView: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.whereabouts.keepLooking() }
+        // Nothing starts once the hiker has gone back.
+        .onDisappear { starting?.cancel() }
         .sheet(item: $ask) { sheet($0) }
     }
 
@@ -94,7 +97,9 @@ struct HikeView: View {
     private var mapLabel: String {
         let closed =
             hike.access.status == .closed
-            ? "All of it is closed. " : hike.lines(.closed).isEmpty ? "" : "A part of it is closed. "
+            ? "All of it is closed. "
+            : hike.lines(.closed).isEmpty
+                ? "" : "A part of it is closed\(hike.lines(.reroute).isEmpty ? "" : ", with a signed way around it"). "
         return "\(closed)Map of \(hike.name)"
     }
 
@@ -219,7 +224,7 @@ struct HikeView: View {
     }
 
     private var startButton: some View {
-        Button(isStarting ? "Finding you" : "Start hike") { start() }.disabled(isStarting)
+        Button(starting == nil ? "Start hike" : "Finding you") { start() }.disabled(starting != nil)
     }
 
     /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
@@ -232,7 +237,7 @@ struct HikeView: View {
     }
 
     /// Nothing is recorded from home: too far away, the hike doesn't start.
-    private var isFar: Bool { model.whereabouts.exactPlace.map { hike.distance(from: $0) > Self.far } ?? false }
+    private var isFar: Bool { model.whereabouts.leastDistance(to: hike).map { $0 > Self.far } ?? false }
 
     private func start() {
         findFirst {
@@ -242,12 +247,11 @@ struct HikeView: View {
 
     /// Looks where the hiker is, if the app may, and then goes on.
     private func findFirst(asking: Bool = false, then goOn: @escaping () -> Void) {
-        guard !isStarting else { return }
-        isStarting = true
-        Task {
-            await model.whereabouts.findExactPlace(asking: asking)
-            isStarting = false
-            goOn()
+        guard starting == nil else { return }
+        starting = Task {
+            await model.whereabouts.look(for: hike, asking: asking)
+            starting = nil
+            if !Task.isCancelled { goOn() }
         }
     }
 
@@ -267,11 +271,10 @@ struct HikeView: View {
 
     private func begin() {
         ask = nil
-        guard !isStarting else { return }
-        isStarting = true
-        Task {
+        guard starting == nil else { return }
+        starting = Task {
             await model.start(hike)
-            isStarting = false
+            starting = nil
         }
     }
 
@@ -319,6 +322,8 @@ struct HikeView: View {
             ) {
                 Button("Allow and start") {
                     self.ask = nil
+                    // Already looked for, when only the notifications are left to ask for.
+                    if Whereabouts.isAllowed { return begin() }
                     findFirst(asking: true) { if isFar { self.ask = .far } else { begin() } }
                 }
                 .buttonStyle(.main)

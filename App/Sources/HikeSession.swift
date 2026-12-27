@@ -43,6 +43,8 @@ final class HikeSession: Identifiable {
     private(set) var tracker: HikeTracker
     private(set) var issue: Issue?
     private(set) var isEnded = false
+    /// How far away the trail was, m, if the hike was started without knowing that this is too far.
+    var farAway: Double?
     /// Set when fixes are not reaching storage, such as when the phone is full.
     private(set) var saveProblem: String?
 
@@ -55,11 +57,15 @@ final class HikeSession: Identifiable {
     private var service: CLServiceSession?
     private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
+    /// Until the first place is known.
+    private var checksDistance = false
 
     static func start(_ hike: Hike, store: HikeStore) async throws -> HikeSession {
         let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
         try store.save(recording)
-        return try await resume(recording, hike: hike, store: store)
+        let session = try await resume(recording, hike: hike, store: store)
+        session.checksDistance = true
+        return session
     }
 
     static func resume(_ recording: HikeRecording, hike: Hike, store: HikeStore) async throws -> HikeSession {
@@ -92,6 +98,13 @@ final class HikeSession: Identifiable {
         sessionID = recording.id
     }
 
+    /// Ends the hike and deletes what was recorded.
+    func discard() throws {
+        stop()
+        writer.flushAndWait()
+        try store.delete(recording)
+    }
+
     /// Ends and saves the hike. False if it could not be saved: it stays open so nothing is lost.
     func end() -> Bool {
         guard !isEnded else { return true }
@@ -107,12 +120,16 @@ final class HikeSession: Identifiable {
             return false
         }
         recording = ended
+        stop()
+        return true
+    }
+
+    private func stop() {
         isEnded = true
         updates?.cancel()
         ticks?.cancel()
         background?.invalidate()
         service?.invalidate()
-        return true
     }
 
     func flush() { writer.flush() }
@@ -150,6 +167,11 @@ final class HikeSession: Identifiable {
         if let line = update.location.flatMap(Self.line) {
             writer.append(line)
             announce(tracker.ingest(line.fix))
+            if checksDistance, let fix = tracker.lastFix {
+                checksDistance = false
+                let away = hike.distance(from: fix.coordinate)
+                if away - (fix.horizontalAccuracy ?? 0) > HikeView.far { farAway = away }
+            }
         }
         tracker.setStill(update.stationary)
     }

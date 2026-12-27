@@ -23,4 +23,16 @@ struct HikeTests {
         let michigan = try #require(TimeZone(identifier: "America/Detroit"))
         #expect(asOf.formatted(Date.ISO8601FormatStyle(timeZone: michigan).year().month().day()) == day)
     }
+
+    @Test(arguments: [
+        (Hike.Access.Status.partlyClosed, true, true), (.partlyClosed, false, false), (.rerouted, true, true),
+        (.rerouted, false, false), (.closed, true, false), (.closed, false, false), (.noClosureListed, false, true),
+        (.unknown, false, true),
+    ]) func leadsNobodyWhereTheStartMayBeClosed(status: Hike.Access.Status, isPlaced: Bool, leads: Bool) {
+        var hike = testHike()
+        hike.access.status = status
+        hike.access.isPlaced = isPlaced
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(100, 0), at(200, 0)]])]
+        #expect(hike.givesDirections == leads)
+    }
 }

@@ -98,6 +98,51 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["status"].exists)
     }
 
+    /// GPS can take minutes, so a hike starts without it. Once the app knows that this was too early, it says so.
+    func testAHikeStartedTooFarAwayIsNotKept() throws {
+        XCUIDevice.shared.location = nil
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launch()
+        open("Norway Ridge Pathway", in: app)
+        app.buttons["Start hike"].tap()
+        XCTAssertTrue(app.buttons["Allow and start"].waitForExistence(timeout: 5))
+        app.buttons["Allow and start"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        prompt.tap()
+        guard app.buttons["Finding you"].waitForExistence(timeout: 3) else {
+            throw XCTSkip("The simulator still knows a location from before. This needs one that never had any.")
+        }
+
+        // Going back takes it back.
+        app.navigationBars.buttons.firstMatch.tap()
+        let status = app.staticTexts["status"]
+        XCTAssertFalse(status.waitForExistence(timeout: 12))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
+        app.buttons["Start hike"].tap()
+        // Asked once more where the notifications weren't allowed yet.
+        if app.buttons["Allow and start"].waitForExistence(timeout: 12) { app.buttons["Allow and start"].tap() }
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "Finding you")
+
+        let stop = app.buttons["Stop this hike"]
+        for second in 0..<20 where !stop.exists {
+            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            sleep(1)
+        }
+        XCTAssertTrue(stop.exists)
+        stop.tap()
+        XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        app.buttons["My hikes"].tap()
+        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge'")).firstMatch.exists)
+    }
+
     func testAClosedHikeCannotBeStarted() {
         let app = XCUIApplication()
         app.launch()

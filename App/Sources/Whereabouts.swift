@@ -13,9 +13,11 @@ final class Whereabouts {
     /// When and how exactly, m, `place` was found.
     private var found = (at: Date.distantPast, accuracy: Double.infinity)
 
-    /// Good enough to say that the hiker isn't at the trail. An old or rough place could be wrong about that.
-    var exactPlace: Coordinate? {
-        found.at.timeIntervalSinceNow > -300 && found.accuracy <= 500 ? place : nil
+    /// The least the hiker is away from `hike`, m, however rough the place is. Nil when it isn't known, or was too long
+    /// ago to say that they aren't there.
+    func leastDistance(to hike: Hike) -> Double? {
+        guard let place, found.at.timeIntervalSinceNow > -300 else { return nil }
+        return hike.distance(from: place) - found.accuracy
     }
 
     static var isAllowed: Bool {
@@ -45,12 +47,12 @@ final class Whereabouts {
         } catch {}
     }
 
-    /// Waits for a place that is good enough, but not for long: under trees it can take minutes.
-    func findExactPlace(asking: Bool = false) async {
+    /// Waits until it is clear how far away `hike` is, but not for long: under trees it can take minutes.
+    func look(for hike: Hike, asking: Bool = false) async {
         var search: Task<Void, Never>?
         defer { search?.cancel() }
         var waits = 0
-        while exactPlace == nil, waits < 16, !Task.isCancelled {
+        while leastDistance(to: hike) == nil, waits < 16, !Task.isCancelled {
             let status = CLLocationManager().authorizationStatus
             // The hiker takes as long as they like to answer.
             if status != .notDetermined || !asking { waits += 1 }
