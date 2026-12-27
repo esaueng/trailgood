@@ -117,8 +117,11 @@ warn once) are the model for the off-trail warning.
 - The pack is built into the app. There is no download or update yet.
 - The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes get to
   the iPhone still have to be seen on a real watch.
+- When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
+  can't. Apple doesn't say whether it may.
 - The watch has no routes of your own yet, and its map only has the trails, no roads or water.
-- When the iPhone and the watch both record the same hike, both are kept, and My hikes shows two.
+- When the iPhone and the watch both record the same hike, both are kept. My hikes shows two, and so does Apple Health if
+  you let both save there.
 
 What comes next is in the [roadmap](ROADMAP.md).
 

@@ -275,8 +275,11 @@ recommend most for the watch alone, and the one to beat.
 - [ ] Each device keeps its own recording through an empty battery. The other one has everything up to the moment they
       last had contact, and the app says so. With the phone in the car, the watch has the only copy until you are back.
 - [x] The watch follows the same closure rules as the phone, and can't use a connection: its build fails if it could.
-- [ ] Finished hikes go back to the phone by themselves, and stay on the watch until the phone has them. Built and
-      tested, except for Apple's part in between, which only works on real devices.
+- [ ] Finished hikes go back to the phone by themselves, and stay on the watch until the phone has all of them. One that
+      fails is sent again without opening the app. Built and tested, except for Apple's part in between, which only works
+      on real devices.
+- [ ] A hike is in Apple Health once, whichever of the two saves it. Built and tested with a stand-in for Apple Health.
+      Whether the phone can remove what the watch saved there has to be seen on real devices, as Apple doesn't say.
 
 **Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, and five
 hikers can say which way leads back after one look at the watch.

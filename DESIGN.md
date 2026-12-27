@@ -276,7 +276,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   it. Then a notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and
   don't use its icon.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
-  "Delete only here".
+  "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
+  TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the rest.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
   from A to Z.
@@ -323,6 +324,9 @@ color of what is happening: Go, `#FFC12E` or Stop.
   number counts.
 - Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap
   gesture does what the main button does, but never the tap that ends a hike.
+- Before the first hike one question says what TrailGood needs and why. Then watchOS asks: location, notifications, and
+  last Apple Health, which has several pages. Nothing is asked for on the trail.
+- When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
 - Buttons are at least 50 points high. The ground of every other screen is black.
 - With the wrist down the face stays, never the map.
 - A tap on the wrist is one of Apple's own: the long buzz is `notification`, the short tap `directionUp`.
