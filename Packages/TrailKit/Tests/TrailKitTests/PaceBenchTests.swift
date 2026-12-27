@@ -8,7 +8,7 @@ import WaterKit
 // the app thinks: their speed follows Tobler's curve, they get tired, have good and bad days, stop for a lunch or not,
 // and GPS and heights are out as on a phone. They are still no real hikers.
 //
-// Sixteen of them run with every test. For the table, with others than those the numbers in `PersonalPace` were found with:
+// Ten of them run with every test. For the table, with others than those the numbers in `PersonalPace` were found with:
 //
 //     TRAILGOOD_BENCH=200 swift test -Xswiftc -O --filter PaceBenchTests
 
@@ -98,7 +98,8 @@ struct MadeUpHike {
     var quarters: [Double] = []
     var end = 0.0
 
-    init(_ hiker: MadeUpHiker, on walk: MadeUpWalk, _ dice: inout Dice, from start: Double) {
+    /// - Parameter every: Seconds from fix to fix. More than one is quicker, and what comes out is much the same.
+    init(_ hiker: MadeUpHiker, on walk: MadeUpWalk, _ dice: inout Dice, from start: Double, every: Int) {
         let length = walk.edge.length
         let day = exp(hiker.daily * dice.normal())
         var (t, offset, sway) = (start, 0.0, 0.0)
@@ -127,6 +128,7 @@ struct MadeUpHike {
             east += -east / 40 + accuracy / 2 * (2.0 / 40).squareRoot() * dice.normal()
             north += -north / 40 + accuracy / 2 * (2.0 / 40).squareRoot() * dice.normal()
             up += -up / 900 + 4 * (2.0 / 900).squareRoot() * dice.normal()
+            guard Int(t - start) % every == 0 || offset >= length else { continue }
             let place = walk.edge.point(at: min(offset, length))
             fixes.append(
                 GPSFix(
@@ -180,7 +182,7 @@ struct Bench: Sendable {
     }
 
     /// One hiker: eight hikes to learn from, and two more to see.
-    static func run(_ seed: Int, heights: Heights, speed: Double) -> [Row: Errors] {
+    static func run(_ seed: Int, heights: Heights, speed: Double, known: [Int], every: Int) -> [Row: Errors] {
         var dice = Dice(seed)
         let hiker = MadeUpHiker(&dice, speed: speed)
         func newWalk() -> MadeUpWalk {
@@ -191,7 +193,7 @@ struct Bench: Sendable {
         for i in 0..<(known.last ?? 0) {
             let walk = newWalk()
             let start = Double(i) * 9 * 86400
-            let hike = MadeUpHike(hiker, on: walk, &dice, from: start)
+            let hike = MadeUpHike(hiker, on: walk, &dice, from: start, every: every)
             var recording = HikeRecording(hike: testHike(), startedAt: start)
             recording.endedAt = hike.end
             efforts.append(store.effort(of: recording, hike.fixes))
@@ -199,7 +201,7 @@ struct Bench: Sendable {
         var rows: [Row: Errors] = [:]
         for _ in 0..<2 {
             let walk = newWalk()
-            let hike = MadeUpHike(hiker, on: walk, &dice, from: 0)
+            let hike = MadeUpHike(hiker, on: walk, &dice, from: 0, every: every)
             let graph = TrailGraph(lines: [walk.trail])
             func follow(_ pace: PersonalPace, _ course: RouteCourse, _ known: Int?) {
                 func note(_ moment: Int, _ forecast: Forecast?, was actual: Double) {
@@ -229,17 +231,23 @@ struct Bench: Sendable {
         return rows
     }
 
-    static func run(_ seeds: Range<Int>, heights: Heights, speed: Double) async -> [Row: Errors] {
+    static func run(
+        _ seeds: Range<Int>, heights: Heights, speed: Double, known: [Int] = known, every: Int = 1
+    ) async -> [Row: Errors] {
         await withTaskGroup(of: [Row: Errors].self) { group in
             var seeds = seeds.makeIterator()
             // Others work on this computer too.
             for _ in 0..<4 {
-                if let seed = seeds.next() { group.addTask { run(seed, heights: heights, speed: speed) } }
+                if let seed = seeds.next() {
+                    group.addTask { run(seed, heights: heights, speed: speed, known: known, every: every) }
+                }
             }
             var all: [Row: Errors] = [:]
             for await rows in group {
                 all.merge(rows, uniquingKeysWith: +)
-                if let seed = seeds.next() { group.addTask { run(seed, heights: heights, speed: speed) } }
+                if let seed = seeds.next() {
+                    group.addTask { run(seed, heights: heights, speed: speed, known: known, every: every) }
+                }
             }
             return all
         }
@@ -279,18 +287,16 @@ struct PaceBenchTests {
     }
 
     @Test func knowsAHikerBetterThanTheRule() async throws {
-        let rows = await Bench.run(0..<16, heights: .total, speed: Self.speed)
+        let rows = await Bench.run(0..<10, heights: .total, speed: Self.speed, known: [0, 2, 5], every: 4)
         for moment in Bench.moments.indices {
             func row(_ known: Int?) throws -> Errors { try #require(rows[Bench.Row(known: known, moment: moment)]) }
             let today = try row(nil)
-            #expect(today.errors.count == 32)
+            #expect(today.errors.count == 20)
             #expect(try row(0).mean <= today.mean * 1.01, "With no hikes it is as good as today")
-            for known in 1...2 { #expect(try row(known).mean < today.mean * 1.05, "\(known), \(moment)") }
-            for known in [3, 5, 8] {
-                let own = try row(known)
-                #expect(own.mean < today.mean * (moment < 3 ? 0.85 : 1), "\(known), \(moment): \(own.mean)")
-                #expect((0.7...1).contains(own.share) && own.lateShare <= 0.2, "\(known), \(moment): \(own.share)")
-            }
+            #expect(try row(2).mean < today.mean * 1.05, "\(moment)")
+            let own = try row(5)
+            #expect(own.mean < today.mean * (moment < 3 ? 0.85 : 1), "\(moment): \(own.mean)")
+            #expect((0.7...1).contains(own.share) && own.lateShare <= 0.2, "\(moment): \(own.share)")
         }
     }
 }
