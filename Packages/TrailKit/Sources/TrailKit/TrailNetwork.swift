@@ -109,6 +109,7 @@ public struct TrailNetwork: Sendable {
             hike.parking.append(parking)
         }
         if plan.isReady { hike.route = plan.route }
+        hike.region = main?.region
         return hike
     }
 }
@@ -144,6 +145,9 @@ public struct RoutePlan: Sendable, Identifiable {
             access: Hike.Access(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
             confidence: .needsReview, issues: [], lines: [])
     }
+
+    /// The regions whose maps show it.
+    public var regions: Set<Region.ID> { Set(along.compactMap(\.region)) }
 
     /// It follows trails we know from end to end, and nothing on it is closed.
     public var isReady: Bool { closed.isEmpty && unknown.isEmpty && unplaced.isEmpty && known.count == 1 }

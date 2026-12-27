@@ -40,6 +40,9 @@ public struct Hike: Sendable, Hashable, Identifiable {
         public var isPlaced = false
         /// Why, in the agency's words, such as "Temporarily Closed Due To Timber Harvest".
         public var reasons: [String] = []
+
+        /// Of a hike that the data says nothing about.
+        static let unknown = Access(status: .unknown, closedMiles: 0, notes: [], season: [])
     }
 
     /// A stretch of trail the agency lists as closed, or as the signed way around one.
@@ -79,6 +82,14 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var dogs: String?
     /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
     public var route: Route?
+    /// Whose map shows it. Nil in a pack, which is one region.
+    public var region: Region.ID?
+    /// Only what a list and the map of the state need: its line is drawn roughly, and parking and sources are left out.
+    /// Nobody can be led along it. `Edition.hike` has all of it.
+    public var isOutline = false
+    /// Where to mark an outline on a map: on the trail, nearest to where one parks if that is known. It isn't the start,
+    /// and nobody is sent there.
+    public var mark: Coordinate?
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {
@@ -90,17 +101,28 @@ public struct Hike: Sendable, Hashable, Identifiable {
     }
 
     /// Whether the app may lead anyone there. Not to a closed hike, and not where the start could be the closed part.
-    public var givesDirections: Bool { access.status != .closed && !hasUnplacedClosure }
+    public var givesDirections: Bool { access.status != .closed && !hasUnplacedClosure && !isOutline }
 
     public func lines(_ kind: Section.Kind) -> [[Coordinate]] {
         sections.filter { $0.kind == kind }.flatMap(\.lines)
     }
 }
 
-/// GeoJSON `MultiLineString`.
+/// GeoJSON `MultiLineString`, or a `LineString` as one line: some agencies draw a closure that way.
 struct LineGeometry: Decodable {
-    var type: String
     var coordinates: [[[Double]]]
+
+    init(coordinates: [[[Double]]]) { self.coordinates = coordinates }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        coordinates =
+            try values.decode(String.self, forKey: .type) == "LineString"
+            ? [values.decode([[Double]].self, forKey: .coordinates)]
+            : values.decode([[[Double]]].self, forKey: .coordinates)
+    }
+
+    private enum CodingKeys: String, CodingKey { case type, coordinates }
 
     var lines: [[Coordinate]] {
         coordinates.map { line in
@@ -145,6 +167,13 @@ struct HikeCollection: Decodable {
                 var as_of: String?
                 var sections_placed: Bool?
                 var reasons: [String]?
+
+                var value: Hike.Access {
+                    Hike.Access(
+                        status: Hike.Access.Status(rawValue: status) ?? .closed, closedMiles: closed_miles,
+                        notes: notes, season: season ?? [], asOf: as_of.flatMap { try? Date($0, strategy: .iso8601) },
+                        isPlaced: sections_placed ?? false, reasons: reasons ?? [])
+                }
             }
             struct Parking: Decodable {
                 var lon: Double
@@ -161,7 +190,8 @@ struct HikeCollection: Decodable {
             var circuit_miles: Double?
             var climb_ft: Double?
             var surface: String?
-            var access: Access
+            /// Not in the files of a region: `closures-*.json.gz` has it.
+            var access: Access?
             var parking: [Parking]
             var dogs: String?
             var sources: [String]
@@ -176,11 +206,7 @@ struct HikeCollection: Decodable {
                 trailMiles: p.trail_miles, walkMiles: p.walk_miles, endsApart: p.ends_apart_m,
                 circuitMiles: p.circuit_miles,
                 climbFeet: p.climb_ft, surface: p.surface,
-                access: Hike.Access(
-                    status: Hike.Access.Status(rawValue: p.access.status) ?? .closed,
-                    closedMiles: p.access.closed_miles, notes: p.access.notes, season: p.access.season ?? [],
-                    asOf: p.access.as_of.flatMap { try? Date($0, strategy: .iso8601) },
-                    isPlaced: p.access.sections_placed ?? false, reasons: p.access.reasons ?? []),
+                access: p.access?.value ?? .unknown,
                 parking: p.parking.map {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))
                 },

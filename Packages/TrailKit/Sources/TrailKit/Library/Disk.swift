@@ -1,0 +1,130 @@
+import CryptoKit
+import Foundation
+
+/// Every change the library makes to the disk. All go through `willChange`, so a test can cut the power between any two.
+///
+/// What a file name stands for is either the old file or the new one, whole: a file is written next to its place, is on
+/// the disk for good, and is then renamed.
+struct Disk: Sendable {
+    /// Throws to stop the change that comes next.
+    var willChange: @Sendable () throws -> Void = {}
+
+    private var files: FileManager { .default }
+
+    func makeFolder(_ url: URL) throws {
+        guard !files.fileExists(atPath: url.path) else { return }
+        try willChange()
+        try files.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    /// iOS downloads the files again, so a backup would only make the hiker's larger.
+    func excludeFromBackups(_ url: URL) throws {
+        var (url, values) = (url, URLResourceValues())
+        guard try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true else { return }
+        try willChange()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+    }
+
+    func write(_ data: Data, to url: URL) throws {
+        let next = url.appendingPathExtension("new")
+        try willChange()
+        try data.write(to: next)
+        try secure(next)
+        try rename(next, to: url)
+    }
+
+    /// In place of what is there.
+    func rename(_ from: URL, to: URL) throws {
+        try willChange()
+        guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    }
+
+    func copy(_ from: URL, to: URL) throws {
+        let next = to.appendingPathExtension("new")
+        try remove(next)
+        try willChange()
+        try files.copyItem(at: from, to: next)
+        try secure(next)
+        try rename(next, to: to)
+    }
+
+    func remove(_ url: URL) throws {
+        guard files.fileExists(atPath: url.path) else { return }
+        try willChange()
+        try files.removeItem(at: url)
+    }
+
+    /// Writes `piece` into `whole` from `offset` on, and forgets what was there behind that.
+    func append(_ piece: URL, to whole: URL, at offset: Int) throws {
+        try willChange()
+        if !files.fileExists(atPath: whole.path) { try Data().write(to: whole) }
+        let (source, target) = (try FileHandle(forReadingFrom: piece), try FileHandle(forWritingTo: whole))
+        defer {
+            try? source.close()
+            try? target.close()
+        }
+        try target.truncate(atOffset: UInt64(offset))
+        try target.seek(toOffset: UInt64(offset))
+        while let part = try source.read(upToCount: Self.block), !part.isEmpty { try target.write(contentsOf: part) }
+        try target.synchronize()
+    }
+
+    private func secure(_ url: URL) throws {
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        try file.synchronize()
+    }
+
+    // MARK: Reading
+
+    private static let block = 1 << 20
+
+    /// Nil when there is no file.
+    func size(of url: URL) -> Int? {
+        var info = stat()
+        return stat(url.path, &info) == 0 ? Int(info.st_size) : nil
+    }
+
+    func contents(of folder: URL) -> [URL] {
+        (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    /// Without having more than a small part of it in memory.
+    func sha256(of url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while try autoreleasepool(invoking: {
+            guard let part = try file.read(upToCount: Self.block), !part.isEmpty else { return false }
+            hash.update(data: part)
+            return true
+        }) { try Task.checkCancellation() }
+        return hash.finalize().hex
+    }
+}
+
+/// How much room there is on the phone.
+struct FreeSpace: Sendable {
+    /// Stays free when a map is downloaded, bytes: a hike has to be saved, whatever else happens.
+    static let kept = 200_000_000
+    /// The same for trails and closures. They are small, and a closure matters more than a map.
+    static let keptForTrails = 20_000_000
+
+    /// Nil when nobody knows.
+    var bytes: @Sendable (URL) -> Int? = { url in
+        #if os(watchOS)
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+            return values?.volumeAvailableCapacity
+        #else
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            return values?.volumeAvailableCapacityForImportantUsage.map(Int.init)
+        #endif
+    }
+
+    func check(for needed: Int, keeping kept: Int, at url: URL) throws(LibraryProblem) {
+        guard needed > 0, let free = bytes(url) else { return }
+        // What is missing, as that is what the hiker has to free.
+        if free < needed + kept { throw .noSpace(needed + kept - free) }
+    }
+}

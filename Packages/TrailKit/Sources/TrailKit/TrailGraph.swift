@@ -72,11 +72,13 @@ public struct TrailGraph: Sendable {
         var isClosed = false
         /// Whose trail it is, where that was given: indices of hikes. Several can share one.
         var owners: [Int] = []
+        private let parts: LineParts
 
         var length: Double { along[along.count - 1] }
 
         init(_ points: [Coordinate]) {
             self.points = points
+            parts = LineParts(points)
             along = [0]
             for (a, b) in zip(points, points.dropFirst()) { along.append(along[along.count - 1] + a.distance(to: b)) }
         }
@@ -152,16 +154,19 @@ public struct TrailGraph: Sendable {
         var onClosed = ends.map { end in shut.contains { $0.isOn(end) } ? [end] : [] }
         // Nor do two that stop short of a closed stretch on either side of it: nothing says that one can cross there.
         var offClosed = zip(ends, onClosed).map { shut.isEmpty || !$1.isEmpty ? [] : [$0] }
+        let shutSegments = shut.flatMap(\.segments)
+        let nearShut = AreaIndex(shutSegments.map { Bounds($0.points) })
         func isAcross(_ p: Coordinate, _ q: Coordinate) -> Bool {
             let gap = Edge([p, q])
             return p.distance(to: q) > 2 * Self.sameLine
-                && shut.contains {
-                    $0.segments.contains { $0.isNear(gap, within: Self.sameLine) }
+                && nearShut.near(Bounds(gap.points)).contains {
+                    shutSegments[$0].isNear(gap, within: Self.sameLine)
                 }
         }
         var pairs: [(i: Int, j: Int, apart: Double)] = []
+        let nearby = AreaIndex(ends.map { Bounds([$0]) })
         for i in ends.indices {
-            for j in ends.indices[(i + 1)...] where ends[i].isNear(ends[j], within: Self.snap) {
+            for j in nearby.near(Bounds([ends[i]])) where j > i && ends[i].isNear(ends[j], within: Self.snap) {
                 pairs.append((i, j, ends[i].distance(to: ends[j])))
             }
         }
@@ -354,16 +359,16 @@ public struct TrailGraph: Sendable {
     private static func splitAtJunctions(_ edges: [Edge], also: [Coordinate]) -> [Edge] {
         let bounds = edges.map { Bounds($0.points) }
         let ends = edges.map(\.ends)
+        let nearby = AreaIndex(ends.joined().map { Bounds([$0]) })
         return edges.indices.flatMap { i -> [Edge] in
             let edge = edges[i]
             var cuts: [(offset: Double, point: Coordinate)] = []
-            for j in edges.indices where j != i {
-                for end in ends[j] where bounds[i].contains(end, margin: snap) {
-                    guard let near = edge.nearest(to: end), near.distance <= snap,
-                        !ends[i].contains(where: { $0.isNear(end, within: snap) })
-                    else { continue }
-                    cuts.append((near.offset, near.point))
-                }
+            for index in nearby.near(bounds[i]) where index / 2 != i {
+                let end = ends[index / 2][index % 2]
+                guard bounds[i].contains(end, margin: snap), let near = edge.nearest(to: end, within: snap),
+                    !ends[i].contains(where: { $0.isNear(end, within: snap) })
+                else { continue }
+                cuts.append((near.offset, near.point))
             }
             // A line that comes back to its own side goes round a loop from there.
             if edge.length > bend, !ends[i][0].isNear(ends[i][1], within: snap) {
@@ -431,11 +436,12 @@ public struct TrailGraph: Sendable {
     /// Leaves out what another owner has drawn already. A copy that is closed closes the trail.
     private static func withoutCopies(_ edges: [Edge]) -> [Edge] {
         let bounds = edges.map { Bounds($0.points) }
+        let nearby = AreaIndex(bounds)
         var kept = edges
         var isCopy = [Bool](repeating: false, count: edges.count)
         for i in edges.indices {
-            let others = edges.indices.prefix(i).filter {
-                !isCopy[$0] && edges[$0].owners != edges[i].owners && bounds[$0].meets(bounds[i], margin: sameLine)
+            let others = nearby.near(bounds[i]).filter {
+                $0 < i && !isCopy[$0] && edges[$0].owners != edges[i].owners && bounds[$0].meets(bounds[i], margin: sameLine)
                     && (edges[$0].isClosed || !edges[i].isClosed)
             }
             guard !others.isEmpty, edges[i].runs(along: others.map { edges[$0] }) else { continue }
@@ -465,9 +471,13 @@ extension TrailGraph.Edge {
     }
 
     func point(at offset: Double) -> Coordinate {
-        guard let next = along.firstIndex(where: { $0 >= offset }), next > 0 else {
-            return offset <= 0 ? points[0] : points[points.count - 1]
+        // The first point that far along. They are in order, so half of what is left is ruled out each time.
+        var (next, end) = (0, along.count)
+        while next < end {
+            let middle = (next + end) / 2
+            if along[middle] >= offset { end = middle } else { next = middle + 1 }
         }
+        guard next > 0, next < along.count else { return offset <= 0 ? points[0] : points[points.count - 1] }
         let (a, b) = (points[next - 1], points[next])
         let length = along[next] - along[next - 1]
         let share = length > 0 ? (offset - along[next - 1]) / length : 0
@@ -729,21 +739,57 @@ extension TrailGraph.Edge {
         }
     }
 
-    fileprivate func isOn(_ place: Coordinate) -> Bool {
-        (nearest(to: place)?.distance ?? .infinity) <= TrailGraph.sameLine
-    }
+    fileprivate func isOn(_ place: Coordinate) -> Bool { nearest(to: place, within: TrailGraph.sameLine) != nil }
 
     /// The nearest point on this edge. The segments are measured on a flat map centered on `place`,
-    /// which is exact enough wherever the answer is close by. `part` looks only between two places along it.
+    /// which is exact enough wherever the answer is close by. `part` looks only between two places along it. Nil when
+    /// the nearest is further away than `limit`, m.
     func nearest(
-        to place: Coordinate, in part: ClosedRange<Double>? = nil
+        to place: Coordinate, in part: ClosedRange<Double>? = nil, within limit: Double = .infinity
     ) -> (point: Coordinate, distance: Double, offset: Double)? {
         let metres = Geo.earthRadius * .pi / 180
         let east = metres * cos(place.latitude * .pi / 180)
-        var best: (squared: Double, segment: Int, share: Double)?
-        var ax = (points[0].longitude - place.longitude) * east
-        var ay = (points[0].latitude - place.latitude) * metres
-        for i in 1..<points.count {
+        var best: Nearest?
+        if parts.isEmpty {
+            look(at: 1..<points.count, for: place, in: part, east, metres, &best)
+        } else {
+            func least(_ index: Int) -> Double { parts.least(index, to: place, east: east, metres: metres) }
+            // The part that seems nearest says how far away the others can be and still matter. They are then gone through
+            // in order, so that of two places just as near it is always the first.
+            var closest = (index: 0, least: Double.infinity)
+            for index in parts.indices {
+                let least = least(index)
+                if least < closest.least { closest = (index, least) }
+            }
+            var first: Nearest?
+            if closest.least <= limit * limit + 1 {
+                look(at: parts.segments(closest.index, of: points.count), for: place, in: part, east, metres, &first)
+            }
+            // A little more, for what rounding can do.
+            let enough = min(first?.squared ?? .infinity, limit * limit) * (1 + 1e-9) + 1e-6
+            for index in parts.indices where least(index) <= enough {
+                look(at: parts.segments(index, of: points.count), for: place, in: part, east, metres, &best)
+            }
+        }
+        guard let best, best.squared.squareRoot() <= limit else { return nil }
+        let a = points[best.segment]
+        let b = points[best.segment + 1]
+        let point = Coordinate(
+            latitude: a.latitude + best.share * (b.latitude - a.latitude),
+            longitude: a.longitude + best.share * (b.longitude - a.longitude))
+        let offset = along[best.segment] + best.share * (along[best.segment + 1] - along[best.segment])
+        return (point, best.squared.squareRoot(), offset)
+    }
+
+    private typealias Nearest = (squared: Double, segment: Int, share: Double)
+
+    private func look(
+        at segments: Range<Int>, for place: Coordinate, in part: ClosedRange<Double>?, _ east: Double,
+        _ metres: Double, _ best: inout Nearest?
+    ) {
+        var ax = (points[segments.lowerBound - 1].longitude - place.longitude) * east
+        var ay = (points[segments.lowerBound - 1].latitude - place.latitude) * metres
+        for i in segments {
             let bx = (points[i].longitude - place.longitude) * east
             let by = (points[i].latitude - place.latitude) * metres
             let dx = bx - ax
@@ -761,24 +807,16 @@ extension TrailGraph.Edge {
             let y = ay + share * dy
             if x * x + y * y < best?.squared ?? .infinity { best = (x * x + y * y, i - 1, share) }
         }
-        guard let best else { return nil }
-        let a = points[best.segment]
-        let b = points[best.segment + 1]
-        let point = Coordinate(
-            latitude: a.latitude + best.share * (b.latitude - a.latitude),
-            longitude: a.longitude + best.share * (b.longitude - a.longitude))
-        let offset = along[best.segment] + best.share * (along[best.segment + 1] - along[best.segment])
-        return (point, best.squared.squareRoot(), offset)
     }
 }
 
-struct Bounds {
+struct Bounds: Sendable {
     var south = Double.infinity
     var north = -Double.infinity
     var west = Double.infinity
     var east = -Double.infinity
 
-    init(_ points: [Coordinate]) {
+    init(_ points: some Sequence<Coordinate>) {
         for p in points {
             south = min(south, p.latitude)
             north = max(north, p.latitude)
