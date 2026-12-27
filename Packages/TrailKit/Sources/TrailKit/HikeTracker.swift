@@ -388,10 +388,7 @@ public struct HikeTracker: Sendable {
         let accuracy = fix.horizontalAccuracy ?? 0
         let step = last.coordinate.distance(to: fix.coordinate)
         if moved > 0, step >= max(config.minimumStep, 1.5 * accuracy) {
-            let walked = min(step, moved * config.speedMargin)
-            add(walked)
-            unmeasured?.counted += walked
-            moved = min(moved - walked / config.speedMargin, config.maximumCarry)
+            countMeasured(step)
             counted = fix
             drawPath { $0[$0.count - 1].append(fix.coordinate) }
         }
@@ -414,16 +411,13 @@ public struct HikeTracker: Sendable {
         let time = fix.t - previous.t
         var part = unmeasured ?? Unmeasured(from: last, moved: moved)
         part.time += time
+        // What was measured before the gap counts whatever the gap was, unless a drive has begun.
+        if fast == nil { part.counted += countMeasured(last.coordinate.distance(to: previous.coordinate)) }
         let whole = part.from.coordinate.distance(to: fix.coordinate)
         // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
         // Both the move since that fix and the step that would count have to be possible, or drift would count.
         let move = previous.coordinate.distance(to: fix.coordinate)
         guard fast == nil, time <= config.maximumGap, move / time <= config.maximumGapSpeed, whole <= reach(part) else {
-            // Not what was measured before it, though.
-            if fast == nil {
-                let before = part.from.coordinate.distance(to: previous.coordinate)
-                add(max(min(before, part.moved * config.speedMargin) - part.counted, 0))
-            }
             return count(from: fix)
         }
         let isStill = speed.map { $0 < config.minimumSpeed } ?? false
@@ -439,10 +433,20 @@ public struct HikeTracker: Sendable {
             return count(from: fix)
         } else {
             // Too short to tell yet. What is measured from here on doesn't wait for that.
-            start(at: fix)
+            counted = fix
             unmeasured = part
         }
         drawPath { $0.append([fix.coordinate]) }
+    }
+
+    /// Counts a move, but no more of it than the measured speed allows. Returns how much that is.
+    @discardableResult
+    private mutating func countMeasured(_ step: Double) -> Double {
+        let walked = min(step, moved * config.speedMargin)
+        add(walked)
+        unmeasured?.counted += walked
+        moved = min(moved - walked / config.speedMargin, config.maximumCarry)
+        return walked
     }
 
     /// Counts from this fix on, and not the way to it.

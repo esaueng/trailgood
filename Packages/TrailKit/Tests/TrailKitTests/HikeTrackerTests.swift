@@ -704,7 +704,7 @@ struct HikeTrackerTests {
             tracker.ingest(fix(280 + Double(t), 266 + Double(t), t % 11 == 0 ? -side : side, speed: 1))
         }
         // Out by less than twice the accuracy is not a jump. More than that hides the 26 m without GPS, and no more.
-        #expect((side < 5 ? 415 : 395)...(426 * 1.05) ~= tracker.distance, "\(tracker.distance)")
+        #expect((side < 5 ? 425 : 410)...(426 * 1.05) ~= tracker.distance, "\(tracker.distance)")
         #expect(tracker.path.last?.count ?? 0 > 15)
     }
 
@@ -725,6 +725,31 @@ struct HikeTrackerTests {
         for t in 0...55 { tracker.ingest(fix(40 + Double(t), Double(t), 0, accuracy: 30, speed: t == 0 ? 0 : 1)) }
         tracker.ingest(fix(140, 55, 0, speed: 0))
         #expect(50...58 ~= tracker.distance, "\(tracker.distance)")
+    }
+
+    /// 36 m out and 26 m back with rough GPS, too little to count each time, between two rests on the way.
+    @Test func aTurnBackBeforeARestCounts() {
+        var tracker = tracker()
+        var (time, place) = (0.0, 0.0)
+        func walk(_ metres: Int, _ way: Double, accuracy: Double = 5, missing: Bool = false) {
+            for metre in 1...metres {
+                time += 1
+                place += way
+                tracker.ingest(fix(time, place, 0, accuracy: accuracy, speed: missing && metre == 1 ? nil : 1))
+            }
+        }
+        func rest(accuracy: Double = 5) {
+            time += 40
+            tracker.ingest(fix(time, place, 0, accuracy: accuracy, speed: 0))
+        }
+        tracker.ingest(fix(0, 0, 0, speed: 0))
+        walk(224, 1)
+        rest()
+        walk(36, 1, accuracy: 20, missing: true)
+        walk(26, -1, accuracy: 20)
+        rest()
+        walk(246, 1)
+        #expect(510...560 ~= tracker.distance, "\(tracker.distance)")
     }
 
     /// A few seconds with no speed, and then a fix 24 m to the side.
