@@ -77,6 +77,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var sections: [Section] = []
     /// In the data's words. Nil when no source says.
     public var dogs: String?
+    /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
+    public var route: Route?
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {

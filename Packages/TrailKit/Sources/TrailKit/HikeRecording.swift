@@ -15,6 +15,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// The breaks in which nothing counted, in order. Only the last can still be going on. Nil in hikes from before
     /// there were any.
     public private(set) var pauses: [Pause]?
+    /// The route it follows, as it was at the start. Nil in hikes without one and from before there were any.
+    public private(set) var route: Route?
 
     public struct Pause: Sendable, Hashable, Codable {
         public var from: Double
@@ -25,6 +27,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         self.id = id
         hikeID = hike.id
         hikeName = hike.name
+        route = hike.route
         self.startedAt = startedAt
     }
 
@@ -213,7 +216,7 @@ public enum HikeGPX {
         return xml + "    </trkseg>\n  </trk>\n</gpx>\n"
     }
 
-    private static func escape(_ text: String) -> String {
+    static func escape(_ text: String) -> String {
         text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
     }
 }

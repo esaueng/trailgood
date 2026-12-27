@@ -64,6 +64,16 @@ extension XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch.tap()
     }
 
+    /// Until the main button at the bottom doesn't cover it.
+    func scroll(to button: XCUIElement, in app: XCUIApplication) {
+        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
+        for _ in 0..<5 {
+            let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            if button.isHittable, button.frame.maxY < bar { return }
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        }
+    }
+
     /// Without this XCTest answers the location and notification prompts with Don’t Allow.
     func allowWhatIsAsked() {
         addUIInterruptionMonitor(withDescription: "Permission") { alert in
@@ -98,6 +108,8 @@ extension XCTestCase {
 
     /// A failed run can leave a hike open, which the app rightly goes on with.
     func endAnyHike(in app: XCUIApplication) {
+        // Once the map is open, so is the hike.
+        _ = app.buttons["Search"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
         if app.buttons["Pause or end"].exists { app.buttons["Pause or end"].tap() }
         app.buttons["End hike"].tap()

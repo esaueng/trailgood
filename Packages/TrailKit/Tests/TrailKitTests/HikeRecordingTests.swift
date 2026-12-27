@@ -226,6 +226,18 @@ struct HikeRecordingTests {
         #expect(recording.takes(fix(130, 112, 0)))
     }
 
+    /// It goes on with the route it began with, also when that was changed or deleted meanwhile.
+    @Test func keepsTheRouteItFollows() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        var hike = testHike()
+        let plain = try JSONEncoder().encode(HikeRecording(hike: hike, startedAt: 100))
+        #expect(!String(decoding: plain, as: UTF8.self).contains("route"))
+        #expect(try JSONDecoder().decode(HikeRecording.self, from: plain).route == nil)
+        hike.route = Route(name: "Evening walk", savedAt: 7, line: [at(0, 0), at(500, 0)])
+        try store.save(HikeRecording(hike: hike, startedAt: 100))
+        #expect(store.all().first?.route == hike.route)
+    }
+
     @Test func readsAHikeFromBeforeThereWereBreaks() throws {
         let json = #"{"id":"6F1D9A60-0000-4000-8000-000000000000","hikeID":"a","hikeName":"A","startedAt":5,"endedAt":65}"#
         let recording = try JSONDecoder().decode(HikeRecording.self, from: Data(json.utf8))

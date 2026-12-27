@@ -23,6 +23,7 @@ struct FindView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var filter: Filter?
     @State private var path: [Hike] = []
+    @State private var draft: RouteDraft?
 
     var body: some View {
         let place = model.whereabouts.place
@@ -41,6 +42,10 @@ struct FindView: View {
                     .frame(height: high + 26 + space.safeAreaInsets.top)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Map of the hikes. They are all in the list below.")
+                    .overlay(alignment: .topTrailing) {
+                        Button("Build a route") { draft = RouteDraft() }.buttonStyle(OnMapButton())
+                            .padding(.trailing, 12).padding(.top, space.safeAreaInsets.top + 4)
+                    }
                     list(hikes)
                         .contentMargins(.bottom, space.safeAreaInsets.bottom, for: .scrollContent)
                         .background(.paper, in: .rect(topLeadingRadius: 26, topTrailingRadius: 26))
@@ -54,6 +59,7 @@ struct FindView: View {
             .navigationTitle("Find")
             .navigationDestination(for: Hike.self) { HikeView(hike: $0, pack: pack) { path = [] } }
         }
+        .buildsRoute($draft)
     }
 
     private func list(_ hikes: [Nearby]) -> some View {
@@ -129,7 +135,7 @@ struct FindView: View {
     }
 }
 
-/// All hikes by name or park.
+/// All hikes by name or park, and the hiker's own routes.
 struct SearchView: View {
     let pack: OfflinePack
     let findAnother: () -> Void
@@ -142,16 +148,34 @@ struct SearchView: View {
             search.isEmpty || $0.hike.name.localizedStandardContains(search)
                 || $0.hike.place.localizedStandardContains(search)
         }
+        let routes = model.routes.filter { search.isEmpty || $0.route.name.localizedStandardContains(search) }
+        let isEmpty = hikes.isEmpty && routes.isEmpty
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    // Only what was searched for goes before the hikes.
+                    if !search.isEmpty {
+                        ForEach(routes) { plan in
+                            Button {
+                                model.show(.route(plan.id))
+                            } label: {
+                                RouteRow(plan: plan, pack: pack)
+                            }
+                            .buttonStyle(.plain)
+                            Rectangle().fill(.rule).frame(height: 1)
+                        }
+                    }
                     HikeRows(hikes: hikes, pack: pack)
-                    if !hikes.isEmpty { SmallMapsCredit() }
+                    if !isEmpty { SmallMapsCredit() }
                 }
                 .padding(.horizontal, 18)
             }
             .background(.paper)
-            .overlay { if hikes.isEmpty { ContentUnavailableView.search(text: search) } }
+            .overlay {
+                if isEmpty {
+                    if model.hasReadRoutes { ContentUnavailableView.search(text: search) } else { ProgressView() }
+                }
+            }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Hike.self) {
@@ -161,7 +185,7 @@ struct SearchView: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Hike or park")
+        .searchable(text: $search, prompt: "Hike, park or route")
     }
 }
 
@@ -236,6 +260,26 @@ struct NoticeFlag: View {
                 Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
             }
         }
+    }
+}
+
+/// What is closed, right under the name of a hike or route.
+struct NoticeBlock: View {
+    let notice: NoticeText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                NoticeSign(notice: notice)
+                Text(notice.title).font(.heading).foregroundStyle(notice.color)
+            }
+            Text(notice.text).foregroundStyle(.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 13)
+        .background(notice.ground)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("notice")
     }
 }
 

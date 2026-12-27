@@ -150,6 +150,8 @@ struct NoticeText {
     let tone: Tone
     /// In place of the `closed` sign.
     let mark: String?
+    /// It is worth a question before a hike starts.
+    var asksFirst = false
 
     init(_ hike: Hike, on date: Date = .now) {
         let read = hike.access.asOf.map { "Read from the Michigan DNR on \(Units.day($0))." }
@@ -160,6 +162,7 @@ struct NoticeText {
         let unknown = "None of our sources reports closures for this trail."
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
 
+        asksFirst = hike.isWarned
         switch hike.notice(on: date) {
         case .closed:
             (title, brief, tone, mark) = ("Closed", "Closed", .stop, nil)
@@ -186,8 +189,53 @@ struct NoticeText {
         }
     }
 
+    /// What matters most about a route: what is wrong on it, and else what is known of the trails it uses.
+    init(_ plan: RoutePlan, on date: Date = .now) {
+        let reasons = plan.reasons.map(Self.sentence)
+        let read = plan.along.compactMap(\.access.asOf).min().map { "Read from the Michigan DNR on \(Units.day($0))." }
+        func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
+        let closed = plan.along.filter { $0.access.status == .partlyClosed }
+
+        if !plan.unplaced.isEmpty {
+            (title, brief, tone, mark) = ("Partly closed", "Partly closed", .stop, nil)
+            let hikes = plan.unplaced.formatted(.list(type: .and))
+            text = all([
+                "A part of \(hikes) is closed or rerouted, and we can’t show where on the map. So we lead nobody along this route.",
+                read,
+            ])
+        } else if !plan.closed.isEmpty {
+            (title, brief, tone, mark) = ("Closed part on this route", "Closed part", .stop, nil)
+            text = all(reasons + ["The map shows where. Change the route to go around it.", read])
+        } else if !plan.isReady {
+            (title, brief, tone, mark) = ("Not all on our trails", "Not all on our trails", .care, "!")
+            text =
+                plan.known.isEmpty
+                ? "None of this route is on a trail we know, so we can’t lead you along it."
+                : "\(Units.short(max(plan.unknownLength, 3))) of it isn’t on a trail we know, or the trails don’t join there. The map shows where, in dots. We can’t lead you along that."
+        } else if let hike = closed.first {
+            let isNear = !plan.hike.lines(.closed).isEmpty
+            title = isNear ? "Closed part nearby" : "Closed part elsewhere"
+            (brief, tone, mark, asksFirst) = (title, .stop, nil, true)
+            text = all(
+                ["A part of \(hike.name) is closed, but not on this route."] + hike.access.reasons.map(Self.sentence)
+                    + ["Follow the signs there.", read])
+        } else {
+            // The most severe of the trails it uses, and of those alike the one read longest ago.
+            let order = Hike.Notice.allCases
+            let worst = plan.along.min {
+                let (a, b) = (order.firstIndex(of: $0.notice(on: date)), order.firstIndex(of: $1.notice(on: date)))
+                return (a ?? 0, $0.access.asOf ?? .distantPast) < (b ?? 0, $1.access.asOf ?? .distantPast)
+            }
+            let notice = NoticeText(worst ?? plan.hike, on: date)
+            (title, brief, tone, mark) = (notice.title, notice.brief, notice.tone, notice.mark)
+            asksFirst = notice.asksFirst
+            let isOne = plan.along.count < 2 || notice.tone == .quiet
+            text = isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)"
+        }
+    }
+
     /// "Closed Due To Timber Harvest" as "Closed due to timber harvest."
-    private static func sentence(_ reason: String) -> String {
+    static func sentence(_ reason: String) -> String {
         let words = reason.split(separator: " ")
         let isTitle = words.allSatisfy { $0.first?.isUppercase == true && $0.dropFirst().allSatisfy(\.isLowercase) }
         let text = isTitle ? reason.prefix(1) + reason.dropFirst().lowercased() : reason[...]

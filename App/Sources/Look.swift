@@ -124,6 +124,20 @@ extension ButtonStyle where Self == OutlineButton {
     static var outline: OutlineButton { OutlineButton() }
 }
 
+/// The one button on a map.
+struct OnMapButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.heading).foregroundStyle(.ink)
+            .padding(.horizontal, 17).frame(minHeight: 50)
+            .background(.paper, in: .capsule)
+            .overlay { Capsule().strokeBorder(.rule) }
+            .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 /// The buttons at the bottom of a screen, within reach of a thumb.
 struct Dock<Buttons: View>: View {
     @ViewBuilder var buttons: Buttons

@@ -6,6 +6,8 @@ import TrailKit
 struct SmallMap: View {
     let hike: Hike?
     let pack: OfflinePack
+    /// A route over the trails of `hike`.
+    var plan: RoutePlan?
     var walked: [[Coordinate]]?
     /// Tells two saved hikes on the same trail apart.
     var id = ""
@@ -30,7 +32,7 @@ struct SmallMap: View {
     private var request: SmallMaps.Request? {
         guard size.width >= 1, size.height >= 1, hike != nil || walked?.isEmpty == false else { return nil }
         return SmallMaps.Request(
-            hike: hike, walked: walked, id: id, size: size, scale: scale, dark: colorScheme == .dark)
+            hike: hike, plan: plan, walked: walked, id: id, size: size, scale: scale, dark: colorScheme == .dark)
     }
 }
 
@@ -39,6 +41,7 @@ struct SmallMap: View {
 final class SmallMaps {
     struct Request: Equatable {
         var hike: Hike?
+        var plan: RoutePlan?
         var walked: [[Coordinate]]?
         var id: String
         var size: CGSize
@@ -46,7 +49,9 @@ final class SmallMaps {
         var dark: Bool
 
         var key: NSString {
-            let what = walked.map { "\(id) \($0.reduce(0) { $0 + $1.count })" } ?? ""
+            let what =
+                walked.map { "\(id) \($0.reduce(0) { $0 + $1.count })" } ?? plan.map { "\($0.id) \($0.route.line.hashValue)" }
+                ?? ""
             return "\(hike?.id ?? "") \(what) \(size.width)x\(size.height)@\(scale) \(dark)" as NSString
         }
 
@@ -81,7 +86,7 @@ final class SmallMaps {
         let short = min(size.width, size.height)
         let detail: MapStyle.Detail = short < 90 ? .tiny : .small
         let thin = short < 90 ? 0.6 : short < 200 ? 0.8 : 1
-        let shown = request.walked ?? request.hike?.lines ?? []
+        let shown = request.walked ?? request.plan.map { [$0.route.line] } ?? request.hike?.lines ?? []
         guard let bounds = MLNCoordinateBounds(around: shown.joined()),
             let url = MapStyle.url(of: pack, dark: request.dark, detail: detail)
         else { return nil }
@@ -133,8 +138,9 @@ final class SmallMaps {
                 stroke(shown, .other)
                 MapLook.drawClosedSign(
                     at: CGPoint(x: size.width / 2, y: size.height / 2), size: short * 0.44, dark: request.dark)
-            } else if let lines = request.hike?.drawn {
+            } else if let lines = request.plan?.drawn ?? request.hike?.drawn {
                 stroke(lines.other, .other)
+                stroke(lines.unknown, .unknown)
                 stroke(lines.walk, .walk)
                 stroke(lines.closed, .closed)
             }

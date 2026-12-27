@@ -14,9 +14,6 @@ struct AreaMapView: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var textSize
 
-    /// Farther away than this, m, the map doesn't start at the hiker.
-    private static let near = 100_000.0
-
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> SizedMapView {
@@ -43,13 +40,7 @@ struct AreaMapView: UIViewRepresentable {
     }
 
     /// What the map shows first: the hiker and the nearest hikes, or all of them.
-    private var first: MLNCoordinateBounds? {
-        let starts = pack.hikes.compactMap(\.start)
-        guard let place else { return MLNCoordinateBounds(around: starts) }
-        let nearest = starts.map { ($0, place.distance(to: $0)) }.sorted { $0.1 < $1.1 }.prefix(12)
-        guard let closest = nearest.first, closest.1 < Self.near else { return MLNCoordinateBounds(around: starts) }
-        return MLNCoordinateBounds(around: [place] + nearest.map(\.0))
-    }
+    private var first: MLNCoordinateBounds? { .near(place, of: pack.hikes) }
 
     @MainActor
     final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
