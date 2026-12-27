@@ -311,10 +311,21 @@ struct RouteBuilderTests {
         }
     }
 
+    /// 10 m on the real shape of the earth is up to 10.04 m on a sphere.
+    @Test func aCopyAtTheLimitOnTheRealEarthIsClosed() {
+        func line(_ latitude: Double, _ longitudes: [Double] = [-80.5, -80.49]) -> [Coordinate] {
+            longitudes.map { Coordinate(latitude: latitude, longitude: $0) }
+        }
+        let shut = hike("b", [line(26)], closed: [line(26, [-80.496, -80.494])])
+        let copy = 26.0000901119
+        var route = builder([hike("a", [line(copy)]), shut], [line(copy)[0]])
+        #expect(route.add(line(copy)[1], within: 1) == .noWay(isClosed: true))
+    }
+
     /// The same for a slanted trail drawn in many small steps, a hair within the limit on either side.
     @Test(arguments: [
         (14.142191118591729, 53.7...56.5, true), (-14.142194037593505, 50...52, true), (14.142, 50...52, true),
-        (-14.142, 50...52, true), (14.22, 53.7...56.5, false), (-14.22, 50...52, false),
+        (-14.142, 50...52, true), (14.29, 53.7...56.5, false), (-14.29, 50...52, false),
     ]) func aSlantedCopyAtTheLimitIsClosed(side: Double, closed: ClosedRange<Double>, isClosed: Bool) {
         let part = [closed.lowerBound, closed.upperBound].map { at($0, $0) }
         let shut = hike("b", [[at(0, 0), at(100, 100)]], closed: [part])

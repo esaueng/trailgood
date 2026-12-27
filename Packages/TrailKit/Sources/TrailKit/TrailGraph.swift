@@ -9,9 +9,10 @@ import WaterKit
 /// Closed stretches stay in the network, so a hiker on one is still found, but no way leads along them.
 public struct TrailGraph: Sendable {
     static let snap = 10.0
-    /// Two lines this close to each other that go the same way are one trail, m. At the very limit two ways to measure can
-    /// differ, so this is a hair more than `snap`: all within that is found, and nothing 5 cm further away.
-    fileprivate static let sameTrail = snap + 0.01
+    /// Two lines this close to each other that go the same way are one trail, m. Two ways to measure can differ by 4 cm here,
+    /// such as on a sphere and on the real shape of the earth. So this is a little more than `snap`: all within that is
+    /// found, however it is measured, and nothing 10 cm further away.
+    fileprivate static let sameTrail = snap + 0.05
     /// A line's end meets its own side only this far along from it, m. Closer is a bend.
     static let bend = 50.0
     /// A closed stretch is cut from the trail's own lines, so it is this close to them, m.
