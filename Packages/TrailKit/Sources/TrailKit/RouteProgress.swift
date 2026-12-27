@@ -300,18 +300,17 @@ struct RouteProgress: Sendable {
     private func isAtEnd(_ place: Coordinate, _ passes: [RouteCourse.Pass], accuracy: Double) -> Bool {
         guard hasLeft, let believed, let nearest = passes.map(\.distance).min() else { return false }
         let length = course.length
-        // Along a bend it is a little further than straight there.
-        let reach = config.atEnd + 5
         let to = ends(believed).to
         // Someone can go on from where they joined it to the start of the line.
         return Set([short, 0]).contains { rest in
             var left = to - rest
             if course.isClosed, left > length / 2 { left -= length }
-            guard left >= -config.atEnd, left <= reach + Self.leastStep(accuracy) else { return false }
+            guard left >= -config.atEnd, left <= config.atEnd + Self.leastStep(accuracy) else { return false }
             var end = believed.isForward ? believed.offset + left : believed.offset - left
             if course.isClosed { end = end > length ? end - length : end < 0 ? end + length : end }
             guard course.path.point(at: end).distance(to: place) <= config.atEnd else { return false }
-            return passes.contains { $0.distance <= nearest + 5 && apart($0.offset, end) <= reach }
+            // Along a bend it is a little further than straight there.
+            return passes.contains { $0.distance <= nearest + 5 && apart($0.offset, end) <= config.atEnd + 5 }
         }
     }
 

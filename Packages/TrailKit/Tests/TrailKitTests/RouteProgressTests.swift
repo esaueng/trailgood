@@ -426,7 +426,8 @@ struct RouteProgressTests {
         }
     }
 
-    /// However close its two sides are, whichever way it is drawn and walked, and with a first fix between the two.
+    /// However close its two sides are, whichever way it is drawn and walked, and with a first fix between the two. When
+    /// those are as close as two drawings of one trail, that fix has to be nearer to the right one.
     @Test(arguments: [6.0, 10, 16], [8.0, 40, 75, 142]) func aSlimLoopIsFinished(width: Double, joined: Double) {
         let box = [at(0, 0), at(150, 0), at(150, width), at(0, width), at(0, 0)]
         for (line, start) in [(box, joined), (box.reversed(), 300 + 2 * width - joined)] {
@@ -435,7 +436,7 @@ struct RouteProgressTests {
                 (1.0, 1.4, 0.0), (1, 2, 0.5), (1, 4.5, 0.5), (-1, 1.4, 0), (-1, 2, 0.5), (-1, 4.5, 0.5),
             ] {
                 var walker = Walker(line, kind: .loop)
-                walker.fix(at: at(joined, out * width), speed: speed, accuracy: 10)
+                walker.fix(at: at(joined, width > 10 ? out * width : out * 6), speed: speed, accuracy: 10)
                 for walked in stride(from: speed, to: edge.length, by: speed) {
                     let place = (start + way * walked + edge.length).truncatingRemainder(dividingBy: edge.length)
                     walker.fix(at: edge.point(at: place), speed: speed)
@@ -445,6 +446,23 @@ struct RouteProgressTests {
                 #expect(walker.events.contains(.backAtStart) || walker.events.contains(.endOfRoute))
             }
         }
+    }
+
+    /// A rest on the other side of the loop, 32 m across from where it was joined, after a first fix that is 10 m out.
+    @Test func aRestOppositeTheJoinIsNotTheEnd() {
+        let line = [at(0, 0), at(150, 0), at(150, 32), at(0, 32), at(0, 0)]
+        let edge = TrailGraph.Edge(line)
+        func place(_ walked: Double) -> Coordinate {
+            edge.point(at: (8 + walked).truncatingRemainder(dividingBy: edge.length))
+        }
+        var walker = Walker(line, kind: .loop)
+        walker.fix(at: at(8, 10), speed: 1, accuracy: 10)
+        for walked in 1...316 { walker.fix(at: place(Double(walked)), speed: 1) }
+        for _ in 0..<15 { walker.fix(at: place(316), speed: 0) }
+        #expect(walker.place?.isFinished == false && !walker.events.contains(.backAtStart))
+        for walked in 317...364 { walker.fix(at: place(Double(walked)), speed: 1) }
+        for _ in 0..<15 { walker.fix(at: place(364), speed: 0) }
+        #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
     }
 
     /// A wild fix beside the route says nothing about how far the hiker is along it.
