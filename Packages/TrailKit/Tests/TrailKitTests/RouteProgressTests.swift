@@ -380,6 +380,41 @@ struct RouteProgressTests {
         }
     }
 
+    /// The same on its last side, where the marked start is nearly as close.
+    @Test(arguments: [3.0, 8, 15, 20]) func aLoopJoinedJustBeforeItsStartEndsWhereItWasJoined(before: Double) {
+        let square = [at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(0, 0)]
+        for line in [square, square.reversed()] {
+            // Over the start at once, or round to it at last.
+            for way in [
+                part(line, 400 - before, 400) + part(line, 0, 400 - before).dropFirst(),
+                part(line, 400 - before, 0) + part(line, 400, 400 - before).dropFirst(),
+            ] {
+                var walker = Walker(line, kind: .loop)
+                walker.walk(part(way, 0, 363), speed: 1)
+                walker.stand(30)
+                #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+                walker.walk(part(way, 363, 400), speed: 1)
+                walker.stand(12)
+                #expect(walker.place?.isFinished == true)
+            }
+        }
+    }
+
+    /// Three fixes are enough to tell that the hiker has been away, also with long gaps between them.
+    @Test func aLoopWithFewFixesIsFinished() {
+        let square = [at(0, 0), at(65, 0), at(65, 65), at(0, 65), at(0, 0)]
+        for line in [square, square.reversed()] {
+            var walker = Walker(line, kind: .loop)
+            let edge = TrailGraph.Edge(line)
+            for offset in [0.0, 5, 10, 65, 70, 125, 200, 255, 260] {
+                walker.time = offset / 5
+                walker.fix(at: edge.point(at: offset), speed: 5)
+            }
+            for _ in 0..<20 { walker.fix(at: at(0, 0), speed: 0) }
+            #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+        }
+    }
+
     /// Two trails that touch before and after a small gap between them are no stem.
     @Test func aSmallGapBetweenTwoTrailsIsNoStem() {
         let out = [at(0, 0), at(15, 0), at(16.5, 2), at(18, 0), at(60, 0), at(800, 100)]

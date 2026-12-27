@@ -831,6 +831,14 @@ struct HikeTrackerTests {
         #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
     }
 
+    /// The first fix is further out than it says, and one of the next has no speed.
+    @Test(arguments: [1.0, 2, 3, nil]) func aBadStartIsNoStartWhenASpeedIsMissing(missing: Double?) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        tracker.ingest(fix(0, 15, 0, accuracy: 8, speed: 0))
+        for t in 1...25 { tracker.ingest(fix(Double(t), 0, 0, accuracy: 8, speed: Double(t) == missing ? nil : 0)) }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
     /// GPS begins far away and without a speed, and then has it right.
     @Test func aBadStartWithoutASpeedIsNoStart() {
         var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)

@@ -112,15 +112,15 @@ public struct HikeTracker: Sendable {
     public private(set) var isPassingStart = false
     /// The hiker has been on the trail further from where they joined it than GPS wanders.
     public private(set) var hasLeftStart = false
-    /// For how long every fix was that far away, s. A while without fixes counts for little, so it takes three of them.
-    private var awayFor: Double?
+    private var away = Spell()
     /// They haven't, and by the last fix they are still there.
-    public var isStillAtStart: Bool { !hasLeftStart && awayFor == nil }
-    /// Where they joined the trail, how fast they were at most since then, m/s, for how long nobody knows how fast, s, and
-    /// whether the last fix was too far away.
+    public var isStillAtStart: Bool { !hasLeftStart && !away.isOn }
+    /// Where they joined the trail, how fast they were at most since then, m/s, for how long nobody knows how fast, s, how
+    /// far they can have come in that time, m, and whether the last fix was too far away.
     private var joinedAt: GPSFix?
     private var fastest = 0.0
-    private var unknownSpeedFor = 0.0
+    private var unknownFor = 0.0
+    private var unknownWay = 0.0
     private var wasFarFromFirst = false
     /// The nearest closed stretch, when it is close enough to warn about.
     public private(set) var closedNearby: TrailGraph.Position?
@@ -382,12 +382,20 @@ public struct HikeTracker: Sendable {
         let accuracy = min(max(fix.horizontalAccuracy ?? 0, 5), 40)
         let isOn = near.distance <= config.trailWidth
         if let first = joinedAt, fix.t - first.t < config.settling {
-            let away = first.coordinate.distance(to: fix.coordinate)
-            if let speed = accepted.speed { fastest = max(fastest, speed) } else { unknownSpeedFor += gap }
-            let most = fastest * (fix.t - first.t - unknownSpeedFor) + config.maximumSpeed * unknownSpeedFor
-            let isFar = away >= RouteProgress.leastStep(accuracy) + most * config.speedMargin
+            if let speed = accepted.speed {
+                fastest = max(fastest, speed)
+            } else if let previous {
+                // Twice as fast as anyone on foot is a jump of GPS.
+                let (step, most) = (previous.coordinate.distance(to: fix.coordinate), config.maximumSpeed * gap)
+                unknownFor += gap
+                unknownWay += step > 2 * most ? 0 : min(step, most)
+            }
+            let most = fastest * (fix.t - first.t - unknownFor) + unknownWay
+            let isFar =
+                first.coordinate.distance(to: fix.coordinate)
+                >= RouteProgress.leastStep(accuracy) + most * config.speedMargin
             if isFar, wasFarFromFirst {
-                (origin, beyondSince, awayFor, lastOnRoute) = (nil, nil, nil, nil)
+                (origin, beyondSince, away, lastOnRoute) = (nil, nil, Spell(), nil)
                 progress = progress.map { RouteProgress(course: $0.course) }
             }
             wasFarFromFirst = isFar
@@ -396,7 +404,7 @@ public struct HikeTracker: Sendable {
             if isOn {
                 origin = graph.origin(at: way)
                 let isFirst = joinedAt == nil
-                (joinedAt, fastest, unknownSpeedFor, wasFarFromFirst) = (fix, 0, 0, false)
+                (joinedAt, fastest, unknownFor, unknownWay, wasFarFromFirst) = (fix, 0, 0, 0, false)
                 if !isOnClosed, isFirst { events.append(.reachedTrail) }
             }
         } else if isOff {
@@ -432,7 +440,7 @@ public struct HikeTracker: Sendable {
             graph.nearest(to: $0, closed: true)?.distance ?? .infinity < TrailGraph.Way.reach + max(accuracy, 10)
         }
         follow(fix, gap: gap, from: way)
-        if noticeBack(fix, gap: gap) { events.append(.backAtStart) }
+        if noticeBack(fix) { events.append(.backAtStart) }
         if let event = noticeRoute() { events.append(event) }
         return events
     }
@@ -501,19 +509,16 @@ public struct HikeTracker: Sendable {
     }
 
     /// True when the hiker has come back to where they joined the trail.
-    private mutating func noticeBack(_ fix: GPSFix, gap: Double) -> Bool {
+    private mutating func noticeBack(_ fix: GPSFix) -> Bool {
         guard let origin else { return false }
-        let away = fix.coordinate.distance(to: origin.position.coordinate)
-        if away > config.awayFromStart {
+        let distance = fix.coordinate.distance(to: origin.position.coordinate)
+        away.note(distance > config.awayFromStart, at: fix.t)
+        if away.isOn {
             (isBackAtStart, isPassingStart) = (false, false)
-            let time = awayFor.map { $0 + min(gap, config.awayAfter / 2) } ?? 0
-            awayFor = time
             // Someone who strays off right at the start hasn't set out yet.
-            if isOnOpenTrail, time >= config.awayAfter { hasLeftStart = true }
-        } else {
-            awayFor = nil
+            if isOnOpenTrail, away.lasts(config.awayAfter) { hasLeftStart = true }
         }
-        guard away <= config.backWithin, hasLeftStart, isOnOpenTrail else { return false }
+        guard distance <= config.backWithin, hasLeftStart, isOnOpenTrail else { return false }
         if !isBackAtStart {
             (isBackAtStart, isPassingStart) = (true, isMidway)
         } else if isPassingStart, !(progress?.isUnderWay ?? false) {
