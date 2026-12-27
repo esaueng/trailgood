@@ -132,6 +132,21 @@ public struct TrailGraph: Sendable {
         return best
     }
 
+    /// Whether going straight from one place to another leads along or across a closed stretch. One that only
+    /// starts where the way ends does not count.
+    public func hasClosed(between place: Coordinate, and end: Coordinate) -> Bool {
+        let length = place.distance(to: end)
+        guard hasClosed, length > Self.snap else { return false }
+        let share = 1 - Self.snap / length
+        let last = Coordinate(
+            latitude: place.latitude + share * (end.latitude - place.latitude),
+            longitude: place.longitude + share * (end.longitude - place.longitude))
+        let way = Edge([place, last])
+        return edges.contains { edge in
+            edge.isClosed && zip(edge.points, edge.points.dropFirst()).contains { way.isNear(Edge([$0, $1])) }
+        }
+    }
+
     public func origin(at position: Position) -> Origin {
         let edge = edges[position.edge]
         var toNode = [Double](repeating: .infinity, count: nodeCount)
@@ -220,6 +235,20 @@ extension TrailGraph.Edge {
         }
         return (points + middles).allSatisfy { place in
             others.contains { $0.isOn(place) }
+        }
+    }
+
+    /// Whether two straight lines cross, or come within half of `snap` of each other.
+    fileprivate func isNear(_ other: Self) -> Bool {
+        func side(_ a: Coordinate, _ b: Coordinate, _ p: Coordinate) -> Double {
+            (b.longitude - a.longitude) * (p.latitude - a.latitude)
+                - (b.latitude - a.latitude) * (p.longitude - a.longitude)
+        }
+        let (a, b, c, d) = (points[0], points[1], other.points[0], other.points[1])
+        if side(a, b, c) * side(a, b, d) < 0, side(c, d, a) * side(c, d, b) < 0 { return true }
+        // Lines that do not cross are nearest to each other at one of their ends.
+        return zip([self, self, other, other], [c, d, a, b]).contains { line, end in
+            (line.nearest(to: end)?.distance ?? .infinity) <= TrailGraph.snap / 2
         }
     }
 

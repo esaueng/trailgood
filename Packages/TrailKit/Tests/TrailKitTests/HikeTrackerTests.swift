@@ -363,4 +363,77 @@ struct HikeTrackerTests {
         tracker.ingest(fix(90_020, 100, 0))
         #expect(tracker.end(at: 90_030).at == 90_030)
     }
+
+    @Test func givesNoDirectionPastAClosedPart() throws {
+        // The first 100 m of the trail is closed.
+        let line = [at(0, 0), at(1000, 0)]
+        func off(_ x: Double, _ y: Double) -> HikeTracker {
+            var tracker = HikeTracker(graph: TrailGraph(lines: [line], closed: [[line[0], at(100, 0)]]), startedAt: 0)
+            tracker.ingest(fix(0, x, y))
+            return tracker
+        }
+        // West of it, straight on leads along all of the closed part.
+        #expect(off(-60, 0).isBehindClosedPart)
+        #expect(off(-60, 0).bearingToTrail == nil)
+        #expect(abs(try #require(off(-60, 0).nearest).distance - 160) < 1)
+        // Beside it, the way is clear.
+        #expect(!off(50, 100).isBehindClosedPart)
+        #expect(off(50, 100).bearingToTrail != nil)
+        #expect(!off(300, 100).isBehindClosedPart)
+        // A closed branch across the way, and one that only starts where the way ends.
+        let lines = [[at(0, 0), at(500, 0)], [at(0, 0), at(0, 400)]]
+        let across = [at(-50, -200), at(-50, 200)]
+        var tracker = HikeTracker(graph: TrailGraph(lines: lines + [across], closed: [across]), startedAt: 0)
+        tracker.ingest(fix(0, -100, 100))
+        #expect(tracker.isBehindClosedPart)
+        tracker = HikeTracker(graph: TrailGraph(lines: lines, closed: [lines[1]]), startedAt: 0)
+        tracker.ingest(fix(0, -100, -100))
+        #expect(!tracker.isBehindClosedPart)
+    }
+
+    @Test func aDriveThatBeginsWithoutGPSEndsTheHikeBeforeTheGap() {
+        var tracker = tracker()
+        for t in 0...500 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        let hiked = tracker.distance
+        for t in 0...60 { tracker.ingest(fix(620 + Double(t), 700 + 15 * Double(t), 0, speed: 15)) }
+        #expect(tracker.distance == hiked)
+        #expect(tracker.end(at: 700).at == 500)
+        #expect(tracker.end(at: 700).distance == hiked)
+    }
+
+    /// GPS that measures no speed, and GPS that comes back only now and then.
+    @Test(arguments: [(nil, 1), (1.2, 20)]) func aWalkAfterADriveCounts(speed: Double?, every: Int) throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let parked = try #require(tracker.lastFix)
+        for t in stride(from: every, through: 600, by: every) {
+            var step = parked
+            step.t += Double(t)
+            step.longitude += Double(t) * 1.2 / 78_800
+            step.speed = speed
+            tracker.ingest(step)
+        }
+        #expect(abs(tracker.distance - 500 - 720) < 40, "\(tracker.distance)")
+        #expect(!tracker.isDriving)
+        #expect(tracker.end(at: 1700).at == 1700)
+    }
+
+    @Test func driftWhileAtRestWithFewFixesIsNotAWalk() {
+        var tracker = tracker()
+        for t in 0..<20 { tracker.ingest(fix(40 * Double(t), t % 2 == 0 ? 0 : 20, 0, speed: 0)) }
+        #expect(tracker.distance == 0)
+        // Walked without GPS and at rest again: too far to be drift.
+        tracker.ingest(fix(1000, 200, 0, speed: 0))
+        #expect(abs(tracker.distance - 200) < 21)
+    }
+
+    @Test func besideAClosedPartIsNotOnIt() {
+        var tracker = besideClosed()
+        tracker.ingest(fix(0, 240, 0))
+        var events: [HikeTracker.Event] = []
+        // 40 m from the closed branch, and 100 m from the open trail.
+        for t in 1...60 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
+        #expect(events.contains(.offTrail))
+        #expect(!events.contains(.onClosed))
+    }
 }
