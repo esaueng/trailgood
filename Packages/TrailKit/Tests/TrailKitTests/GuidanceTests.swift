@@ -318,6 +318,19 @@ struct GuidanceTests {
                 == true)
     }
 
+    @Test func theWayBackKnowsItsHills() throws {
+        let tracker = Self.walk(Self.hike(), [(0, 0), (800, 0)])
+        let level = try #require(Self.guide(tracker, wantsWayBack: true).forecast)
+        var asked: [Coordinate] = []
+        let guidance = Guidance(tracker, on: Self.hike(), facing: nil, wantsWayBack: true, walksOn: false) {
+            asked = $0
+            return Climb(up: 60, down: 0)
+        }
+        let hilly = try #require(guidance.forecast)
+        #expect(asked == guidance.wayBack?.line && hilly.isClimbKnown && !level.isClimbKnown)
+        #expect(hilly.time > level.time + 250)
+    }
+
     @Test func leavingTheRouteLeadsBackToItAndNoTimeIsGiven() throws {
         let hike = Self.routeHike()
         let tracker = Self.walk(hike, [(0, 0), (600, 0), (800, 0)])

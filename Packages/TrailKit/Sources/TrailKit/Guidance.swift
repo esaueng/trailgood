@@ -90,7 +90,12 @@ public struct Guidance: Sendable, Hashable {
     ///   - facing: Which way the hiker faces, degrees true, when the phone knows.
     ///   - wantsWayBack: The hiker has asked for it.
     ///   - walksOn: The hiker is back, or at the end of the walk, but goes on.
-    public init(_ tracker: HikeTracker, on hike: Hike, facing: Double?, wantsWayBack: Bool, walksOn: Bool) {
+    ///   - climbAlong: What goes up and down along a line, for the time of the way back. Nil, or saying nil, it is for level
+    ///     ground.
+    public init(
+        _ tracker: HikeTracker, on hike: Hike, facing: Double?, wantsWayBack: Bool, walksOn: Bool,
+        climbAlong: (([Coordinate]) -> Climb?)? = nil
+    ) {
         func toward(_ place: TrailGraph.Position) -> Toward? {
             tracker.bearing(to: place).map { bearing in
                 Toward(
@@ -179,7 +184,9 @@ public struct Guidance: Sendable, Hashable {
         switch now {
         case .onRoute(let place): forecast = place.forecast
         case .onTrail, .wayBack, .wayBackOnMap, .routeEnd:
-            forecast = way.flatMap { $0.length >= Self.worthTiming ? tracker.forecast(for: $0.length) : nil }
+            forecast = way.flatMap {
+                $0.length >= Self.worthTiming ? tracker.forecast(for: $0.length, climb: climbAlong?($0.line)) : nil
+            }
         default: break
         }
     }
