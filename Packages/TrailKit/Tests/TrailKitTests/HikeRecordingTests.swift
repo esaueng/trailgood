@@ -171,4 +171,53 @@ struct HikeRecordingTests {
         #expect(writer.flushAndWait())
         #expect(try store.fixes(of: resumed).map(\.t) == [60])
     }
+
+    @Test func aHikeWithBreaksReplaysTheSame() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let graph = TrailGraph(hike: testHike())
+        var recording = HikeRecording(hike: testHike(), startedAt: 0)
+        var live = HikeTracker(graph: graph, startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        func walk(_ times: ClosedRange<Int>) {
+            for t in times {
+                writer.append(line(Double(t)))
+                live.ingest(line(Double(t)).fix)
+            }
+        }
+        for (walked, breakEnds) in [(0...100, 200.0), (201...300, 301), (302...400, 900)] {
+            walk(walked)
+            let now = Double(walked.upperBound) + 0.5
+            recording.pause(at: now)
+            live.pause(at: now)
+            recording.goOn(at: breakEnds)
+            live.goOn(at: breakEnds)
+        }
+        walk(901...950)
+        recording.pause(at: 951)
+        live.pause(at: 951)
+        #expect(writer.flushAndWait())
+        try store.save(recording)
+        #expect(store.all() == [recording])
+
+        let again = try store.tracker(of: recording, on: graph)
+        #expect(again.status == .paused)
+        #expect(again.distance == live.distance && again.path == live.path)
+        #expect(again.wayBack == live.wayBack)
+        #expect(abs(live.distance - 344) < 12, "\(live.distance)")
+
+        // The time stands still in a break, and a hike that ends in one ended when it began.
+        #expect(recording.duration(at: 5000) == 951 - 99.5 - 0.5 - 499.5)
+        try store.close(recording)
+        let closed = try #require(store.all().first)
+        #expect(closed.endedAt == 951 && closed.duration(at: 5000) == recording.duration(at: 951))
+        #expect(closed.distance == live.distance)
+        #expect(try store.lines(of: closed) == live.path.filter { $0.count >= 2 })
+    }
+
+    @Test func readsAHikeFromBeforeThereWereBreaks() throws {
+        let json = #"{"id":"6F1D9A60-0000-4000-8000-000000000000","hikeID":"a","hikeName":"A","startedAt":5,"endedAt":65}"#
+        let recording = try JSONDecoder().decode(HikeRecording.self, from: Data(json.utf8))
+        #expect(!recording.isPaused && recording.duration(at: 1000) == 60)
+    }
 }

@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+import WaterKit
+
+@testable import TrailKit
+
+struct GuidanceTests {
+    /// 1 km of trail running east, with parking at its west end.
+    private static func hike(closed: [[Coordinate]] = [], status: Hike.Access.Status = .noClosureListed) -> Hike {
+        var hike = testHike()
+        hike.parking = [Hike.Parking(name: nil, coordinate: at(-10, 20))]
+        hike.access.status = status
+        hike.access.isPlaced = true
+        hike.sections = closed.isEmpty ? [] : [Hike.Section(kind: .closed, lines: closed)]
+        return hike
+    }
+
+    /// Walks from place to place at 1 m/s, a fix a second.
+    private static func walk(_ hike: Hike, _ places: [(Double, Double)]) -> HikeTracker {
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
+        var t = 0.0
+        for (from, to) in zip(places, places.dropFirst()) {
+            let length = hypot(to.0 - from.0, to.1 - from.1)
+            for step in 0..<Int(length) {
+                let share = Double(step) / length
+                tracker.ingest(fix(t, from.0 + share * (to.0 - from.0), from.1 + share * (to.1 - from.1), speed: 1))
+                t += 1
+            }
+        }
+        return tracker
+    }
+
+    private static func guide(
+        _ tracker: HikeTracker, _ hike: Hike = hike(), facing: Double? = nil, wantsWayBack: Bool = false,
+        walksOn: Bool = false
+    ) -> Guidance {
+        Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn)
+    }
+
+    @Test func leadsBackTheWayTheHikerCame() throws {
+        let tracker = Self.walk(Self.hike(), [(0, 0), (500, 0)])
+        let onTrail = Self.guide(tracker)
+        #expect(onTrail.now == .onTrail)
+        #expect(onTrail.offersWayBack && !onTrail.showsWayBack && onTrail.isParkingAtStart)
+        #expect(abs(abs(try #require(onTrail.turnBack)) - 180) < 1)
+        #expect(abs(try #require(onTrail.wayBack).length - 499) < 1)
+
+        // East is where the hiker came to, so the way back is behind them, or straight on once they turn round.
+        for (facing, expected) in [(90.0, 180.0), (270, 0), (0, -90)] {
+            let back = Self.guide(tracker, facing: facing, wantsWayBack: true)
+            guard case .wayBack(let bearing, let turn?) = back.now else {
+                Issue.record("\(back.now)")
+                continue
+            }
+            #expect(abs(bearing - 270) < 1)
+            #expect(abs(abs(turn) - abs(expected)) < 1 && (abs(expected) != 90 || turn < 0))
+            #expect(back.showsWayBack)
+        }
+        guard case .wayBack(_, turn: nil) = Self.guide(tracker, wantsWayBack: true).now else {
+            Issue.record("A turn without knowing where the hiker faces")
+            return
+        }
+    }
+
+    @Test func saysBackUntilTheHikerWalksOn() {
+        let back = Self.walk(Self.hike(), [(0, 0), (300, 0), (0, 0)])
+        #expect(Self.guide(back, wantsWayBack: true).now == .back)
+        #expect(!Self.guide(back, wantsWayBack: true).showsWayBack)
+        #expect(Self.guide(back, walksOn: true).now == .onTrail)
+        #expect(!Self.guide(back, walksOn: true).offersWayBack)
+        // The car is 50 m from the trail.
+        let car = Self.walk(Self.hike(), [(0, 0), (300, 0), (0, 0), (0, 51)])
+        #expect(car.status == .offTrail)
+        #expect(Self.guide(car).now == .back)
+        guard case .offTrail(.toward) = Self.guide(car, walksOn: true).now else {
+            Issue.record("Says nothing about leaving the trail")
+            return
+        }
+    }
+
+    @Test func pointsBackToTheTrail() throws {
+        let off = Self.walk(Self.hike(), [(0, 0), (500, 0), (500, 80)])
+        // It is south of the hiker, who still walks north.
+        for (facing, expected) in [(0.0, 180.0), (90, 90), (270, -90), (180, 0)] {
+            guard case .offTrail(.toward(let trail, false)) = Self.guide(off, facing: facing).now else {
+                Issue.record("No direction")
+                continue
+            }
+            #expect(abs(trail.distance - 79) < 1)
+            let turn = try #require(trail.turn)
+            #expect(abs(abs(turn) - abs(expected)) < 1)
+            #expect(expected == 180 || abs(turn - expected) < 1)
+        }
+        // The way back stays, and has the way to the trail in it.
+        #expect(abs(try #require(Self.guide(off).wayBack).length - 579) < 2)
+        #expect(Self.guide(off, wantsWayBack: true).showsWayBack)
+    }
+
+    @Test func turnsAroundBeforeAClosedPart() {
+        let hike = Self.hike(closed: [[at(600, 0), at(700, 0)]], status: .partlyClosed)
+        let near = Self.guide(Self.walk(hike, [(0, 0), (560, 0)]), hike)
+        guard case .closedAhead(let distance, turnsAround: true) = near.now else {
+            Issue.record("\(near.now)")
+            return
+        }
+        #expect(abs(distance - 41) < 1)
+        #expect(near.showsWayBack && near.closedNearby == nil)
+
+        // Walking away from it, it is only near.
+        let away = Self.guide(Self.walk(hike, [(0, 0), (580, 0), (560, 0)]), hike)
+        #expect(away.now == .onTrail)
+        #expect(away.closedNearby.map { abs($0.bearing - 90) < 1 } == true)
+
+        // Never past the trail's own closed part, and no way back from it.
+        let onClosed = Self.guide(Self.walk(hike, [(0, 0), (650, 0)]), hike, wantsWayBack: true)
+        #expect(onClosed.now == .onClosed)
+        #expect(onClosed.wayBack == nil && !onClosed.showsWayBack && !onClosed.offersWayBack)
+    }
+
+    @Test func givesNoDirectionWhenNobodyKnowsWhereItIsClosed() {
+        var hike = Self.hike(status: .partlyClosed)
+        hike.access.isPlaced = false
+        let onTrail = Self.guide(Self.walk(hike, [(0, 0), (500, 0)]), hike, wantsWayBack: true)
+        #expect(onTrail.now == .onTrail)
+        #expect(onTrail.wayBack == nil && onTrail.hasClosedPart)
+        guard case .offTrail(.unplacedClosure) = Self.guide(Self.walk(hike, [(0, 0), (500, 0), (500, 80)]), hike).now
+        else {
+            Issue.record("A direction that could lead over the closed part")
+            return
+        }
+    }
+
+    @Test func aTrailThatIsAllClosedIsLedBackToOnlyWhenAsked() {
+        let hike = Self.hike(closed: [[at(0, 0), at(1000, 0)]], status: .closed)
+        let onTrail = Self.walk(hike, [(0, 0), (500, 0)])
+        #expect(Self.guide(onTrail, hike).now == .allClosed)
+        #expect(Self.guide(onTrail, hike).offersWayBack)
+        guard case .wayBack = Self.guide(onTrail, hike, wantsWayBack: true).now else {
+            Issue.record("No way back")
+            return
+        }
+        let off = Self.walk(hike, [(0, 0), (500, 0), (500, 80)])
+        #expect(Self.guide(off, hike).now == .offTrail(.closed))
+        guard case .offTrail(.toward) = Self.guide(off, hike, wantsWayBack: true).now else {
+            Issue.record("No way back")
+            return
+        }
+    }
+
+    @Test func aPausedHikeSaysOnlyThat() {
+        var tracker = Self.walk(Self.hike(), [(0, 0), (500, 0), (500, 80)])
+        tracker.pause(at: 600)
+        #expect(Self.guide(tracker, wantsWayBack: true).now == .paused)
+        tracker.goOn(at: 700)
+        #expect(Self.guide(tracker).now == .finding)
+    }
+}
