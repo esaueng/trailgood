@@ -227,6 +227,43 @@ struct RouteBuilderTests {
         }
     }
 
+    /// A copy that begins beside the closed part is closed from its first step, for whoever comes from a side trail.
+    @Test(arguments: [100.0, 101.2, 102.4]) func aCopyIsClosedFromItsVeryEnd(start: Double) {
+        let shut = hike("b", [[at(0, 0), at(250, 0)]], status: .closed)
+        let trail = hike("a", [[at(start, 2), at(200, 2)], [at(start, 2), at(start, 50)]])
+        for network in [TrailNetwork(hikes: [trail, shut]), TrailNetwork(hikes: [shut, trail])] {
+            var route = RouteBuilder(network: network)
+            #expect(route.add(at(start, 50), within: 1) == nil)
+            #expect(route.add(at(start + 0.4, 2), within: 0.1) != nil)
+            #expect(network.graph.edges.filter { !$0.isClosed }.allSatisfy { abs($0.length - 48) < 0.1 })
+        }
+    }
+
+    /// Also when it goes on past the closed part a few feet later.
+    @Test func aCopyIsClosedForTheLastFewFeetToo() {
+        let shut = hike("b", [[at(0, 0), at(250, 0)]], closed: [[at(50, 0), at(103, 0)]])
+        let trail = hike("a", [[at(100, 2), at(200, 2)], [at(100, 2), at(100, 50)]])
+        var route = builder([trail, shut], [at(100, 50)])
+        #expect(route.add(at(101.5, 2), within: 0.5) != nil)
+        #expect(route.add(at(200, 2), within: 1) == .noWay(isClosed: true))
+    }
+
+    /// Between two places where both are the same, one goes a way round that the other doesn't have.
+    @Test func aWayRoundFarFromTheClosedPartStaysOpen() throws {
+        let shut = hike("b", [[at(0, 0), at(200, 0)]], closed: [[at(50, 0), at(150, 0)]])
+        let round = [at(0, 2), at(87, 2), at(92, 13), at(97, 13), at(102, 2), at(200, 2)]
+        let network = TrailNetwork(hikes: [hike("a", [round, [at(94, 13), at(94, 100)]]), shut])
+        let start = try #require(network.graph.nearest(to: at(95, 13)))
+        let end = try #require(network.graph.nearest(to: at(94, 100)))
+        #expect(!network.graph.isClosed(at: start))
+        #expect(network.graph.distance(from: network.graph.origin(at: end), to: start).map { abs($0 - 88) < 1 } == true)
+        // Nobody gets through on it.
+        var route = RouteBuilder(network: network)
+        #expect(route.add(at(0, 2), within: 1) == nil)
+        #expect(route.add(at(200, 2), within: 1) == .noWay(isClosed: true))
+        #expect(route.add(at(94, 100), within: 1) == .noWay(isClosed: true))
+    }
+
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
     @Test(arguments: [
         [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)],

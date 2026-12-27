@@ -490,7 +490,9 @@ extension TrailGraph.Edge {
         typealias Place = (at: Double, offset: Double, distance: Double)
         // Places on `line`, and where they are on this one.
         func places(on line: Self, _ part: ClosedRange<Double>) -> [Place] {
-            Self.steps(from: part.lowerBound, to: part.upperBound).compactMap { at in
+            // Beside this line's ends too, so that not even a step of it is missed there.
+            let ends = ends.compactMap { line.nearest(to: $0)?.offset }.filter { part.contains($0) }
+            return (Self.steps(from: part.lowerBound, to: part.upperBound) + ends).sorted().compactMap { at in
                 let point = line.point(at: at)
                 guard let near = nearest(to: point), near.distance <= TrailGraph.snap, !isPastEnd(point, near.offset)
                 else { return nil }
@@ -512,10 +514,14 @@ extension TrailGraph.Edge {
             || abs(moved - span) > span / 10
         {
             var (isOther, isOtherAfter) = (false, false)
+            var isSameTrail: (Place) -> Bool = { _ in false }
             if let trail, let start = trail.nearest(to: stretch.points[0])?.offset,
                 let end = trail.nearest(to: stretch.ends[1])?.offset, abs(abs(end - start) - stretch.length) < 1
             {
                 let turn: Double = start <= end ? 1 : -1
+                isSameTrail = {
+                    goesAlong(trail, in: 0...trail.length, around: start + turn * $0.at, at: $0.offset) == true
+                }
                 func outside(_ from: Double, _ way: Double) -> (same: [Place], isOther: Bool) {
                     let to = min(max(from + way * Self.gap, 0), trail.length)
                     let part = min(from, to)...max(from, to)
@@ -529,7 +535,10 @@ extension TrailGraph.Edge {
                 (before, isOther) = outside(start, -turn)
                 (after, isOtherAfter) = outside(end, turn)
             }
-            inside = same(inside, on: stretch, all)
+            // Only a few steps of it can lie beside this line's end. Then it counts how the two go on from there.
+            inside = inside.filter {
+                goesAlong(stretch, in: all, around: $0.at, at: $0.offset) ?? isSameTrail($0)
+            }
             // A short stretch alone says little.
             if stretch.length < TrailGraph.snap, isOther && isOtherAfter { inside = [] }
         }
@@ -557,7 +566,37 @@ extension TrailGraph.Edge {
             $0.upperBound - $0.lowerBound >= 2 * TrailGraph.shortest
                 ? $0
                 : max(0, $0.lowerBound - TrailGraph.shortest)...min(length, $0.upperBound + TrailGraph.shortest)
+        }.flatMap { near(stretch, in: $0) }
+    }
+
+    /// `part` without what is further away from `other` than a junction is wide, such as a way round something.
+    private func near(_ other: Self, in part: ClosedRange<Double>) -> [ClosedRange<Double>] {
+        func isNear(_ offset: Double) -> Bool {
+            (other.nearest(to: point(at: offset))?.distance ?? .infinity) <= TrailGraph.snap
         }
+        /// Where it changes between two places.
+        func edge(_ near: Double, _ far: Double) -> Double {
+            var (near, far) = (near, far)
+            while abs(far - near) > 0.05 {
+                let middle = (near + far) / 2
+                if isNear(middle) { near = middle } else { far = middle }
+            }
+            return near
+        }
+        var parts: [ClosedRange<Double>] = []
+        var start: Double?
+        var last: Double?
+        for offset in Self.steps(from: part.lowerBound, to: part.upperBound) {
+            if isNear(offset) {
+                start = start ?? last.map { edge(offset, $0) } ?? offset
+            } else if let begun = start, let last {
+                parts.append(begun...edge(last, offset))
+                start = nil
+            }
+            last = offset
+        }
+        if let start { parts.append(start...part.upperBound) }
+        return parts
     }
 
     /// Two trails that are the same before and after a part this long are the same in it, m.
@@ -565,19 +604,21 @@ extension TrailGraph.Edge {
 
     /// Whether this line goes the same way as `other` for up to a junction's width before and after `place` on it, no
     /// further than `part` of it. `offset` is where that is on this line. Two trails that part or cross come nearer or go
-    /// away by more than three feet in ten. Nil when there is too little of them to tell.
+    /// away by more than three feet in ten. Nil when there is too little of them to tell, in one direction or the other.
     private func goesAlong(
         _ other: Self, in part: ClosedRange<Double>, around place: Double, at offset: Double
     ) -> Bool? {
-        var isKnown = false
+        var isKnown = true
         for turn in [1.0, -1] {
             let (behind, ahead) = turn > 0 ? (offset, length - offset) : (length - offset, offset)
             let before = max(0, min(TrailGraph.snap, place - part.lowerBound, behind))
             let after = max(0, min(TrailGraph.snap, part.upperBound - place, ahead))
             let reach = before + after
             let least = min(TrailGraph.snap, part.upperBound - part.lowerBound, length) / 2
-            guard reach > 0, reach >= least else { continue }
-            isKnown = true
+            guard reach > 0, reach >= least else {
+                isKnown = false
+                continue
+            }
             let limit = max(0.5, 0.3 * reach)
             let (start, end) = (other.point(at: place - before), other.point(at: place + after))
             // Drawn beside each other: just as far apart at both ends.
