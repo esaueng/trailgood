@@ -91,7 +91,7 @@ last line tests it against the policy on `main`, not a local copy. If that fails
 
 ```sh
 read -rs HISTORY_PRIVACY_HMAC_KEY && export HISTORY_PRIVACY_HMAC_KEY
-git fetch origin main
+git fetch origin main &&
 python3 .github/privacy/history_privacy.py --repo . --head "$(git rev-parse origin/main)" \
   --policy <(git show origin/main:.github/privacy/policy.json)
 ```
