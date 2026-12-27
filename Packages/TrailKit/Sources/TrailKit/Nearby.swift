@@ -37,28 +37,39 @@ public struct NearbyList: Sendable {
     public private(set) var hikes: [Nearby]
     /// Where the hiker was for this order. Nil while it is by name.
     public private(set) var place: Coordinate?
-    /// What is to be shown once it may.
-    private var next: (hikes: [Nearby], place: Coordinate)?
+    /// What is to be shown once it may. `isNew` when the hikes themselves are others, from newer data.
+    private var next: (hikes: [Nearby], place: Coordinate?, isNew: Bool)?
 
     /// - Parameter hikes: Sorted from `place`.
     public init(_ hikes: [Nearby], from place: Coordinate?) { (self.hikes, self.place) = (hikes, place) }
 
     /// `hikes` are sorted from `place`, where the hiker is now.
     public mutating func offer(_ hikes: [Nearby], from place: Coordinate, at moment: Moment) {
-        next = (hikes, place)
+        next = (hikes, place, next?.isNew ?? false)
+        settle(at: moment)
+    }
+
+    /// The same list from newer data. What is known of each hike changes as soon as nothing moves, as a closure can't wait
+    /// for the hiker to scroll up. Hikes that are new, and another order, wait for that.
+    public mutating func renew(_ hikes: [Nearby], from place: Coordinate?, at moment: Moment) {
+        next = (hikes, place, true)
         settle(at: moment)
     }
 
     /// To be called when the list comes to rest.
     public mutating func settle(at moment: Moment) {
         guard moment != .moving, let next else { return }
-        let moved = place?.distance(to: next.place)
-        if moment == .atTop && moved ?? .infinity > Self.step || moved ?? 0 > Self.far {
+        let moved = place.flatMap { place in next.place.map { place.distance(to: $0) } }
+        if moment == .atTop && (next.isNew || moved ?? .infinity > Self.step) || moved ?? 0 > Self.far {
             (hikes, place, self.next) = (next.hikes, next.place, nil)
-        } else if let moved {
-            let away = Dictionary(next.hikes.map { ($0.id, $0) }) { first, _ in first }
-            hikes = hikes.map { away[$0.id] ?? $0 }
-            if moved <= Self.step { self.next = nil }
+        } else if moved != nil || next.isNew {
+            let now = Dictionary(next.hikes.map { ($0.id, $0) }) { first, _ in first }
+            hikes = hikes.compactMap { old in
+                guard let new = now[old.id] else { return next.isNew ? nil : old }
+                // By name none says how far away it is.
+                return place == nil ? Nearby(hike: new.hike, away: nil) : new
+            }
+            if !next.isNew, let moved, moved <= Self.step { self.next = nil }
         }
     }
 }

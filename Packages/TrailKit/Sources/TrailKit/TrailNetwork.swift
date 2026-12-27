@@ -5,7 +5,7 @@ import Foundation
 /// Nothing leads along a closed part, nor anywhere on a hike with a closure that can't be placed on the map.
 public struct TrailNetwork: Sendable {
     /// This close to a route, m, trails and closures matter to whoever walks it.
-    private static let area = 1609.344
+    static let area = 1609.344
     /// A parking this close to a route, m, is one to walk it from.
     private static let parking = 400.0
 

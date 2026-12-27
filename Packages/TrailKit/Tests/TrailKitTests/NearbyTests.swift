@@ -67,3 +67,31 @@ extension NearbyList {
     list.settle(at: .furtherDown)
     #expect(list.ids == ["east", "middle", "west"])
 }
+
+@Test func aClosureFromNewerDataIsSeenAtOnce() {
+    var newer = hikes
+    newer[0].access.status = .closed
+    let place = at(-100, 0)
+    var list = list(from: place)
+    list.renew(newer.sorted(from: place), from: place, at: .moving)
+    #expect(list.hikes[0].hike.access.status == .unknown)
+    list.settle(at: .furtherDown)
+    #expect(list.ids == ["west", "middle", "east"] && list.hikes[0].hike.access.status == .closed)
+}
+
+@Test func newHikesWaitForTheTopOfTheList() {
+    var another = testHike([[at(1000, 0), at(1100, 0)]])
+    (another.id, another.name) = ("another", "0")
+    // One has gone from the data, which can't stay.
+    let newer = [another] + hikes.dropLast()
+    for place in [nil, at(-100, 0)] as [Coordinate?] {
+        var list = list(from: place)
+        list.renew(newer.sorted(from: place), from: place, at: .furtherDown)
+        #expect(list.ids == (place == nil ? ["middle", "west"] : ["west", "middle"]))
+        // The hiker is found, or has walked a few steps, meanwhile.
+        list.offer(newer.sorted(from: at(-90, 0)), from: at(-90, 0), at: .furtherDown)
+        #expect(list.hikes.count == 2 && list.hikes.allSatisfy { ($0.away == nil) == (place == nil) })
+        list.settle(at: .atTop)
+        #expect(list.ids == ["west", "another", "middle"])
+    }
+}

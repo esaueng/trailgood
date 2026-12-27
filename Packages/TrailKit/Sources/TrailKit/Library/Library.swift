@@ -296,6 +296,36 @@ public actor Library {
         publish()
     }
 
+    /// Takes in a map that an earlier version of the app has unpacked, so that whoever had it needn't get it again. Leaves
+    /// the files where they are. Does nothing when there is a map already.
+    public func takeOver(basemap: URL, terrain: URL, as region: Region.ID) async throws(LibraryProblem) {
+        guard maps[region] == nil, newest?.region(region) != nil else { return }
+        do {
+            let map = try await Self.copy(basemap: basemap, terrain: terrain, of: region, to: store)
+            // One can have come meanwhile.
+            guard maps[region] == nil else { return }
+            var changed = maps
+            changed[region] = map
+            try store.save(changed)
+            maps = changed
+        } catch { throw LibraryProblem(error) }
+        publish()
+    }
+
+    @concurrent
+    private static func copy(
+        basemap: URL, terrain: URL, of region: Region.ID, to store: LibraryStore
+    ) async throws -> LibraryStore.Map {
+        let files = try [(basemap, "basemap"), (terrain, "terrain")].map { url, kind in
+            guard let bytes = store.disk.size(of: url), bytes > 0 else { throw LibraryProblem.damaged(kind) }
+            let hash = try store.disk.sha256(of: url)
+            let file = AppFile(name: "\(kind)-\(region)-\(hash.prefix(16)).pmtiles", bytes: bytes, sha256: hash)
+            try store.addCopy(file, of: url)
+            return file
+        }
+        return LibraryStore.Map(basemap: files[0], terrain: files[1])
+    }
+
     private func isInUse(_ region: Region.ID) -> Bool { maps[region] != nil && hold?.has(region) == true }
 
     /// Tries again what has failed.
@@ -429,6 +459,7 @@ public actor Library {
             state.hasNewer = map.basemap != region.basemap || map.terrain != region.terrain
         }
         guard let download = downloads[id] else { return state }
+        state.usesCellular = download.onCellular
         func received() -> Int { fetches(of: id).reduce(0) { $0 + $1.received(in: store) } }
         state.download =
             if ready.contains(id) {
@@ -508,6 +539,8 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     public internal(set) var hasNewer = false
     /// Nil when nothing was asked for.
     public internal(set) var download: Download?
+    /// The hiker doesn't want to wait for Wi-Fi with it.
+    public internal(set) var usesCellular = false
 
     public var id: Region.ID { region.id }
 }

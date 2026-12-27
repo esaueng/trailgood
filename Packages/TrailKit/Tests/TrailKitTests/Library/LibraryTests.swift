@@ -156,6 +156,41 @@ struct CatalogTests {
         #expect(try await edition.network(around: outline, within: 0).hikes.map(\.id).contains("a"))
     }
 
+    @Test func anOutlineIsFoundByItsID() async throws {
+        let edition = try await Phone(.make()).library().open(isHiking: false)
+        #expect(edition.outline("b") == edition.hikes[1] && edition.outline("z") == nil)
+    }
+
+    /// Whatever its length, a route is judged as it would be with all trails of the state.
+    @Test func aRouteIsPlannedWithTheTrailsAroundIt() async throws {
+        let phone = try Phone(
+            try .make {
+                $0.hikes = ["east": ["a", "b", "d"], "west": ["c", "e"]]
+                $0.lines = [
+                    "a": [at(0, 0), at(2000, 0)], "b": [at(2000, 0), at(4000, 0)], "c": [at(4000, 0), at(6000, 0)],
+                    // Far from the short route, and at the other end of the long one.
+                    "d": [at(3000, 60_000), at(5000, 60_000)], "e": [at(70_000, 0), at(72_000, 0)],
+                ]
+                $0.closed = ["c"]
+            })
+        let edition = try await phone.library().open(isHiking: false)
+        let whole = TrailNetwork(hikes: try await edition.hikes(in: "east") + edition.hikes(in: "west"))
+        let routes = [
+            ([at(500, 0), at(3500, 0)], ["a", "b", "c"]), ([at(500, 0), at(5000, 0)], ["a", "b", "c"]),
+            ([at(1000, 0), at(4000, 60_000)], ["a", "b", "d", "c"]),
+            // The way to it leads past none of the others, and only the corner of its box is near "e".
+            ([at(3000, 60_000), at(3000, 0), at(71_000, 0)], ["a", "b", "d", "c", "e"]),
+            ([at(5000, 60_000), at(70_000, 60_000)], ["d"]),
+        ]
+        for (line, near) in routes {
+            let network = try await edition.network(along: line)
+            #expect(Set(network.hikes.map(\.id)) == Set(near))
+            let route = Route(name: "", savedAt: 0, line: line)
+            let (plan, sure) = (network.plan(route), whole.plan(route))
+            #expect(plan.isReady == sure.isReady && plan.regions == sure.regions && plan.hike == sure.hike)
+        }
+    }
+
     /// Some agencies draw a closure as one line and not as many.
     @Test func aPlainLineIsALineToo() throws {
         let text =
@@ -573,6 +608,78 @@ struct LibraryTests {
         let again = phone.library()
         _ = try await again.open(isHiking: false)
         #expect(await again.map(of: "east")?.files == files)
+    }
+
+    /// Before there were regions the app had one map, unpacked.
+    @Test func aMapFromAnEarlierVersionIsTakenOver() async throws {
+        let phone = try Phone(.make())
+        phone.server.set { $0.isOffline = true }
+        let old = try temporaryFolder()
+        let (basemap, terrain) = (old.appending(path: "basemap.pmtiles"), old.appending(path: "terrain.pmtiles"))
+        try Data("old basemap".utf8).write(to: basemap)
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        // One that isn't whole is no map.
+        await #expect(throws: LibraryProblem.self) {
+            try await library.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        }
+        #expect(await library.map(of: "east")?.files == nil)
+        try Data("old terrain".utf8).write(to: terrain)
+        // Nor is there one of a region that doesn't exist.
+        try await library.takeOver(basemap: basemap, terrain: terrain, as: "south")
+        try await library.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        let map = try #require(await library.map(of: "east"))
+        #expect(map.hasNewer && map.bytesOnPhone == 22 && map.download == nil)
+        #expect(FileManager.default.fileExists(atPath: basemap.path))
+        try FileManager.default.removeItem(at: old)
+        let again = phone.library()
+        _ = try await again.open(isHiking: false)
+        let files = try #require(await again.map(of: "east")?.files)
+        #expect(try Data(contentsOf: files.basemap) == Data("old basemap".utf8))
+        // Then it is like any other.
+        phone.server.set { $0.isOffline = false }
+        try await again.getMap(of: "east", onCellular: false)
+        let new = try #require(await again.rest()["east"])
+        #expect(!new.hasNewer && new.files != files)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        for url in [basemap, terrain] { try Data("older".utf8).write(to: url) }
+        try await again.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        #expect(await again.map(of: "east")?.files == new.files)
+    }
+
+    @Test func theAppKnowsThatAMapMayUseCellular() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.map(of: "east")?.usesCellular == false)
+        try await library.getMap(of: "east", onCellular: true)
+        #expect(await library.map(of: "east")?.usesCellular == true)
+        phone.server.set { $0.isStuck = false }
+        #expect(await library.rest()["east"]?.usesCellular == false)
+    }
+
+    /// What the UI tests use in place of a connection.
+    @Test func aFolderCanBeWithoutAConnection() async throws {
+        let edition = try MadeUpEdition.make()
+        let phone = try Phone(edition)
+        let folder = try temporaryFolder()
+        for (name, data) in edition.files { try data.write(to: folder.appending(path: name)) }
+        try edition.index.write(to: folder.appending(path: AppIndex.name))
+        let (offline, cellular) = (folder.appending(path: "offline"), folder.appending(path: "cellular"))
+        try Data().write(to: offline)
+        let library = Library.forTests(root: phone.root, bundle: phone.bundle, from: folder, key: MadeUpEdition.key)
+        _ = try await library.open(isHiking: false)
+        await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
+        try Data().write(to: cellular)
+        try FileManager.default.removeItem(at: offline)
+        guard case .upToDate = try await library.update() else { return #expect(Bool(false)) }
+        try await library.getMap(of: "east", onCellular: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await library.map(of: "east")?.files == nil)
+        try await library.getMap(of: "east", onCellular: true)
+        #expect(await library.rest()["east"]?.files != nil)
     }
 
     @Test func aNewerMapWaitsUntilTheHikerWantsIt() async throws {

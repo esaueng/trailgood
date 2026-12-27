@@ -97,6 +97,11 @@ struct LibraryStore: Sendable {
     /// Takes in a file that has come whole and was checked.
     func add(_ file: AppFile, from url: URL) throws { try disk.rename(url, to: place(of: file)) }
 
+    /// The same, but leaves `url` where it is.
+    func addCopy(_ file: AppFile, of url: URL) throws {
+        if self.url(of: file) == nil { try disk.copy(url, to: place(of: file)) }
+    }
+
     /// Keeps an own copy of what only the app has. The next version of the app comes with other files.
     func keepCopies(of index: AppIndex) throws {
         for file in index.stateFiles where disk.size(of: place(of: file)) != file.bytes {

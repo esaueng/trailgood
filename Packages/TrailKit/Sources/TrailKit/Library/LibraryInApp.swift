@@ -46,27 +46,37 @@ extension Library {
     #if DEBUG
         /// For tests of the app: an edition from a folder, or from a server on this computer, signed with a throwaway key.
         /// Not in the app that people get.
-        public static func forTests(root: URL, bundle: URL?, from base: URL, key: SigningKey) -> Library {
+        ///
+        /// - Parameter pause: Before each piece of a file from a folder, to have time to look at a download.
+        public static func forTests(
+            root: URL, bundle: URL?, from base: URL, key: SigningKey, pause: Duration = .zero
+        ) -> Library {
             let store = LibraryStore(root: root, bundle: bundle, keys: [key])
             guard base.isFileURL else {
                 precondition(["localhost", "127.0.0.1"].contains(base.host()), "Only this computer")
                 let source = WebSource(.foreground, base: base, parts: store.parts)
                 return Library(store: store, quick: source, slow: source)
             }
-            let source = FolderSource(folder: base, parts: store.parts)
+            let source = FolderSource(folder: base, parts: store.parts, pause: pause)
             return Library(store: store, quick: source, slow: source)
         }
     #endif
 }
 
 #if DEBUG
-    /// Gets the files from a folder. `pause` between the parts of a file leaves time to look at a download.
+    /// Gets the files from a folder. While that has a file with the name `offline` there is no connection, and with one
+    /// named `cellular` no Wi-Fi: then a download waits, as iOS does.
     struct FolderSource: AssetSource {
         var folder: URL
         var parts: URL
         var pause = Duration.zero
 
+        private func has(_ name: String) -> Bool {
+            FileManager.default.fileExists(atPath: folder.appending(path: name).path)
+        }
+
         func index() async throws -> Data {
+            if has("offline") { throw URLError(.notConnectedToInternet) }
             guard let data = try? Data(contentsOf: folder.appending(path: AppIndex.name)) else {
                 throw LibraryProblem.missing(AppIndex.name)
             }
@@ -78,6 +88,9 @@ extension Library {
                 throw LibraryProblem.missing(piece.name)
             }
             defer { try? file.close() }
+            while has("offline") || !piece.onCellular && has("cellular") {
+                try await Task.sleep(for: .milliseconds(100))
+            }
             try file.seek(toOffset: UInt64(piece.range.lowerBound))
             try await Task.sleep(for: pause)
             let data = try file.read(upToCount: piece.range.count) ?? Data()

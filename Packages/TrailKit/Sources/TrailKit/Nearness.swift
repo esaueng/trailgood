@@ -68,3 +68,39 @@ struct LineParts: Sendable {
         return x * x + y * y
     }
 }
+
+/// The land along a long line: about 3 km to each side, and up to twice that.
+struct Corridor {
+    private struct Cell: Hashable { var x, y: Int32 }
+    /// 4.4 km high, and 3 km wide in the north of Michigan.
+    private static let size = 0.04
+    private var cells: Set<Cell> = []
+
+    init(_ line: [Coordinate]) {
+        for cell in Self.cells(along: line) {
+            for x in cell.x - 1...cell.x + 1 { for y in cell.y - 1...cell.y + 1 { cells.insert(Cell(x: x, y: y)) } }
+        }
+    }
+
+    func meets(_ line: [Coordinate]) -> Bool { Self.cells(along: line).contains(where: cells.contains) }
+
+    private static func cells(along line: [Coordinate]) -> Set<Cell> {
+        func cell(_ place: Coordinate) -> Cell {
+            Cell(
+                x: Int32((place.longitude / size).rounded(.down)), y: Int32((place.latitude / size).rounded(.down)))
+        }
+        var cells = Set(line.map(cell))
+        for (a, b) in zip(line, line.dropFirst()) where cell(a) != cell(b) {
+            let steps = Int(max(abs(a.latitude - b.latitude), abs(a.longitude - b.longitude)) / size * 4) + 1
+            for step in 1..<max(steps, 2) {
+                let share = Double(step) / Double(steps)
+                cells.insert(
+                    cell(
+                        Coordinate(
+                            latitude: a.latitude + share * (b.latitude - a.latitude),
+                            longitude: a.longitude + share * (b.longitude - a.longitude))))
+            }
+        }
+        return cells
+    }
+}
