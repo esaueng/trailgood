@@ -334,6 +334,50 @@ struct RouteProgressTests {
         #expect(other.place?.isFinished == true)
     }
 
+    /// A few steps from the start and back, with one rough fix and one wild one on the way: nobody has walked the loop.
+    @Test func aRoughAndAWildFixAreNotLeavingTheStart() {
+        let square = [at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(0, 0)]
+        for back in [[37.0], [40, 38, 36, 35, 35, 35, 35, 35, 35, 35, 35, 35]] {
+            var walker = Walker(square, kind: .loop)
+            for _ in 0..<22 { walker.fix(at: at(0, 0), speed: 0) }
+            for x in stride(from: 5.0, through: 35, by: 5) { walker.fix(at: at(x, 0), speed: 5) }
+            for (out, accuracy) in [(66.0, 20.0), (100, 20)] + back.map({ ($0, 23) }) {
+                walker.fix(at: at(out, 0), speed: 0, accuracy: accuracy)
+            }
+            for x in stride(from: 25.0, through: 0, by: -5) { walker.fix(at: at(x, 0), speed: 5) }
+            walker.stand(30)
+            #expect(walker.place?.isFinished == false)
+            #expect(!walker.events.contains(.endOfRoute) && !walker.events.contains(.backAtStart))
+        }
+    }
+
+    /// The end is close by straight across, but the hiker is still on the part before the bend.
+    @Test func aStopBeforeTheLastBendIsNotTheEnd() {
+        let line = [at(0, 0), at(300, 0), at(300, 20), at(280, 20)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 293), speed: 1)
+        for _ in 0..<21 { walker.fix(at: at(294, 0), speed: 0, accuracy: 20) }
+        #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+        walker.walk(part(line, 294, 340), speed: 1)
+        walker.stand(12)
+        #expect(walker.place?.isFinished == true)
+    }
+
+    /// Also when that is only a few steps from its marked start.
+    @Test func aLoopJoinedCloseToItsStartEndsWhereItWasJoined() {
+        let square = [at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(0, 0)]
+        for line in [square, square.reversed()] {
+            let way = part(line, 20, 400) + part(line, 0, 20).dropFirst()
+            var walker = Walker(line, kind: .loop)
+            walker.walk(part(way, 0, 360), speed: 2)
+            walker.stand(30)
+            #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+            walker.walk(part(way, 360, 400), speed: 2)
+            walker.stand(12)
+            #expect(walker.place?.isFinished == true)
+        }
+    }
+
     /// Two trails that touch before and after a small gap between them are no stem.
     @Test func aSmallGapBetweenTwoTrailsIsNoStem() {
         let out = [at(0, 0), at(15, 0), at(16.5, 2), at(18, 0), at(60, 0), at(800, 100)]

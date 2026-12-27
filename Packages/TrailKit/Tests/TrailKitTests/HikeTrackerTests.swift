@@ -822,6 +822,15 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < 21)
     }
 
+    /// GPS says that the hiker stands still, then nothing about speed for a while, and they walk off at once.
+    @Test(arguments: [4.0, 6]) func aStartStaysWhileThereIsNoSpeed(pace: Double) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        tracker.ingest(fix(0, 0, 0, speed: nil))
+        tracker.ingest(fix(1, 0, 0, speed: 0))
+        for t in 2...40 { tracker.ingest(fix(Double(t), pace * Double(t - 1), 0, speed: t < 13 ? nil : pace)) }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
     /// GPS begins far away and without a speed, and then has it right.
     @Test func aBadStartWithoutASpeedIsNoStart() {
         var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)

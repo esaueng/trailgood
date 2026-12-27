@@ -115,9 +115,11 @@ public struct HikeTracker: Sendable {
     private var awaySince: Double?
     /// They haven't, and by the last fix they are still there.
     public var isStillAtStart: Bool { !hasLeftStart && awaySince == nil }
-    /// Where they joined the trail, how fast they were at most since then, m/s, and whether the last fix was too far away.
+    /// Where they joined the trail, how fast they were at most since then, m/s, for how long nobody knows how fast, s, and
+    /// whether the last fix was too far away.
     private var joinedAt: GPSFix?
-    private var fastest: Double?
+    private var fastest = 0.0
+    private var unknownSpeedFor = 0.0
     private var wasFarFromFirst = false
     /// The nearest closed stretch, when it is close enough to warn about.
     public private(set) var closedNearby: TrailGraph.Position?
@@ -380,9 +382,9 @@ public struct HikeTracker: Sendable {
         let isOn = near.distance <= config.trailWidth
         if let first = joinedAt, fix.t - first.t < config.settling {
             let away = first.coordinate.distance(to: fix.coordinate)
-            if let speed = accepted.speed { fastest = max(fastest ?? 0, speed) }
-            let most = (fastest ?? config.maximumSpeed) * (fix.t - first.t) * config.speedMargin
-            let isFar = away >= RouteProgress.leastStep(accuracy) + most
+            if let speed = accepted.speed { fastest = max(fastest, speed) } else { unknownSpeedFor += gap }
+            let most = fastest * (fix.t - first.t - unknownSpeedFor) + config.maximumSpeed * unknownSpeedFor
+            let isFar = away >= RouteProgress.leastStep(accuracy) + most * config.speedMargin
             if isFar, wasFarFromFirst {
                 (origin, beyondSince, awaySince, lastOnRoute) = (nil, nil, nil, nil)
                 progress = progress.map { RouteProgress(course: $0.course) }
@@ -393,7 +395,7 @@ public struct HikeTracker: Sendable {
             if isOn {
                 origin = graph.origin(at: way)
                 let isFirst = joinedAt == nil
-                (joinedAt, fastest, wasFarFromFirst) = (fix, nil, false)
+                (joinedAt, fastest, unknownSpeedFor, wasFarFromFirst) = (fix, 0, 0, false)
                 if !isOnClosed, isFirst { events.append(.reachedTrail) }
             }
         } else if isOff {
