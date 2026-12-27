@@ -264,6 +264,21 @@ struct RouteBuilderTests {
         #expect(route.add(at(94, 100), within: 1) == .noWay(isClosed: true))
     }
 
+    /// Just too far away to be the same, a way round comes back to the closed part for a step or two.
+    @Test(arguments: [100.0, 99.1, 101.3], [0.05, 0.5, 1]) func aWayRoundThatComesBackIsClosedThere(
+        at dip: Double, half: Double
+    ) {
+        let copy = [
+            at(0, 2), at(80, 2), at(87, 10.1), at(dip - half - 0.5, 10.1), at(dip - half, 9.9), at(dip + half, 9.9),
+            at(dip + half + 0.5, 10.1), at(113, 10.1), at(120, 2), at(200, 2),
+        ]
+        let shut = hike("b", [[at(0, 0), at(200, 0)]], closed: [[at(50, 0), at(150, 0)]])
+        for line in [copy, copy.reversed()] {
+            var route = builder([hike("a", [line]), shut], [at(92, 10.1)])
+            #expect(route.add(at(108, 10.1), within: 1) == .noWay(isClosed: true))
+        }
+    }
+
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
     @Test(arguments: [
         [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)],

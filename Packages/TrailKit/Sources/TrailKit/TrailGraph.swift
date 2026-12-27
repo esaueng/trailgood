@@ -553,6 +553,16 @@ extension TrailGraph.Edge {
             }
             parts.append(min(ends[0], ends[1])...max(ends[0], ends[1]))
         }
+        // On the inside of a bend, a stretch can lie beside a single place, and a way round can come back to one.
+        return joined(parts).map(widened).flatMap { part in
+            joined(near(stretch, in: part)).map {
+                $0.lowerBound > part.lowerBound && $0.upperBound < part.upperBound ? widened($0) : $0
+            }
+        }
+    }
+
+    /// Parts of this line in their order, those that touch as one.
+    private func joined(_ parts: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
         var joined: [ClosedRange<Double>] = []
         for part in parts.sorted(by: { $0.lowerBound < $1.lowerBound }) {
             if let last = joined.last, part.lowerBound <= last.upperBound + TrailGraph.shortest {
@@ -561,42 +571,80 @@ extension TrailGraph.Edge {
                 joined.append(part)
             }
         }
-        // On the inside of a bend, a stretch can lie beside a single place.
-        return joined.map {
-            $0.upperBound - $0.lowerBound >= 2 * TrailGraph.shortest
-                ? $0
-                : max(0, $0.lowerBound - TrailGraph.shortest)...min(length, $0.upperBound + TrailGraph.shortest)
-        }.flatMap { near(stretch, in: $0) }
+        return joined
     }
 
-    /// `part` without what is further away from `other` than a junction is wide, such as a way round something.
+    /// Long enough to be cut from this line.
+    private func widened(_ part: ClosedRange<Double>) -> ClosedRange<Double> {
+        part.upperBound - part.lowerBound >= 2 * TrailGraph.shortest
+            ? part
+            : max(0, part.lowerBound - TrailGraph.shortest)...min(length, part.upperBound + TrailGraph.shortest)
+    }
+
+    /// `part` without what is further away from `other` than a junction is wide, such as a way round something. Worked
+    /// out for each two straight pieces, as between places a few steps apart it can come near and go away again.
     private func near(_ other: Self, in part: ClosedRange<Double>) -> [ClosedRange<Double>] {
-        func isNear(_ offset: Double) -> Bool {
-            (other.nearest(to: point(at: offset))?.distance ?? .infinity) <= TrailGraph.snap
-        }
-        /// Where it changes between two places.
-        func edge(_ near: Double, _ far: Double) -> Double {
-            var (near, far) = (near, far)
-            while abs(far - near) > 0.05 {
-                let middle = (near + far) / 2
-                if isNear(middle) { near = middle } else { far = middle }
+        let metres = Geo.earthRadius * .pi / 180
+        let reach = TrailGraph.snap
+        return points.indices.dropFirst().flatMap { i -> [ClosedRange<Double>] in
+            let piece = along[i] - along[i - 1]
+            guard piece > 0, along[i] >= part.lowerBound, along[i - 1] <= part.upperBound else { return [] }
+            let start = points[i - 1]
+            let east = metres * cos(start.latitude * .pi / 180)
+            func flat(_ place: Coordinate) -> (x: Double, y: Double) {
+                ((place.longitude - start.longitude) * east, (place.latitude - start.latitude) * metres)
             }
-            return near
-        }
-        var parts: [ClosedRange<Double>] = []
-        var start: Double?
-        var last: Double?
-        for offset in Self.steps(from: part.lowerBound, to: part.upperBound) {
-            if isNear(offset) {
-                start = start ?? last.map { edge(offset, $0) } ?? offset
-            } else if let begun = start, let last {
-                parts.append(begun...edge(last, offset))
-                start = nil
+            let end = flat(points[i])
+            let others = other.points.map(flat)
+            return zip(others, others.dropFirst()).compactMap { a, b in
+                // All places near a straight piece are in one go: near one of its ends, or beside it.
+                let shares =
+                    [Self.shares(to: end, near: a, reach), Self.shares(to: end, near: b, reach)]
+                    + [Self.shares(to: end, beside: a, b, reach)]
+                let found = shares.compactMap(\.self)
+                guard let low = found.map(\.lowerBound).min(), let high = found.map(\.upperBound).max() else {
+                    return nil
+                }
+                let from = max(along[i - 1] + low * piece, part.lowerBound)
+                let to = min(along[i - 1] + high * piece, part.upperBound)
+                return from <= to ? from...to : nil
             }
-            last = offset
         }
-        if let start { parts.append(start...part.upperBound) }
-        return parts
+    }
+
+    private typealias Flat = (x: Double, y: Double)
+
+    /// Which part of the straight line from (0, 0) to `end` is within `reach` of a place, as shares of its length.
+    private static func shares(to end: Flat, near place: Flat, _ reach: Double) -> ClosedRange<Double>? {
+        let square = end.x * end.x + end.y * end.y
+        guard square > 0 else { return nil }
+        let middle = (end.x * place.x + end.y * place.y) / square
+        let away = (end.x * place.y - end.y * place.x) / square.squareRoot()
+        guard abs(away) <= reach else { return nil }
+        let half = ((reach * reach - away * away) / square).squareRoot()
+        let (low, high) = (max(0, middle - half), min(1, middle + half))
+        return low <= high ? low...high : nil
+    }
+
+    /// The same for the sides of the straight line from `a` to `b`, without the places beyond its ends.
+    private static func shares(to end: Flat, beside a: Flat, _ b: Flat, _ reach: Double) -> ClosedRange<Double>? {
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        let length = (dx * dx + dy * dy).squareRoot()
+        guard length > 0 else { return nil }
+        var (low, high) = (0.0, 1.0)
+        // Along the line it is 0 to `length`, and to its side no more than `reach`.
+        for (from, change, least, most) in [
+            (-(a.x * dx + a.y * dy) / length, (end.x * dx + end.y * dy) / length, 0, length),
+            ((a.x * dy - a.y * dx) / length, (end.y * dx - end.x * dy) / length, -reach, reach),
+        ] {
+            if abs(change) < 1e-9 {
+                guard (least...most).contains(from) else { return nil }
+                continue
+            }
+            let (one, other) = ((least - from) / change, (most - from) / change)
+            (low, high) = (max(low, min(one, other)), min(high, max(one, other)))
+        }
+        return low <= high ? low...high : nil
     }
 
     /// Two trails that are the same before and after a part this long are the same in it, m.
