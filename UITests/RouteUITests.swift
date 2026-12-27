@@ -17,7 +17,7 @@ final class RouteUITests: XCTestCase {
         open("Cedar Run Nature Trail", in: app)
         startBuilding(in: app)
         let hint = app.staticTexts["hint"]
-        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertTrue(hint.waitForTheTrails())
         XCTAssertTrue(hint.label.hasPrefix("Where do you start?"), hint.label)
         XCTAssertFalse(app.buttons["Save route"].exists)
 
@@ -50,7 +50,7 @@ final class RouteUITests: XCTestCase {
         field.tap()
         field.typeText("evening")
         let found = button(route, in: app)
-        XCTAssertTrue(found.waitForExistence(timeout: 20))
+        XCTAssertTrue(found.waitForTheTrails())
         XCTAssertTrue(found.label.contains("there and back"), found.label)
         found.tap()
 
@@ -96,7 +96,7 @@ final class RouteUITests: XCTestCase {
         startBuilding(in: app)
         app.buttons["List"].tap()
         let list = app.scrollViews["route-list"]
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
         list.buttons.firstMatch.tap()
         let north = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'North,'")).firstMatch
         for _ in 0..<2 {
@@ -194,7 +194,7 @@ final class RouteUITests: XCTestCase {
         app.buttons["Build a route"].firstMatch.tap()
         app.buttons["List"].tap()
         let list = app.scrollViews["route-list"]
-        XCTAssertTrue(list.staticTexts["Where do you want to hike?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["Where do you want to hike?"].waitForTheTrails())
         let hike = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
         for _ in 0..<15 where !hike.exists || !hike.isHittable { list.swipeUp() }
         hike.tap()

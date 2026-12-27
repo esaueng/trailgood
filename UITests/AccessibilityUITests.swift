@@ -29,7 +29,7 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons["List"].tap()
             let list = app.scrollViews["route-list"]
             for question in ["Where do you want to hike?", "Where do you start?", "Where to?"] {
-                XCTAssertTrue(list.staticTexts[question].waitForExistence(timeout: 5))
+                XCTAssertTrue(list.staticTexts[question].waitForTheTrails())
                 sleep(1)
                 try audit(app, "\(question) \(colors), \(textSize)")
                 list.buttons.firstMatch.tap()

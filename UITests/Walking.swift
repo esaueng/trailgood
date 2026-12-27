@@ -125,3 +125,9 @@ extension XCTestCase {
         }
     }
 }
+
+extension XCUIElement {
+    /// The first thing that needs the trails of the pack joined. On a Mac the build for tests takes about 15 seconds for
+    /// that, and the one for hikers about one.
+    func waitForTheTrails() -> Bool { waitForExistence(timeout: 45) }
+}

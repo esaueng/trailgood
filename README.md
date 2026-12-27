@@ -53,6 +53,10 @@ swift test --package-path Packages/TrailKit        # GPS, trail and pack code, i
 xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 'name=iPhone 18 Pro'
 ```
 
+For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It says at its top which key it needs. Get a
+new pack first: the app can't update its trails and closures yet, so a build shows them as they were on the day of its
+pack. Until it can, TestFlight builds are only for people who know that.
+
 ## Layout
 
 | Path | What's there |
