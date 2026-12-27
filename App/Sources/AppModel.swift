@@ -19,6 +19,7 @@ final class AppModel {
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
+    let whereabouts = Whereabouts()
     let store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
 
     func open() async {
@@ -77,6 +78,17 @@ final class AppModel {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
         reload()
+    }
+
+    /// Where the hiker went, for a map. Empty when nothing usable was recorded.
+    func lines(of recording: HikeRecording) async -> [[Coordinate]] {
+        (try? await Self.readLines(of: recording, in: store)) ?? []
+    }
+
+    /// Reads the whole recording, so off the main thread.
+    @concurrent
+    private static func readLines(of recording: HikeRecording, in store: HikeStore) async throws -> [[Coordinate]] {
+        try store.lines(of: recording)
     }
 
     private func reload() { recordings = store.all().filter { $0.endedAt != nil } }

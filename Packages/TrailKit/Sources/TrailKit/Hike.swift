@@ -38,6 +38,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
         /// Every listed closure and reroute is in `sections`, on the hike's own lines. Without this any part of
         /// the trail may be closed.
         public var isPlaced = false
+        /// Why, in the agency's words, such as "Temporarily Closed Due To Timber Harvest".
+        public var reasons: [String] = []
     }
 
     /// A stretch of trail the agency lists as closed, or as the signed way around one.
@@ -73,6 +75,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var issues: [String]
     public var lines: [[Coordinate]]
     public var sections: [Section] = []
+    /// In the data's words. Nil when no source says.
+    public var dogs: String?
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {
@@ -135,6 +139,7 @@ struct HikeCollection: Decodable {
                 var season: [String]?
                 var as_of: String?
                 var sections_placed: Bool?
+                var reasons: [String]?
             }
             struct Parking: Decodable {
                 var lon: Double
@@ -153,6 +158,7 @@ struct HikeCollection: Decodable {
             var surface: String?
             var access: Access
             var parking: [Parking]
+            var dogs: String?
             var sources: [String]
             var confidence: String
             var issues: [String]
@@ -169,12 +175,12 @@ struct HikeCollection: Decodable {
                     status: Hike.Access.Status(rawValue: p.access.status) ?? .closed,
                     closedMiles: p.access.closed_miles, notes: p.access.notes, season: p.access.season ?? [],
                     asOf: p.access.as_of.flatMap { try? Date($0, strategy: .iso8601) },
-                    isPlaced: p.access.sections_placed ?? false),
+                    isPlaced: p.access.sections_placed ?? false, reasons: p.access.reasons ?? []),
                 parking: p.parking.map {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))
                 },
                 sources: p.sources, confidence: Hike.Confidence(rawValue: p.confidence) ?? .needsReview,
-                issues: p.issues, lines: geometry.lines)
+                issues: p.issues, lines: geometry.lines, dogs: p.dogs == "unknown" ? nil : p.dogs)
         }
     }
 }

@@ -13,10 +13,12 @@ struct HikeTests {
             {"built": "2026-12-26", "features": [{
             "geometry": {"type": "MultiLineString", "coordinates": [[[-83, 45], [-83, 46]]]},
             "properties": {"id": "a", "name": "A", "place": "B", "shape": "loop", "trail_miles": 1, "parking": [],
-            "access": {"status": "closed", "closed_miles": 1, "notes": [], "as_of": "\(read)"}, "sources": [],
+            "access": {"status": "closed", "closed_miles": 1, "notes": [], "as_of": "\(read)",
+            "reasons": ["Timber Harvest"]}, "sources": [],
             "confidence": "checked", "issues": []}}]}
             """
         let collection = try JSONDecoder().decode(HikeCollection.self, from: Data(json.utf8))
+        #expect(collection.features[0].hike.access.reasons == ["Timber Harvest"])
         let asOf = try #require(collection.features[0].hike.access.asOf)
         let michigan = try #require(TimeZone(identifier: "America/Detroit"))
         #expect(asOf.formatted(Date.ISO8601FormatStyle(timeZone: michigan).year().month().day()) == day)

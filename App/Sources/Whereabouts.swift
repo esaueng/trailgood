@@ -1,0 +1,55 @@
+import CoreLocation
+import Observation
+import TrailKit
+
+/// Where the hiker is before a hike: for the nearest hikes, and to say how far away one is. One look at a time, and
+/// it is never saved or sent anywhere.
+@MainActor @Observable
+final class Whereabouts {
+    private(set) var place: Coordinate?
+    /// Why there is no place, once the hiker has asked for one.
+    private(set) var issue: HikeSession.Issue?
+    private(set) var isLooking = false
+    /// When and how exactly, m, `place` was found.
+    private var found = (at: Date.distantPast, accuracy: Double.infinity)
+
+    /// Good enough to say that the hiker isn't at the trail. An old or rough place could be wrong about that.
+    var exactPlace: Coordinate? {
+        found.at.timeIntervalSinceNow > -300 && found.accuracy <= 500 ? place : nil
+    }
+
+    static var isAllowed: Bool {
+        [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
+    }
+
+    /// Finds the hiker once. The question whether the app may only comes up with `asking`.
+    func look(asking: Bool = false) async {
+        guard !isLooking, asking || Self.isAllowed else { return }
+        isLooking = true
+        defer { isLooking = false }
+        let service = CLServiceSession(authorization: .whenInUse)
+        defer { service.invalidate() }
+        do {
+            for try await update in CLLocationUpdate.liveUpdates() {
+                if update.authorizationRequestInProgress { continue }
+                let problem = HikeSession.Issue(update)
+                // A rough place is enough to find a hike.
+                issue = problem == .approximate ? nil : problem
+                if issue != nil { return }
+                guard let location = update.location, location.horizontalAccuracy >= 0 else { continue }
+                place = Coordinate(
+                    latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+                found = (location.timestamp, location.horizontalAccuracy)
+                return
+            }
+        } catch {}
+    }
+
+    /// Looks again every minute, for as long as the screen that asks is open.
+    func keepLooking() async {
+        while !Task.isCancelled {
+            await look()
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+}

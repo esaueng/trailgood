@@ -38,6 +38,19 @@ struct HikeRecordingTests {
         #expect(try document.nodes(forXPath: "//*[local-name()='trkpt']").count == 3)
     }
 
+    @Test func drawsAGapAsTwoLines() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        #expect(try store.lines(of: recording).isEmpty)
+        let writer = try store.writer(for: recording)
+        // The last one is alone after a gap, which is no line.
+        for t in [0.0, 1, 2, 60, 61, 200] { writer.append(line(t)) }
+        writer.append(line(62, accuracy: 500))
+        #expect(writer.flushAndWait())
+        #expect(try store.lines(of: recording).map(\.count) == [3, 2])
+    }
+
     @Test func aHikeThatCannotGoOnIsClosedAtItsLastFix() throws {
         let store = HikeStore(root: try temporaryFolder())
         let recording = HikeRecording(hike: testHike(), startedAt: 0)

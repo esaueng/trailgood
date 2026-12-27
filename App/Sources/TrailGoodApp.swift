@@ -27,26 +27,86 @@ struct TrailGoodApp: App {
 }
 
 struct RootView: View {
+    private enum Screen: Hashable { case find, mine, search }
+
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+    @State private var screen = Screen.find
 
     var body: some View {
         @Bindable var model = model
         switch model.state {
         case .opening:
-            ProgressView("Opening the offline map…")
+            OpeningView()
         case .failed(let reason):
-            NavigationStack {
-                ContentUnavailableView {
-                    Label("Can’t open the offline map", systemImage: "map")
-                } description: {
-                    Text(reason)
-                } actions: {
-                    NavigationLink("My hikes") { SavedHikesView() }
+            TabView {
+                Tab("Find", image: "find") { failure(reason) }
+                Tab("My hikes", image: "my-hikes") { MyHikesView(pack: nil) }
+            }
+            .tint(.lake)
+        case .ready(let pack):
+            TabView(selection: $screen) {
+                Tab("Find", image: "find", value: Screen.find) { FindView(pack: pack) }
+                Tab("My hikes", image: "my-hikes", value: Screen.mine) { MyHikesView(pack: pack) }
+                Tab("Search", systemImage: "magnifyingglass", value: Screen.search, role: .search) {
+                    SearchView(pack: pack) { screen = .find }
                 }
             }
-        case .ready(let pack):
-            HikeListView(pack: pack)
-                .fullScreenCover(item: $model.session) { FollowView(session: $0, pack: pack) }
+            .tint(.lake)
+            .fullScreenCover(item: $model.session) { FollowView(session: $0, pack: pack) }
+            .modifier(Alerts())
+            .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
         }
+    }
+
+    private func failure(_ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("The map can’t be opened").font(.name).accessibilityAddTraits(.isHeader)
+            Text(reason)
+            Text("Your saved hikes are still in My hikes.")
+        }
+        .foregroundStyle(.ink)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(18)
+        .background(.paper)
+    }
+}
+
+/// What the app has to ask or say on whichever screen is open.
+private struct Alerts: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                "Still hiking?",
+                isPresented: Binding {
+                    model.forgotten != nil
+                } set: {
+                    if !$0 { model.forgotten = nil }
+                },
+                presenting: model.forgotten
+            ) { recording in
+                Button("End and save") { model.finish(recording) }
+                Button("Keep hiking") { Task { await model.goOn(with: recording) } }
+            } message: {
+                let began = Date(timeIntervalSince1970: $0.startedAt)
+                Text(
+                    "Your hike on \($0.hikeName) from \(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened)) was never ended."
+                )
+            }
+            .alert(
+                "Something went wrong",
+                isPresented: Binding {
+                    model.problem != nil
+                } set: {
+                    if !$0 { model.problem = nil }
+                },
+                presenting: model.problem
+            ) { _ in
+                Button("OK") {}
+            } message: {
+                Text($0)
+            }
     }
 }

@@ -101,6 +101,18 @@ public struct HikeStore: Sendable {
         }
     }
 
+    /// Where the hiker went, for a map. A gap in the fixes is a gap in the line, as in `HikeGPX`.
+    public func lines(of recording: HikeRecording) throws -> [[Coordinate]] {
+        var lines: [[Coordinate]] = []
+        var last = -Double.infinity
+        for fix in try track(of: recording) {
+            if fix.t - last > HikeGPX.segmentGap { lines.append([]) }
+            last = fix.t
+            lines[lines.count - 1].append(Coordinate(latitude: fix.latitude, longitude: fix.longitude))
+        }
+        return lines.filter { $0.count >= 2 }
+    }
+
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
     public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
         let url = gpsFile(of: recording)
@@ -127,7 +139,7 @@ extension RawFormat.GPSLine {
 /// GPX 1.1, for other apps. WaterKit's writer names a water sport, so hikes have their own.
 public enum HikeGPX {
     /// A gap longer than this starts a new segment, s, as in MadeGood.
-    private static let segmentGap = GPXWriter.defaultSegmentGap
+    fileprivate static let segmentGap = GPXWriter.defaultSegmentGap
 
     public static func string(name: String, fixes: [GPSFix]) -> String {
         var xml = """

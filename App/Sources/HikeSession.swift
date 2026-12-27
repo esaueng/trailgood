@@ -14,6 +14,19 @@ final class HikeSession: Identifiable {
     enum Issue {
         case off, denied, approximate
 
+        /// Nil when nothing is wrong.
+        init?(_ update: CLLocationUpdate) {
+            if update.authorizationDeniedGlobally {
+                self = .off
+            } else if update.authorizationDenied || update.authorizationRestricted {
+                self = .denied
+            } else if update.accuracyLimited {
+                self = .approximate
+            } else {
+                return nil
+            }
+        }
+
         var text: String {
             switch self {
             case .off: "Location Services is off. Turn it on in Settings."
@@ -133,16 +146,7 @@ final class HikeSession: Identifiable {
     }
 
     private func receive(_ update: CLLocationUpdate) {
-        issue =
-            if update.authorizationDeniedGlobally {
-                .off
-            } else if update.authorizationDenied || update.authorizationRestricted {
-                .denied
-            } else if update.accuracyLimited {
-                .approximate
-            } else {
-                nil
-            }
+        issue = Issue(update)
         if let line = update.location.flatMap(Self.line) {
             writer.append(line)
             announce(tracker.ingest(line.fix))
