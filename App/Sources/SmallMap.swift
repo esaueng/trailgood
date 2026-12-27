@@ -185,7 +185,9 @@ final class SmallMaps {
         let files = FileManager.default
         for old in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         where old.lastPathComponent != folder.lastPathComponent { try? files.removeItem(at: old) }
-        let used = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        let used =
+            ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]))
+            ?? [])
             .map { file in
                 (
                     file: file,
