@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 import WaterKit
 
@@ -134,6 +135,25 @@ struct CatalogTests {
         let edition = try await Phone(.make()).library().open(isHiking: false)
         let hike = try #require(try await edition.hike("a"))
         #expect(try await edition.network(around: hike, within: 1500).hikes.map(\.id) == ["a", "b"])
+    }
+
+    /// The outline of a hike can lie a little beside its trail. A closure on a trail that both share is still seen.
+    @Test func aNeighbourIsFoundThoughItsOutlineIsBesideTheTrail() async throws {
+        let edition = try await Phone(
+            .make {
+                $0.lines = ["a": [at(0, 0), at(1000, 0)], "c": [at(200, 0), at(800, 0)]]
+                $0.outlines = ["c": [at(200, 9.5), at(800, 9.5)]]
+                $0.closed = ["c"]
+            }
+        ).library().open(isHiking: false)
+        let hike = try #require(try await edition.hike("a"))
+        let network = try await edition.network(around: hike, within: 0)
+        #expect(network.hikes.map(\.id).contains("c"))
+        var builder = RouteBuilder(network: network)
+        #expect(builder.add(at(500, 0), within: 60) == .closed(["Flooded"]))
+        // Also when all that is known of the hike in the middle is its outline.
+        let outline = try #require(edition.hikes.first { $0.id == "c" })
+        #expect(try await edition.network(around: outline, within: 0).hikes.map(\.id).contains("a"))
     }
 
     /// Some agencies draw a closure as one line and not as many.
@@ -368,7 +388,149 @@ struct LibraryTests {
         }
     }
 
+    /// The hike ends at every single change to the disk of a second update, one after the other, while a first one waits
+    /// already.
+    @Test func theHikeCanEndAtAnyMomentOfAnUpdate() async throws {
+        for moment in 0..<100 {
+            let phone = try Phone(.make())
+            let changes = Mutex(-1)
+            let end = Mutex<(@Sendable () -> Void)?>(nil)
+            let library = phone.library(
+                disk: Disk {
+                    let isNow = changes.withLock { changes in
+                        defer { if changes >= 0 { changes += 1 } }
+                        return changes == moment
+                    }
+                    if isNow { end.withLock { $0 }?() }
+                })
+            _ = try await library.open(isHiking: false)
+            await library.hikeBegan(in: ["east"])
+            phone.server.set { $0.edition = try! .make { $0.number = 2 } }
+            guard case .waitsForHike = try await library.update() else { return #expect(Bool(false)) }
+            phone.server.set { state in
+                state.edition = try! .make {
+                    $0.number = 3
+                    $0.closed = ["a"]
+                }
+            }
+            let ended = Mutex(false)
+            end.withLock {
+                $0 = {
+                    // Waits for it if the library is free to do it now. If not, it comes next.
+                    let isDone = DispatchSemaphore(value: 0)
+                    Task.detached {
+                        await library.hikeEnded()
+                        ended.withLock { $0 = true }
+                        isDone.signal()
+                    }
+                    _ = isDone.wait(timeout: .now() + .milliseconds(100))
+                }
+            }
+            changes.withLock { $0 = 0 }
+            _ = try await library.update()
+            if changes.withLock({ $0 }) <= moment {
+                #expect(moment > 3)
+                return
+            }
+            while !ended.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
+            let edition = try #require(await library.edition)
+            #expect(edition.number == 3 && edition.hikes[0].access.status == .closed, "\(moment)")
+            #expect(phone.store.index(.edition)?.edition == edition.number, "\(moment)")
+            #expect(phone.store.index(.next) == nil, "\(moment)")
+        }
+        Issue.record("It never ended")
+    }
+
+    /// An update can be done before iOS has said what it still downloads.
+    @Test func openingGivesTheEditionInUse() async throws {
+        let phone = try Phone(.make())
+        phone.server.set {
+            $0.edition = try! .make { $0.number = 2 }
+            $0.isSlowToStop = true
+        }
+        let library = phone.library()
+        let opening = Task { try await library.open(isHiking: false) }
+        while await library.edition == nil { try await Task.sleep(for: .milliseconds(1)) }
+        guard case .new = try await library.update() else { return #expect(Bool(false)) }
+        phone.server.set { $0.isSlowToStop = false }
+        #expect(try await opening.value.number == 2)
+    }
+
     // MARK: Maps
+
+    /// A library with the map of the east, and a newer one on its way that takes its time to stop.
+    private func libraryWithANewerMapOnItsWay() async throws -> (Phone, Library, RegionMap.Files) {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        try await library.getMap(of: "east", onCellular: false)
+        let files = try #require(await library.rest()["east"]?.files)
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        _ = try await library.update()
+        phone.server.set { ($0.isStuck, $0.isDeaf) = (true, true) }
+        try await library.getMap(of: "east", onCellular: false)
+        try await Task.sleep(for: .milliseconds(20))
+        return (phone, library, files)
+    }
+
+    @Test func aHikeThatBeginsWhileItsMapIsDeletedKeepsIt() async throws {
+        let (phone, library, files) = try await libraryWithANewerMapOnItsWay()
+        let deleting = Task { try await library.deleteMap(of: "east") }
+        while await library.map(of: "east")?.download != nil { try await Task.sleep(for: .milliseconds(1)) }
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { $0.isStuck = false }
+        await #expect(throws: LibraryProblem.inUse) { try await deleting.value }
+        #expect(await library.map(of: "east")?.files == files)
+        #expect(FileManager.default.fileExists(atPath: files.basemap.path))
+    }
+
+    @Test func aMapAskedForWhileItIsDeletedIsThere() async throws {
+        let (phone, library, _) = try await libraryWithANewerMapOnItsWay()
+        let deleting = Task { try await library.deleteMap(of: "east") }
+        while await library.map(of: "east")?.download != nil { try await Task.sleep(for: .milliseconds(1)) }
+        let asking = Task { try await library.getMap(of: "east", onCellular: false) }
+        while await library.map(of: "east")?.download == nil { try await Task.sleep(for: .milliseconds(1)) }
+        phone.server.set { $0.isStuck = false }
+        try await deleting.value
+        try await asking.value
+        let map = try #require(await library.rest()["east"])
+        let files = try #require(map.files)
+        #expect(!map.hasNewer && map.download == nil)
+        #expect(FileManager.default.fileExists(atPath: files.terrain.path))
+    }
+
+    /// A newer edition comes out while a map is on its way, and then something else is cleaned up.
+    @Test func cleaningUpLeavesADownloadOfAnOlderMapAlone() async throws {
+        let first = try MadeUpEdition.make()
+        let phone = try Phone(first)
+        var store = phone.store
+        store.pieceSize = 1000
+        let library = Library(store: store, quick: phone.server, slow: phone.server)
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.piecesUntilStuck = 3 }
+        try await library.getMap(of: "east", onCellular: false)
+        while phone.files("parts").count < 3 { try await Task.sleep(for: .milliseconds(1)) }
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+            // The server keeps old files for a while.
+            state.edition.files.merge(first.files) { $1 }
+        }
+        guard case .new = try await library.update() else { return #expect(Bool(false)) }
+        try await library.getMap(of: "west", onCellular: false)
+        try await library.cancelMap(of: "west")
+        #expect(phone.files("parts").count == 3)
+        phone.server.set { $0.piecesUntilStuck = .max }
+        let map = try #require(await library.rest()["east"])
+        #expect(map.files != nil && map.hasNewer && map.download == nil)
+    }
 
     @Test func aMapComesOnlyWhenAskedFor() async throws {
         let phone = try Phone(.make())

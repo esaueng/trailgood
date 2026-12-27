@@ -57,13 +57,20 @@ public final class Edition: Sendable {
     /// - Parameter reach: How far from the hike the trails can be, m. 20 miles is more than a day's walk.
     public func network(around hike: Hike, within reach: Double = 32_000) async throws -> TrailNetwork {
         let around = Bounds(hike.lines.joined())
-        let near = Set(hikes.filter { around.meets(Bounds($0.lines.joined()), margin: reach) }.map(\.id))
+        let margin = max(reach, 0) + Self.outlineMargin
+        let near = Set(
+            hikes.filter { around.meets(Bounds($0.lines.joined() + [$0.mark].compactMap(\.self)), margin: margin) }
+                .map(\.id))
         var full: [Hike] = []
         for region in regions where hikes.contains(where: { $0.region == region.id && near.contains($0.id) }) {
             full += try await hikes(in: region.id).filter { near.contains($0.id) }
         }
         return await Self.join(full)
     }
+
+    /// An outline is up to 10 m beside its trail, for either of two hikes, and two trails up to 10 m apart can be one,
+    /// with one closure. This is far more than both, m, as a hike too many costs nothing and one too few a closure.
+    private static let outlineMargin = 100.0
 
     @concurrent
     private static func join(_ hikes: [Hike]) async -> TrailNetwork { TrailNetwork(hikes: hikes) }

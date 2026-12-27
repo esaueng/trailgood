@@ -22,6 +22,9 @@ struct MadeUpEdition {
     var mapSize = 3000
     /// How long each hike is, m. At 2,000 each begins where the one before ends.
     var length = 1000.0
+    /// Hikes with other trails than that, and those whose outline isn't quite their trail.
+    var lines: [String: [Coordinate]] = [:]
+    var outlines: [String: [Coordinate]] = [:]
     var files: [String: Data] = [:]
     private(set) var index = Data()
 
@@ -44,6 +47,7 @@ struct MadeUpEdition {
     }
 
     private func line(_ id: String) -> [[Double]] {
+        if let line = lines[id] { return line.map { [$0.longitude, $0.latitude] } }
         let east = Double(id.utf8.first ?? 0) * 2000 - 200_000
         return [at(east, 0), at(east + length / 2, 300), at(east + length, 0)].map { [$0.longitude, $0.latitude] }
     }
@@ -69,7 +73,8 @@ struct MadeUpEdition {
                 let line = line(id)
                 catalog.append(
                     common(id).merging([
-                        "region": region, "point": line[1], "bbox": [0, 0, 0, 0], "line": [polyline(line)],
+                        "region": region, "point": line[1], "bbox": [0, 0, 0, 0],
+                        "line": [polyline(outlines[id]?.map { [$0.longitude, $0.latitude] } ?? line)],
                     ]) { $1 })
                 features.append([
                     "type": "Feature",
@@ -168,6 +173,12 @@ final class MadeUpServer: AssetSource {
         var piecesLeft = Int.max
         /// Nothing comes until this is false.
         var isStuck = false
+        /// Nor after this many pieces.
+        var piecesUntilStuck = Int.max
+        /// What is stuck doesn't notice at once that it was cancelled.
+        var isDeaf = false
+        /// iOS doesn't say yet what it still downloads.
+        var isSlowToStop = false
         var asked: [String] = []
     }
     let state: Mutex<State>
@@ -196,7 +207,17 @@ final class MadeUpServer: AssetSource {
     }
 
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
-        while state.withLock({ $0.isStuck }) { try await Task.sleep(for: .milliseconds(2)) }
+        while state.withLock({ state in
+            if state.isStuck || state.piecesUntilStuck <= 0 { return true }
+            state.piecesUntilStuck -= 1
+            return false
+        }) {
+            if state.withLock({ $0.isDeaf }) {
+                await Task.detached { try? await Task.sleep(for: .milliseconds(2)) }.value
+            } else {
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
         try Task.checkCancellation()
         let data = try state.withLock { state -> Data in
             state.asked.append(piece.name)
@@ -215,7 +236,9 @@ final class MadeUpServer: AssetSource {
         try data.write(to: parts.appending(path: piece.key), options: .atomic)
     }
 
-    func stop(except keys: Set<String>) async {}
+    func stop(except keys: Set<String>) async {
+        while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
+    }
 }
 
 /// A phone with an app that has an edition in it, and what the server has.
