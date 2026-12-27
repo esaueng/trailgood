@@ -12,12 +12,42 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public var endedAt: Double?
     /// Distance hiked, m, saved at the end.
     public var distance: Double?
+    /// The breaks in which nothing counted, in order. Only the last can still be going on. Nil in hikes from before
+    /// there were any.
+    public private(set) var pauses: [Pause]?
+
+    public struct Pause: Sendable, Hashable, Codable {
+        public var from: Double
+        public var to: Double?
+    }
 
     public init(id: UUID = UUID(), hike: Hike, startedAt: Double) {
         self.id = id
         hikeID = hike.id
         hikeName = hike.name
         self.startedAt = startedAt
+    }
+
+    public var isPaused: Bool { pauses?.last.map { $0.to == nil } ?? false }
+
+    public mutating func pause(at now: Double) {
+        if !isPaused { pauses = (pauses ?? []) + [Pause(from: now)] }
+    }
+
+    public mutating func goOn(at now: Double) {
+        guard isPaused, let last = pauses?.indices.last else { return }
+        pauses?[last].to = now
+    }
+
+    /// Whether a fix that arrives now is part of the hike. After a break Core Location can still send one from before
+    /// it. The tracker has gone on without that, so it must not be saved either: replayed, it would count.
+    public func takes(_ fix: GPSFix) -> Bool { !isPaused && fix.t >= pauses?.last?.to ?? startedAt }
+
+    /// How long the hiker has been hiking at `now` or at the end, s, without the breaks.
+    public func duration(at now: Double) -> Double {
+        let end = endedAt ?? now
+        let breaks = (pauses ?? []).reduce(0) { $0 + max(0, min($1.to ?? end, end) - min($1.from, end)) }
+        return max(0, end - startedAt - breaks)
     }
 }
 
@@ -80,10 +110,9 @@ public struct HikeStore: Sendable {
     /// be shared.
     public func close(_ recording: HikeRecording) throws {
         try repair(recording)
-        // Distance does not depend on the trail.
-        var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
         let fixes = try fixes(of: recording)
-        for fix in fixes { tracker.ingest(fix) }
+        // Distance does not depend on the trail.
+        let tracker = replay(fixes, of: recording)
         var closed = recording
         // The last one saved, even if too rough to count.
         let end = tracker.end(at: lastTime(of: recording, fixes))
@@ -104,9 +133,34 @@ public struct HikeStore: Sendable {
     /// Where the hiker walked, for a map: the same line as during the hike, so without a drive in between.
     public func lines(of recording: HikeRecording) throws -> [[Coordinate]] {
         // The path does not depend on the trail.
-        var tracker = HikeTracker(graph: TrailGraph(lines: []), startedAt: recording.startedAt)
-        for fix in try track(of: recording) { tracker.ingest(fix) }
-        return tracker.path.filter { $0.count >= 2 }
+        replay(try track(of: recording), of: recording).path.filter { $0.count >= 2 }
+    }
+
+    /// The tracker as it was after the last saved fix and break.
+    public func tracker(of recording: HikeRecording, on graph: TrailGraph) throws -> HikeTracker {
+        replay(try fixes(of: recording), of: recording, on: graph)
+    }
+
+    private func replay(
+        _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: [])
+    ) -> HikeTracker {
+        var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt)
+        var pauses = (recording.pauses ?? [])[...]
+        /// The breaks up to `time`, in the order in which they came.
+        func takeBreaks(until time: Double) {
+            while let pause = pauses.first, pause.from < time {
+                tracker.pause(at: pause.from)
+                guard let to = pause.to, to <= time else { return }
+                tracker.goOn(at: to)
+                pauses.removeFirst()
+            }
+        }
+        for fix in fixes {
+            takeBreaks(until: fix.t)
+            tracker.ingest(fix)
+        }
+        takeBreaks(until: .infinity)
+        return tracker
     }
 
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.

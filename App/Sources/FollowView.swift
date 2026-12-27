@@ -1,136 +1,290 @@
 import SwiftUI
 import TrailKit
 
+/// The screen during a hike, and what was saved once it is over.
 struct FollowView: View {
+    let session: HikeSession
+    let pack: OfflinePack
+    /// The hiker has seen what was saved.
+    let onDone: () -> Void
+
+    var body: some View {
+        if session.isSaved {
+            JustSavedView(recording: session.recording, pack: pack, onDone: onDone)
+        } else {
+            TrailView(session: session, pack: pack)
+        }
+    }
+}
+
+/// The band, the map, three numbers and two buttons.
+private struct TrailView: View {
     @Bindable var session: HikeSession
     let pack: OfflinePack
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @State private var tracking = HikeMapView.Tracking.follow
-    @State private var asksToEnd = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.openURL) private var openURL
+    @State private var shown = HikeMapView.Shown.me
+    @State private var asksIfTiny = false
 
     var body: some View {
-        let tracker = session.tracker
-        HikeMapView(
-            hike: session.hike, pack: pack, walked: tracker.path, showsUser: tracker.lastFix != nil,
-            tracking: $tracking, insets: UIEdgeInsets(top: 150, left: 24, bottom: 220, right: 24)
-        )
-        .ignoresSafeArea()
-        .safeAreaInset(edge: .top) { statusPanel(tracker) }
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .trailing, spacing: 12) {
-                if tracker.lastFix != nil { trackingButton }
-                statsPanel(tracker)
-            }
-            .padding(.horizontal)
-        }
-        .confirmationDialog("End this hike?", isPresented: $asksToEnd, titleVisibility: .visible) {
-            Button("End and save", role: .destructive) { if session.end() { model.close() } }
-            Button("Keep hiking", role: .cancel) {}
-        }
-        .sheet(isPresented: Binding { session.farAway != nil } set: { if !$0 { session.farAway = nil } }) {
-            AskSheet(
-                title: "You’re \(session.farAway.map(Units.far) ?? "too far") away",
-                texts: ["Start the hike when you get there. Nothing is saved of this one."]
-            ) {
-                Button("Stop this hike") {
-                    session.farAway = nil
-                    model.discard(session)
+        let isPaused = session.recording.isPaused
+        let text = session.issue.flatMap { isPaused ? nil : BandText($0) } ?? BandText(session.guidance)
+        GeometryReader { space in
+            VStack(spacing: 0) {
+                if textSize.isAccessibilitySize {
+                    // The words need the room, so the map moves below them.
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            band(text, space)
+                            map.frame(height: space.size.height * 0.45)
+                            figures
+                        }
+                        .background(.paper)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                } else {
+                    band(text, space)
+                    map
+                    figures
                 }
-                .buttonStyle(.main)
-                Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+                dock(isPaused: isPaused)
             }
         }
-        .onChange(of: phase) { if phase != .active { session.flush() } }
+        .background {
+            VStack(spacing: 0) {
+                text.tone.ground
+                Color.paper
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: text.title) {
+            AccessibilityNotification.Announcement("\(text.title). \(text.line ?? "")").post()
+        }
+        .onChange(of: phase, initial: true) {
+            session.watch(phase == .active)
+            if phase != .active { session.flush() }
+        }
+        .onDisappear { session.watch(false) }
+        .sheet(isPresented: Binding { session.farAway != nil } set: { if !$0 { session.farAway = nil } }) { farSheet }
+        .sheet(isPresented: $asksIfTiny) { tinySheet }
         .interactiveDismissDisabled()
     }
 
-    private func statusPanel(_ tracker: HikeTracker) -> some View {
-        let status = FollowText.status(of: tracker)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(session.hike.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            if let issue = session.issue {
-                Label(issue.text, systemImage: "location.slash.fill").font(.headline)
-                if let settings = URL(string: UIApplication.openSettingsURLString) {
-                    Link("Open Settings", destination: settings)
-                }
-            } else {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(status.title).font(.headline).accessibilityIdentifier("status")
-                        if let detail = status.detail { Text(detail).font(.subheadline) }
-                    }
-                } icon: {
-                    Image(systemName: status.icon).foregroundStyle(status.color)
-                }
-            }
-            if tracker.isDriving {
-                Label("You seem to be driving, so this isn’t counted.", systemImage: "car.fill").font(.subheadline)
-            }
-            if session.hike.isWarned {
-                Label(
-                    "\(NoticeText(session.hike).title). Follow posted signs, even off the mapped trail.",
-                    systemImage: "exclamationmark.octagon.fill"
-                )
-                .font(.subheadline).foregroundStyle(.stop)
-            }
+    // MARK: The band
+
+    private func band(_ text: BandText, _ space: GeometryProxy) -> some View {
+        VStack(spacing: 0) {
+            Band(text: text, isSmall: space.size.height < 640)
             if let problem = session.saveProblem {
-                Label(problem, systemImage: "externaldrive.badge.exclamationmark").font(.subheadline).foregroundStyle(
-                    .stop)
+                Text(problem).fontWeight(.semibold).foregroundStyle(.care)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(.careGround)
             }
         }
-        // Large text wraps: a direction must never be cut short.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial, in: .rect(cornerRadius: 20))
-        .padding(.horizontal)
     }
 
-    private var trackingButton: some View {
-        Button {
-            tracking = tracking == .follow ? .heading : .follow
-        } label: {
-            Image(
-                systemName: tracking == .none
-                    ? "location" : tracking == .follow ? "location.fill" : "location.north.line.fill"
-            )
-            .font(.title3).frame(width: 48, height: 48)
-        }
-        .background(.regularMaterial, in: .circle)
-        .accessibilityLabel(
-            tracking == .none ? "Center on me" : tracking == .follow ? "Turn the map as I turn" : "Keep north up")
-    }
+    // MARK: The map
 
-    private func statsPanel(_ tracker: HikeTracker) -> some View {
-        VStack(spacing: 14) {
-            HStack(alignment: .top) {
-                stat("Hiked", Units.long(tracker.distance))
-                TimelineView(.periodic(from: .now, by: 10)) { context in
-                    stat("Time", Units.time(context.date.timeIntervalSince1970 - session.recording.startedAt))
-                }
-                // The way back could lead through a closed part the map cannot show, so none is given.
-                if !session.hike.hasUnplacedClosure {
-                    stat("Back to start", tracker.backToStart.map { Units.long($0) } ?? "–")
-                }
-            }
-            Button("End hike") { asksToEnd = true }
-                .buttonStyle(.bordered).controlSize(.large).tint(.stop)
-            Text("© OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: .rect(cornerRadius: 20))
-    }
-
-    private func stat(_ name: String, _ value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.title2.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
+    private var map: some View {
+        let tracker = session.tracker
+        let guidance = session.guidance
+        return HikeMapView(
+            hike: session.hike, pack: pack, walked: tracker.path,
+            me: tracker.lastFix.map { HikeMapView.Me(place: $0.coordinate, facing: session.facing) },
+            back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], isOnTrail: true, shown: $shown,
+            insets: .zero
+        )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityValue(value)
+        .accessibilityLabel(
+            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+        )
+        .overlay(alignment: .bottomTrailing) { MapCredit() }
+        .overlay(alignment: .topTrailing) {
+            if tracker.lastFix != nil {
+                Button(shown == .me ? "Whole map" : "Follow me") { shown = shown == .me ? .whole : .me }
+                    .buttonStyle(OnMapButton())
+                    .padding(12)
+            }
+        }
+    }
+
+    // MARK: Numbers
+
+    private var figures: some View {
+        let columns = textSize.isAccessibilitySize ? 1 : 3
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading), count: columns),
+            alignment: .leading, spacing: 12
+        ) {
+            figure(Units.long(session.tracker.distance), "hiked")
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                let time = session.recording.duration(at: context.date.timeIntervalSince1970)
+                figure(
+                    Units.time(time), "time",
+                    read: Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes], width: .wide)))
+            }
+            let back = session.guidance.wayBack
+            figure(back.map { Units.short($0.length) } ?? "–", "back", read: back == nil ? "Not known" : nil)
+        }
+        .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 2)
+        .background(.paper)
+    }
+
+    private func figure(_ value: String, _ name: String, read: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(.figure).monospacedDigit().foregroundStyle(.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityLabel(read ?? value)
+            Text(name).font(.subheadline).foregroundStyle(.soft)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Buttons
+
+    private func dock(isPaused: Bool) -> some View {
+        let layout =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if isPaused {
+                Button("Keep hiking") { session.goOn() }.buttonStyle(.main)
+                endButton.buttonStyle(.outline)
+            } else if session.issue != nil {
+                Button("Open Settings") {
+                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                }
+                .buttonStyle(.main)
+                pauseButton
+            } else {
+                switch session.guidance.now {
+                case .back:
+                    endButton.buttonStyle(.main)
+                    Button("Walk on") { session.walkOn() }.buttonStyle(.outline)
+                case .driving:
+                    endButton.buttonStyle(.main)
+                default:
+                    if session.wantsWayBack, session.guidance.wayBack != nil {
+                        Button("Keep hiking") { session.lead(back: false) }.buttonStyle(.main)
+                    } else if session.guidance.offersWayBack {
+                        Button("Way back") { session.lead(back: true) }.buttonStyle(.main)
+                    }
+                    pauseButton
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(.paper)
+    }
+
+    private var pauseButton: some View {
+        Button("Pause or end") { session.pause() }.buttonStyle(.outline)
+    }
+
+    private var endButton: some View {
+        Button("End hike") {
+            if session.isTiny { asksIfTiny = true } else { session.end() }
+        }
+    }
+
+    // MARK: Questions
+
+    private var farSheet: some View {
+        AskSheet(
+            title: "You’re \(session.farAway.map(Units.far) ?? "too far") away",
+            texts: ["Start the hike when you get there. Nothing is saved of this one."]
+        ) {
+            Button("Stop this hike") {
+                session.farAway = nil
+                model.discard(session)
+            }
+            .buttonStyle(.main)
+            Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+        }
+    }
+
+    private var tinySheet: some View {
+        AskSheet(
+            title: "You’ve hardly left",
+            texts: ["\(Units.short(session.tracker.distance)) so far. Too little to save."]
+        ) {
+            Button("Keep hiking") {
+                asksIfTiny = false
+                session.goOn()
+            }
+            .buttonStyle(.main)
+            Button("Stop without saving") {
+                asksIfTiny = false
+                model.discard(session)
+            }
+            .buttonStyle(OutlineButton(color: .stop))
+        }
+    }
+}
+
+/// What is happening now, to be read at a glance.
+private struct Band: View {
+    let text: BandText
+    let isSmall: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let isLarge = textSize.isAccessibilitySize
+        let layout =
+            isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+        let size = isSmall ? 66.0 : 84
+        layout {
+            if let sign = text.sign {
+                sign.image.frame(width: size, height: size).rotationEffect(.degrees(text.turn))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text.title).font(.now).accessibilityAddTraits(.isHeader).accessibilityIdentifier("status")
+                    .fixedSize(horizontal: false, vertical: true)
+                if let line = text.line {
+                    Text(line).font(.line).accessibilityIdentifier("status-line")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        // A direction must never be cut short, and each text needs to be told so itself.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: isSmall ? 104 : 128, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, isSmall ? 10 : 12)
+        .foregroundStyle(text.tone.words)
+        .background(text.tone.ground)
+    }
+}
+
+extension BandText.Tone {
+    /// The same in light and dark.
+    fileprivate var ground: Color {
+        switch self {
+        case .green: Color(uiColor: UIColor(hex: 0x0F5233))
+        case .amber: Color(uiColor: UIColor(hex: 0xFFC12E))
+        case .red: Color(uiColor: UIColor(hex: 0x941210))
+        case .ink: Color(uiColor: UIColor(hex: 0x0F2226))
+        }
+    }
+
+    fileprivate var words: Color { self == .amber ? Color(uiColor: UIColor(hex: 0x0F2226)) : .white }
+}
+
+/// The one button on a map.
+private struct OnMapButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.heading).foregroundStyle(.ink)
+            .padding(.horizontal, 17).frame(minHeight: 50)
+            .background(.paper, in: .capsule)
+            .overlay { Capsule().strokeBorder(.rule) }
+            .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

@@ -12,7 +12,10 @@ Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the 
   a walk takes.
 - Says whether something is closed before anything else about a hike, who said so and when. A closed hike can't be
   started.
-- Follows a hike: where you are, how far you have walked, how far back along the trail, and a warning when you leave it.
+- Follows a hike: one band of color with a sign says how it is going, readable at arm's length. Below it are the map,
+  how far you have walked, for how long, and how far it is back.
+- Warns when you leave the trail and points to it. **Way back** leads you along the trail to where you started.
+- Takes breaks. Ending needs a second tap, and a hike that hardly began isn't saved.
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
@@ -63,10 +66,11 @@ warn once) are the model for the off-trail warning.
 
 ## Known limits
 
-- Most hikes are trail systems with no set route, so the app says whether you are on a trail, not which way to turn. For
-  some it knows how long a walk around the outside is, but it can't show that walk on the map.
+- Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get
+  back, but not which way to go next. For some it knows how long a walk around the outside is, but it can't show that
+  walk on the map.
 - The map has no height lines yet, only shaded hills.
-- The screens before and after a hike follow [the design guide](DESIGN.md). The one on the trail is still the old one.
+- Nobody has walked with the screen on the trail yet, only simulated GPS. Whether it reads well in the sun is not known.
 - Closures are as old as the pack. If a listed closure can't be placed on the route, the app says so and gives no way
   back to the start, as it could lead through the closed part.
 - The pack is built into the app. There is no download or update yet.

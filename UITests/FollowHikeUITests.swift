@@ -1,37 +1,25 @@
-import CoreLocation
 import XCTest
 
-/// The whole flow with simulated GPS: pick a hike, follow it, leave the trail, get cut off, finish.
+/// The whole flow with simulated GPS: pick a hike, follow it, leave the trail, get cut off, go back, finish.
 @MainActor
 final class FollowHikeUITests: XCTestCase {
-    /// A point on the Cedar Run Nature Trail, and one off it.
-    private static let onTrail = (44.647874, -83.296318)
-    private static let offTrail = (44.6465, -83.2985)
-
     override func setUp() async throws { continueAfterFailure = false }
 
     func testFollowsAHikeFromStartToSaved() throws {
         place(Self.onTrail)
         let app = XCUIApplication()
         app.resetAuthorizationStatus(for: .location)
-        // Without this XCTest answers the location and notification prompts with Don’t Allow.
-        addUIInterruptionMonitor(withDescription: "Permission") { alert in
-            for name in ["Allow While Using App", "Allow"] where alert.buttons[name].exists {
-                alert.buttons[name].tap()
-                return true
-            }
-            return false
-        }
+        allowWhatIsAsked()
         app.launch()
-        // A failed run can leave a hike open, which the app rightly goes on with.
-        if app.buttons["End hike"].waitForExistence(timeout: 2) { endHike(in: app) }
+        endAnyHike(in: app)
+        if app.buttons["Find"].exists { app.buttons["Find"].tap() }
 
         // Nothing asks for the location until the hiker does.
         XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
         app.buttons["Show the nearest first"].tap()
         let near = app.staticTexts["Hikes near you"]
         for second in 0..<20 where !near.exists {
-            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
             app.staticTexts["Hikes"].firstMatch.tap()
             _ = near.waitForExistence(timeout: 1)
         }
@@ -44,23 +32,48 @@ final class FollowHikeUITests: XCTestCase {
         // There, so there is no way to drive to.
         XCTAssertTrue(app.staticTexts["No closure listed"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Directions to the parking"].exists)
-        app.buttons["Start hike"].tap()
-        // Only the first time.
-        if app.buttons["Allow and start"].waitForExistence(timeout: 2) { app.buttons["Allow and start"].tap() }
-        allowPermissions(in: app)
+        startHike(in: app)
 
+        let line = app.staticTexts["status-line"]
         stand(at: Self.onTrail, until: "On the trail", in: app)
+        XCTAssertEqual(line.label, "You’re at the start.")
+        XCTAssertFalse(app.buttons["Way back"].exists)
+        walk(Array(Self.trail.dropLast(4)))
+        XCTAssertEqual(app.staticTexts["status"].label, "On the trail")
+        XCTAssertTrue(line.label.hasSuffix("ft back, the way you came."), line.label)
         stand(at: Self.offTrail, until: "Off the trail", in: app)
 
         // The app is killed mid-hike and goes on where it was.
         app.terminate()
         app.launch()
         stand(at: Self.offTrail, until: "Off the trail", in: app)
+        stand(at: Self.trail[7], until: "On the trail", in: app)
+
+        app.buttons["Way back"].tap()
+        XCTAssertTrue(app.buttons["Keep hiking"].waitForExistence(timeout: 5))
+        XCTAssertTrue(line.label.hasSuffix("ft to the start."), line.label)
+        app.buttons["Keep hiking"].tap()
+        XCTAssertTrue(app.buttons["Way back"].waitForExistence(timeout: 5))
+
+        // A break lasts until the hiker goes on, also when the app is killed.
+        app.buttons["Pause or end"].tap()
+        stand(at: Self.trail[7], until: "Paused", in: app)
+        app.terminate()
+        app.launch()
+        stand(at: Self.trail[7], until: "Paused", in: app)
+        app.buttons["Keep hiking"].tap()
+        stand(at: Self.trail[7], until: "On the trail", in: app)
+
+        walk(Self.trail.dropLast(4).reversed())
+        stand(at: Self.onTrail, until: "You’re back", in: app)
+        app.buttons["Walk on"].tap()
         stand(at: Self.onTrail, until: "On the trail", in: app)
 
-        endHike(in: app)
-        XCTAssertTrue(app.buttons["My hikes"].waitForExistence(timeout: 5))
-        app.buttons["My hikes"].tap()
+        app.buttons["Pause or end"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'"))
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
@@ -74,6 +87,29 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
         XCTAssertEqual(saved.count, count - 1)
+    }
+
+    /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
+    func testAsksBeforeStoppingAHikeThatHardlyBegan() {
+        place(Self.onTrail)
+        let app = XCUIApplication()
+        app.launch()
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        app.buttons["Pause or end"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["You’ve hardly left"].waitForExistence(timeout: 5))
+        // There is one behind the question too.
+        app.buttons.matching(identifier: "Keep hiking").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        app.buttons["Pause or end"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.buttons["Stop without saving"].waitForExistence(timeout: 5))
+        app.buttons["Stop without saving"].tap()
+        XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Saved"].exists)
     }
 
     /// The app learns only now where the hiker is, and that is not at the trail.
@@ -91,7 +127,7 @@ final class FollowHikeUITests: XCTestCase {
         prompt.tap()
         let far = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You’re ' AND label ENDSWITH 'away'"))
         for second in 0..<10 where !far.firstMatch.exists {
-            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
             sleep(1)
         }
         XCTAssertTrue(far.firstMatch.exists)
@@ -117,12 +153,12 @@ final class FollowHikeUITests: XCTestCase {
             throw XCTSkip("The simulator still knows a better place from before.")
         }
         for second in 0..<3 {
-            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1), accuracy: 100_000)
+            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude), accuracy: 100_000)
             sleep(1)
         }
         XCTAssertTrue(app.buttons["Finding you"].exists)
         for second in 0..<10 where !far.firstMatch.exists {
-            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
             sleep(1)
         }
         XCTAssertTrue(far.firstMatch.exists)
@@ -160,7 +196,7 @@ final class FollowHikeUITests: XCTestCase {
 
         let stop = app.buttons["Stop this hike"]
         for second in 0..<20 where !stop.exists {
-            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
             sleep(1)
         }
         XCTAssertTrue(stop.exists)
@@ -234,47 +270,5 @@ final class FollowHikeUITests: XCTestCase {
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return Double(pixel) / 255
-    }
-
-    private func open(_ hike: String, in app: XCUIApplication) {
-        app.buttons["Search"].firstMatch.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(hike)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch.tap()
-    }
-
-    private func place(_ point: (Double, Double), accuracy: Double = 5) {
-        XCUIDevice.shared.location = XCUILocation(
-            location: CLLocation(
-                coordinate: CLLocationCoordinate2D(latitude: point.0, longitude: point.1), altitude: 180,
-                horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: .now))
-    }
-
-    private func endHike(in app: XCUIApplication) {
-        app.buttons["End hike"].firstMatch.tap()
-        app.buttons["End and save"].firstMatch.tap()
-    }
-
-    /// XCTest only looks for a prompt when it is about to touch the app.
-    private func allowPermissions(in app: XCUIApplication) {
-        let status = app.staticTexts["status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        for _ in 0..<3 {
-            status.tap()
-            _ = app.alerts.firstMatch.waitForExistence(timeout: 1)
-        }
-    }
-
-    /// Sends a fix a second from around `point`, as a phone does, until the app shows `label`.
-    private func stand(at point: (Double, Double), until label: String, in app: XCUIApplication) {
-        let status = app.staticTexts["status"]
-        for second in 0..<40 {
-            place((point.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), point.1))
-            if status.exists, status.label == label { return }
-            sleep(1)
-        }
-        XCTFail("Never showed “\(label)”, but “\(status.exists ? status.label : "nothing")”")
     }
 }

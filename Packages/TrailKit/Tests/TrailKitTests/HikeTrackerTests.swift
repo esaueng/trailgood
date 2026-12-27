@@ -18,7 +18,7 @@ struct HikeTrackerTests {
         #expect(events == [.reachedTrail])
         #expect(tracker.status == .onTrail)
         #expect(abs(tracker.distance - 560) < 10)
-        #expect(abs(try #require(tracker.backToStart) - 560) < 1)
+        #expect(abs(try #require(tracker.wayBack).length - 560) < 1)
     }
 
     @Test func saysNothingAboutBeingOffTrailBeforeReachingIt() {
@@ -26,7 +26,7 @@ struct HikeTrackerTests {
         for t in 0...60 { #expect(tracker.ingest(fix(Double(t), 0, 300 - Double(t))) == []) }
         #expect(tracker.status == .notReached)
         #expect(tracker.bearingToTrail.map { $0 > 170 && $0 < 190 } == true)
-        #expect(tracker.backToStart == nil)
+        #expect(tracker.wayBack == nil)
     }
 
     @Test func warnsOnceAfterLeavingTheTrailAndWhenBack() {
@@ -139,7 +139,7 @@ struct HikeTrackerTests {
         for t in 60..<70 {
             tracker.ingest(fix(Double(t), 200, 100))
             #expect(tracker.status == .waitingForGPS)
-            #expect(tracker.backToStart == nil)
+            #expect(tracker.wayBack == nil)
         }
         #expect(tracker.ingest(fix(70, 200, 100)) == [.offTrail])
         #expect(tracker.status == .offTrail)
@@ -151,7 +151,7 @@ struct HikeTrackerTests {
         _ = tracker.tick(at: 20)
         tracker.ingest(fix(60, 230, 0))
         #expect(tracker.status == .onTrail)
-        #expect(tracker.backToStart != nil)
+        #expect(tracker.wayBack != nil)
     }
 
     /// A trail along the x axis with a closed branch going north from x = 200.
@@ -168,7 +168,7 @@ struct HikeTrackerTests {
             let x = t < 550 ? Double(t) : 1100 - Double(t)
             if tracker.ingest(fix(Double(t), x, 0, speed: 1)).contains(.nearClosed) { warnedAt.append(x) }
             #expect(tracker.status == .onTrail)
-            #expect(tracker.backToStart != nil)
+            #expect(tracker.wayBack != nil)
         }
         #expect(warnedAt.count == 2)
         #expect(zip(warnedAt, [150.0, 250]).allSatisfy { abs($0 - $1) <= 1 })
@@ -179,11 +179,11 @@ struct HikeTrackerTests {
         for t in 0...200 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
         for t in 1...100 { tracker.ingest(fix(200 + Double(t), 200, Double(t), speed: 1)) }
         #expect(tracker.status == .onClosed)
-        #expect(tracker.backToStart == nil)
+        #expect(tracker.wayBack == nil)
         for t in 1...100 { tracker.ingest(fix(300 + Double(t), 200, 100 - Double(t), speed: 1)) }
         for t in 1...30 { tracker.ingest(fix(400 + Double(t), 200 - Double(t), 0, speed: 1)) }
         #expect(tracker.status == .onTrail)
-        #expect(abs((tracker.backToStart ?? 0) - 170) < 2)
+        #expect(abs((tracker.wayBack?.length ?? 0) - 170) < 2)
     }
 
     @Test func aHikeStartedAtTheJunctionKeepsItsWayBack() {
@@ -192,7 +192,7 @@ struct HikeTrackerTests {
         tracker.ingest(fix(0, 200, 4, speed: 1))
         #expect(tracker.status == .onTrail)
         for t in 1...100 { tracker.ingest(fix(Double(t), 200 + Double(t), 0, speed: 1)) }
-        #expect(abs((tracker.backToStart ?? 0) - 100) < 2)
+        #expect(abs((tracker.wayBack?.length ?? 0) - 100) < 2)
     }
 
     @Test func oneBadFixDoesNotEndAClosedStretch() {
@@ -202,7 +202,7 @@ struct HikeTrackerTests {
         #expect(tracker.status == .onClosed)
         tracker.ingest(fix(216, 212, 4, speed: 1))
         #expect(tracker.status == .onClosed)
-        #expect(tracker.backToStart == nil)
+        #expect(tracker.wayBack == nil)
         for t in 17...30 { tracker.ingest(fix(200 + Double(t), 200, 15, speed: 1)) }
         #expect(tracker.status == .onClosed)
     }
@@ -271,7 +271,7 @@ struct HikeTrackerTests {
         #expect(tracker.lastFix == nil)
         for t in 300...400 { tracker.ingest(fix(Double(t), Double(t - 300), 0, speed: 1)) }
         #expect(abs(tracker.distance - 100) < 10)
-        #expect(abs((tracker.backToStart ?? 0) - 100) < 1)
+        #expect(abs((tracker.wayBack?.length ?? 0) - 100) < 1)
     }
 
     /// Ten minutes in one place, where every sixth fix is just good enough. Small jumps are slow enough to walk.
@@ -830,5 +830,103 @@ struct HikeTrackerTests {
         for t in 1...60 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
         #expect(events.contains(.offTrail))
         #expect(!events.contains(.onClosed))
+    }
+
+    @Test func knowsWhichWayTheHikerWalks() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0))
+        #expect(tracker.heading == nil)
+        // From the places, as these fixes have no direction.
+        for t in 1...20 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        #expect(tracker.heading.map { abs($0 - 90) < 1 } == true)
+        #expect(tracker.isWalking)
+        // Standing still they can turn round, but it stays the way they came from.
+        for t in 21...60 { tracker.ingest(fix(Double(t), 20 + Double(t % 3), Double(t % 2) * 3, speed: 0)) }
+        #expect(tracker.heading.map { abs($0 - 90) < 30 } == true)
+        #expect(!tracker.isWalking)
+        var moving = fix(61, 22, 2, speed: 1.2)
+        (moving.course, moving.courseAccuracy) = (200, 20)
+        tracker.ingest(moving)
+        #expect(tracker.heading == 200 && tracker.isWalking)
+    }
+
+    @Test func saysOnceThatTheHikerIsBack() {
+        var tracker = tracker()
+        var backAt: [Double] = []
+        // Around the start for a minute, then 200 m out and back, and out again.
+        for t in 0..<560 {
+            let x = t < 60 ? Double(t % 20) : t < 260 ? Double(t - 60) : t < 460 ? Double(460 - t) : Double(t - 460)
+            if tracker.ingest(fix(Double(t), x, 0, speed: 1)).contains(.backAtStart) { backAt.append(Double(t)) }
+        }
+        // 25 m from it.
+        #expect(backAt == [436])
+        #expect(!tracker.isBackAtStart && tracker.hasLeftStart)
+    }
+
+    @Test func leavingTheTrailAtTheCarIsNoWarning() {
+        var tracker = tracker()
+        for t in 0..<400 { tracker.ingest(fix(Double(t), t < 200 ? Double(t) : Double(400 - t), 0, speed: 1)) }
+        #expect(tracker.isBackAtStart)
+        var events: [HikeTracker.Event] = []
+        for t in 1...55 { events += tracker.ingest(fix(400 + Double(t), 0, Double(t), speed: 1)) }
+        #expect(tracker.status == .offTrail && events.isEmpty)
+        // Further on, they have not stopped there.
+        for t in 56...70 { events += tracker.ingest(fix(400 + Double(t), 0, Double(t), speed: 1)) }
+        #expect(events == [.offTrail])
+    }
+
+    @Test func nothingCountsDuringABreak() {
+        var tracker = tracker()
+        for t in 0...100 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        let walked = tracker.distance
+        tracker.pause(at: 101)
+        #expect(tracker.status == .paused && tracker.wayBack != nil)
+        #expect(tracker.tick(at: 1000) == [])
+        // To the car for something, and back to another place on the trail.
+        for t in 101...300 { #expect(tracker.ingest(fix(Double(t), 100, Double(t) - 100, speed: 1)) == []) }
+        #expect(tracker.end(at: 1000).at == 101)
+        tracker.goOn(at: 1000)
+        // Meanwhile a closed part can lie between the hiker and the way back from before.
+        #expect(tracker.status == .waitingForGPS && tracker.wayBack == nil)
+        #expect(tracker.tick(at: 1019) == [])
+        // An old fix from the break is not where they are.
+        #expect(tracker.ingest(fix(999, 100, 300)) == [])
+        for t in 1001...1100 { tracker.ingest(fix(Double(t), Double(t) - 800, 0, speed: 1)) }
+        #expect(tracker.status == .onTrail)
+        #expect(abs(tracker.distance - walked - 99) < 5, "\(tracker.distance)")
+        #expect(tracker.path.count == 2)
+        #expect(abs((tracker.wayBack?.length ?? 0) - 300) < 1)
+    }
+
+    @Test func aPlaceFromWhileTheAppWasClosedIsNotWhereTheHikerIsNow() {
+        var tracker = tracker()
+        for t in 0...100 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        tracker.resume(at: 1000)
+        let distance = tracker.distance
+        tracker.ingest(fix(160, 160, 0, speed: 1))
+        #expect(tracker.status == .waitingForGPS && tracker.wayBack == nil)
+        #expect(tracker.distance > distance + 50)
+        tracker.ingest(fix(1001, 300, 0, speed: 1))
+        #expect(tracker.status == .onTrail && tracker.wayBack != nil)
+    }
+
+    /// The place that shows that the hiker has left the start came while the app was closed.
+    @Test func openingTheAppAgainChangesNothingAboutTheHike() {
+        let before = (0...55).map { fix(Double($0), Double($0), 0, speed: 1) }
+        // Then the hiker is nearly back.
+        let now = (0...60).map { fix(1001 + Double($0), max(5, 50 - Double($0)), 0, speed: 1) }
+        let after = [fix(65, 65, 0, speed: 1)] + now
+        var live = tracker()
+        var replayed = tracker()
+        for fix in before { #expect(live.ingest(fix) == replayed.ingest(fix)) }
+        live.resume(at: 1000)
+        var events: [HikeTracker.Event] = []
+        for fix in after {
+            let event = live.ingest(fix)
+            #expect(event == replayed.ingest(fix))
+            events += event
+        }
+        #expect(events.contains(.backAtStart) && live.isBackAtStart && replayed.isBackAtStart)
+        #expect(live.distance == replayed.distance && live.path == replayed.path)
     }
 }

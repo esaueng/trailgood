@@ -25,8 +25,11 @@ enum Units {
     static func short(_ metres: Double) -> String {
         if metres >= 400 { return long(metres) }
         let value = isMetric ? metres : metres * 3.28084
-        return "\(Int((value / 10).rounded()) * 10)\u{00A0}\(isMetric ? "m" : "ft")"
+        return "\(max(1, Int((value / 10).rounded())) * 10)\u{00A0}\(isMetric ? "m" : "ft")"
     }
+
+    /// How long it takes to walk a distance, on level ground.
+    static func walkingTime(_ metres: Double) -> String { duration(hours: metres / mile / 2) }
 
     static func height(feet: Double) -> String {
         isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
@@ -192,51 +195,156 @@ struct NoticeText {
     }
 }
 
-enum FollowText {
-    struct Status {
-        var title: String
-        var detail: String?
-        var icon: String
-        var color: Color
+/// What the band says during a hike, in the words of DESIGN.md's table.
+struct BandText: Equatable {
+    /// Green: you are right. Amber: look. Red: closed. Ink: the app isn't guiding you now.
+    enum Tone { case green, amber, red, ink }
+
+    let tone: Tone
+    /// Nil when only words can say it, such as a direction while nobody knows which way the hiker is facing.
+    var sign: Sign?
+    /// How far the arrow turns, degrees. Up is straight on.
+    var turn = 0.0
+    let title: String
+    let line: String?
+
+    init(_ guidance: Guidance) {
+        let nearby = Self.nearby(guidance)
+        let noWayBack =
+            guidance.hasClosedPart
+            ? "We know no way back that avoids the closed part." : "We know no way back along the trail."
+        func all(_ parts: String?...) -> String? {
+            let parts = (parts + [nearby]).compactMap(\.self)
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        }
+        switch guidance.now {
+        case .paused:
+            (tone, sign, title) = (.ink, .paused, "Paused")
+            line = "No distance, time or warnings until you go on."
+        case .finding:
+            (tone, sign, title) = (.ink, .gps, "Finding you")
+            line =
+                guidance.hasPlace
+                ? "Stay in the open. The map shows where you last were." : "This can take a few minutes. Stay in the open."
+        case .gpsLost:
+            (tone, sign, title) = (.ink, .gpsLost, "GPS signal lost")
+            line = "The map shows where you last were."
+        case .driving:
+            (tone, title) = (.ink, "Still hiking?")
+            line = all("You seem to be driving, so nothing is counted.")
+        case .onClosed:
+            (tone, sign, title) = (.red, .closed, "This part is closed")
+            line = "Leave it, and follow posted signs. \(noWayBack)"
+        case .closedAhead(let distance, let turnsAround):
+            (tone, sign, title) = (.red, .closed, "Closed part ahead")
+            line = "It starts in \(Units.short(distance)). \(turnsAround ? "Turn around." : "Don’t go past it.")"
+        case .back:
+            (tone, sign, title) = (.green, .tick, "You’re back")
+            line = all(guidance.isParkingAtStart ? "This is the parking." : "This is where you started.")
+        case .offTrail(let toTrail):
+            (tone, title) = (.amber, "Off the trail")
+            let to = Self.toTrail(toTrail, isAllClosed: guidance.isAllClosed)
+            (sign, turn) = (to.sign, to.turn)
+            line = all(to.text)
+        case .notReached(let toTrail):
+            (tone, title) = (.ink, "Not on the trail yet")
+            let to = Self.toTrail(toTrail, isAllClosed: guidance.isAllClosed)
+            (sign, turn) = (to.sign, to.turn)
+            line = all(to.text)
+        case .wayBack(let bearing, let way):
+            tone = guidance.isAllClosed ? .red : .green
+            if let way {
+                (sign, turn) = (.arrow, Self.eighth(way))
+                title =
+                    switch abs(turn) {
+                    case ...45: "Keep going"
+                    case 135...: "Turn around"
+                    default: turn < 0 ? "Go left" : "Go right"
+                    }
+            } else {
+                title = "Go \(Units.direction(bearing))"
+            }
+            line = all(Self.toStart(guidance), guidance.isAllClosed ? "The trail is listed as closed." : nil)
+        case .wayBackOnMap:
+            (tone, title) = (.green, "Look at the map")
+            line = all("Follow the yellow line.", Self.toStart(guidance))
+        case .allClosed:
+            (tone, sign, title) = (.red, .closed, "This trail is closed")
+            line = all(Self.back(guidance), "Follow posted signs.")
+        case .onTrail:
+            (tone, sign, title) = (.green, .tick, "On the trail")
+            line = all(guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack)
+        }
     }
 
-    static func status(of tracker: HikeTracker) -> Status {
-        var toTrail: String? {
-            guard let near = tracker.nearest else { return nil }
-            let far = Units.short(near.distance)
-            guard let bearing = tracker.bearingToTrail else {
-                return "The trail is \(far) away, past a closed part. Stay off that part."
-            }
-            let way = "The trail is \(far) \(Units.direction(bearing))"
-            // Only a trail that is all closed is pointed to: it is the way out for someone who is lost.
-            if !tracker.hasOpenTrail { return "\(way), but listed as closed" }
-            return tracker.isCloserPartClosed ? "\(way). The part closer to you is closed." : way
-        }
-        var toClosed: String? {
-            guard let near = tracker.closedNearby, let bearing = tracker.bearing(to: near) else { return nil }
-            return "Closed trail \(Units.short(near.distance)) \(Units.direction(bearing))"
-        }
-        return switch tracker.status {
-        case .waitingForGPS:
-            Status(
-                title: "Finding you", detail: "This can take a few minutes in airplane mode. Stay in the open.",
-                icon: "location.magnifyingglass", color: .secondary)
-        case .notReached:
-            Status(
-                title: "Not on the trail yet", detail: toTrail, icon: "arrow.triangle.turn.up.right.circle",
-                color: .lake)
-        case .onClosed:
-            Status(
-                title: "This part is closed", detail: "Leave it, and follow posted signs.", icon: "nosign", color: .stop
-            )
-        case .onTrail:
-            Status(title: "On the trail", detail: toClosed, icon: "checkmark.circle.fill", color: Color(uiColor: .go))
-        case .offTrail:
-            Status(title: "Off the trail", detail: toTrail, icon: "exclamationmark.triangle.fill", color: .care)
-        case .gpsLost:
-            Status(
-                title: "GPS signal lost", detail: "The map shows where you last were.", icon: "location.slash.fill",
-                color: .care)
+    /// While the app can't know where the hiker is.
+    init(_ issue: HikeSession.Issue) {
+        (tone, sign) = (.ink, .gpsLost)
+        switch issue {
+        case .off: (title, line) = ("Location is off", "Turn on Location Services in Settings.")
+        case .denied: (title, line) = ("No location", "Allow TrailGood to use your location in Settings.")
+        case .approximate: (title, line) = ("Precise Location is off", "Turn it on in Settings to follow the trail.")
         }
     }
+
+    static func nearby(_ guidance: Guidance) -> String? {
+        guidance.closedNearby.map { "Closed part \(way($0))." }
+    }
+
+    /// "1.1 mi to the start, about 35 min."
+    private static func toStart(_ guidance: Guidance) -> String {
+        let length = guidance.wayBack?.length ?? 0
+        let time = length >= 400 ? ", about \(Units.walkingTime(length))" : ""
+        return "\(Units.short(length)) to \(guidance.isParkingAtStart ? "the parking" : "the start")\(time)."
+    }
+
+    /// "1.1 mi back, the way you came."
+    private static func back(_ guidance: Guidance) -> String? {
+        guard let way = guidance.wayBack else { return nil }
+        let side: String? = guidance.turnBack.flatMap {
+            switch abs($0) {
+            case 120...: "the way you came"
+            case _ where guidance.isNearClosed: nil
+            case ...60: "straight on"
+            default: $0 < 0 ? "to the left" : "to the right"
+            }
+        }
+        return "\(Units.short(way.length)) back\(side.map { ", \($0)" } ?? "")."
+    }
+
+    private static func toTrail(
+        _ to: Guidance.ToTrail?, isAllClosed: Bool
+    ) -> (sign: Sign?, turn: Double, text: String?) {
+        switch to {
+        case .toward(let trail, let isCloserPartClosed):
+            let but = isAllClosed ? ", but listed as closed" : ""
+            let closer = isCloserPartClosed ? " The part closer to you is closed." : ""
+            return (
+                trail.turn.map { _ in .arrow }, trail.turn.map(eighth) ?? 0, "The trail is \(way(trail))\(but).\(closer)"
+            )
+        case .pastClosed(let distance):
+            return (.closed, 0, "The trail is \(Units.short(distance)) away, past a closed part. Stay off that part.")
+        case .unplacedClosure(let distance):
+            return (
+                .closed, 0, "The trail is \(Units.short(distance)) away. A part of it is closed, and we can’t show where."
+            )
+        case .closed: return (.closed, 0, "The trail is listed as closed.")
+        case nil: return (nil, 0, nil)
+        }
+    }
+
+    /// "200 ft to your left", or "200 ft northwest" while nobody knows which way the hiker is facing.
+    private static func way(_ to: Guidance.Toward) -> String {
+        let side: String =
+            switch to.turn.map(eighth) {
+            case nil: Units.direction(to.bearing)
+            case 0?: "straight ahead"
+            case let turn? where abs(turn) == 180: "behind you"
+            case let turn?: turn < 0 ? "to your left" : "to your right"
+            }
+        return "\(Units.short(to.distance)) \(side)"
+    }
+
+    /// The nearest of eight directions, so that an arrow doesn't tremble.
+    private static func eighth(_ turn: Double) -> Double { (turn / 45).rounded() * 45 }
 }

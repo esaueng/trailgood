@@ -173,9 +173,9 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 | ✔ | "Dirt Natural", "Sources disagree" | "Dirt path", "The maps we checked don't agree here" |
 | ✔ | Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
 | ✔ | A hike can start 36 miles away from its trail. | "You're 36 miles away", with directions. |
-| | On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
+| ✔ | On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
 | | The forest is one flat green, with no trail names, junction numbers or height lines. | Trail names, junction numbers where we have them, and height lines. |
-| | Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
+| ✔ | Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
 
 - [ ] Use OpenHikes, Organic Maps and AllTrails on a real phone and do the five tasks. AllTrails isn't open source, but
       it is what hikers will compare us with. So far we have only seen their App Store pictures.
@@ -191,7 +191,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
       closed from end to end, and a closure that can't be placed. One exception stays as it is today: someone already out
       on a trail that is closed from end to end still sees the way back, with the warning.
 - [x] App: build the screens before and after a hike, with VoiceOver, large text and contrast checked by tests.
-- [ ] App: build the screen on the trail and the summary, checked the same way.
+- [x] App: build the screen on the trail and the summary, checked the same way. Still to be tried on a real iPhone.
 
 **Done when** TrailGood passes the five-task test in Northeast Michigan, and the closure tests pass.
 

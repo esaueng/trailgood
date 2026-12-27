@@ -85,31 +85,26 @@ private struct WalkedMap: View {
     }
 }
 
-struct SavedHikeView: View {
+/// The map of where the hiker walked, the words under it, and the buttons.
+private struct WalkedView<Words: View, Buttons: View>: View {
     let recording: HikeRecording
     let pack: OfflinePack?
+    @ViewBuilder let words: Words
+    @ViewBuilder let buttons: Buttons
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var walked: [[Coordinate]]?
-    @State private var asksToDelete = false
 
     var body: some View {
-        let began = Date(timeIntervalSince1970: recording.startedAt)
         GeometryReader { space in
             VStack(spacing: 0) {
                 if let pack { map(pack, space) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(recording.hikeName).font(.name).foregroundStyle(.ink)
-                                .accessibilityAddTraits(.isHeader)
-                            Text("\(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened))")
-                                .foregroundStyle(.soft)
-                        }
+                        words
                         Figures {
                             Figure(value: Units.long(recording.distance ?? 0), name: "hiked")
-                            Figure(value: Units.time(recording.duration), name: "hours and minutes")
+                            Figure(value: Units.time(recording.time), name: "hours and minutes")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,36 +114,8 @@ struct SavedHikeView: View {
             .ignoresSafeArea(edges: .top)
         }
         .background(.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Dock { Button("Delete this hike") { asksToDelete = true }.buttonStyle(QuietButton(color: .stop)) }
-        }
-        .toolbar {
-            ShareLink(
-                item: GPXFile(recording: recording, store: model.store),
-                preview: SharePreview("\(recording.hikeName).gpx")
-            ) {
-                Label("Share GPX", systemImage: "square.and.arrow.up")
-            }
-        }
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) { Dock { buttons } }
         .task { walked = await model.lines(of: recording) }
-        .sheet(isPresented: $asksToDelete) {
-            AskSheet(
-                title: "Delete this hike?",
-                texts: ["\(recording.hikeName), \(Units.long(recording.distance ?? 0)). You can’t undo this."]
-            ) {
-                Button("Delete") {
-                    asksToDelete = false
-                    model.delete(recording)
-                    dismiss()
-                }
-                .buttonStyle(OutlineButton(color: .stop))
-                Button("Keep it") { asksToDelete = false }.buttonStyle(.main)
-            }
-        }
     }
 
     private func map(_ pack: OfflinePack, _ space: GeometryProxy) -> some View {
@@ -169,10 +136,83 @@ struct SavedHikeView: View {
     }
 }
 
+/// Right after the hike.
+struct JustSavedView: View {
+    let recording: HikeRecording
+    let pack: OfflinePack
+    let onDone: () -> Void
+
+    var body: some View {
+        WalkedView(recording: recording, pack: pack) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Saved").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Text("It’s in My hikes, on this iPhone.").foregroundStyle(.soft)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
+                Text(recording.began).foregroundStyle(.soft)
+            }
+        } buttons: {
+            Button("Done", action: onDone).buttonStyle(.main)
+        }
+    }
+}
+
+struct SavedHikeView: View {
+    let recording: HikeRecording
+    let pack: OfflinePack?
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var asksToDelete = false
+
+    var body: some View {
+        WalkedView(recording: recording, pack: pack) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recording.hikeName).font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Text(recording.began).foregroundStyle(.soft)
+            }
+        } buttons: {
+            Button("Delete this hike") { asksToDelete = true }.buttonStyle(QuietButton(color: .stop))
+        }
+        .toolbar {
+            ShareLink(
+                item: GPXFile(recording: recording, store: model.store),
+                preview: SharePreview("\(recording.hikeName).gpx")
+            ) {
+                Label("Share GPX", systemImage: "square.and.arrow.up")
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $asksToDelete) {
+            AskSheet(
+                title: "Delete this hike?",
+                texts: ["\(recording.hikeName), \(Units.long(recording.distance ?? 0)). You can’t undo this."]
+            ) {
+                Button("Delete") {
+                    asksToDelete = false
+                    model.delete(recording)
+                    dismiss()
+                }
+                .buttonStyle(OutlineButton(color: .stop))
+                Button("Keep it") { asksToDelete = false }.buttonStyle(.main)
+            }
+        }
+    }
+}
+
 extension HikeRecording {
-    /// From start to end, s.
-    var duration: Double { (endedAt ?? startedAt) - startedAt }
-    var summary: String { "\(Units.long(distance ?? 0)) in \(Units.time(duration))" }
+    /// From start to end without the breaks, s.
+    fileprivate var time: Double { duration(at: startedAt) }
+    fileprivate var summary: String { "\(Units.long(distance ?? 0)) in \(Units.time(time))" }
+
+    /// Such as "December 26, 9:41 AM".
+    fileprivate var began: String {
+        let date = Date(timeIntervalSince1970: startedAt)
+        return "\(Units.day(date)), \(date.formatted(date: .omitted, time: .shortened))"
+    }
 }
 
 /// The hike as a GPX file, made when it is shared.

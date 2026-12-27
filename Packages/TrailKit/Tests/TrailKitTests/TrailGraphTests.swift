@@ -115,7 +115,115 @@ struct TrailGraphTests {
         #expect(graph.edges.filter(\.isClosed).count == 1)
     }
 
+    @Test func theWayGoesOnPastAClosedTrailAcross() throws {
+        // As one line, and as one on each side.
+        for closed in [[[at(100, -200), at(100, 200)]], [[at(100, -200), at(100, 0)], [at(100, 0), at(100, 200)]]] {
+            let graph = TrailGraph(
+                lines: [[at(0, 0), at(100, 0)], [at(100, 0), at(200, 0)]] + closed, closed: closed)
+            #expect(abs(try #require(try way(graph, at(10, 0), at(190, 0))) - 180) < 0.5)
+            #expect(try way(graph, at(10, 0), at(100, 50)) == nil)
+            // The arrow stays straight on, all the way over the junction.
+            let start = graph.origin(at: try #require(graph.nearest(to: at(190, 0), closed: false)))
+            for x in 60...130 {
+                let here = try #require(graph.nearest(to: at(Double(x), 0), closed: false))
+                let heading = try #require(graph.way(from: here, backTo: start)?.heading, "\(x) m")
+                #expect(abs(heading - 90) < 1)
+            }
+        }
+    }
+
+    /// Such as at the fences of a railway without a crossing.
+    @Test(arguments: [3.0, 8]) func noWayLeadsAcrossAClosedTrailThatOthersOnlyComeNear(gap: Double) throws {
+        let (west, east) = ([at(0, 0), at(100 - gap / 2, 0)], [at(100 + gap / 2, 0), at(200, 0)])
+        for closed in [
+            [[at(100, -200), at(100, 200)]], [[at(100, -200), at(100, 0)], [at(100, 0), at(100, 200)]],
+            // Across it with its second straight part, or its third.
+            [[at(100, -200), at(100, -50), at(100, 200)]], [[at(60, -90), at(100, -60), at(100, -20), at(101, 200)]],
+        ] {
+            let graph = TrailGraph(lines: [west, east] + closed, closed: closed)
+            #expect(try way(graph, at(10, 0), at(190, 0)) == nil)
+        }
+        // Without a closed trail in between, such a gap is a junction.
+        #expect(try way(TrailGraph(lines: [west, east]), at(10, 0), at(190, 0)) != nil)
+    }
+
+    @Test func theWaySetsOffAlongTheOpenTrailAtAFork() throws {
+        // The closed trail runs east. The open one goes a little north first, and has its next bend far to the east.
+        for north in [10.0, 15, 30] {
+            let open = [at(-100, 0), at(0, 0), at(0, north), at(300, north)]
+            let closed = [at(0, 0), at(300, 0)]
+            let graph = TrailGraph(lines: [open, closed], closed: [closed])
+            let start = graph.origin(at: try #require(graph.nearest(to: at(290, north), closed: false)))
+            let here = try #require(graph.nearest(to: at(0, 0), closed: false))
+            let heading = try #require(graph.way(from: here, backTo: start)?.heading)
+            // Seen by someone facing the closed trail, that is to the left and not straight on.
+            #expect(heading >= 0 && heading < 90 - 22.5, "\(heading)")
+        }
+    }
+
     @Test func aHikeWithoutLinesHasNoNearestPoint() {
         #expect(TrailGraph(lines: []).nearest(to: at(0, 0)) == nil)
+    }
+
+    @Test func drawsTheWayBackAsLongAsItSays() throws {
+        // A loop with a trail across it, and one that leads there.
+        let graph = TrailGraph(lines: [
+            [at(-200, 0), at(0, 0)], [at(0, 0), at(300, 0), at(300, 300), at(0, 300), at(0, 0)],
+            [at(150, 4), at(150, 296)],
+        ])
+        for (from, to) in [
+            (at(-150, 0), at(300, 200)), (at(150, 100), at(150, 200)), (at(150, 200), at(150, 100)),
+            (at(0, 100), at(10, 0)), (at(290, 300), at(-10, 0)), (at(0, 0), at(300, 300)),
+        ] {
+            let origin = graph.origin(at: try #require(graph.nearest(to: from)))
+            let there = try #require(graph.nearest(to: to))
+            let way = try #require(graph.way(from: there, backTo: origin))
+            #expect(way.length == graph.distance(from: origin, to: there))
+            #expect(way.line.first?.distance(to: to) ?? 100 < 1 && way.line.last?.distance(to: from) ?? 100 < 1)
+            // The gaps closed at junctions add no length.
+            let drawn = zip(way.line, way.line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+            #expect(abs(drawn - way.length) <= 9)
+            #expect(way.line.allSatisfy { graph.nearest(to: $0)?.distance ?? 100 < 1 })
+        }
+    }
+
+    @Test func theWayBackKeepsClearOfAClosedPart() throws {
+        let loop = [at(0, 0), at(300, 0), at(300, 300), at(0, 300), at(0, 0)]
+        let graph = TrailGraph(lines: [loop], closed: [[at(100, 0), at(200, 0)]])
+        let origin = graph.origin(at: try #require(graph.nearest(to: at(50, 0))))
+        let there = try #require(graph.nearest(to: at(250, 0)))
+        let way = try #require(graph.way(from: there, backTo: origin))
+        #expect(abs(way.length - 1000) < 1)
+        #expect(abs(try #require(way.heading) - 90) < 1)
+        #expect(!way.line.contains { $0.distance(to: at(150, 0)) < 49 })
+        let shut = TrailGraph(lines: [[at(0, 0), at(300, 0)]], closed: [[at(100, 0), at(200, 0)]])
+        let start = shut.origin(at: try #require(shut.nearest(to: at(0, 0))))
+        #expect(shut.way(from: try #require(shut.nearest(to: at(300, 0))), backTo: start) == nil)
+    }
+
+    /// Where the hiker is on a trail that runs east, which way they go, and how far it is to the closed part from 500 m.
+    @Test(arguments: [
+        (450.0, 90.0, 50.0), (450, 40, 50), (450, 270, nil), (450, 0, nil), (300, 90, nil), (700, 270, 50),
+        (700, 90, nil), (560, 90, nil),
+    ] as [(Double, Double, Double?)])
+    func warnsOfAClosedPartOnlyOnTheWay(place: Double, heading: Double, expected: Double?) throws {
+        // In three lines, as most trails are.
+        let lines = [[at(0, 0), at(480, 0)], [at(480, 0), at(650, 0)], [at(650, 0), at(1000, 0)]]
+        let graph = TrailGraph(lines: lines, closed: [[at(500, 0), at(650, 0)]])
+        let ahead = graph.closedAhead(of: try #require(graph.nearest(to: at(place, 0))), heading: heading, within: 100)
+        #expect((ahead == nil) == (expected == nil))
+        #expect(abs((ahead ?? 0) - (expected ?? 0)) < 1)
+    }
+
+    @Test func anOpenTrailToTurnOffToIsNoReasonToTurnAround() throws {
+        let lines = [[at(0, 0), at(1000, 0)], [at(480, 0), at(480, 300)]]
+        let graph = TrailGraph(lines: lines, closed: [[at(500, 0), at(650, 0)]])
+        #expect(graph.closedAhead(of: try #require(graph.nearest(to: at(450, 0))), heading: 90, within: 100) == nil)
+        #expect(graph.closedAhead(of: try #require(graph.nearest(to: at(490, 0))), heading: 90, within: 100) != nil)
+    }
+
+    @Test(arguments: [(0.0, 90.0, 90.0), (90, 0, -90), (350, 10, 20), (10, 350, -20), (0, 180, 180), (180, 0, 180)])
+    func turnsTheShorterWay(from: Double, to: Double, turn: Double) {
+        #expect(TrailGraph.turn(from: from, to: to) == turn)
     }
 }
