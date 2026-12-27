@@ -98,6 +98,8 @@ extension XCTestCase {
 
     /// A failed run can leave a hike open, which the app rightly goes on with.
     func endAnyHike(in app: XCUIApplication) {
+        // Once the map is open, so is the hike.
+        _ = app.buttons["Search"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
         if app.buttons["Pause or end"].exists { app.buttons["Pause or end"].tap() }
         app.buttons["End hike"].tap()

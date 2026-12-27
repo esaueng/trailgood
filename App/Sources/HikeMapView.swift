@@ -16,6 +16,8 @@ struct HikeMapView: UIViewRepresentable {
     /// Nil when a newer pack no longer has the hike.
     let hike: Hike?
     let pack: OfflinePack
+    /// A route over these trails, also one that can't be walked.
+    var plan: RoutePlan?
     var walked: [[Coordinate]] = []
     /// After the hike only where the hiker walked is loud.
     var isOver = false
@@ -32,6 +34,11 @@ struct HikeMapView: UIViewRepresentable {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What the whole map shows: the route, or all trails.
+    fileprivate var whole: [[Coordinate]] {
+        (plan?.route ?? hike?.route).map { [$0.line] } ?? hike?.lines ?? []
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -95,7 +102,7 @@ struct HikeMapView: UIViewRepresentable {
         func fit(_ map: SizedMapView) {
             let size = map.laidOutSize
             guard size.width > 0, fitted != size, !hasFitted || !isMoved && !parent.isOnTrail else { return }
-            let lines = parent.isOver && !parent.walked.isEmpty ? parent.walked : parent.hike?.lines ?? []
+            let lines = parent.isOver && !parent.walked.isEmpty ? parent.walked : parent.whole
             guard let bounds = MLNCoordinateBounds(around: lines.joined()) else { return }
             fitted = size
             map.setVisibleCoordinateBounds(bounds, edgePadding: .zero, animated: false, completionHandler: nil)
@@ -119,7 +126,7 @@ struct HikeMapView: UIViewRepresentable {
                 map.setUserTrackingMode(.followWithCourse, animated: glides, completionHandler: nil)
             case .whole:
                 map.setUserTrackingMode(.none, animated: false, completionHandler: nil)
-                let places = (parent.hike?.lines ?? []).joined() + [me.place]
+                let places = parent.whole.joined() + [me.place]
                 guard let bounds = MLNCoordinateBounds(around: places) else { return }
                 let upright = map.camera
                 upright.heading = 0
@@ -142,7 +149,10 @@ struct HikeMapView: UIViewRepresentable {
                 style.addSource(source)
                 return source
             }
-            let lines = parent.isOver ? Hike.Drawn(other: parent.hike?.lines ?? []) : parent.hike?.drawn ?? .init()
+            let lines =
+                parent.isOver
+                ? Hike.Drawn(other: parent.hike?.lines ?? [])
+                : parent.plan?.drawn ?? parent.hike?.drawn ?? .init()
             let walked = source("walked", nil)
             let back = source("back", nil)
             let me = source("me", nil)
@@ -151,6 +161,10 @@ struct HikeMapView: UIViewRepresentable {
             let names = style.layers.first { $0 is MLNSymbolStyleLayer }
             for (layers, isOverNames) in [
                 (MapLook.layers("other", source("other", MapLook.shape(lines.other)), .other, dark: isDark), false),
+                (
+                    MapLook.layers("unknown", source("unknown", MapLook.shape(lines.unknown)), .unknown, dark: isDark),
+                    false
+                ),
                 (MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark), false),
                 (MapLook.layers("walked", walked, .walked, dark: isDark), false),
                 (MapLook.layers("back", back, .back, dark: isDark), parent.isOnTrail),
@@ -178,6 +192,16 @@ struct HikeMapView: UIViewRepresentable {
             style.setImage(MapLook.parkingSign, forName: "parking-sign")
             let parking = MapLook.points(parent.hike?.parking.map(\.coordinate) ?? [])
             style.addLayer(MapLook.symbols("parking-signs", source("parking", parking), image: "parking-sign"))
+            // Where a route begins, and where it ends when that is somewhere else.
+            if !parent.isOver, let route = parent.plan?.route ?? parent.hike?.route, let first = route.line.first {
+                if route.shape == .oneWay, let last = route.line.last {
+                    let end = source("end", MapLook.points([last]))
+                    style.addLayer(MapLook.mark("end", end, radius: 7, dark: isDark))
+                }
+                let start = source("start", MapLook.points([first]))
+                style.addLayer(MapLook.mark("start", start, radius: 9, dark: isDark))
+                style.addLayer(MapLook.words("start-word", start, "Start", dark: isDark))
+            }
             style.addLayer(MapLook.dot(me))
 
             (self.walked, self.back, self.me) = (walked, back, me)

@@ -19,8 +19,32 @@ final class AppModel {
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
+    enum Screen: Hashable { case find, mine, search }
+    /// What is open in My hikes.
+    enum Mine: Hashable { case hike(HikeRecording), route(Route.ID), opened }
+    /// A route from a file, not saved yet.
+    struct Opened {
+        var plan: RoutePlan
+        /// Only the longest line of the file is used.
+        var hasMore: Bool
+    }
+
+    var screen = Screen.find
+    var mine: [Mine] = []
+    /// What My hikes opens once it is on screen.
+    private(set) var next: Mine?
+    /// The trails of all hikes. Nil until they are joined, a moment after the pack has opened.
+    private(set) var network: TrailNetwork?
+    /// The saved routes, each checked against the closures of this pack. Newest first.
+    private(set) var routes: [RoutePlan] = []
+    private(set) var opened: Opened?
+    /// A file that came before the trails were ready.
+    private var waiting: URL?
+
     let whereabouts = Whereabouts()
     let store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+    private let routeStore = RouteStore(
+        root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
     func open() async {
         guard case .opening = state else { return }
@@ -29,6 +53,7 @@ final class AppModel {
             // Before the list shows, so a tap on another hike cannot get in the way.
             await resumeUnfinished(in: pack)
             state = .ready(pack)
+            await openRoutes(in: pack)
         } catch {
             // Saved hikes do not need the pack.
             reload()
@@ -39,6 +64,15 @@ final class AppModel {
     func start(_ hike: Hike) async {
         guard session == nil else { return }
         do {
+            var hike = hike
+            if let route = hike.route {
+                // Once more against the closures, right before anyone is led along it.
+                guard let plan = await plan(route), plan.isReady else {
+                    problem = "This route can’t be walked now. Open it in My hikes to see why."
+                    return
+                }
+                hike = plan.hike
+            }
             let isThere = whereabouts.isTooFar(from: hike) == false
             session = try await HikeSession.start(hike, isThere: isThere, store: store)
         } catch is CancellationError {
@@ -49,9 +83,9 @@ final class AppModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let pack) = state,
-            let hike = pack.hikes.first(where: { $0.id == recording.hikeID })
-        else { return }
+        guard session == nil, case .ready(let pack) = state, let hike = await hike(of: recording, in: pack) else {
+            return
+        }
         do {
             session = try await HikeSession.resume(recording, hike: hike, store: store)
         } catch {
@@ -106,12 +140,126 @@ final class AppModel {
 
     private func reload() { recordings = store.all().filter { $0.endedAt != nil } }
 
+    // MARK: Routes
+
+    /// The hike a recording is on. With a route it is the trails around that, and without the route when a newer pack
+    /// has something closed on it.
+    private func hike(of recording: HikeRecording, in pack: OfflinePack) async -> Hike? {
+        guard let route = recording.route else { return pack.hikes.first { $0.id == recording.hikeID } }
+        if network == nil { network = await Self.join(pack.hikes) }
+        guard let plan = await plan(route), !plan.along.isEmpty else {
+            return pack.hikes.first { $0.id == recording.hikeID }
+        }
+        return plan.hike
+    }
+
+    private func openRoutes(in pack: OfflinePack) async {
+        if network == nil { network = await Self.join(pack.hikes) }
+        // What was shared last time has been read by now.
+        try? FileManager.default.removeItem(at: SharedRoute.folder)
+        await loadRoutes()
+        if let file = waiting {
+            waiting = nil
+            await open(file)
+        }
+    }
+
+    private func loadRoutes() async {
+        guard let network else { return }
+        routes = await Self.plans(for: routeStore.all(), on: network)
+    }
+
+    func plan(_ route: Route) async -> RoutePlan? {
+        guard let network else { return nil }
+        return await Self.plans(for: [route], on: network).first
+    }
+
+    /// Saves a new route, or a changed one in place of the old. False when that fails.
+    func save(_ route: Route) async -> Bool {
+        do {
+            try routeStore.save(route)
+        } catch {
+            problem = "Couldn’t save the route. \(error.localizedDescription)"
+            return false
+        }
+        await loadRoutes()
+        return true
+    }
+
+    func delete(_ route: Route) {
+        do {
+            try routeStore.delete(route)
+            mine = []
+            routes.removeAll { $0.id == route.id }
+        } catch {
+            problem = "Couldn’t delete the route. \(error.localizedDescription)"
+        }
+    }
+
+    /// As it was saved, before it was fitted to today's trails.
+    func savedRoute(_ id: Route.ID) -> Route? { routeStore.all().first { $0.id == id } }
+
+    /// Opens it in My hikes. Not while something covers the screen: SwiftUI then shows an empty page.
+    func show(_ mine: Mine) { (screen, next) = (.mine, mine) }
+
+    func showNext() {
+        guard let next else { return }
+        (mine, self.next) = ([next], nil)
+        if next != .opened { opened = nil }
+    }
+
+    func suggestedName(for line: [Coordinate], on hike: Hike?) -> String {
+        Route.suggestedName(for: line, on: hike?.name, not: routes.map(\.route.name))
+    }
+
+    /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
+    func open(_ url: URL) async {
+        guard network != nil else { return waiting = url }
+        do {
+            let file = try await Self.read(url)
+            guard
+                var plan = await plan(Route(name: file.name, savedAt: Date.now.timeIntervalSince1970, line: file.line))
+            else { return }
+            if plan.route.name.isEmpty { plan.name(suggestedName(for: plan.route.line, on: plan.along.first)) }
+            opened = Opened(plan: plan, hasMore: file.hasMore)
+            show(.opened)
+        } catch {
+            problem =
+                switch error as? RouteFile.Problem {
+                case .tooLarge: "This file is too large to be a route."
+                case .noLine: "There’s no route in this file, only single places."
+                case .unreadable, nil: "This file can’t be read. TrailGood opens routes as GPX files."
+                }
+        }
+    }
+
+    @concurrent
+    private static func read(_ url: URL) async throws -> RouteFile.Opened {
+        let isOutside = url.startAccessingSecurityScopedResource()
+        defer {
+            if isOutside { url.stopAccessingSecurityScopedResource() }
+            // iOS puts a copy there for the app, and leaves it.
+            if url.deletingLastPathComponent().lastPathComponent == "Inbox" {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        return try RouteFile.open(url)
+    }
+
+    @concurrent
+    private static func join(_ hikes: [Hike]) async -> TrailNetwork { TrailNetwork(hikes: hikes) }
+
+    @concurrent
+    private static func plans(for routes: [Route], on network: TrailNetwork) async -> [RoutePlan] {
+        routes.map(network.plan)
+    }
+
     /// Goes on with a hike the app was following when it was closed or the phone ran out of power. After more
     /// than a short while the hiker may be at home, so the app asks first. One that can’t go on, such as when a
     /// newer pack no longer has it, is kept in My hikes.
     private func resumeUnfinished(in pack: OfflinePack) async {
         for unfinished in store.all() where unfinished.endedAt == nil {
-            if session == nil, forgotten == nil, let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID }) {
+            if session == nil, forgotten == nil, let hike = await hike(of: unfinished, in: pack) {
                 if (try? await Self.isRecent(unfinished, in: store)) != true {
                     forgotten = unfinished
                     continue

@@ -295,14 +295,18 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 
 **Plan**
 
-- [ ] Choose a route through a trail system by tapping its junctions, with length, climb and estimated time.
+- [x] Build a route by tapping where to go, on all trails that join, with length and estimated time. Also from a list,
+      without the map.
+- [ ] Phone: the climb of such a route. The pack's terrain gives the climb we list for our 12 hikes that have one, but
+      that was worked out from the same terrain, so it proves nothing. It needs a check against another source first.
 - [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
-      checked against the newest closures on the device when it is opened and when the hike starts.
-- [ ] Save a plan, download what it needs, and see sunset for that day. All of it works offline afterwards.
+      checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
+      done.
+- [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
+- [ ] Download what a plan needs, and see sunset for that day. All of it works offline afterwards.
 - [ ] Send the plan and expected return time to someone.
 - [ ] Follow a plan, with the next turn, on the phone and the watch. Today the app can only say whether you are on a
       trail.
-- [ ] Import a GPX route.
 
 **Remember**
 

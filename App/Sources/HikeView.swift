@@ -1,24 +1,14 @@
-import CoreLocation
-import MapKit
 import SwiftUI
 import TrailKit
-import UserNotifications
 
 /// One hike before it starts: whether something is closed, how long it takes, and how to get there.
 struct HikeView: View {
-    private enum Ask: String, Identifiable {
-        case far, warned, permission
-        var id: Self { self }
-    }
-
     let hike: Hike
     let pack: OfflinePack
     let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var ask: Ask?
-    /// Finds the hiker, and then starts.
-    @State private var starting: Task<Void, Never>?
+    @State private var draft: RouteDraft?
 
     /// No farther from the trail or its parking than this, m, the hiker is there.
     static let there = 400.0
@@ -42,15 +32,15 @@ struct HikeView: View {
             .ignoresSafeArea(edges: .top)
         }
         .background(.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            StartDock(hike: hike, notice: NoticeText(hike), findAnother: findAnother)
+        }
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.whereabouts.keepLooking() }
-        // Nothing starts once the hiker has gone back.
-        .onDisappear { starting?.cancel() }
-        .sheet(item: $ask) { sheet($0) }
+        .buildsRoute($draft)
     }
 
     private func map(_ space: GeometryProxy, share: Double) -> some View {
@@ -74,9 +64,10 @@ struct HikeView: View {
                 Text(whereText).foregroundStyle(.soft)
             }
             .padding(.horizontal, 18).padding(.top, 18)
-            noticeBlock(NoticeText(hike)).padding(.top, 14)
+            NoticeBlock(notice: NoticeText(hike)).padding(.top, 14)
             VStack(alignment: .leading, spacing: 24) {
                 if let walk = hike.walk { walkBlock(walk) }
+                if hike.givesDirections { ownRoute }
                 facts
                 notes
             }
@@ -101,19 +92,12 @@ struct HikeView: View {
         return "\(closed)Map of \(hike.name)"
     }
 
-    private func noticeBlock(_ notice: NoticeText) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 7) {
-                NoticeSign(notice: notice)
-                Text(notice.title).font(.heading).foregroundStyle(notice.color)
-            }
-            Text(notice.text).foregroundStyle(.ink)
+    private var ownRoute: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Your own route").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            Text("Tap where you want to go, and see how far it is and how long it takes.").foregroundStyle(.ink)
+            Button("Build a route") { draft = RouteDraft(hike: hike) }.buttonStyle(.outline)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, 13)
-        .background(notice.ground)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("notice")
     }
 
     private func walkBlock(_ walk: Hike.Walk) -> some View {
@@ -199,138 +183,4 @@ struct HikeView: View {
             .foregroundStyle(.ink)
         }
     }
-
-    // MARK: Buttons
-
-    private var toWhere: String { "Directions to the \(hike.parking.isEmpty ? "start" : "parking")" }
-
-    private var dock: some View {
-        Dock {
-            if hike.access.status == .closed {
-                Button("Find another hike", action: findAnother).buttonStyle(.main)
-            } else if let away, away <= Self.there {
-                startButton.buttonStyle(.main)
-            } else {
-                if hike.givesDirections {
-                    Button(toWhere, action: drive).buttonStyle(.main)
-                } else {
-                    Button("Find another hike", action: findAnother).buttonStyle(.main)
-                }
-                startButton.buttonStyle(.quiet)
-            }
-        }
-    }
-
-    private var startButton: some View {
-        Button(starting == nil ? "Start hike" : "Finding you") { start() }.disabled(starting != nil)
-    }
-
-    /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
-    private func drive() {
-        let parking = hike.parking(from: model.whereabouts.place)
-        guard let end = parking?.coordinate ?? hike.start else { return }
-        let item = MKMapItem(location: CLLocation(latitude: end.latitude, longitude: end.longitude), address: nil)
-        item.name = parking?.name ?? (parking == nil ? hike.name : "Parking for \(hike.name)")
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
-    }
-
-    /// One thing after the other, and nothing more once the hiker has gone back.
-    private func run(_ steps: @escaping () async -> Void) {
-        guard starting == nil else { return }
-        starting = Task {
-            await steps()
-            starting = nil
-        }
-    }
-
-    private func start() {
-        run {
-            await model.whereabouts.look(for: hike)
-            if Task.isCancelled { return }
-            if isTooFar { ask = .far } else if hike.isWarned { ask = .warned } else { await askForPermission() }
-        }
-    }
-
-    /// Nothing is recorded from home.
-    private var isTooFar: Bool { model.whereabouts.isTooFar(from: hike) == true }
-
-    /// Says why before iOS asks, the first time.
-    private func askForPermission() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if Task.isCancelled { return }
-        if CLLocationManager().authorizationStatus == .notDetermined || settings.authorizationStatus == .notDetermined {
-            ask = .permission
-        } else {
-            await begin()
-        }
-    }
-
-    /// After the hiker has said that iOS may ask.
-    private func allowAndStart() {
-        run {
-            // When only the notifications were left to ask for, the app has just looked.
-            if !Whereabouts.isAllowed { await model.whereabouts.look(for: hike, asking: true) }
-            await begin()
-        }
-    }
-
-    /// Looks at the distance once more: the hiker can have been found while a question was open.
-    private func begin() async {
-        if Task.isCancelled { return }
-        if isTooFar { ask = .far } else { await model.start(hike) }
-    }
-
-    @ViewBuilder private func sheet(_ ask: Ask) -> some View {
-        switch ask {
-        case .far:
-            AskSheet(
-                title: "You’re \(away.map(Units.far) ?? "too far") away",
-                texts: ["Start the hike when you get there."]
-            ) {
-                if hike.givesDirections {
-                    Button(toWhere) {
-                        self.ask = nil
-                        drive()
-                    }
-                    .buttonStyle(.main)
-                    notNow
-                } else {
-                    Button("Not now") { self.ask = nil }.buttonStyle(.main)
-                }
-            }
-        case .warned:
-            let notice = NoticeText(hike)
-            AskSheet(
-                title: notice.title, texts: [notice.text, "Posted signs come first, even off the trail on the map."]
-            ) {
-                Button("Start hike") {
-                    // The next question comes in the same place, once this one is gone.
-                    self.ask = nil
-                    run {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        await askForPermission()
-                    }
-                }
-                .buttonStyle(.main)
-                notNow
-            }
-        case .permission:
-            AskSheet(
-                title: "We warn you when you leave the trail",
-                texts: [
-                    "And when you come near a closed part. For that, TrailGood needs your location and has to be allowed to notify you.",
-                    "Your hike is saved on this iPhone and in its backups. TrailGood never sends it anywhere.",
-                ]
-            ) {
-                Button("Allow and start") {
-                    self.ask = nil
-                    allowAndStart()
-                }
-                .buttonStyle(.main)
-                notNow
-            }
-        }
-    }
-
-    private var notNow: some View { Button("Not now") { ask = nil }.buttonStyle(.quiet) }
 }

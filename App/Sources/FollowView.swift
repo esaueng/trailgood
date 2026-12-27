@@ -77,7 +77,7 @@ private struct TrailView: View {
     private func band(_ text: BandText, _ space: GeometryProxy) -> some View {
         VStack(spacing: 0) {
             Band(text: text, isSmall: space.size.height < 640)
-            if let problem = session.saveProblem {
+            ForEach([session.saveProblem, session.routeProblem].compactMap(\.self), id: \.self) { problem in
                 Text(problem).fontWeight(.semibold).foregroundStyle(.care)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18).padding(.vertical, 10)
@@ -273,18 +273,4 @@ extension BandText.Tone {
     }
 
     fileprivate var words: Color { self == .amber ? Color(uiColor: UIColor(hex: 0x0F2226)) : .white }
-}
-
-/// The one button on a map.
-private struct OnMapButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.heading).foregroundStyle(.ink)
-            .padding(.horizontal, 17).frame(minHeight: 50)
-            .background(.paper, in: .capsule)
-            .overlay { Capsule().strokeBorder(.rule) }
-            .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
-            .contentShape(.capsule)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-    }
 }

@@ -44,6 +44,18 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
     /// How long it takes, by the rule for every walk. The climb isn't known. Nil when it is more than a day.
     public var hours: Double? { Hike.Walk.hours(length: length) }
 
+    /// What to call one that has no name yet: the hike it uses most and its shape, with a number when there is one.
+    public static func suggestedName(for line: [Coordinate], on hike: String?, not taken: [String]) -> String {
+        let shape: String =
+            switch Route(name: "", savedAt: 0, line: line).shape {
+            case .loop: "loop"
+            case .thereAndBack: "there and back"
+            case .oneWay: "one way"
+            }
+        let name = hike.map { "\($0), \(shape)" } ?? "My route"
+        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+    }
+
     /// On one line, without what can't be seen, and not too long.
     public static func clean(_ name: String) -> String {
         let seen = name.unicodeScalars.map { scalar -> Character in

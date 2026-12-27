@@ -18,6 +18,8 @@ enum MapLook {
         static let back = Line(
             color: .pair(0xFFC12E, 0xFFC12E), width: 7.5, edge: 12, edgeColor: .pair(0x0F2226, 0x0C1210))
         static let closed = Line(color: .stop, width: 5.5, edge: 9, dash: [9, 8])
+        /// A part of a route that is on no trail we know.
+        static let unknown = Line(color: .pair(0x3C5155, 0xBACACC), width: 3, edge: 6, dash: [3, 7])
         static let other = Line(color: .pair(0x24563B, 0x6FAE8A), width: 2.4, edge: 5, dash: [7, 5])
     }
 
@@ -85,6 +87,28 @@ enum MapLook {
         layer.textHaloColor = NSExpression(forConstantValue: land.side(dark: dark))
         layer.textHaloWidth = NSExpression(forConstantValue: 2)
         return layer
+    }
+
+    /// Where a route starts, and how far it has got.
+    static func mark(_ id: String, _ source: MLNSource, radius: Double, dark: Bool) -> MLNCircleStyleLayer {
+        let layer = MLNCircleStyleLayer(identifier: "\(id)-mark", source: source)
+        layer.circleColor = NSExpression(forConstantValue: edge.side(dark: dark))
+        layer.circleRadius = NSExpression(forConstantValue: radius)
+        layer.circleStrokeColor = NSExpression(forConstantValue: UIColor.go.side(dark: dark))
+        layer.circleStrokeWidth = NSExpression(forConstantValue: 4)
+        return layer
+    }
+
+    /// Each hike with its name, where it starts.
+    static func names(_ hikes: [Hike]) -> MLNShape {
+        MLNShapeCollectionFeature(
+            shapes: hikes.compactMap { hike in
+                guard let start = hike.start else { return nil }
+                let point = MLNPointFeature()
+                point.coordinate = start.location
+                point.attributes = ["name": hike.name]
+                return point
+            })
     }
 
     /// You, while nothing says which way you face.
@@ -186,12 +210,27 @@ extension Hike {
         var walk: [[Coordinate]] = []
         var other: [[Coordinate]] = []
         var closed: [[Coordinate]] = []
+        /// On no trail we know.
+        var unknown: [[Coordinate]] = []
     }
 
     /// Where something is closed that can't be shown, no line looks like one to follow.
     var drawn: Drawn {
+        if let route { return Drawn(walk: [route.line], other: lines, closed: lines(.closed)) }
         if access.status == .closed { return Drawn(closed: lines) }
         return hasUnplacedClosure
             ? Drawn(other: lines, closed: lines(.closed)) : Drawn(walk: lines, closed: lines(.closed))
+    }
+}
+
+extension RoutePlan {
+    /// Also when it can't be walked, to show where that is. Then nothing looks like a way to follow where a closure can't
+    /// be shown.
+    var drawn: Hike.Drawn {
+        if isReady { return hike.drawn }
+        return Hike.Drawn(
+            walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
+            closed: hike.lines(.closed) + (unplaced.isEmpty ? closed : []),
+            unknown: unknown + (unplaced.isEmpty ? [] : closed))
     }
 }

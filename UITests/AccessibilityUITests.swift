@@ -13,6 +13,56 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensInDarkColors() throws { try auditScreens(textSize: "UICTContentSizeCategoryL", colors: "dark") }
 
+    func testScreensOfARoute() throws {
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            let build = app.buttons["Build a route"].firstMatch
+            XCTAssertTrue(build.waitForExistence(timeout: 10))
+            build.tap()
+            XCTAssertTrue(app.buttons["List"].waitForExistence(timeout: 5))
+            sleep(2)
+            try audit(app, "Map to build on, \(colors), \(textSize)")
+            app.buttons["List"].tap()
+            let list = app.scrollViews["route-list"]
+            for question in ["Where do you want to hike?", "Where do you start?", "Where to?"] {
+                XCTAssertTrue(list.staticTexts[question].waitForExistence(timeout: 5))
+                sleep(1)
+                try audit(app, "\(question) \(colors), \(textSize)")
+                list.buttons.firstMatch.tap()
+            }
+            XCTAssertTrue(app.buttons["Save route"].waitForExistence(timeout: 5))
+            app.buttons["Map"].tap()
+            sleep(2)
+            try audit(app, "Route so far, \(colors), \(textSize)")
+            app.buttons["Save route"].tap()
+            XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
+            sleep(1)
+            try audit(app, "Name, \(colors), \(textSize)")
+            app.buttons["Save"].tap()
+            let delete = app.buttons["Delete this route"]
+            XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
+            sleep(1)
+            try audit(app, "Route, \(colors), \(textSize)")
+            app.buttons["Share"].tap()
+            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+            sleep(1)
+            try audit(app, "Share, \(colors), \(textSize)")
+            for _ in 0..<4 where !app.buttons["Not now"].isHittable { app.scrollViews.allElementsBoundByIndex.last?.swipeUp() }
+            app.buttons["Not now"].tap()
+            XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
+            for _ in 0..<12 where !delete.exists || !delete.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            delete.tap()
+            sleep(1)
+            try audit(app, "Delete, \(colors), \(textSize)")
+            app.buttons["Delete"].tap()
+            XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
+        }
+    }
+
     func testScreensOnTheTrail() throws {
         place(Self.onTrail)
         let app = XCUIApplication()

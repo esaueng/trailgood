@@ -2,19 +2,25 @@ import SwiftUI
 import TrailKit
 import UniformTypeIdentifiers
 
-/// The hikes on this phone, each with the map of where the hiker walked.
+/// The routes and hikes on this phone, each with its map.
 struct MyHikesView: View {
     /// Nil when the map could not be opened. The hikes don't need it.
     let pack: OfflinePack?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var draft: RouteDraft?
+    @State private var picksFile = false
+    @State private var isShown = false
 
     var body: some View {
+        @Bindable var model = model
         let hikes = model.recordings
-        NavigationStack {
+        NavigationStack(path: $model.mine) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("My hikes").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                    if let pack { routes(pack) }
+                    if pack != nil { heading("Finished hikes").padding(.top, 8) }
                     if hikes.isEmpty {
                         Text("Hikes you finish show up here.").foregroundStyle(.ink)
                     } else {
@@ -26,8 +32,8 @@ struct MyHikesView: View {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                             ForEach(hikes.dropFirst()) { card($0, height: 146, corner: 22) }
                         }
-                        if pack != nil { SmallMapsCredit() }
                     }
+                    if pack != nil, !hikes.isEmpty || !model.routes.isEmpty { SmallMapsCredit() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18).padding(.vertical, 22)
@@ -35,7 +41,41 @@ struct MyHikesView: View {
             .background(.paper)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("My hikes")
-            .navigationDestination(for: HikeRecording.self) { SavedHikeView(recording: $0, pack: pack) }
+            .navigationDestination(for: AppModel.Mine.self) { MineView(mine: $0, pack: pack) }
+        }
+        .onAppear {
+            isShown = true
+            model.showNext()
+        }
+        .onDisappear { isShown = false }
+        .onChange(of: model.next) { if isShown { model.showNext() } }
+        .buildsRoute($draft)
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
+            if case .success(let url) = result { Task { await model.open(url) } }
+        }
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+    }
+
+    private func routes(_ pack: OfflinePack) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Your routes")
+            if model.routes.isEmpty {
+                Text("Build a route on the trails, or open one that a friend has sent you.")
+                    .foregroundStyle(.ink).padding(.top, 6)
+            }
+            ForEach(model.routes) { plan in
+                NavigationLink(value: AppModel.Mine.route(plan.id)) { RouteRow(plan: plan, pack: pack) }
+                    .buttonStyle(.plain)
+                Rectangle().fill(.rule).frame(height: 1)
+            }
+            Flow(spacing: 8) {
+                Button("Build a route") { draft = RouteDraft() }.buttonStyle(ChipButton())
+                Button("Open a file") { picksFile = true }.buttonStyle(ChipButton())
+            }
+            .padding(.top, 14)
         }
     }
 
@@ -46,7 +86,7 @@ struct MyHikesView: View {
     }
 
     private func card(_ recording: HikeRecording, height: Double, corner: Double) -> some View {
-        NavigationLink(value: recording) {
+        NavigationLink(value: AppModel.Mine.hike(recording)) {
             VStack(alignment: .leading, spacing: 2) {
                 if let pack {
                     WalkedMap(recording: recording, pack: pack)
@@ -61,6 +101,24 @@ struct MyHikesView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// One of the hiker's hikes or routes. A view of its own, so that it follows the model: a route is opened from here in
+/// the moment it is saved.
+private struct MineView: View {
+    let mine: AppModel.Mine
+    let pack: OfflinePack?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch mine {
+        case .hike(let recording): SavedHikeView(recording: recording, pack: pack)
+        case .route(let id):
+            if let pack, let plan = model.routes.first(where: { $0.id == id }) { RouteView(plan: plan, pack: pack) }
+        case .opened:
+            if let pack, let opened = model.opened { RouteView(plan: opened.plan, pack: pack, opened: opened) }
+        }
     }
 }
 
@@ -229,8 +287,4 @@ private struct GPXFile: Transferable {
             return SentTransferredFile(url)
         }
     }
-}
-
-extension UTType {
-    fileprivate static let gpx = UTType(filenameExtension: "gpx", conformingTo: .xml) ?? .xml
 }

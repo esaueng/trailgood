@@ -369,6 +369,14 @@ struct RouteStoreTests {
         #expect(Route.clean(String(repeating: "a", count: 500)).count == Route.longestName)
     }
 
+    @Test func suggestsANameThatIsStillFree() {
+        let there = [at(0, 0), at(1000, 0)]
+        #expect(Route.suggestedName(for: there, on: "Bell Pathway", not: []) == "Bell Pathway, one way")
+        let taken = ["Bell Pathway, one way", "Bell Pathway, one way 2"]
+        #expect(Route.suggestedName(for: there, on: "Bell Pathway", not: taken) == "Bell Pathway, one way 3")
+        #expect(Route.suggestedName(for: there + [at(0, 0)], on: nil, not: ["Other"]) == "My route")
+    }
+
     @Test func givesNoTimeForMoreThanADay() {
         #expect(abs((route([at(0, 0), at(3218.688, 0)]).hours ?? 0) - 1) < 0.01)
         #expect(route([at(0, 0), at(40_000, 0)]).hours == nil)

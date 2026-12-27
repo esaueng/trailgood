@@ -83,6 +83,7 @@ Names, headings, numbers and buttons use **National Park**, a typeface drawn aft
 | Name of a hike or screen | 31, extra bold | 23, extra bold |
 | Line under what is happening | 20, semibold | 15, semibold |
 | Buttons | 20, bold | 20, bold |
+| Small steps, such as "Undo" | 16, bold | |
 | Headings and names in lists | 19, bold | |
 | Text | 17 | 15 |
 
@@ -98,7 +99,8 @@ letter: "Start hike". No exclamation marks.
 | Say | Not |
 |---|---|
 | Hike (what you do and save) | Session, activity, recording |
-| Trail (the path on the ground) | Route, segment, way |
+| Trail (the path on the ground) | Segment, way |
+| Route (only what the hiker builds, or opens from a file) | Track, itinerary, plan, course |
 | The walk (what we suggest there) | Itinerary |
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
@@ -135,6 +137,19 @@ Never stronger than the data, and always with who said it and when. It is the fi
   directions, on the phone or the watch.
 - "No closure listed" never gets a tick or green. Both would say "open".
 - The reason stays close to the agency's own words. Never guess how long a closure lasts.
+
+**On a route** the notice is about that route, by the same rules, and only of the trails it uses. When it is opened and
+again right before the hike it is laid on the trails and closures of the pack that is on the phone then.
+
+| The data says | In a list | On the route | Sign and color |
+|---|---|---|---|
+| A closed part on it | Closed part | **Closed part on this route.** The reason. The map shows where. Change the route to go around it. | `closed`, Stop |
+| A closure we can't place, where it runs | Partly closed | **Partly closed.** We can't show where on the map. So we lead nobody along this route. | `closed`, Stop |
+| A part that isn't on a trail we know | Not all on our trails | **Not all on our trails.** How much. The map shows where, in dots. We can't lead you along that. | !, Care |
+| A closed part beside it, or on the rest of those trails | Closed part nearby, or elsewhere | The same, and: A part of this pathway is closed, but not on this route. | `closed`, Stop |
+
+- The first three can't be started. The main button is then "Change the route".
+- Never put a trail in place of one that isn't there anymore. The hiker changes the route, nobody else does.
 
 ![The list of hikes, a hike with no closure listed, and a closed hike in dark mode.](Design/before-the-hike.png)
 
@@ -218,10 +233,22 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   taps: a break has "Keep hiking" and "End hike". Someone who is back gets "End hike" and "Walk on".
 - After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
   minutes it asks first, "You've hardly left", as that was most likely started by accident. Then nothing is saved.
+- **Building a route:** a map, one line that says what to tap, and under it what the route is so far: how long, which
+  shape, and about how much time. Every tap lands on a trail, and the route takes the shortest way there that isn't
+  closed. What makes sense next is a small button that says what it gives: "Loop, 1.6 mi", "There and back, 1.5 mi",
+  "Undo", "Start over". A tap that can't be followed changes nothing, and says why where the hint was.
+- From too far out to tell trails apart, the first tap only looks closer. The map doesn't move under the finger when the
+  words below it change.
+- "List" does the same without the map, junction by junction: the direction, how far, and what is there. With VoiceOver
+  it is what opens first. A closed part is in the list too, with its reason, and can't be chosen.
+- A route starts out with a name, such as "Norway Ridge Pathway, loop". It is at the top of My hikes and in Search, and
+  is hiked like any other hike. Its climb isn't known, so its time is "on level ground".
+- Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker.
 - Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
 - The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
+- A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
   from A to Z.
 - On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
@@ -257,6 +284,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
 | The walk | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9 |
+| A part of a route that isn't on a trail we know | `#3C5155` | `#BACACC` | White | 3 in dots with gaps of 7, edge 6 |
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
@@ -278,6 +306,9 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Height lines need contour data, which the pack doesn't have yet. Until then the hills are lightly shaded.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
+- A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
+  smaller ring where it ends, when that is somewhere else. While building, all trails are drawn as other trails, so that
+  the route stands out.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.
 - Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
   out where it would cover another one.

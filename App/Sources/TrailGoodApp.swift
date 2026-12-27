@@ -22,6 +22,7 @@ struct TrailGoodApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(delegate.model).modifier(InTheChosenColors())
+                .onOpenURL { url in Task { await delegate.model.open(url) } }
         }
     }
 }
@@ -39,11 +40,8 @@ private struct InTheChosenColors: ViewModifier {
 }
 
 struct RootView: View {
-    private enum Screen: Hashable { case find, mine, search }
-
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @State private var screen = Screen.find
 
     var body: some View {
         @Bindable var model = model
@@ -57,17 +55,17 @@ struct RootView: View {
             }
             .tint(.lake)
         case .ready(let pack):
-            TabView(selection: $screen) {
-                Tab("Find", image: "find", value: Screen.find) { FindView(pack: pack) }
-                Tab("My hikes", image: "my-hikes", value: Screen.mine) { MyHikesView(pack: pack) }
-                Tab("Search", systemImage: "magnifyingglass", value: Screen.search, role: .search) {
-                    SearchView(pack: pack) { screen = .find }
+            TabView(selection: $model.screen) {
+                Tab("Find", image: "find", value: AppModel.Screen.find) { FindView(pack: pack) }
+                Tab("My hikes", image: "my-hikes", value: AppModel.Screen.mine) { MyHikesView(pack: pack) }
+                Tab("Search", systemImage: "magnifyingglass", value: AppModel.Screen.search, role: .search) {
+                    SearchView(pack: pack) { model.screen = .find }
                 }
             }
             .tint(.lake)
             .fullScreenCover(item: $model.session) {
                 FollowView(session: $0, pack: pack) {
-                    screen = .mine
+                    (model.screen, model.mine) = (.mine, [])
                     model.close()
                 }
             }

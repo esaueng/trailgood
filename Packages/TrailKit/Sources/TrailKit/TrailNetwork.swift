@@ -23,6 +23,13 @@ public struct TrailNetwork: Sendable {
         grid = SegmentGrid(graph)
     }
 
+    /// The nearest place on any trail, for a map to look at.
+    public func nearestTrail(to place: Coordinate) -> TrailGraph.Position? { graph.nearest(to: place) }
+
+    /// All trails that can be walked, and those that can't.
+    public var open: [[Coordinate]] { graph.edges.filter { !$0.isClosed }.map(\.points) }
+    public var closed: [[Coordinate]] { graph.edges.filter(\.isClosed).map(\.points) }
+
     /// Why nobody is led along an edge.
     public enum Block: Sendable, Hashable {
         /// With the reasons the agency gives.
@@ -86,7 +93,8 @@ public struct TrailNetwork: Sendable {
             isUnplaced || !closed.isEmpty
             ? .partlyClosed : plan.along.contains { $0.access.asOf == nil } ? .unknown : .noClosureListed
         var hike = Hike(
-            id: "route-\(plan.route.id.uuidString)", name: plan.route.name, place: main?.place ?? "",
+            // Of the hike it uses most, so that a hike along it is still found among those of the pack.
+            id: main?.id ?? "", name: plan.route.name, place: main?.place ?? "",
             shape: .network, trailMiles: near.reduce(0) { $0 + $1.length } / 1609.344,
             access: Hike.Access(
                 status: status, closedMiles: closed.reduce(0) { $0 + $1.length } / 1609.344, notes: [], season: [],
@@ -138,6 +146,12 @@ public struct RoutePlan: Sendable, Identifiable {
 
     /// It follows trails we know from end to end, and nothing on it is closed.
     public var isReady: Bool { closed.isEmpty && unknown.isEmpty && unplaced.isEmpty && known.count == 1 }
+
+    public mutating func name(_ name: String) {
+        route.name = Route.clean(name)
+        hike.name = route.name
+        hike.route?.name = route.name
+    }
 
     /// How much of it is not on a trail we know, m.
     public var unknownLength: Double { Self.length(unknown) }

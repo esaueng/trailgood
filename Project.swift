@@ -28,6 +28,23 @@ let project = Project(
                 "UIAppFonts": ["NationalPark-SemiBold.ttf", "NationalPark-Bold.ttf", "NationalPark-ExtraBold.ttf"],
                 "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
                 "ITSAppUsesNonExemptEncryption": false,
+                // Opens routes from Files, Mail and other apps. iOS hands over a copy.
+                "LSSupportsOpeningDocumentsInPlace": false,
+                "CFBundleDocumentTypes": [
+                    [
+                        "CFBundleTypeName": "GPX", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                        "LSItemContentTypes": ["com.topografix.gpx"],
+                    ]
+                ],
+                "UTImportedTypeDeclarations": [
+                    [
+                        "UTTypeIdentifier": "com.topografix.gpx", "UTTypeDescription": "GPX",
+                        "UTTypeConformsTo": ["public.xml"],
+                        "UTTypeTagSpecification": [
+                            "public.filename-extension": ["gpx"], "public.mime-type": ["application/gpx+xml"],
+                        ],
+                    ]
+                ],
             ]),
             sources: ["App/Sources/**"],
             resources: [
