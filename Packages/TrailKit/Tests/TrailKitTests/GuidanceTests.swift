@@ -37,6 +37,19 @@ struct GuidanceTests {
         Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn)
     }
 
+    /// The screen follows at once, though "You're back" waits until it is sure that they have been away.
+    @Test func leavingTheStartShowsAtOnce() {
+        #expect(!Self.guide(Self.walk(Self.hike(), [(0, 0), (58, 0)])).offersWayBack)
+        var tracker = Self.walk(Self.hike(), [(0, 0), (64, 0)])
+        #expect(Self.guide(tracker).offersWayBack && !tracker.hasLeftStart)
+        // One bad fix, and then right again.
+        tracker = Self.walk(Self.hike(), [(0, 0), (40, 0)])
+        tracker.ingest(fix(41, 75, 0, accuracy: 25, speed: 1))
+        #expect(Self.guide(tracker).offersWayBack)
+        #expect(tracker.ingest(fix(42, 42, 0, accuracy: 25, speed: 1)) == [])
+        #expect(!Self.guide(tracker).offersWayBack)
+    }
+
     @Test func leadsBackTheWayTheHikerCame() throws {
         let tracker = Self.walk(Self.hike(), [(0, 0), (500, 0)])
         let onTrail = Self.guide(tracker)

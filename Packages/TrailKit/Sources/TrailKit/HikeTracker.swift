@@ -113,6 +113,8 @@ public struct HikeTracker: Sendable {
     /// The hiker has been on the trail further from where they joined it than GPS wanders.
     public private(set) var hasLeftStart = false
     private var awaySince: Double?
+    /// They haven't, and by the last fix they are still there.
+    public var isStillAtStart: Bool { !hasLeftStart && awaySince == nil }
     /// Where they joined the trail, how fast they were at most since then, m/s, and whether the last fix was too far away.
     private var joinedAt: GPSFix?
     private var fastest = 0.0

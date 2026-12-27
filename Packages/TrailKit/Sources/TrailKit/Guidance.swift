@@ -107,7 +107,7 @@ public struct Guidance: Sendable, Hashable {
         let walking = tracker.heading
         turnBack = way?.heading.flatMap { back in walking.map { TrailGraph.turn(from: $0, to: back) } }
         isAtStart =
-            way.map { $0.length <= Self.atStart || !tracker.hasLeftStart && tracker.status == .onTrail } ?? false
+            way.map { $0.length <= Self.atStart || tracker.isStillAtStart && tracker.status == .onTrail } ?? false
         if let start = tracker.start {
             isParkingAtStart = hike.parking.contains { $0.coordinate.distance(to: start) <= Self.atParking }
         }
