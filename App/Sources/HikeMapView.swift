@@ -147,16 +147,21 @@ struct HikeMapView: UIViewRepresentable {
             let back = source("back", nil)
             let me = source("me", nil)
 
-            // Under the names, so they stay readable.
+            // Under the names, so they stay readable. On the trail no name may hide the way back or a closed part.
             let names = style.layers.first { $0 is MLNSymbolStyleLayer }
-            for layer in [
-                MapLook.layers("other", source("other", MapLook.shape(lines.other)), .other, dark: isDark),
-                MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark),
-                MapLook.layers("walked", walked, .walked, dark: isDark),
-                MapLook.layers("back", back, .back, dark: isDark),
-                MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
-            ].joined() {
-                if let names { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
+            for (layers, isOverNames) in [
+                (MapLook.layers("other", source("other", MapLook.shape(lines.other)), .other, dark: isDark), false),
+                (MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark), false),
+                (MapLook.layers("walked", walked, .walked, dark: isDark), false),
+                (MapLook.layers("back", back, .back, dark: isDark), parent.isOnTrail),
+                (
+                    MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
+                    parent.isOnTrail
+                ),
+            ] {
+                for layer in layers {
+                    if let names, !isOverNames { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
+                }
             }
 
             // It looks like the rest of the walk, so words say which it is.

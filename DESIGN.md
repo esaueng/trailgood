@@ -282,6 +282,7 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.
+  On the trail the way back and closed parts lie over the names, so that no name hides them.
 - On the trail, up is the way you are walking. At home, up is north.
 - Every phone screen with a map says "© OpenStreetMap contributors", in the corner of the large map or once under the
   small ones.
