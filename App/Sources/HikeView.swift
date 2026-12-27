@@ -261,7 +261,7 @@ struct HikeView: View {
         if CLLocationManager().authorizationStatus == .notDetermined || settings.authorizationStatus == .notDetermined {
             ask = .permission
         } else {
-            await model.start(hike)
+            await begin()
         }
     }
 
@@ -270,9 +270,14 @@ struct HikeView: View {
         run {
             // When only the notifications were left to ask for, the app has just looked.
             if !Whereabouts.isAllowed { await model.whereabouts.look(for: hike, asking: true) }
-            if Task.isCancelled { return }
-            if isTooFar { ask = .far } else { await model.start(hike) }
+            await begin()
         }
+    }
+
+    /// Looks at the distance once more: the hiker can have been found while a question was open.
+    private func begin() async {
+        if Task.isCancelled { return }
+        if isTooFar { ask = .far } else { await model.start(hike) }
     }
 
     @ViewBuilder private func sheet(_ ask: Ask) -> some View {

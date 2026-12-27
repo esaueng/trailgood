@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WaterKit
 
 @testable import TrailKit
 
@@ -43,5 +44,24 @@ struct HikeTests {
         (3000, 4000, nil), (1600, 30, nil), (0, 5000, nil),
     ] as [(Double, Double, Bool?)]) func isTooFarOnlyWhenThePlaceSaysSo(away: Double, accuracy: Double, isFar: Bool?) {
         #expect(testHike().isTooFar(from: at(-away, 0), accuracy: accuracy) == isFar)
+    }
+
+    /// Seconds since the start, metres from the trail, and how far out the place can be.
+    @Test(arguments: [
+        // One from before the start and one too rough to tell don't end the check.
+        ([(-60, 0, 5), (1, 45_000, 60_000), (2, 45_000, 3000), (3, 45_000, 5)], [nil, nil, 45_000, nil]),
+        // Once there, driving off later is not a start from too far away.
+        ([(1, 0, 5), (2, 45_000, 5)], [nil, nil]),
+    ] as [([(Double, Double, Double)], [Double?])])
+    func asksOnceWhenAHikeStartedTooFarAway(fixes: [(Double, Double, Double)], expected: [Double?]) {
+        var check = TooFarCheck(hike: testHike(), startedAt: 1000)
+        for (fix, expected) in zip(fixes, expected) {
+            let place = at(-fix.1, 0)
+            let away = check.distanceIfTooFar(
+                GPSFix(
+                    t: 1000 + fix.0, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: fix.2))
+            #expect((away == nil) == (expected == nil))
+            #expect(abs((away ?? 0) - (expected ?? 0)) < 100)
+        }
     }
 }

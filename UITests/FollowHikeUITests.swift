@@ -98,6 +98,37 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["status"].exists)
     }
 
+    /// The first place can be too rough to tell how far away the trail is, and then no hike starts yet. Runs before the
+    /// others, as they leave a better place behind.
+    func testABetterPlaceIsWaitedFor() throws {
+        place(Self.onTrail, accuracy: 100_000)
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launch()
+        open("Norway Ridge Pathway", in: app)
+        app.buttons["Start hike"].tap()
+        XCTAssertTrue(app.buttons["Allow and start"].waitForExistence(timeout: 5))
+        app.buttons["Allow and start"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        prompt.tap()
+        let far = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You’re ' AND label ENDSWITH 'away'"))
+        if far.firstMatch.waitForExistence(timeout: 1) {
+            throw XCTSkip("The simulator still knows a better place from before.")
+        }
+        for second in 0..<3 {
+            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1), accuracy: 100_000)
+            sleep(1)
+        }
+        XCTAssertTrue(app.buttons["Finding you"].exists)
+        for second in 0..<10 where !far.firstMatch.exists {
+            place((Self.onTrail.0 + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.1))
+            sleep(1)
+        }
+        XCTAssertTrue(far.firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["status"].exists)
+    }
+
     /// GPS can take minutes, so a hike starts without it. Once the app knows that this was too early, it says so.
     func testAHikeStartedTooFarAwayIsNotKept() throws {
         XCUIDevice.shared.location = nil
@@ -214,11 +245,11 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch.tap()
     }
 
-    private func place(_ point: (Double, Double)) {
+    private func place(_ point: (Double, Double), accuracy: Double = 5) {
         XCUIDevice.shared.location = XCUILocation(
             location: CLLocation(
                 coordinate: CLLocationCoordinate2D(latitude: point.0, longitude: point.1), altitude: 180,
-                horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: .now))
+                horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: .now))
     }
 
     private func endHike(in app: XCUIApplication) {

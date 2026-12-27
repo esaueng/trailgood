@@ -57,15 +57,24 @@ final class HikeSession: Identifiable {
     private var service: CLServiceSession?
     private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
-    /// Until a place tells whether this was too early.
-    private var checksDistance = false
+    /// For a hike that has just started.
+    private var tooFarCheck: TooFarCheck?
 
     static func start(_ hike: Hike, store: HikeStore) async throws -> HikeSession {
         let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
         try store.save(recording)
-        let session = try await resume(recording, hike: hike, store: store)
-        session.checksDistance = true
-        return session
+        do {
+            let (writer, tracker) = try await prepare(recording, hike: hike, store: store)
+            // The hiker can have gone back meanwhile.
+            try Task.checkCancellation()
+            let session = HikeSession(hike: hike, recording: recording, tracker: tracker, writer: writer, store: store)
+            session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt)
+            session.begin()
+            return session
+        } catch {
+            try? store.delete(recording)
+            throw error
+        }
     }
 
     static func resume(_ recording: HikeRecording, hike: Hike, store: HikeStore) async throws -> HikeSession {
@@ -168,13 +177,7 @@ final class HikeSession: Identifiable {
             writer.append(line)
             announce(tracker.ingest(line.fix))
             // Also with a place too rough to follow the trail by.
-            if checksDistance,
-                let isTooFar = hike.isTooFar(
-                    from: line.fix.coordinate, accuracy: line.fix.horizontalAccuracy ?? .infinity)
-            {
-                checksDistance = false
-                if isTooFar { farAway = hike.distance(from: line.fix.coordinate) }
-            }
+            if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }
         tracker.setStill(update.stationary)
     }

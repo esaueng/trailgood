@@ -40,6 +40,8 @@ final class AppModel {
         guard session == nil else { return }
         do {
             session = try await HikeSession.start(hike, store: store)
+        } catch is CancellationError {
+            // The hiker has gone back.
         } catch {
             problem = "Couldn’t start recording. \(error.localizedDescription)"
         }

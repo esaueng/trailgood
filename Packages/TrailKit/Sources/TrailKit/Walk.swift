@@ -149,3 +149,25 @@ extension Coordinate {
         return best
     }
 }
+
+/// Whether a hike that has just started did so too far away, from one fix after another until one tells.
+public struct TooFarCheck: Sendable {
+    private let hike: Hike
+    private let startedAt: Double
+    private var isDone = false
+
+    public init(hike: Hike, startedAt: Double) {
+        self.hike = hike
+        self.startedAt = startedAt
+    }
+
+    /// How far away the hiker is, m, once a fix tells that this is too far. Only once, and nil until then.
+    public mutating func distanceIfTooFar(_ fix: GPSFix) -> Double? {
+        // Core Location can start with an old fix, from before the hike.
+        guard !isDone, fix.t >= startedAt,
+            let isTooFar = hike.isTooFar(from: fix.coordinate, accuracy: fix.horizontalAccuracy ?? .infinity)
+        else { return nil }
+        isDone = true
+        return isTooFar ? hike.distance(from: fix.coordinate) : nil
+    }
+}
