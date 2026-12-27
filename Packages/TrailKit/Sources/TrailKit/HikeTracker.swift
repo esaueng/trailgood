@@ -95,6 +95,8 @@ public struct HikeTracker: Sendable {
 
     public let startedAt: Double
     public private(set) var distance = 0.0
+    /// How long the hiker was on the move for that, s, without standing still and without breaks.
+    public private(set) var movingTime = 0.0
     /// The path walked, in pieces split where GPS was missing.
     public private(set) var path: [[Coordinate]] = []
     public private(set) var lastFix: GPSFix?
@@ -135,6 +137,7 @@ public struct HikeTracker: Sendable {
     public struct End: Sendable, Hashable {
         public var at: Double
         public var distance: Double
+        public var movingTime = 0.0
     }
 
     private let graph: TrailGraph
@@ -158,6 +161,9 @@ public struct HikeTracker: Sendable {
     private var moved = 0.0
     /// A part of the way with no measured speed, until it is clear how much of it was walked.
     private var unmeasured: Unmeasured?
+    /// How long the hiker has been on the move since the last move that counted, s.
+    private var movedFor = 0.0
+    private var recent = RecentPace()
     /// When a fix was last further from the one before than the measured speed allows.
     private var jumpedAt: Double?
 
@@ -179,7 +185,7 @@ public struct HikeTracker: Sendable {
     /// and east.
     private var slow: (from: GPSFix, seen: Double, north: Double, east: Double)?
     /// What that part adds to the hike once it is clear that the drive is over.
-    private var pending: (distance: Double, path: [[Coordinate]]) = (0, [])
+    private var pending: (distance: Double, path: [[Coordinate]], time: Double) = (0, [], 0)
     /// Where the hike ended before a drive, though it seems to have gone on since.
     private var endTakenBack: End?
     /// `path` at that end.
@@ -203,17 +209,28 @@ public struct HikeTracker: Sendable {
 
     /// How far along the walk the hiker is, when there is one with a line.
     private var progress: RouteProgress?
+    /// How fast the hiker usually is. Nothing but times depends on it.
+    public let usualPace: PersonalPace
     private var pace = WalkingPace()
     /// Where the move began that counts next for `pace`.
     private var paceFrom: GPSFix?
+    /// A part of the walk that is still too short to ask how much goes up and down on it: where along it that began, and how
+    /// far, m, and how long, s, the hiker walked on it.
+    private var hill: (from: Double, distance: Double, time: Double)?
     /// Where the hiker was last on the route, and once they are off it the ways back to there.
     private var lastOnRoute: TrailGraph.Position?
     private var routeOrigin: TrailGraph.Origin?
     private var hasToldOffRoute = false
     private var hasToldEnd = false
 
-    /// - Parameter course: The walk to follow, for how far it still is.
-    public init(graph: TrailGraph, startedAt: Double, course: RouteCourse? = nil, config: Config = Config()) {
+    /// - Parameters:
+    ///   - course: The walk to follow, for how far it still is.
+    ///   - pace: How fast the hiker usually is, for how long that takes.
+    public init(
+        graph: TrailGraph, startedAt: Double, course: RouteCourse? = nil, pace: PersonalPace = .rule,
+        config: Config = Config()
+    ) {
+        usualPace = pace
         self.graph = graph
         self.startedAt = startedAt
         self.config = config
@@ -279,11 +296,14 @@ public struct HikeTracker: Sendable {
         public var left: Double
         /// The length of the walk, m.
         public var total: Double
-        /// How long that takes at the hiker's own pace, s: an estimate. Nil when it is more than a day's walk.
-        public var time: Double?
+        /// How long that takes this hiker, as today goes. Nil when it is more than a day's walk.
+        public var forecast: Forecast?
         /// Otherwise the time is for level ground.
         public var isClimbKnown: Bool
         public var isFinished: Bool
+
+        /// The middle of `forecast`, s: an estimate.
+        public var time: Double? { forecast?.time }
     }
 
     /// How the hike goes along the walk.
@@ -311,21 +331,39 @@ public struct HikeTracker: Sendable {
         }
         guard let left = progress.left else { return nil }
         let course = progress.course
+        // The last steps are no part of it any more, but still a little way.
+        let parts = progress.partsAhead
+        let climb = parts.isEmpty && !course.isClimbKnown ? nil : course.climb(along: parts)
         return .on(
             Place(
                 left: left * course.scale, total: max(progress.total, left) * course.scale,
-                time: left * course.scale <= Self.longestWalk ? left * course.pace * pace.factor : nil,
-                isClimbKnown: course.isClimbKnown, isFinished: progress.isFinished))
+                forecast: forecast(for: left * course.scale, climb: climb), isClimbKnown: climb != nil,
+                isFinished: progress.isFinished))
     }
-
-    /// More than this, m, takes longer than a day.
-    private static let longestWalk = 20 * 1609.344
 
     /// The part of the walk that is still to come, for a map. Nil when there is no walk to follow.
     public var ahead: [[Coordinate]]? { progress?.ahead }
 
-    /// How long it takes to walk this far along a trail at the hiker's own pace, s: an estimate for level ground.
-    public func time(for distance: Double) -> Double { distance * RouteCourse.levelPace * pace.factor }
+    /// How long it takes this hiker to walk this far from here, as today goes: an estimate, for level ground unless the
+    /// climb is known. Nil when it is more than a day's walk.
+    public func forecast(for distance: Double, climb: Climb? = nil) -> Forecast? {
+        guard distance <= RouteCourse.longestWalk else { return nil }
+        return usualPace.forecast(
+            walking: usualPace.walking(distance, climb) * pace.factor, climb: climb, isClimbKnown: climb != nil,
+            after: pace.time)
+    }
+
+    /// How fast the hiker is now, s for each metre: over the last minute and a half on the move. Nil while they stand still
+    /// or drive, without GPS, during a break, and until they have walked a little.
+    public var currentPace: Double? {
+        guard pausedAt == nil, resumedAt == nil, !isLost, !isStill, !isDriving, fast == nil, let lastFix else {
+            return nil
+        }
+        return recent.pace(at: lastFix.t)
+    }
+
+    /// How fast the hiker was on this hike while on the move, s for each metre. Nil until they have walked a little.
+    public var averagePace: Double? { distance >= RecentPace.least ? movingTime / distance : nil }
 
     /// Direction from the last fix to a place on the trail, degrees true.
     public func bearing(to position: TrailGraph.Position) -> Double? {
@@ -355,6 +393,7 @@ public struct HikeTracker: Sendable {
         let before = isNewStart ? nil : previous
         isNewStart = false
         if noticeDrive(fix, after: before, speed: accepted.speed) { events.append(.driving) }
+        recent.note(speed: accepted.speed, at: fix.t)
         measure(fix, after: before, speed: accepted.speed)
         guard let near = graph.nearest(to: fix.coordinate) else { return events }
         let open = graph.isClosed(at: near) ? graph.nearest(to: fix.coordinate, closed: false) : near
@@ -451,9 +490,8 @@ public struct HikeTracker: Sendable {
         if let start = paceFrom, gap <= config.pathGap, hadJoined || progress?.hasJoined == false {
             let step = start.coordinate.distance(to: fix.coordinate)
             if step >= RouteProgress.leastStep(min(max(fix.horizontalAccuracy ?? 0, 5), 40)) {
-                // Between two bends the trail is longer than the straight line.
-                pace.add(
-                    max(step, moved ?? 0), in: fix.t - start.t, rule: progress?.course.pace ?? RouteCourse.levelPace)
+                // Between two bends the trail is longer than the straight line, and GPS makes that longer than it is.
+                learnToday(moved ?? step / PersonalPace.wander, in: fix.t - start.t, isAlong: moved != nil)
                 paceFrom = fix
             }
         } else {
@@ -467,6 +505,30 @@ public struct HikeTracker: Sendable {
         } else if routeOrigin == nil, let lastOnRoute {
             routeOrigin = graph.origin(at: lastOnRoute)
         }
+    }
+
+    /// Heights are only told for parts longer than this, m.
+    private static let hillLength = 150.0
+
+    /// How fast the hiker walks today, against what is usual for them on such a way.
+    /// - Parameter isAlong: The move was along the walk.
+    private mutating func learnToday(_ distance: Double, in time: Double, isAlong: Bool) {
+        let isWalk = WalkingPace.isWalk(distance, in: time)
+        guard let course = progress?.course, course.climbBetween != nil else {
+            // The way so far may have been the hilly one or not, so it counts as the whole walk does.
+            let climb = progress.flatMap { $0.course.climb(along: [(0, distance / $0.course.scale)]) }
+            if isWalk { pace.add(time, usual: usualPace.walking(distance, climb)) }
+            return
+        }
+        guard isAlong, let here = progress?.place?.offset else { return hill = nil }
+        guard var part = hill else { return hill = (here, 0, 0) }
+        if isWalk { (part.distance, part.time) = (part.distance + distance, part.time + time) }
+        hill = part
+        guard part.distance >= Self.hillLength else { return }
+        hill = (here, 0, 0)
+        // Not over the end of a loop, nor where the hiker has turned round.
+        guard abs(abs(here - part.from) * course.scale - part.distance) <= part.distance / 2 else { return }
+        pace.add(part.time, usual: usualPace.walking(part.distance, course.climb(along: [(part.from, here)])))
     }
 
     /// Tells once each time that the hiker is off the route, or at its end.
@@ -571,6 +633,7 @@ public struct HikeTracker: Sendable {
         isNewStart = true
         filter = Self.filter(config)
         (fast, slow, beyondSince, heading, headingFrom) = (nil, nil, nil, nil, nil)
+        recent = RecentPace()
     }
 
     /// Call after replaying a saved hike: its last fix is old, but GPS has only just been asked again.
@@ -578,7 +641,10 @@ public struct HikeTracker: Sendable {
 
     /// Where a hike ended now would end: before a drive, or at its last fix if it was only just gone on with.
     public func end(at now: Double) -> End {
-        endBeforeDrive ?? End(at: pausedAt ?? (resumedAt == nil ? now : lastFix?.t ?? now), distance: distance)
+        endBeforeDrive
+            ?? End(
+                at: pausedAt ?? (resumedAt == nil ? now : lastFix?.t ?? now), distance: distance, movingTime: movingTime
+            )
     }
 
     /// Call about once a second: notices when fixes stop coming.
@@ -598,7 +664,7 @@ public struct HikeTracker: Sendable {
         if let speed, speed > config.maximumSpeed {
             slow = nil
             // A drive began after the last fix on foot, not at the first fast one: there can be a gap between them.
-            var began = fast ?? (fix.t, End(at: previous.t, distance: distance))
+            var began = fast ?? (fix.t, End(at: previous.t, distance: distance, movingTime: movingTime))
             if gap > config.maxFixGap { began.since = fix.t }
             fast = began
             guard !isDriving, fix.t - began.since >= config.driveAfter else { return false }
@@ -606,7 +672,7 @@ public struct HikeTracker: Sendable {
             if distance - distanceAfterDrive < config.minimumHikeOn { endBeforeDrive = endBeforeDrive ?? endTakenBack }
             if let end = endBeforeDrive {
                 // What came between the two drives is no part of the hike, also if it goes on later.
-                distance = end.distance
+                (distance, movingTime) = (end.distance, end.movingTime)
                 path = pathBeforeDrive
             } else {
                 endBeforeDrive = began.end
@@ -643,8 +709,10 @@ public struct HikeTracker: Sendable {
             slow = nil
             distanceAfterDrive = distance
             path += pending.path
+            movedFor = 0
+            movingTime += pending.time
             add(pending.distance)
-            pending = (0, [])
+            pending = (0, [], 0)
         }
         return false
     }
@@ -654,7 +722,7 @@ public struct HikeTracker: Sendable {
         guard let last = counted, let previous else { return count(from: fix) }
         // The walk after a drive counts from where the slow part began, once it is clear that it was one.
         if isDriving, slow?.seen ?? 0 == 0 {
-            pending = (0, [])
+            pending = (0, [], 0)
             return count(from: fix)
         }
         let time = fix.t - previous.t
@@ -667,11 +735,13 @@ public struct HikeTracker: Sendable {
             guard (config.minimumSpeed...config.maximumSpeed).contains(speed) else { return }
             moved += speed * time
             unmeasured?.moved += speed * time
+            movedFor += time
         } else {
             var part = unmeasured ?? Unmeasured(from: last, moved: moved)
             part.time += time
             part.wasSeen = true
             unmeasured = part
+            movedFor += time
         }
         let accuracy = fix.horizontalAccuracy ?? 0
         let step = last.coordinate.distance(to: fix.coordinate)
@@ -713,7 +783,11 @@ public struct HikeTracker: Sendable {
         let isUnsure = isStill || speed == nil
         let wander = 3 * (isUnsure ? Self.accuracy(part.from, fix) : fix.horizontalAccuracy ?? 0)
         if whole >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) {
-            add(max(whole - part.counted, 0))
+            let unseen = max(whole - part.counted, 0)
+            // Nobody has seen how much of the gap was a rest. So it counts as a walk by the rule, or a faster one when that
+            // is what it takes.
+            movedFor += min(time, unseen * PersonalPace.levelRule)
+            add(unseen)
             start(at: fix)
         } else if isUnsure, !part.wasSeen, part.from.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) {
             // Not a move in the gap, so a much better fix is where the hiker was all along.
@@ -751,6 +825,7 @@ public struct HikeTracker: Sendable {
     private mutating func start(at fix: GPSFix) {
         counted = fix
         moved = 0
+        movedFor = 0
         unmeasured = nil
     }
 
@@ -760,8 +835,16 @@ public struct HikeTracker: Sendable {
     }
 
     private mutating func add(_ walked: Double) {
-        guard !isDriving else { return pending.distance += walked }
+        // Without a speed standing still can't be told from walking, but nobody walks slower than this.
+        let time = min(movedFor, walked / config.minimumSpeed)
+        movedFor = 0
+        guard !isDriving else {
+            pending.time += time
+            return pending.distance += walked
+        }
         distance += walked
+        movingTime += time
+        if time > 0, let lastFix { recent.add(walked, in: time, at: lastFix.t) }
         if let end = endBeforeDrive, distance - distanceAfterDrive >= config.hikeOnAfter {
             endBeforeDrive = nil
             endTakenBack = end

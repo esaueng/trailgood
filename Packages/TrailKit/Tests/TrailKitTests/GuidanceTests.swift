@@ -313,7 +313,9 @@ struct GuidanceTests {
         }
         #expect(back.timeLeft == nil, "300 m are too few for a time")
         let far = Self.walk(hike, [(0, 0), (500, 0)])
-        #expect(Self.guide(far, hike, wantsWayBack: true).timeLeft.map { abs($0 - far.time(for: 499)) < 5 } == true)
+        #expect(
+            Self.guide(far, hike, wantsWayBack: true).timeLeft.map { abs($0 - (far.forecast(for: 499)?.time ?? 0)) < 5 }
+                == true)
     }
 
     @Test func leavingTheRouteLeadsBackToItAndNoTimeIsGiven() throws {
@@ -364,7 +366,9 @@ struct GuidanceTests {
         #expect(near.now == .onTrail && near.closedNearby != nil, "\(near.now)")
         #expect(
             near.timeLeft
-                == near.wayBack.flatMap { Self.walk(hike, [(0, 0), (600, 0), (600, 15)]).time(for: $0.length) })
+                == near.wayBack.flatMap {
+                    Self.walk(hike, [(0, 0), (600, 0), (600, 15)]).forecast(for: $0.length)?.time
+                })
         let further = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (600, 250)]), hike)
         #expect(further.closedNearby == nil)
         if case .onRoute = further.now {} else { Issue.record("\(further.now)") }
@@ -459,5 +463,35 @@ struct EstimateTests {
         // Standing still, the way stays as long, and it gets later.
         let later = estimate.next(27 * 60, at: 20 * 60)
         #expect(later.time == estimate.time && later.finish == 50 * 60)
+    }
+
+    private func forecast(_ minutes: Double, _ shortest: Double, _ longest: Double) -> Forecast {
+        Forecast(
+            walking: minutes * 60, breaks: 0, shortest: shortest * 60, longest: longest * 60, isClimbKnown: true)
+    }
+
+    /// The range never promises more than is known, and has the time in it that is shown.
+    @Test func theRangeIsRoundedAwayFromTheMiddle() {
+        let long = Estimate(forecast(100, 81, 124), at: 1000 * 60)
+        #expect(long.time == 105 * 60 && long.finish == 1095 * 60)
+        #expect(long.soonest == 1080 * 60 && long.latest == 1125 * 60)
+        let short = Estimate(forecast(2, 1, 3), at: 1000 * 60)
+        #expect(short.finish == 1005 * 60 && short.soonest == 1000 * 60 && short.latest == 1005 * 60)
+        #expect(Estimate(100 * 60, at: 0).latest == nil)
+    }
+
+    @Test func theRangeStaysUntilItIsClearlyOut() {
+        var estimate = Estimate(forecast(30, 26, 37), at: 0)
+        #expect(estimate.soonest == 25 * 60 && estimate.latest == 40 * 60)
+        for out in [0.5, -0.8, 0.9, -0.5] {
+            estimate = estimate.next(forecast(30 + out, 26 + out, 37 + out), at: 0)
+            #expect(estimate.soonest == 25 * 60 && estimate.latest == 40 * 60 && estimate.finish == 30 * 60)
+        }
+        let later = estimate.next(forecast(30, 26, 47), at: 0)
+        #expect(later.latest == 50 * 60 && later.finish == 30 * 60)
+        for minute in stride(from: 0.0, to: 60, by: 0.7) {
+            estimate = estimate.next(forecast(60 - minute, 55 - minute, 70 - minute), at: minute * 60)
+            #expect(estimate.soonest! <= estimate.finish && estimate.finish <= estimate.latest!)
+        }
     }
 }

@@ -285,7 +285,8 @@ final class WatchModel {
         guard session == nil, !Task.isCancelled, hike.access.status != .closed else { return }
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
-            let started = try await HikeSession.start(Self.tested(hike), isThere: isThere, store: store)
+            let started = try await HikeSession.start(
+                Self.tested(hike), isThere: isThere, pace: sender.pace, store: store)
             session = started
             // Recording doesn't wait for it.
             await workout.begin(started.recording)

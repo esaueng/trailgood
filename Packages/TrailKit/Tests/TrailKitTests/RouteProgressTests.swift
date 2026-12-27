@@ -797,7 +797,8 @@ struct WalkingPaceTests {
         let miles = 2000 / 1609.344
         let course = RouteCourse(straight, kind: .oneWay, walk: .init(kind: .nearLoop, miles: miles, climbFeet: 1000))
         #expect(
-            near(course.map { $0.pace * 2000 }, (miles / 2 + 0.5) * 3600, within: 1) && course?.isClimbKnown == true)
+            near(course?.forecast(for: .rule)?.time, (miles / 2 + 0.5) * 3600, within: 1)
+                && course?.isClimbKnown == true)
     }
 
     @Test func moreThanADayGivesNoTime() {

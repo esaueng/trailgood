@@ -115,10 +115,11 @@ letter: "Start hike". No exclamation marks.
 - Time: "About 2½ hours", to the nearest quarter hour, and "35 min" to the nearest 5 when it is under an hour. It is two
   miles an hour, and half an hour more for every 1,000 ft up. When the climb isn't known, say "on level ground". Give no
   time for more than 20 miles: that is more than a day.
-- How long it still takes on the trail starts out from the same rule. The longer you walk, the more your own pace on
-  this hike counts: after half an hour as much as the rule. Rests don't slow it down. It is always "about", and changes
-  only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock time of the end,
-  "2:35 PM", is as rough.
+- How long it still takes on the trail starts out from the same rule, or from how fast you were on your last hikes, or
+  from the pace you have set. The longer you walk, the more your own pace on this hike counts: after half an hour as much
+  as what is usual. Rests don't slow it down, but the breaks you usually take on such a walk are in it. It is always
+  "about", and changes only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock
+  time of the end, "2:35 PM", is as rough.
 - Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.

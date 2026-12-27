@@ -348,18 +348,26 @@ struct RouteProgress: Sendable {
 
     /// The part still to come, for a map.
     var ahead: [[Coordinate]] {
-        guard let believed else { return [course.path.points] }
+        partsAhead.map { $0 == (0, course.length) ? course.path.points : course.part(from: $0.from, to: $0.to) }
+    }
+
+    /// The same as places along the course, m, each part from where the hiker comes to it.
+    var partsAhead: [(from: Double, to: Double)] {
+        let length = course.length
+        guard let believed else { return [(0, length)] }
         if isFinished || seemsFinished { return [] }
         let offset = believed.offset
-        let length = course.length
-        if course.isClosed, !hasLeft { return [course.path.points] }
+        if course.isClosed, !hasLeft { return [(0, length)] }
         let end = believed.isForward ? length : 0
-        if short > 0, ends(believed).to >= short { return [course.part(from: offset, to: abs(end - short))] }
-        guard home > 0 else { return [course.part(from: offset, to: end)] }
+        if short > 0, ends(believed).to >= short { return [(offset, abs(end - short))] }
+        guard home > 0 else { return [(offset, end)] }
         // Past the place where the line begins and ends, unless `home` comes first.
-        if believed.isForward == (offset < home) { return [course.part(from: offset, to: home)] }
-        return [course.part(from: offset, to: end), course.part(from: length - end, to: home)]
+        if believed.isForward == (offset < home) { return [(offset, home)] }
+        return [(offset, end), (length - end, home)]
     }
+
+    /// Where along the course the hiker is, m, and which way they walk it.
+    var place: (offset: Double, isForward: Bool)? { believed.map { ($0.offset, $0.isForward) } }
 }
 
 /// While every fix says the same. One or two can be wrong, however long there is none between them, so it takes three.
@@ -379,23 +387,24 @@ struct Spell: Sendable {
     }
 }
 
-/// How fast the hiker walks on this hike, against the rule for every walk.
+/// How fast the hiker walks on this hike, against how fast they usually are.
 struct WalkingPace: Sendable {
-    /// What the hiker's own pace has to outweigh, s: after half an hour it counts as much as the rule.
-    private static let prior = 1800.0
+    /// What today has to outweigh, s: after half an hour it counts as much as what is usual.
+    static let prior = 1800.0
     /// Slower is a rest, and faster not a walk, m/s.
     private static let walking = 0.5...4.5
 
-    /// How long the hiker has walked, s, and how long that takes by the rule.
-    private var time = 0.0
-    private var byRule = 0.0
+    /// How long the hiker has walked, s, and how long that usually takes them.
+    private(set) var time = 0.0
+    private var usual = 0.0
 
-    mutating func add(_ distance: Double, in time: Double, rule: Double) {
-        guard time > 0, Self.walking.contains(distance / time) else { return }
+    static func isWalk(_ distance: Double, in time: Double) -> Bool { time > 0 && walking.contains(distance / time) }
+
+    mutating func add(_ time: Double, usual: Double) {
         self.time += time
-        byRule += distance * rule
+        self.usual += usual
     }
 
-    /// How much longer than the rule the hiker takes. Never more than anyone would believe.
-    var factor: Double { min(max((Self.prior + time) / (Self.prior + byRule), 0.4), 3) }
+    /// How much longer than usual the hiker takes. Never more than anyone would believe.
+    var factor: Double { min(max((Self.prior + time) / (Self.prior + usual), 0.4), 3) }
 }

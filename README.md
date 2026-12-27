@@ -16,7 +16,8 @@ project, with a map of the whole area inside the app. What is missing for the re
 - Follows a hike: one band of color with a sign says how it is going, readable at arm's length. Below it are the map,
   how far you have walked, for how long, and how far it is back.
 - On a route of your own, and on a hike with only one way to walk it, those numbers are how far is left, about how long
-  that takes at your own pace, and about when you are done. The map shows what is still to come. In a trail system
+  that takes at your own pace, and about when you are done. It learns that pace on the phone, from the hikes saved there
+  and never from Apple Health. The map shows what is still to come. In a trail system
   without a set walk you get the same for the way back.
 - Warns when you leave the trail and points to it. **Way back** leads you along the trail to where you started.
 - Builds a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
@@ -109,6 +110,8 @@ warn once) are the model for the off-trail warning.
   walk around the outside is, but it can't show that walk on the map.
 - The climb of a route you build isn't known, so its time starts out for level ground. Your own pace then counts more the
   longer you walk, but a hill that is still to come isn't in it.
+- What the app learns about your pace has only been tried with made-up hikers (`PaceBenchTests`), not with real ones. The
+  times on a hike's page still go by the rule for everyone.
 - A file that is opened during a hike shows once the hike has ended.
 - The map has no height lines yet, only shaded hills.
 - Nobody has walked with the screen on the trail yet, only simulated GPS. Whether it reads well in the sun is not known.

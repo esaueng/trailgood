@@ -73,9 +73,11 @@ public struct Guidance: Sendable, Hashable {
     public let hasClosedPart: Bool
     /// The hiker follows a route of their own, and not a hike's walk.
     public let isOwnRoute: Bool
-    /// How long it still takes, s: to the end of the walk, or else back to the start. An estimate, and nil whenever it
-    /// would be wrong or says no more than the distance does.
-    public private(set) var timeLeft: Double?
+    /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
+    /// be wrong or says no more than the distance does.
+    public private(set) var forecast: Forecast?
+    /// The middle of it, s.
+    public var timeLeft: Double? { forecast?.time }
 
     /// The way back leads to the parking when that is this close to its end, m.
     private static let atParking = 50.0
@@ -175,9 +177,9 @@ public struct Guidance: Sendable, Hashable {
         default: break
         }
         switch now {
-        case .onRoute(let place): timeLeft = place.time
+        case .onRoute(let place): forecast = place.forecast
         case .onTrail, .wayBack, .wayBackOnMap, .routeEnd:
-            timeLeft = way.flatMap { $0.length >= Self.worthTiming ? tracker.time(for: $0.length) : nil }
+            forecast = way.flatMap { $0.length >= Self.worthTiming ? tracker.forecast(for: $0.length) : nil }
         default: break
         }
     }

@@ -72,11 +72,11 @@ extension HikeStore {
                 marks[marks.count - 1].distance = distance
             }
         }
-        let replayed = replay(try fixes(of: recording), of: recording) { time, distance in
+        let replayed = replay(try fixes(of: recording), of: recording) { time, tracker in
             guard time < end,
                 edges.contains(time) || time - marks[marks.count - 1].time >= HikeWorkout.stretchTime
             else { return }
-            mark(time, distance)
+            mark(time, tracker.distance)
         }
         let whole = replayed.end(at: end).distance
         // Without its fixes nobody knows when the hiker walked how far.

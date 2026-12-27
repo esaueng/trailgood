@@ -80,9 +80,13 @@ final class HikeSession: Identifiable {
     /// For a hike that has just started.
     private var tooFarCheck: TooFarCheck?
 
-    /// - Parameter isThere: The hiker is known to be near enough to start.
-    static func start(_ hike: Hike, isThere: Bool, store: HikeStore) async throws -> HikeSession {
-        let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
+    /// - Parameters:
+    ///   - isThere: The hiker is known to be near enough to start.
+    ///   - pace: How fast the hiker usually is. The hike keeps it, whatever is learned meanwhile.
+    static func start(
+        _ hike: Hike, isThere: Bool, pace: PersonalPace, store: HikeStore
+    ) async throws -> HikeSession {
+        let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970, pace: pace)
         try store.save(recording)
         do {
             let (writer, tracker) = try await prepare(recording, hike: hike, store: store)
@@ -198,8 +202,7 @@ final class HikeSession: Identifiable {
         guard !isEnded else { return true }
         let end = tracker.end(at: Date.now.timeIntervalSince1970)
         var ended = recording
-        ended.endedAt = end.at
-        ended.distance = end.distance
+        ended.end(end)
         do {
             guard writer.flushAndWait() else { throw CocoaError(.fileWriteUnknown) }
             try store.save(ended)
@@ -314,7 +317,7 @@ final class HikeSession: Identifiable {
     private func reckon(at now: Double) {
         let isSame = goal == Goal(guidance)
         goal = Goal(guidance)
-        let next = guidance.timeLeft.map {
+        let next = guidance.forecast.map {
             isSame ? estimate?.next($0, at: now) ?? Estimate($0, at: now) : Estimate($0, at: now)
         }
         if next != estimate { estimate = next }

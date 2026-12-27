@@ -56,12 +56,15 @@ final class AppModel {
     let store: HikeStore
     /// Copies of finished hikes in Apple Health, if the hiker wants them.
     let health: HealthHikes
+    /// How fast the hiker usually is.
+    let paces: Paces
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
     init() {
         store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
         health = HealthHikes(store: store)
+        paces = Paces(hikes: store)
         health.onSaved = { [weak self] in self?.readHikes() }
     }
 
@@ -115,7 +118,7 @@ final class AppModel {
                 hike = plan.hike
             }
             let isThere = whereabouts.isTooFar(from: hike) == false
-            session = try await HikeSession.start(hike, isThere: isThere, store: store)
+            session = try await HikeSession.start(hike, isThere: isThere, pace: paces.pace, store: store)
         } catch is CancellationError {
             // The hiker has gone back.
         } catch {
@@ -217,6 +220,7 @@ final class AppModel {
     /// Also when a hike has come from the watch.
     func reload() {
         readHikes()
+        paces.update()
         health.saveWaiting()
     }
 

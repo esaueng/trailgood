@@ -1,12 +1,15 @@
 import Foundation
+import Synchronization
 import TrailKit
 import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Apart from the workout of a hike
-/// in Apple Health, nothing else goes either way.
+/// in Apple Health and how fast the hiker usually is, nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
+    /// To send once that is possible.
+    private let pace = Mutex<PersonalPace?>(nil)
 
     init(store: HikeStore, onHike: @escaping @MainActor () -> Void) {
         (self.store, self.onHike) = (store, onHike)
@@ -16,6 +19,20 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    /// The watch can't learn it by itself, as its hikes don't stay there.
+    func send(_ pace: PersonalPace) {
+        self.pace.withLock { $0 = pace }
+        sendPace()
+    }
+
+    private func sendPace() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+            let pace = pace.withLock({ $0 })
+        else { return }
+        // Fails without a watch or its app, and then nobody waits for it.
+        try? WCSession.default.updateApplicationContext(HikeLink.context(pace))
     }
 
     /// The file is gone when this returns, so the hike is saved right here.
@@ -39,7 +56,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?) {
+        sendPace()
     }
+
+    /// The app can be new on the watch.
+    func sessionWatchStateDidChange(_ session: WCSession) { sendPace() }
+
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     /// Another watch is paired now.

@@ -10,6 +10,7 @@ final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
     nonisolated static let refresh = "hikes"
     private static let sentKey = "sent"
+    private static let paceKey = "pace"
 
     /// How many hikes are still only on the watch.
     private(set) var waiting = 0
@@ -41,6 +42,13 @@ final class HikeSender: NSObject {
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
+
+    /// How fast the hiker usually is, as the iPhone last said, or else the rule.
+    var pace: PersonalPace {
+        defaults.data(forKey: Self.paceKey).flatMap { HikeLink.pace(in: [HikeLink.pace: $0]) } ?? .rule
+    }
+
+    func take(pace: PersonalPace) { defaults.set(HikeLink.context(pace)[HikeLink.pace], forKey: Self.paceKey) }
 
     func hold(_ hike: UUID) { held.insert(hike) }
 
@@ -133,7 +141,17 @@ extension HikeSender: WCSessionDelegate {
     nonisolated func session(
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
     ) {
-        Task { @MainActor in send() }
+        // It can have come while the app was closed.
+        let pace = HikeLink.pace(in: session.receivedApplicationContext)
+        Task { @MainActor in
+            if let pace { take(pace: pace) }
+            send()
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        guard let pace = HikeLink.pace(in: context) else { return }
+        Task { @MainActor in take(pace: pace) }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
