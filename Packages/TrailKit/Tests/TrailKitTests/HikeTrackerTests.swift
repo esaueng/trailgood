@@ -392,7 +392,7 @@ struct HikeTrackerTests {
     }
 
     /// A closed part right before the way ends: one across it, and a short footbridge along it.
-    @Test(arguments: [[(-3.0, -50.0), (-3, 50)], [(-6, 0), (0, 0)]], [-35.0, -9])
+    @Test(arguments: [[(-3.0, -50.0), (-3, 50)], [(-0.5, -50), (-0.5, 50)], [(-6, 0), (0, 0)]], [-35.0, -9])
     func givesNoDirectionPastAClosedPartAtTheTrail(closed: [(Double, Double)], from: Double) throws {
         let part = closed.map { at($0.0, $0.1) }
         let graph = TrailGraph(lines: [[at(0, 0), at(1000, 0)], part], closed: [part])
@@ -450,6 +450,32 @@ struct HikeTrackerTests {
         #expect(!tracker.isDriving)
         #expect(tracker.distance == hiked.distance)
         #expect(tracker.end(at: 1500) == hiked)
+    }
+
+    /// 50 m on foot after the drive, a rest without fixes at the same place, and 250 m more.
+    @Test(arguments: [31, 300]) func aRestSoonAfterADriveKeepsTheWalkBeforeIt(rest: Int) throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.distance
+        let parked = try #require(tracker.lastFix)
+        for walked in 1...300 {
+            var step = parked
+            step.t += Double(walked + (walked > 50 ? rest : 0))
+            step.longitude += Double(walked) / 78_800
+            step.speed = 1
+            tracker.ingest(step)
+        }
+        #expect(abs(tracker.distance - hiked - 300) < 15, "\(tracker.distance - hiked)")
+        #expect(tracker.end(at: 2000).at == 2000)
+    }
+
+    /// The rough fix is out by no more than it says it can be.
+    @Test(arguments: [0, nil], [true, false]) func aRoughFixAndAGoodOneAreNotAWalk(speed: Double?, isFirst: Bool) {
+        var tracker = tracker()
+        if !isFirst { tracker.ingest(fix(0, 0, 0, speed: speed)) }
+        tracker.ingest(fix(40, isFirst ? 35 : 100, 0, accuracy: 36, speed: speed))
+        for t in 2...6 { tracker.ingest(fix(40 * Double(t), 0, 0, speed: speed)) }
+        #expect(tracker.distance == 0)
     }
 
     @Test func aWalkSeenOnlyAtItsStopsCounts() {

@@ -133,18 +133,17 @@ public struct TrailGraph: Sendable {
     }
 
     /// Whether going straight from one place to another leads along or across a closed stretch, or within 5 m of
-    /// one. Close to where the way ends only 1 m counts, as one that starts there is not in the way.
+    /// one. The closer to where the way ends, the nearer it has to be, as one that starts there is not in the way.
     public func hasClosed(between place: Coordinate, and end: Coordinate) -> Bool {
         let length = place.distance(to: end)
         guard hasClosed else { return false }
-        let ways = [(short: Self.snap, near: Self.snap / 2), (2 * Self.sameLine, Self.sameLine)].compactMap {
-            way -> (line: Edge, near: Double)? in
-            guard length > way.short else { return nil }
-            let share = 1 - way.short / length
+        let ways = [Self.snap, 2, 0.2].compactMap { short -> (line: Edge, near: Double)? in
+            guard length > short else { return nil }
+            let share = 1 - short / length
             let last = Coordinate(
                 latitude: place.latitude + share * (end.latitude - place.latitude),
                 longitude: place.longitude + share * (end.longitude - place.longitude))
-            return (Edge([place, last]), way.near)
+            return (Edge([place, last]), short / 2)
         }
         return edges.contains { edge in
             edge.isClosed
