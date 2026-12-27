@@ -279,6 +279,17 @@ struct RouteBuilderTests {
         }
     }
 
+    /// At the very limit, on straight lines of three miles. A mile further north a degree is less wide.
+    @Test(arguments: [false, true], [false, true]) func aLongCopyIsTheSameDrawnTheOtherWay(
+        isNorthward: Bool, isMoved: Bool
+    ) {
+        let side = isMoved ? 10.001 : 9.999
+        let copy = [at(9, -20), at(side, 0), at(side, 5000), at(9, 5020)]
+        let shut = hike("b", [[at(0, 0), at(0, 5000)]], closed: [[at(0, 1000), at(0, 4000)]])
+        var route = builder([hike("a", [isNorthward ? copy : copy.reversed()]), shut], [at(side, 500)])
+        #expect(route.add(at(side, 4500), within: 1) == .noWay(isClosed: true))
+    }
+
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
     @Test(arguments: [
         [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)],

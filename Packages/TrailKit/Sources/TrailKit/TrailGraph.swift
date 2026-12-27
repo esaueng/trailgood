@@ -585,12 +585,14 @@ extension TrailGraph.Edge {
     /// out for each two straight pieces, as between places a few steps apart it can come near and go away again.
     private func near(_ other: Self, in part: ClosedRange<Double>) -> [ClosedRange<Double>] {
         let metres = Geo.earthRadius * .pi / 180
-        let reach = TrailGraph.snap
+        // Flat, a piece of several miles is a few millimetres out at its ends. In doubt it is closed.
+        let reach = TrailGraph.snap + 0.01
         return points.indices.dropFirst().flatMap { i -> [ClosedRange<Double>] in
             let piece = along[i] - along[i - 1]
             guard piece > 0, along[i] >= part.lowerBound, along[i - 1] <= part.upperBound else { return [] }
             let start = points[i - 1]
-            let east = metres * cos(start.latitude * .pi / 180)
+            // From its middle, so that it is the same drawn the other way.
+            let east = metres * cos((start.latitude + points[i].latitude) / 2 * .pi / 180)
             func flat(_ place: Coordinate) -> (x: Double, y: Double) {
                 ((place.longitude - start.longitude) * east, (place.latitude - start.latitude) * metres)
             }
