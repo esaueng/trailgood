@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import WaterKit
 
@@ -204,5 +205,162 @@ struct HikeTrackerTests {
         #expect(tracker.backToStart == nil)
         for t in 17...30 { tracker.ingest(fix(200 + Double(t), 200, 15, speed: 1)) }
         #expect(tracker.status == .onClosed)
+    }
+
+    @Test func offTheTrailPointsToAPartThatIsNotClosed() throws {
+        var tracker = besideClosed()
+        tracker.ingest(fix(0, 300, 0))
+        // The closed branch is 100 m west, and the open trail 200 m south.
+        for t in 60...75 { tracker.ingest(fix(Double(t), 300, 200, speed: 0)) }
+        #expect(tracker.status == .offTrail)
+        #expect(abs(try #require(tracker.nearest).distance - 200) < 1)
+        #expect(abs(try #require(tracker.bearingToTrail) - 180) < 1)
+        #expect(tracker.isCloserPartClosed)
+        #expect(tracker.hasOpenTrail)
+        tracker.ingest(fix(120, 340, 100))
+        #expect(!tracker.isCloserPartClosed)
+    }
+
+    @Test func stillPointsToATrailThatIsAllClosed() throws {
+        let line = [at(0, 0), at(1000, 0)]
+        var tracker = HikeTracker(graph: TrailGraph(lines: [line], closed: [line]), startedAt: 0)
+        tracker.ingest(fix(0, 500, 200))
+        #expect(abs(try #require(tracker.nearest).distance - 200) < 1)
+        #expect(!tracker.hasOpenTrail)
+        #expect(!tracker.isCloserPartClosed)
+    }
+
+    @Test func saysSoOnceEachTimeTheHikerStepsOntoAClosedPart() {
+        var tracker = besideClosed()
+        var told: [Double] = []
+        // Along the trail, 100 m up the closed branch and back, twice.
+        for t in 0..<800 {
+            let s = Double(t % 400)
+            let place = s < 200 ? (t < 400 ? s : 200 + min(s, 200 - s), 0) : (200, 100 - abs(s - 300))
+            if tracker.ingest(fix(Double(t), place.0, place.1, speed: 1)).contains(.onClosed) { told.append(Double(t)) }
+        }
+        // Closed from 10 m up the branch, then 5 s.
+        #expect(told.count == 2)
+        #expect(zip(told, [215.0, 615]).allSatisfy { abs($0 - $1) <= 1 })
+    }
+
+    @Test func oneBadFixOnAClosedPartNeverWarns() {
+        var tracker = besideClosed()
+        for t in 0...100 {
+            let isBad = t % 10 == 9
+            let events = tracker.ingest(fix(Double(t), isBad ? 200 : 215, isBad ? 14 : 0, speed: 1))
+            #expect(!events.contains(.onClosed))
+        }
+    }
+
+    @Test func steppingOffTheTrailOntoAClosedPartIsNotGoodNews() {
+        var tracker = besideClosed()
+        tracker.ingest(fix(0, 400, 0))
+        for t in 60...80 { tracker.ingest(fix(Double(t), 300, 200, speed: 0)) }
+        #expect(tracker.status == .offTrail)
+        var events: [HikeTracker.Event] = []
+        for t in 81...120 { events += tracker.ingest(fix(Double(t), max(200, 300 - 3 * Double(t - 80)), 200)) }
+        #expect(tracker.status == .onClosed)
+        #expect(events.contains(.onClosed))
+        #expect(!events.contains(.backOnTrail))
+    }
+
+    @Test func aFixFromBeforeTheStartIsLeftOut() {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(1000, 0)]]), startedAt: 300)
+        #expect(tracker.ingest(fix(0, 700, 0)) == [])
+        #expect(tracker.lastFix == nil)
+        for t in 300...400 { tracker.ingest(fix(Double(t), Double(t - 300), 0, speed: 1)) }
+        #expect(abs(tracker.distance - 100) < 10)
+        #expect(abs((tracker.backToStart ?? 0) - 100) < 1)
+    }
+
+    /// Ten minutes in one place, where every sixth fix is just good enough. Small jumps are slow enough to walk.
+    @Test(arguments: [8.0, 20], [0, 0.2, nil])
+    func poorGPSWhileStandingStillAddsNoDistance(out: Double, speed: Double?) {
+        var tracker = tracker()
+        for t in 0...600 {
+            let side = Double(t / 6 % 2 * 2 - 1)
+            tracker.ingest(fix(Double(t), out * side, 0, accuracy: t % 6 == 0 ? 38 : 45, speed: speed))
+        }
+        #expect(tracker.lastFix?.t == 600)
+        #expect(tracker.distance == 0)
+    }
+
+    /// GPS that is good and out by up to its accuracy, and that drops out for a while now and then.
+    @Test(arguments: [(5.0, 1.3), (15, 1.3), (30, 1.3), (30, nil)])
+    func poorGPSKeepsTheLengthOfAWalk(accuracy: Double, speed: Double?) {
+        var tracker = tracker()
+        for t in 0...3000 where t % 500 < 440 {
+            let off = 0.6 * accuracy * sin(Double(t) / 7)
+            tracker.ingest(fix(Double(t), 1.3 * Double(t), off, accuracy: accuracy, speed: speed))
+        }
+        #expect(abs(tracker.distance / 3900 - 1) < 0.05, "\(tracker.distance)")
+    }
+
+    /// 500 m on foot, then ten minutes in a car that stops at a junction halfway.
+    private func hikeAndDrive(_ speed: Double, events: inout [HikeTracker.Event]) -> HikeTracker {
+        var tracker = tracker()
+        for t in 0...500 { events += tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        var x = 500.0
+        for t in 501...1100 {
+            let now = 800..<840 ~= t ? 0 : speed
+            x += now
+            events += tracker.ingest(fix(Double(t), x, 0, speed: now))
+        }
+        return tracker
+    }
+
+    @Test(arguments: [8.0, 15, 30]) func drivingOffIsNotHiking(speed: Double) throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(speed, events: &events)
+        #expect(abs(tracker.distance - 500) < 20)
+        #expect(events.filter { $0 == .driving }.count == 1)
+        // It ends where the drive began, also after the steps from the car to the door.
+        #expect(abs(tracker.end(at: 1100).at - 502) < 8)
+        let home = try #require(tracker.lastFix)
+        for t in 1...150 {
+            var step = home
+            step.t += Double(t)
+            step.longitude += Double(t) * 1.2 / 78_800
+            step.speed = 1.2
+            tracker.ingest(step)
+        }
+        #expect(abs(tracker.end(at: 1300).at - 502) < 8)
+        #expect(abs(tracker.end(at: 1300).distance - 500) < 20)
+    }
+
+    @Test func aHikeGoesOnAfterADriveBetweenTwoTrails() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let parked = try #require(tracker.lastFix)
+        for t in 1...600 {
+            var step = parked
+            step.t += Double(t)
+            step.longitude += Double(t) * 1.2 / 78_800
+            step.speed = 1.2
+            tracker.ingest(step)
+        }
+        #expect(abs(tracker.distance - 500 - 720) < 40)
+        #expect(tracker.endBeforeDrive == nil)
+        #expect(tracker.end(at: 1700).at == 1700)
+    }
+
+    @Test func aFastFixOrARunIsNotADrive() {
+        var tracker = tracker()
+        for t in 0...600 {
+            let events = tracker.ingest(fix(Double(t), 4 * Double(t), 0, speed: t % 100 == 50 ? 9 : 4))
+            #expect(!events.contains(.driving))
+        }
+        #expect(abs(tracker.distance / 2400 - 1) < 0.02)
+    }
+
+    @Test func aHikeGoneOnWithButNotMovedEndsAtItsLastFix() {
+        var tracker = tracker()
+        for t in 0...100 { tracker.ingest(fix(Double(t), Double(t), 0, speed: 1)) }
+        #expect(tracker.end(at: 130).at == 130)
+        tracker.resume(at: 90_000)
+        #expect(tracker.end(at: 90_010).at == 100)
+        tracker.ingest(fix(90_020, 100, 0))
+        #expect(tracker.end(at: 90_030).at == 90_030)
     }
 }

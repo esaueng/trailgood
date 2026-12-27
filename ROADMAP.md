@@ -110,7 +110,15 @@ Contributions come after launch, because they need hikers.
 ## 1. Trust the tracker
 
 Found in the December 2026 review. ✔ means reproduced, in the app or against its real code. The rest comes from
-reading.
+reading. The app side of every row is now fixed, with a test for each one that changes how the tracker, the recording or
+the trail network works.
+
+Still to do for these rows:
+
+- [ ] Phone: a crash with the screen locked, on a real iPhone. A simulator can't show whether iOS restarts the app.
+- [ ] Phone: distance on real hikes. It is now limited by the speed the phone measures, and has only been checked with
+      simulated GPS.
+- [ ] Data: join a trail to its own side (the last row), so both trails are listed as lollipops.
 
 | | Problem | Where |
 |---|---|---|
@@ -125,8 +133,8 @@ reading.
 | | "The agency and OpenStreetMap show the same route" is stronger than the data, which means at least 90% of it. | `Text.swift` |
 | ✔ | A trail whose end meets its own side is not joined there. Jewell Lake and Horseshoe Lake are lollipops, but are listed as one way and nearly a loop. At Jewell Lake's far end, "back to start" is about 1,000 m instead of 250 m. | Data `geometry.py`, App `TrailGraph` |
 
-Smaller: deleting a hike can't be undone. Shared GPX includes very rough fixes. A new warning replaces an unread closure
-warning. If the map can't open, saved hikes can't be reached either.
+Smaller, also fixed: deleting a hike couldn't be undone, and now asks first. Shared GPX included very rough fixes. A new
+warning replaced an unread closure warning. If the map couldn't open, saved hikes couldn't be reached either.
 
 Also in this step:
 

@@ -82,9 +82,10 @@ final class HikeSession: Identifiable {
     /// Ends and saves the hike. False if it could not be saved: it stays open so nothing is lost.
     func end() -> Bool {
         guard !isEnded else { return true }
+        let end = tracker.end(at: Date.now.timeIntervalSince1970)
         var ended = recording
-        ended.endedAt = Date.now.timeIntervalSince1970
-        ended.distance = tracker.distance
+        ended.endedAt = end.at
+        ended.distance = end.distance
         do {
             guard writer.flushAndWait() else { throw CocoaError(.fileWriteUnknown) }
             try store.save(ended)
@@ -183,6 +184,8 @@ final class HikeSession: Identifiable {
                 case .offTrail: "You’ve left the trail"
                 case .gpsLost: "GPS signal lost"
                 case .nearClosed: "Closed trail nearby"
+                case .onClosed: "This part is closed"
+                case .driving: "Still hiking?"
                 case .reachedTrail, .backOnTrail, .gpsBack: nil
                 }
             guard UIApplication.shared.applicationState != .active else {
@@ -192,11 +195,17 @@ final class HikeSession: Identifiable {
             guard let warning else { continue }
             let content = UNMutableNotificationContent()
             content.title = warning
-            content.body = event == .offTrail ? FollowText.status(of: tracker).detail ?? hike.name : hike.name
+            content.body =
+                switch event {
+                case .offTrail, .onClosed: FollowText.status(of: tracker).detail ?? hike.name
+                case .driving: "You seem to be driving, so this isn’t counted. End your hike to save it."
+                default: hike.name
+                }
             content.sound = .default
-            // One ID, so a new warning replaces the last.
+            // A new warning replaces the last, but only one about a closed trail replaces another.
+            let isClosure = event == .nearClosed || event == .onClosed
             UNUserNotificationCenter.current().add(
-                UNNotificationRequest(identifier: "hike", content: content, trigger: nil))
+                UNNotificationRequest(identifier: isClosure ? "closure" : "hike", content: content, trigger: nil))
         }
     }
 }

@@ -100,7 +100,7 @@ extension Hike.Confidence {
     var explanation: String {
         switch self {
         case .checked: "A person reviewed this route."
-        case .sourcesAgree: "The agency and OpenStreetMap show the same route."
+        case .sourcesAgree: "The agency and OpenStreetMap agree on at least 90% of this route."
         case .unverified: "No second source confirms this route."
         case .needsReview: "The route on the map may be wrong or incomplete."
         }
@@ -126,7 +126,10 @@ enum FollowText {
     static func status(of tracker: HikeTracker) -> Status {
         var toTrail: String? {
             guard let near = tracker.nearest, let bearing = tracker.bearingToTrail else { return nil }
-            return "The trail is \(Units.short(near.distance)) \(Units.direction(bearing))"
+            let way = "The trail is \(Units.short(near.distance)) \(Units.direction(bearing))"
+            // Only a trail that is all closed is pointed to: it is the way out for someone who is lost.
+            if !tracker.hasOpenTrail { return "\(way), but listed as closed" }
+            return tracker.isCloserPartClosed ? "\(way). The part closer to you is closed." : way
         }
         var toClosed: String? {
             guard let near = tracker.closedNearby, let bearing = tracker.bearing(to: near) else { return nil }

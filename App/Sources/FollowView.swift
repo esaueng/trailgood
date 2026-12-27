@@ -51,6 +51,9 @@ struct FollowView: View {
                     Image(systemName: status.icon).foregroundStyle(status.color)
                 }
             }
+            if tracker.isDriving {
+                Label("You seem to be driving, so this isn’t counted.", systemImage: "car.fill").font(.subheadline)
+            }
             if session.hike.isWarned {
                 Label(
                     "\(session.hike.access.title). Follow posted signs, even off the mapped trail.",

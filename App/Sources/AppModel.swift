@@ -14,6 +14,8 @@ final class AppModel {
     private(set) var recordings: [HikeRecording] = []
     /// The hike being followed.
     var session: HikeSession?
+    /// A hike that was never ended, from too long ago to go on without asking.
+    var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
@@ -27,6 +29,8 @@ final class AppModel {
             await resumeUnfinished(in: pack)
             state = .ready(pack)
         } catch {
+            // Saved hikes do not need the pack.
+            reload()
             state = .failed(error.localizedDescription)
         }
     }
@@ -38,6 +42,27 @@ final class AppModel {
         } catch {
             problem = "Couldn’t start recording. \(error.localizedDescription)"
         }
+    }
+
+    func goOn(with recording: HikeRecording) async {
+        guard session == nil, case .ready(let pack) = state,
+            let hike = pack.hikes.first(where: { $0.id == recording.hikeID })
+        else { return }
+        do {
+            session = try await HikeSession.resume(recording, hike: hike, store: store)
+        } catch {
+            problem = "Couldn’t go on with your hike. \(error.localizedDescription)"
+        }
+    }
+
+    /// Ends and saves a hike that does not go on.
+    func finish(_ recording: HikeRecording) {
+        do {
+            try store.close(recording)
+        } catch {
+            problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+        }
+        reload()
     }
 
     func close() {
@@ -56,21 +81,28 @@ final class AppModel {
 
     private func reload() { recordings = store.all().filter { $0.endedAt != nil } }
 
-    /// Goes on with a hike the app was following when it was closed or the phone ran out of power. One
-    /// that can’t go on, such as when a newer pack no longer has it, is kept in My hikes.
+    /// Goes on with a hike the app was following when it was closed or the phone ran out of power. After more
+    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on, such as when a
+    /// newer pack no longer has it, is kept in My hikes.
     private func resumeUnfinished(in pack: OfflinePack) async {
         for unfinished in store.all() where unfinished.endedAt == nil {
-            if session == nil, let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID }) {
+            if session == nil, forgotten == nil, let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID }) {
+                if (try? await Self.isRecent(unfinished, in: store)) != true {
+                    forgotten = unfinished
+                    continue
+                }
                 session = try? await HikeSession.resume(unfinished, hike: hike, store: store)
                 if session != nil { continue }
             }
-            do {
-                try store.close(unfinished)
-            } catch {
-                problem = "Couldn’t open your hike on \(unfinished.hikeName). \(error.localizedDescription)"
-            }
+            finish(unfinished)
         }
         reload()
+    }
+
+    /// Reads the whole recording, so off the main thread.
+    @concurrent
+    private static func isRecent(_ recording: HikeRecording, in store: HikeStore) async throws -> Bool {
+        try store.isRecent(recording, at: Date.now.timeIntervalSince1970)
     }
 
     @concurrent

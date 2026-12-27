@@ -49,6 +49,22 @@ struct HikeListView: View {
             }
         }
         .alert(
+            "Still hiking?",
+            isPresented: Binding {
+                model.forgotten != nil
+            } set: {
+                if !$0 { model.forgotten = nil }
+            },
+            presenting: model.forgotten
+        ) { recording in
+            Button("End and Save") { model.finish(recording) }
+            Button("Keep Going") { Task { await model.goOn(with: recording) } }
+        } message: {
+            Text(
+                "Your hike on \($0.hikeName) from \(Date(timeIntervalSince1970: $0.startedAt), format: .dateTime.month().day().hour().minute()) was never ended."
+            )
+        }
+        .alert(
             "Something went wrong",
             isPresented: Binding {
                 model.problem != nil

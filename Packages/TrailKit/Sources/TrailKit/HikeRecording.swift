@@ -8,7 +8,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public var hikeID: String
     public var hikeName: String
     public var startedAt: Double
-    /// Nil until the hike is ended. One found without it on launch was cut short and can go on.
+    /// Nil until the hike is ended. One found without it on launch was cut short, or forgotten.
     public var endedAt: Double?
     /// Distance hiked, m, saved at the end.
     public var distance: Double?
@@ -23,6 +23,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
 
 public struct HikeStore: Sendable {
     private static let infoFile = "hike.json"
+    /// A hike cut off no longer ago than this, s, goes on by itself. After longer it may have been forgotten.
+    private static let goesOnFor = 3600.0
     public let root: URL
 
     public init(root: URL) { self.root = root }
@@ -64,7 +66,18 @@ public struct HikeStore: Sendable {
         folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
     }
 
-    /// Ends a recording that cannot go on, at its last fix, so it is listed and can be shared.
+    /// Whether an unfinished hike was still being recorded shortly before `now`.
+    public func isRecent(_ recording: HikeRecording, at now: Double) throws -> Bool {
+        try repair(recording)
+        return now - lastTime(of: recording, try fixes(of: recording)) <= Self.goesOnFor
+    }
+
+    private func lastTime(of recording: HikeRecording, _ fixes: [GPSFix]) -> Double {
+        fixes.reduce(recording.startedAt) { max($0, $1.t) }
+    }
+
+    /// Ends a recording that does not go on, at its last fix or before the drive home, so it is listed and can
+    /// be shared.
     public func close(_ recording: HikeRecording) throws {
         try repair(recording)
         // Distance does not depend on the trail.
@@ -72,10 +85,20 @@ public struct HikeStore: Sendable {
         let fixes = try fixes(of: recording)
         for fix in fixes { tracker.ingest(fix) }
         var closed = recording
-        // The last one saved, even if too rough to count, as the shared track has it too.
-        closed.endedAt = fixes.reduce(recording.startedAt) { max($0, $1.t) }
-        closed.distance = tracker.distance
+        // The last one saved, even if too rough to count.
+        let end = tracker.end(at: lastTime(of: recording, fixes))
+        closed.endedAt = end.at
+        closed.distance = end.distance
         try save(closed)
+    }
+
+    /// The fixes to share: from the start of the hike to its end, without those too rough to show the way.
+    public func track(of recording: HikeRecording) throws -> [GPSFix] {
+        let times = recording.startedAt...max(recording.startedAt, recording.endedAt ?? .infinity)
+        let accuracy = HikeTracker.Config().maximumAccuracy
+        return try fixes(of: recording).filter {
+            times.contains($0.t) && $0.horizontalAccuracy ?? .infinity <= accuracy
+        }
     }
 
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.

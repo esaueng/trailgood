@@ -21,7 +21,7 @@ let project = Project(
                 "CFBundleShortVersionString": "$(MARKETING_VERSION)",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows where you are on the trail and records your hike, including with the screen off. Your location stays on this iPhone.",
+                    "TrailGood shows where you are on the trail and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups. TrailGood never sends them anywhere.",
                 "UIBackgroundModes": ["location"],
                 "UILaunchScreen": [:],
                 "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],

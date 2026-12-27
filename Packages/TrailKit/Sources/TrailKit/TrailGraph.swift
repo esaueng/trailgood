@@ -3,12 +3,14 @@ import WaterKit
 
 /// A hike's lines joined into a network, to find the nearest trail and to measure along it.
 ///
-/// Junctions follow TrailGood Data (`geometry.py`): line ends within `snap` of each other, or of
-/// another line's side, meet there. The gaps closed that way add no length.
+/// Junctions follow TrailGood Data (`geometry.py`): line ends within `snap` of each other, or of the side
+/// of a line, meet there. The gaps closed that way add no length.
 ///
 /// Closed stretches stay in the network, so a hiker on one is still found, but no way leads along them.
 public struct TrailGraph: Sendable {
     static let snap = 10.0
+    /// A line's end meets its own side only this far along from it, m. Closer is a bend.
+    static let bend = 50.0
     /// A closed stretch is cut from the trail's own lines, so it is this close to them, m.
     static let sameLine = 1.0
 
@@ -158,7 +160,7 @@ public struct TrailGraph: Sendable {
         return shortest.isFinite ? shortest : nil
     }
 
-    /// Splits lines where another line's end touches their side, and at the places in `also`.
+    /// Splits lines where another line's end or their own touches their side, and at the places in `also`.
     private static func splitAtJunctions(_ edges: [Edge], also: [Coordinate]) -> [Edge] {
         let bounds = edges.map { Bounds($0.points) }
         let ends = edges.map(\.ends)
@@ -171,6 +173,14 @@ public struct TrailGraph: Sendable {
                         !ends[i].contains(where: { $0.isNear(end, within: snap) })
                     else { continue }
                     cuts.append((near.offset, near.point))
+                }
+            }
+            // A line that comes back to its own side goes round a loop from there.
+            if edge.length > bend, !ends[i][0].isNear(ends[i][1], within: snap) {
+                for (end, rest) in zip(ends[i], [bend...edge.length, 0...edge.length - bend]) {
+                    if let near = edge.nearest(to: end, in: rest), near.distance <= snap {
+                        cuts.append((near.offset, near.point))
+                    }
                 }
             }
             // Exact, unlike junctions: these places are on the line itself.
@@ -218,8 +228,10 @@ extension TrailGraph.Edge {
     }
 
     /// The nearest point on this edge. The segments are measured on a flat map centered on `place`,
-    /// which is exact enough wherever the answer is close by.
-    fileprivate func nearest(to place: Coordinate) -> (point: Coordinate, distance: Double, offset: Double)? {
+    /// which is exact enough wherever the answer is close by. `part` looks only between two places along it.
+    fileprivate func nearest(
+        to place: Coordinate, in part: ClosedRange<Double>? = nil
+    ) -> (point: Coordinate, distance: Double, offset: Double)? {
         let metres = Geo.earthRadius * .pi / 180
         let east = metres * cos(place.latitude * .pi / 180)
         var best: (squared: Double, segment: Int, share: Double)?
@@ -231,12 +243,17 @@ extension TrailGraph.Edge {
             let dx = bx - ax
             let dy = by - ay
             let squared = dx * dx + dy * dy
-            let share = squared > 0 ? min(1, max(0, -(ax * dx + ay * dy) / squared)) : 0
+            var share = squared > 0 ? min(1, max(0, -(ax * dx + ay * dy) / squared)) : 0
+            defer { (ax, ay) = (bx, by) }
+            if let part {
+                guard along[i] >= part.lowerBound, along[i - 1] <= part.upperBound else { continue }
+                let length = max(along[i] - along[i - 1], .leastNonzeroMagnitude)
+                share = min(share, (part.upperBound - along[i - 1]) / length)
+                share = max(share, (part.lowerBound - along[i - 1]) / length)
+            }
             let x = ax + share * dx
             let y = ay + share * dy
             if x * x + y * y < best?.squared ?? .infinity { best = (x * x + y * y, i - 1, share) }
-            ax = bx
-            ay = by
         }
         guard let best else { return nil }
         let a = points[best.segment]

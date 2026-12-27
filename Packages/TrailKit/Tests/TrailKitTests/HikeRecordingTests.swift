@@ -64,6 +64,52 @@ struct HikeRecordingTests {
         #expect(store.all().first?.endedAt == 400)
     }
 
+    @Test func onlyAHikeCutOffJustNowGoesOnByItself() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        #expect(try store.isRecent(recording, at: 3600))
+        #expect(try !store.isRecent(recording, at: 3601))
+        let writer = try store.writer(for: recording)
+        for t in 0...100 { writer.append(line(Double(t))) }
+        writer.flushAndWait()
+        #expect(try store.isRecent(recording, at: 3700))
+        #expect(try !store.isRecent(recording, at: 7 * 86400))
+    }
+
+    @Test func aForgottenHikeEndsBeforeTheDriveHome() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        let recording = HikeRecording(hike: testHike(), startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for t in 0...500 { writer.append(line(Double(t))) }
+        for t in 501...1000 {
+            let place = at(500 + 15 * Double(t - 500), 0)
+            writer.append(
+                RawFormat.GPSLine(ts: Double(t), lat: place.latitude, lon: place.longitude, hacc: 5, spd: 15))
+        }
+        writer.flushAndWait()
+        try store.close(recording)
+        let closed = try #require(store.all().first)
+        // The first seconds of a drive can be a run.
+        #expect(abs(try #require(closed.endedAt) - 502) <= 5)
+        #expect(abs(try #require(closed.distance) - 500) < 20)
+        // Home is not in what is shared, but nothing is deleted.
+        #expect(try store.track(of: closed).last?.t == closed.endedAt)
+        #expect(try store.fixes(of: closed).count == 1001)
+    }
+
+    @Test func sharesOnlyTheHikeAndNoRoughFixes() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        var recording = HikeRecording(hike: testHike(), startedAt: 10)
+        recording.endedAt = 30
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for t in 0...40 { writer.append(line(Double(t), accuracy: t == 20 ? 90 : 5)) }
+        writer.flushAndWait()
+        #expect(try store.track(of: recording).map(\.t) == (10...30).filter { $0 != 20 }.map(Double.init))
+    }
+
     /// Killed after the GPS file was made, with none or only some of its first header written.
     @Test(arguments: [0, 1, 5, 9, 10]) func aHikeCutOffInItsFirstWriteIsNotLost(bytes: Int) throws {
         let store = HikeStore(root: try temporaryFolder())

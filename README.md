@@ -10,11 +10,12 @@ Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the 
 - Opens the offline pack: map, hills, trails and parking. Every file is checked before it is used.
 - Lists the hikes, with closures and how far each route can be trusted.
 - Follows a hike: where you are, how far you have walked, how far back along the trail, and a warning when you leave it.
-- Draws closed sections and reroutes, warns near a closed one, and never leads you back along it.
-- Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX.
+- Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
+- Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
+  the hike still running is not counted.
 
-Location stays on the phone. The map is blocked from using the network (`NetworkBlock.swift`), so a missing file shows
-up at home and not on the trail.
+Location stays on the phone and in its backups. The map is blocked from using the network (`NetworkBlock.swift`), so a
+missing file shows up at home and not on the trail.
 
 ## Build it
 
