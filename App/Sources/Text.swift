@@ -131,7 +131,7 @@ enum FollowText {
             guard let near = tracker.nearest else { return nil }
             let far = Units.short(near.distance)
             guard let bearing = tracker.bearingToTrail else {
-                return "The trail is \(far) away, past a closed part. Use the map to go around it."
+                return "The trail is \(far) away, past a closed part. Stay off that part."
             }
             let way = "The trail is \(far) \(Units.direction(bearing))"
             // Only a trail that is all closed is pointed to: it is the way out for someone who is lost.
