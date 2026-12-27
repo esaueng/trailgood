@@ -1,0 +1,86 @@
+name: Site
+
+# Checks the website (site/) and deploys it from main as the assets-only Worker trailgood-site (docs/site.md).
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "scripts/check-site*"
+      - "scripts/test-check-site"
+      - ".github/workflows/site.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/check-site*"
+      - "scripts/test-check-site"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  # A deploy is never cut off.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            site
+            scripts
+      - run: scripts/check-site
+      - run: scripts/test-check-site
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://trailgood.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: site
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install wrangler
+        working-directory: site
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # Only this step gets the token.
+      - name: Deploy
+        id: deploy
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          pnpm exec wrangler deploy --config wrangler.jsonc | tee "$RUNNER_TEMP/deploy.log"
+          url=$(grep -Eom1 'https://trailgood-site\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log")
+          printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+      - name: Check that the pages answer
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          for path in / /privacy /support; do
+            curl --fail --silent --show-error --max-time 10 --retry 5 --retry-all-errors \
+              --output /dev/null "$URL$path"
+          done

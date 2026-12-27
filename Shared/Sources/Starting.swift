@@ -48,25 +48,8 @@ extension Hike {
     }
 }
 
-struct Nearby: Identifiable {
-    let hike: Hike
-    /// In a straight line, m.
-    let away: Double?
-
-    var id: Hike.ID { hike.id }
+extension Nearby {
     var isThere: Bool { away.map { $0 <= Hike.there } ?? false }
     /// "You’re here", or how far away. Nil when nobody knows.
     var awayText: String? { away.map { isThere ? "You’re here" : "\(Units.far($0)) away" } }
-}
-
-extension [Hike] {
-    /// The nearest first, or by name when the app doesn't know where the hiker is.
-    func sorted(from place: Coordinate?) -> [Nearby] {
-        guard let place else {
-            return sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map {
-                Nearby(hike: $0, away: nil)
-            }
-        }
-        return map { Nearby(hike: $0, away: $0.distance(from: place)) }.sorted { ($0.away ?? 0) < ($1.away ?? 0) }
-    }
 }

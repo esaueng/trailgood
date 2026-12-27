@@ -124,8 +124,11 @@ extension Hike {
         return parking.min { place.distance(to: $0.coordinate) < place.distance(to: $1.coordinate) }
     }
 
-    /// Where to mark the hike on a map, or to drive to where no parking is known: an end of the trail.
-    public var start: Coordinate? { parking.first?.coordinate ?? route?.line.first ?? lines.first?.first }
+    /// Where to mark the hike on a map, or to drive to where no parking is known: an end of the trail. Nil for an outline,
+    /// which has only a `mark`.
+    public var start: Coordinate? {
+        isOutline ? nil : parking.first?.coordinate ?? route?.line.first ?? lines.first?.first
+    }
 }
 
 extension Coordinate {

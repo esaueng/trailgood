@@ -49,7 +49,7 @@ final class WatchModel {
     let whereabouts = Whereabouts()
     let sender: HikeSender
     private let store: HikeStore
-    private let workout = HikeWorkout.shared
+    private let workout = WristWorkout.shared
 
     init(root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory)) {
         store = HikeStore(root: root)

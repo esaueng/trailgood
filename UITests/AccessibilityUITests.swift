@@ -122,7 +122,7 @@ final class AccessibilityUITests: XCTestCase {
         field.tap()
         field.typeText("Chippewa Hills Pathway")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chippewa Hills Pathway'")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["Find another hike"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Find another trail"].waitForExistence(timeout: 5))
         sleep(1)
         try audit(app, "Hike")
     }
@@ -130,7 +130,7 @@ final class AccessibilityUITests: XCTestCase {
     /// - Parameter isSheet: iOS draws a sheet a little smaller than it is, and the check then takes all its words for cut.
     private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the tabs or the main button are only hard to read there.
-        var under = [app.tabBars.firstMatch, app.buttons["Find another hike"], app.buttons["Done"]]
+        var under = [app.tabBars.firstMatch, app.buttons["Find another trail"], app.buttons["Done"]]
         if !isSheet { under.append(app.buttons["Save route"]) }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14

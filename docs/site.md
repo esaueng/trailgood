@@ -1,0 +1,50 @@
+# The website (trailgood.app)
+
+Plain HTML and CSS in `site/public/`: the front page, `/privacy`, `/support` and a page for wrong addresses. There is no
+build step, no script, no cookie and no statistics, and nothing is loaded from another origin. Cloudflare serves it as an
+assets-only Worker, **`trailgood-site`** (`site/wrangler.jsonc`): no code, bindings, routes or account ID.
+`site/public/_headers` sets the headers, with a Content Security Policy that lets in only the site's own styles, images
+and fonts.
+
+## Working on it
+
+```sh
+scripts/check-site        # the rules above, and every link, image and font. Needs only Python
+scripts/test-check-site   # breaks a copy in many ways, to see that the check notices
+cd site && pnpm install --ignore-scripts && pnpm dev   # a local server, without a Cloudflare account
+```
+
+Opening the files directly doesn't work, as links and styles use paths such as `/privacy`.
+
+- Looks and words follow [DESIGN.md](../DESIGN.md#website).
+- **The privacy policy has to stay exactly true.** Change `privacy.html`, and its date, in the same pull request as
+  anything in the app that is kept, shared or sent, and compare it with `App/Resources/PrivacyInfo.xcprivacy` and the
+  privacy answers in App Store Connect. A feature that sends anything needs the policy first. `support.html` uses the
+  names of buttons in the app, so it changes with them too.
+- The top and bottom are the same on each page and are changed by hand on all four.
+- `<!--email_off-->` around the mail address keeps Cloudflare from replacing it with a script, which the security policy
+  would block.
+
+### Screenshots
+
+They are from the app itself in a simulator, in light and dark, with made-up places on real trails: 780 by 1696 pixels,
+WebP, without metadata. The credit on the map stays visible. Take them again when a screen changes. `og.png` is the
+picture that shows when someone shares a link.
+
+## Deploying
+
+`.github/workflows/site.yml` checks the site in pull requests that touch it. On `main` it then deploys it, and asks for
+`/`, `/privacy` and `/support` on the Worker's `workers.dev` address. It can also be started by hand, on `main` only.
+
+It needs a GitHub environment `production`, limited to the branch `main`, with these as **environment secrets**, never
+repository secrets:
+
+| Name | Value |
+|---|---|
+| `CLOUDFLARE_PRODUCTION_API_TOKEN` | A token that can edit this one Worker and nothing else |
+| `CLOUDFLARE_PRODUCTION_ACCOUNT_ID` | The Cloudflare account |
+
+The domain `trailgood.app` is attached to the Worker by hand, in Cloudflare. The config has no routes, so a deploy leaves
+it alone. In Cloudflare, keep Web Analytics off for the domain: the policy says that there are no scripts and no
+statistics. `www.trailgood.app`, `trailgood.com` and `trailgood.org` forward to it with a redirect rule in each zone. Their
+DNS records point nowhere on purpose, as the rule answers first.

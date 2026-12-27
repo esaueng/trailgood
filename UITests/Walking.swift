@@ -72,10 +72,19 @@ extension XCTestCase {
     /// Until the main button at the bottom doesn't cover it.
     func scroll(to button: XCUIElement, in app: XCUIApplication) {
         let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
-        for _ in 0..<5 {
+        // With the largest text a page is four screens high.
+        for _ in 0..<15 {
             let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
             if button.isHittable, button.frame.maxY < bar { return }
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            guard bar < .infinity else {
+                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+                continue
+            }
+            // From above the buttons at the bottom: they don't scroll.
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: bar - 40))
+            start.press(
+                forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -min(bar - 160, 400))),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
         }
     }
 
@@ -88,6 +97,13 @@ extension XCTestCase {
             }
             return false
         }
+    }
+
+    /// Only while the app isn't running: one that still runs, or is just starting, could ask again right away.
+    func takeLocationAway(from app: XCUIApplication) {
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        sleep(2)
     }
 
     /// From the hike's screen to the one on the trail, while standing at one of its ends.

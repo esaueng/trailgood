@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import TrailKit
+import UIKit
 
 @MainActor @Observable
 final class AppModel {
@@ -12,6 +13,8 @@ final class AppModel {
 
     private(set) var state = State.opening
     private(set) var recordings: [HikeRecording] = []
+    /// The hikes of the pack, the nearest first, and from where. Each screen decides when to show a new order.
+    private(set) var nearby: (hikes: [Nearby], place: Coordinate?) = ([], nil)
     /// The hike being followed.
     var session: HikeSession?
     /// A hike that was never ended, from too long ago to go on without asking.
@@ -44,26 +47,60 @@ final class AppModel {
     private(set) var opened: Opened?
     /// A file that came before the trails were ready.
     private var waiting: URL?
+    /// Where the saved hikes went that were on screen. A saved hike doesn't change.
+    private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
+    private var joining: Task<TrailNetwork, Never>?
+    private var openingRoutes: Task<Void, Never>?
 
     let whereabouts = Whereabouts()
-    let store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+    let store: HikeStore
+    /// Copies of finished hikes in Apple Health, if the hiker wants them.
+    let health: HealthHikes
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
+
+    init() {
+        store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+        health = HealthHikes(store: store)
+        health.onSaved = { [weak self] in self?.readHikes() }
+    }
 
     func open() async {
         guard case .opening = state else { return }
         do {
             let pack = try await Self.openPack()
-            // Before the list shows, so a tap on another hike cannot get in the way.
+            // Before anything for the screens, so that no fix is lost, and before the list shows, so that a tap on another
+            // hike cannot get in the way.
             await resumeUnfinished(in: pack)
+            nearby = (await Self.sorted(pack.hikes, from: nil), nil)
+            let look = UIScreen.main.traitCollection
+            let dark = Colors.current.isDark ?? (look.userInterfaceStyle == .dark)
+            // On a hike nobody sees the lists.
+            if session == nil { await SmallMaps.shared.open(pack, scale: look.displayScale, dark: dark) }
             state = .ready(pack)
-            await openRoutes(in: pack)
+            if session == nil {
+                SmallMaps.shared.drawAhead(nearby.hikes.map(\.hike), of: pack, scale: look.displayScale, dark: dark)
+            }
+            // After what is on screen: nobody waits for the trails to be joined until they build a route.
+            openingRoutes = Task(priority: .utility) { await openRoutes(in: pack) }
         } catch {
             // Saved hikes do not need the pack.
             reload()
             state = .failed(error.localizedDescription)
         }
     }
+
+    /// Sorts the hikes from where the hiker is now.
+    func sortHikes() async {
+        guard case .ready(let pack) = state, let place = whereabouts.place, place != nearby.place else { return }
+        let hikes = await Self.sorted(pack.hikes, from: place)
+        // Only the last place counts.
+        if !Task.isCancelled { nearby = (hikes, place) }
+    }
+
+    /// Goes over every point of every trail, so off the main thread.
+    @concurrent
+    private static func sorted(_ hikes: [Hike], from place: Coordinate?) async -> [Nearby] { hikes.sorted(from: place) }
 
     func start(_ hike: Hike) async {
         guard session == nil else { return }
@@ -125,16 +162,41 @@ final class AppModel {
     func delete(_ recording: HikeRecording) {
         do {
             try store.delete(recording)
+            walked[recording.id] = nil
+            SmallMaps.shared.forget(recording.id)
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
         reload()
     }
 
+    /// False when it is still there: once it is deleted here, nobody could try again to remove it from Apple Health.
+    func deleteAlsoFromHealth(_ recording: HikeRecording) async -> Bool {
+        do {
+            if let workout = recording.healthWorkout, try await !health.remove(workout) {
+                problem =
+                    "TrailGood didn’t find this hike among those it saved in Apple Health. If you still see it there, delete it in the Health app."
+            }
+        } catch {
+            problem =
+                "This hike couldn’t be removed from Apple Health, so it’s still in TrailGood too. Check in Settings that TrailGood may add hikes there, then try again."
+            return false
+        }
+        delete(recording)
+        return true
+    }
+
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
-        (try? await Self.readLines(of: recording, in: store)) ?? []
+        if let lines = walked[recording.id] { return lines }
+        guard let lines = try? await Self.readLines(of: recording, in: store) else { return [] }
+        // Not of one that was deleted meanwhile.
+        if recordings.contains(where: { $0.id == recording.id }) { walked[recording.id] = lines }
+        return lines
     }
+
+    /// The same when it was read before, so that a map can have it from its first frame.
+    func knownLines(of recording: HikeRecording) -> [[Coordinate]]? { walked[recording.id] }
 
     /// Reads the whole recording, so off the main thread.
     @concurrent
@@ -143,7 +205,12 @@ final class AppModel {
     }
 
     /// Also when a hike has come from the watch.
-    func reload() { recordings = store.all().filter { $0.endedAt != nil } }
+    func reload() {
+        readHikes()
+        health.saveWaiting()
+    }
+
+    private func readHikes() { recordings = store.all().filter { $0.endedAt != nil } }
 
     // MARK: Routes
 
@@ -151,15 +218,27 @@ final class AppModel {
     /// has something closed on it.
     private func hike(of recording: HikeRecording, in pack: OfflinePack) async -> Hike? {
         guard let route = recording.route else { return pack.hikes.first { $0.id == recording.hikeID } }
-        if network == nil { network = await Self.join(pack.hikes) }
+        await joinTrails(of: pack)
         guard let plan = await plan(route), !plan.along.isEmpty else {
             return pack.hikes.first { $0.id == recording.hikeID }
         }
         return plan.hike
     }
 
+    /// For a screen that shows the routes or builds one. Whoever waits lends the work their priority, so that it isn't
+    /// done in the background any more.
+    func hurryRoutes() async { await openingRoutes?.value }
+
+    private func joinTrails(of pack: OfflinePack) async {
+        guard network == nil else { return }
+        let task = joining ?? Task(priority: .utility) { await Self.join(pack.hikes) }
+        joining = task
+        let joined = await task.value
+        if network == nil { (network, joining) = (joined, nil) }
+    }
+
     private func openRoutes(in pack: OfflinePack) async {
-        if network == nil { network = await Self.join(pack.hikes) }
+        await joinTrails(of: pack)
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedRoute.folder)
         #if DEBUG
@@ -229,7 +308,10 @@ final class AppModel {
 
     /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
     func open(_ url: URL) async {
-        guard network != nil else { return waiting = url }
+        guard network != nil else {
+            waiting = url
+            return await hurryRoutes()
+        }
         do {
             let file = try await Self.read(url)
             guard

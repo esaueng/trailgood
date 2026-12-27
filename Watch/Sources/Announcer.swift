@@ -45,7 +45,7 @@ enum Announcer {
     static func announce(_ warning: Warning) {
         if let taps = Taps(warning) { play(taps) }
         // Only a workout lets an app tap the wrist with the screen off. Without one a notification has to do it.
-        if !HikeWorkout.shared.isRunning, WKApplication.shared().applicationState != .active,
+        if !WristWorkout.shared.isRunning, WKApplication.shared().applicationState != .active,
             let notification = warning.notification
         {
             UNUserNotificationCenter.current().add(notification)

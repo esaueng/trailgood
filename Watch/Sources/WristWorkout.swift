@@ -9,8 +9,8 @@ import WaterKit
 /// Apple Health with its route, and with the heart rate and distance that the watch measures by itself. After MadeGood's
 /// `WorkoutSource`.
 @MainActor @Observable
-final class HikeWorkout: NSObject {
-    static let shared = HikeWorkout()
+final class WristWorkout: NSObject {
+    static let shared = WristWorkout()
 
     /// What the hiker is missing, in words. Nil when all is well.
     private(set) var problem: String?
@@ -164,7 +164,7 @@ final class HikeWorkout: NSObject {
     }
 }
 
-extension HikeWorkout: HKWorkoutSessionDelegate {
+extension WristWorkout: HKWorkoutSessionDelegate {
     nonisolated func workoutSession(
         _ session: HKWorkoutSession, didChangeTo state: HKWorkoutSessionState, from: HKWorkoutSessionState, date: Date
     ) {

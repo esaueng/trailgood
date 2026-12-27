@@ -8,22 +8,19 @@ final class FollowHikeUITests: XCTestCase {
     func testFollowsAHikeFromStartToSaved() throws {
         place(Self.onTrail)
         let app = XCUIApplication()
-        // One that still runs, or is just starting, could ask again as soon as this is taken away.
-        app.terminate()
-        app.resetAuthorizationStatus(for: .location)
-        sleep(2)
+        takeLocationAway(from: app)
         allowWhatIsAsked()
         app.launch()
         endAnyHike(in: app)
         if app.buttons["Find"].exists { app.buttons["Find"].tap() }
 
         // Nothing asks for the location until the hiker does.
-        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 5))
         app.buttons["Show the nearest first"].tap()
-        let near = app.staticTexts["Hikes near you"]
+        let near = app.staticTexts["Trails near you"]
         for second in 0..<20 where !near.exists {
             place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
-            app.staticTexts["Hikes"].firstMatch.tap()
+            app.staticTexts["Trails"].firstMatch.tap()
             _ = near.waitForExistence(timeout: 1)
         }
         XCTAssertTrue(near.exists)
@@ -124,7 +121,7 @@ final class FollowHikeUITests: XCTestCase {
     func testAFirstHikeIsNotStartedFromHome() {
         place(Self.onTrail)
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
@@ -147,7 +144,7 @@ final class FollowHikeUITests: XCTestCase {
     func testABetterPlaceIsWaitedFor() throws {
         place(Self.onTrail, accuracy: 100_000)
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
@@ -179,7 +176,7 @@ final class FollowHikeUITests: XCTestCase {
     func testAHikeStartedTooFarAwayIsNotKept() throws {
         XCUIDevice.shared.location = nil
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
@@ -227,7 +224,7 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Closed"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start hike"].exists)
         XCTAssertFalse(app.buttons["Directions to the parking"].exists)
-        app.buttons["Find another hike"].tap()
+        app.buttons["Find another trail"].tap()
         XCTAssertTrue(app.buttons["Under 1 hour"].waitForExistence(timeout: 5))
     }
 

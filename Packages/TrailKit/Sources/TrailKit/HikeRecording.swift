@@ -54,6 +54,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         let breaks = (pauses ?? []).reduce(0) { $0 + max(0, min($1.to ?? end, end) - min($1.from, end)) }
         return max(0, end - startedAt - breaks)
     }
+
+    /// Too little to be worth keeping, most likely started by accident: m and s.
+    public static func isTiny(distance: Double, duration: Double) -> Bool { distance < 100 && duration < 600 }
 }
 
 public struct HikeStore: Sendable {
@@ -79,10 +82,51 @@ public struct HikeStore: Sendable {
     /// Newest first. Folders that cannot be read are left alone and out of the list.
     public func all() -> [HikeRecording] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return folders.compactMap { folder in
-            guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
-            return try? JSONDecoder().decode(HikeRecording.self, from: data)
-        }.sorted { $0.startedAt > $1.startedAt }
+        return folders.compactMap(read).sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// The hike as it is saved now. Nil when it was deleted.
+    public func saved(_ id: HikeRecording.ID) -> HikeRecording? {
+        read(root.appending(path: id.uuidString, directoryHint: .isDirectory))
+    }
+
+    /// Whether it is there, also when it can't be read.
+    func hasFolder(_ id: HikeRecording.ID) -> Bool {
+        FileManager.default.fileExists(atPath: root.appending(path: id.uuidString).path)
+    }
+
+    private func read(_ folder: URL) -> HikeRecording? {
+        guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
+        return try? JSONDecoder().decode(HikeRecording.self, from: data)
+    }
+
+    /// Notes where a finished hike is in Apple Health. False when it was deleted meanwhile, which must not bring it
+    /// back, or has another workout, such as that of the watch, which stays.
+    func note(healthWorkout: UUID, of id: HikeRecording.ID) throws -> Bool {
+        guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else { return false }
+        recording.healthWorkout = healthWorkout
+        do {
+            // Without its folder this fails.
+            try JSONEncoder().encode(recording).write(
+                to: folder(of: recording).appending(path: Self.infoFile), options: .atomic)
+        } catch {
+            if saved(id) == nil { return false }
+            throw error
+        }
+        return true
+    }
+
+    /// Hikes that may be in Apple Health without a note of it. Each is an empty file beside the hikes, with only the id
+    /// in its name, so it stays when the hike is deleted.
+    var unsettledInHealth: [HikeRecording.ID] {
+        ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "health" }
+            .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+    }
+
+    func setUnsettledInHealth(_ id: HikeRecording.ID, _ isUnsettled: Bool) throws {
+        let mark = root.appending(path: "\(id.uuidString).health")
+        if isUnsettled { try Data().write(to: mark) } else { try FileManager.default.removeItem(at: mark) }
     }
 
     public func delete(_ recording: HikeRecording) throws {
@@ -180,9 +224,10 @@ public struct HikeStore: Sendable {
         replay(try fixes(of: recording), of: recording, on: graph, along: course)
     }
 
-    private func replay(
+    /// - Parameter onStep: Told the distance so far, m, at the time of each fix, and at both ends of each break.
+    func replay(
         _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
-        along course: RouteCourse? = nil
+        along course: RouteCourse? = nil, onStep: (_ time: Double, _ distance: Double) -> Void = { _, _ in }
     ) -> HikeTracker {
         var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt, course: course)
         var pauses = (recording.pauses ?? [])[...]
@@ -190,14 +235,17 @@ public struct HikeStore: Sendable {
         func takeBreaks(until time: Double) {
             while let pause = pauses.first, pause.from < time {
                 tracker.pause(at: pause.from)
+                onStep(pause.from, tracker.distance)
                 guard let to = pause.to, to <= time else { return }
                 tracker.goOn(at: to)
+                onStep(to, tracker.distance)
                 pauses.removeFirst()
             }
         }
         for fix in fixes {
             takeBreaks(until: fix.t)
             tracker.ingest(fix)
+            onStep(fix.t, tracker.distance)
         }
         takeBreaks(until: .infinity)
         return tracker

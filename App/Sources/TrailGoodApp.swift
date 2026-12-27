@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailKit
 
 /// Opens the pack at launch and not when a screen appears: iOS can start the app again in the background after a
 /// crash, and the hike has to go on being recorded with the phone still in a pocket.
@@ -25,6 +26,7 @@ struct TrailGoodApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(delegate.model).modifier(InTheChosenColors())
+                .modifier(SavesToHealth(model: delegate.model))
                 .onOpenURL { url in Task { await delegate.model.open(url) } }
         }
     }
@@ -59,10 +61,14 @@ struct RootView: View {
             .tint(.lake)
         case .ready(let pack):
             TabView(selection: $model.screen) {
-                Tab("Find", image: "find", value: AppModel.Screen.find) { FindView(pack: pack) }
+                Tab("Find", image: "find", value: AppModel.Screen.find) {
+                    FindView(pack: pack, nearby: NearbyList(model.nearby.hikes, from: model.nearby.place))
+                }
                 Tab("My hikes", image: "my-hikes", value: AppModel.Screen.mine) { MyHikesView(pack: pack) }
                 Tab("Search", systemImage: "magnifyingglass", value: AppModel.Screen.search, role: .search) {
-                    SearchView(pack: pack) { model.screen = .find }
+                    SearchView(pack: pack, nearby: NearbyList(model.nearby.hikes, from: model.nearby.place)) {
+                        model.screen = .find
+                    }
                 }
             }
             .tint(.lake)
@@ -74,6 +80,7 @@ struct RootView: View {
             }
             .modifier(Alerts())
             .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
+            .task(id: model.whereabouts.place) { await model.sortHikes() }
         }
     }
 

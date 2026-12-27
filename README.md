@@ -1,7 +1,8 @@
 # TrailGood
 
-An open-source hiking app for iPhone that works with no connection at all. This is an early prototype. It covers
-Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the whole area inside the app.
+An open-source hiking app for iPhone that works with no connection at all. The first public version will cover all of
+Michigan. This is an early prototype, with one region so far: Northeast Michigan, 53 hikes from the TrailGood Data
+project, with a map of the whole area inside the app. What is missing for the rest is in the [roadmap](ROADMAP.md).
 
 > Not a substitute for posted signs or official notices. Trails change and close.
 
@@ -28,18 +29,23 @@ Northeast Michigan: 38 hikes from the TrailGood Data project, with a map of the 
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
+- Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
+  and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings.
 
 **On Apple Watch**, with the phone left in the car: the same trails and closures, one tap to start at a trailhead, one
 large sign that says whether you are on the trail and which way leads back, a drawn map, and a tap on the wrist when you
-leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a hiking workout,
-and goes to My hikes on the iPhone by itself. Health only puts the heart rate and distance into a workout that the app
-may read, so TrailGood asks for those two. It never reads them itself.
+leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a hiking workout
+if you allow that, and goes to My hikes on the iPhone by itself. Health only puts the heart rate and distance into a
+workout that the app may read, so on the watch TrailGood asks for those two. It never reads them itself.
 
-Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Only a tap on
-"Directions" hands something on: the trailhead, to Apple Maps. The map is blocked from using the network
-(`NetworkBlock.swift`), so a missing file shows up at home and not on the trail. watchOS ignores such a block, so the
-build of the watch app fails if it contains anything that could open a connection (`scripts/check-watch-offline.sh`).
+Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
+files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
+trailhead to Apple Maps, and Apple Health keeps a copy of each finished hike, with "Save hikes to Apple Health" on or
+when you allow it on the watch. Whether that is synced follows your Health and iCloud settings. The map is blocked from
+using the network (`NetworkBlock.swift`), so a missing file shows up at home and not on the trail. watchOS ignores such a
+block, so the build of the watch app fails if it contains anything that could open a connection
+(`scripts/check-watch-offline.sh`).
 
 ## Build it
 
@@ -66,6 +72,9 @@ paired with an iPhone. On another one, first run
 `xcrun simctl privacy <watch> grant location app.trailgood.watchkitapp`. Run the iPhone tests on a simulator without a
 paired watch: on one with, the tests can't take back the permission for the location.
 
+Both apps have the HealthKit capability, so your app IDs need it too: the one of the iPhone app and the one of the watch
+app, which ends in `.watchkitapp`. Xcode adds it when it signs for you.
+
 For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It says at its top which key it needs. Get a
 new pack first: the app can't update its trails and closures yet, so a build shows them as they were on the day of its
 pack. Until it can, TestFlight builds are only for people who know that.
@@ -82,6 +91,7 @@ pack. Until it can, TestFlight builds are only for people who know that.
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The offline pack (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
+| `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
 ## What comes from MadeGood
 
