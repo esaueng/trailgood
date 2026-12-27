@@ -279,15 +279,21 @@ struct RouteBuilderTests {
         }
     }
 
-    /// At the very limit, on straight lines of three miles. A mile further north a degree is less wide.
-    @Test(arguments: [false, true], [false, true]) func aLongCopyIsTheSameDrawnTheOtherWay(
-        isNorthward: Bool, isMoved: Bool
-    ) {
-        let side = isMoved ? 10.001 : 9.999
-        let copy = [at(9, -20), at(side, 0), at(side, 5000), at(9, 5020)]
-        let shut = hike("b", [[at(0, 0), at(0, 5000)]], closed: [[at(0, 1000), at(0, 4000)]])
-        var route = builder([hike("a", [isNorthward ? copy : copy.reversed()]), shut], [at(side, 500)])
-        #expect(route.add(at(side, 4500), within: 1) == .noWay(isClosed: true))
+    /// At the very limit, on straight lines of many miles. Further north a degree is less wide.
+    @Test(arguments: [
+        (5000.0, 9.999, 1000.0...4000), (5000, 10.001, 1000...4000), (20000, 10.028, 18500...19500),
+        (20000, 9.999, 500...1500),
+    ]) func aLongCopyIsTheSameDrawnTheOtherWay(length: Double, side: Double, closed: ClosedRange<Double>) {
+        let copy = [at(9, -20), at(side, 0), at(side, length), at(9, length + 20)]
+        let part = [at(0, closed.lowerBound), at(0, closed.upperBound)]
+        let shut = hike("b", [[at(0, 0), at(0, length)]], closed: [part])
+        for line in [copy, copy.reversed()] {
+            var route = builder([hike("a", [line]), shut], [at(side, closed.lowerBound - 500)])
+            #expect(route.add(at(side, closed.upperBound + 500), within: 1) == .noWay(isClosed: true))
+        }
+        // One clearly further away stays open.
+        var other = builder([hike("a", [[at(10.1, 0), at(10.1, length)]]), shut], [at(10.1, closed.lowerBound - 500)])
+        #expect(other.add(at(10.1, closed.upperBound + 500), within: 1) == nil)
     }
 
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
