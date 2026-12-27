@@ -5,6 +5,14 @@ import XCTest
 final class HealthUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
+    /// Off again: with it on, the question before deleting has other answers, and the other tests don't expect those.
+    override func tearDown() async throws {
+        let app = XCUIApplication()
+        app.terminate()
+        app.launch()
+        turnOff(in: app)
+    }
+
     func testSaysSoWhenAppleHealthIsRefused() {
         let app = launchUnasked()
         openSettings(in: app)
@@ -90,18 +98,23 @@ final class HealthUITests: XCTestCase {
         place(Self.onTrail)
         let app = XCUIApplication()
         app.launch()
-        endAnyHike(in: app)
-        if app.buttons["Find"].firstMatch.exists { app.buttons["Find"].firstMatch.tap() }
-        openSettings(in: app)
-        let health = app.switches["Save hikes to Apple Health"]
-        XCTAssertTrue(health.waitForExistence(timeout: 5))
-        if health.value as? String == "1" { turn(health) }
+        turnOff(in: app)
         app.terminate()
         app.resetAuthorizationStatus(for: .health)
         sleep(2)
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20))
         return app
+    }
+
+    private func turnOff(in app: XCUIApplication) {
+        endAnyHike(in: app)
+        if app.buttons["Find"].firstMatch.exists { app.buttons["Find"].firstMatch.tap() }
+        openSettings(in: app)
+        let health = app.switches["Save hikes to Apple Health"]
+        XCTAssertTrue(health.waitForExistence(timeout: 5))
+        if health.value as? String == "1" { turn(health) }
+        XCTAssertTrue(health.wait(for: \.isOff, toEqual: true, timeout: 5))
     }
 
     private func openSettings(in app: XCUIApplication) {
@@ -170,4 +183,8 @@ final class HealthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
     }
+}
+
+extension XCUIElement {
+    fileprivate var isOff: Bool { value as? String == "0" }
 }
