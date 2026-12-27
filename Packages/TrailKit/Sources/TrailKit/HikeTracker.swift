@@ -66,10 +66,9 @@ public struct HikeTracker: Sendable {
         public var awayFromStart = 60.0
         /// For this long, s, so that one bad fix isn't it.
         public var awayAfter = 10.0
-        /// GPS often begins with a bad fix. For this long, s, two in a row that are further from it than anyone walks,
-        /// m/s, mean that the hiker didn't join the trail there.
+        /// GPS often begins with a bad fix. For this long, s, two in a row that are further from it than the hiker can have
+        /// gone mean that they didn't join the trail there.
         public var settling = 10.0
-        public var walkable = 4.5
 
         public init() {}
     }
@@ -114,8 +113,9 @@ public struct HikeTracker: Sendable {
     /// The hiker has been on the trail further from where they joined it than GPS wanders.
     public private(set) var hasLeftStart = false
     private var awaySince: Double?
-    /// Where they joined the trail, and whether the last fix was too far from there.
+    /// Where they joined the trail, how fast they were at most since then, m/s, and whether the last fix was too far away.
     private var joinedAt: GPSFix?
+    private var fastest = 0.0
     private var wasFarFromFirst = false
     /// The nearest closed stretch, when it is close enough to warn about.
     public private(set) var closedNearby: TrailGraph.Position?
@@ -378,7 +378,9 @@ public struct HikeTracker: Sendable {
         let isOn = near.distance <= config.trailWidth
         if let first = joinedAt, fix.t - first.t < config.settling {
             let away = first.coordinate.distance(to: fix.coordinate)
-            let isFar = away >= RouteProgress.leastStep(accuracy) + config.walkable * (fix.t - first.t)
+            fastest = max(fastest, accepted.speed ?? config.maximumSpeed)
+            let most = fastest * (fix.t - first.t) * config.speedMargin
+            let isFar = away >= RouteProgress.leastStep(accuracy) + most
             if isFar, wasFarFromFirst {
                 (origin, beyondSince, awaySince, lastOnRoute) = (nil, nil, nil, nil)
                 progress = progress.map { RouteProgress(course: $0.course) }
@@ -389,7 +391,7 @@ public struct HikeTracker: Sendable {
             if isOn {
                 origin = graph.origin(at: way)
                 let isFirst = joinedAt == nil
-                joinedAt = fix
+                (joinedAt, fastest, wasFarFromFirst) = (fix, 0, false)
                 if !isOnClosed, isFirst { events.append(.reachedTrail) }
             }
         } else if isOff {

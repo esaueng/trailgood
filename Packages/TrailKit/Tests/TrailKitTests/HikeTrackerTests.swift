@@ -822,6 +822,16 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < 21)
     }
 
+    /// Someone who runs from the end of the trail right on into the woods is still told.
+    @Test(arguments: [1.4, 4, 6.8], [false, true]) func leavingTheTrailAtOnceIsTold(speed: Double, isMeasured: Bool) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(-200, 0), at(0, 0)]]), startedAt: 0)
+        var events: [HikeTracker.Event] = []
+        for t in 0...60 {
+            events += tracker.ingest(fix(Double(t), speed * Double(t), 0, speed: isMeasured ? speed : nil))
+        }
+        #expect(events == [.reachedTrail, .offTrail] && tracker.status == .offTrail)
+    }
+
     @Test func besideAClosedPartIsNotOnIt() {
         var tracker = besideClosed()
         for t in 0...12 { tracker.ingest(fix(Double(t), 240, 0, speed: 0)) }

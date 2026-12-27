@@ -118,10 +118,11 @@ public struct RouteCourse: Sendable {
         return found
     }
 
-    /// The line ends with its first part backwards, for at least this long, m.
+    /// The line ends with its first part backwards, for at least this long, m. That is the same trail walked twice, and not
+    /// one that comes back close beside it.
     func isThereAndBack(for distance: Double) -> Bool {
         (Array(stride(from: 0, to: distance, by: 5)) + [distance]).allSatisfy {
-            path.point(at: $0).distance(to: path.point(at: length - $0)) <= TrailGraph.snap
+            path.point(at: $0).distance(to: path.point(at: length - $0)) <= TrailGraph.sameLine
         }
     }
 

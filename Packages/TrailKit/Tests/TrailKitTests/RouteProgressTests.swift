@@ -34,12 +34,14 @@ private struct Walker {
     }
 
     /// - Parameter wander: How far each fix is out, m, to one side and then the other.
-    mutating func walk(_ line: [Coordinate], speed: Double = 1.4, wander: Double = 0) {
+    mutating func walk(_ line: [Coordinate], speed: Double = 1.4, wander: Double = 0, accuracy: Double = 5) {
         let edge = TrailGraph.Edge(line)
         for (i, offset) in stride(from: 0, through: edge.length, by: speed).enumerated() {
             let here = edge.point(at: offset)
             let out = wander * sin(Double(i) * 0.7) / 111_195
-            fix(at: Coordinate(latitude: here.latitude + out, longitude: here.longitude + out), speed: speed)
+            fix(
+                at: Coordinate(latitude: here.latitude + out, longitude: here.longitude + out), speed: speed,
+                accuracy: accuracy)
         }
     }
 
@@ -139,17 +141,28 @@ struct RouteProgressTests {
         #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
     }
 
-    /// Whoever goes back to the start first and turns round there walks the loop from its start.
-    @Test func walkingToTheStartFirstIsNoEnd() {
-        var walker = Walker(round, kind: .loop)
-        walker.walk(part(round, 200, 0))
-        #expect(walker.place?.isFinished == false)
-        walker.walk(part(round, 0, 200))
-        #expect(near(walker.place?.left, 1800) && !walker.events.contains(.backAtStart))
-        walker.walk(part(round, 200, 1900))
-        #expect(near(walker.place?.left, 100) && walker.place?.isFinished == false)
-        walker.walk(part(round, 1900, 2000))
-        #expect(walker.place?.isFinished == true)
+    /// The car is where the loop was joined, so that is where it ends. Going back to its marked start first and turning
+    /// round there changes nothing about that.
+    @Test(arguments: [30.0, 40, 60, 75, 80, 120, 200, 350], [5.0, 20, 35])
+    func aLoopEndsWhereItWasJoined(joined: Double, accuracy: Double) {
+        for line in [round, round.reversed()] {
+            var walker = Walker(line, kind: .loop)
+            walker.walk(part(line, joined, 0) + part(line, 0, 500).dropFirst(), accuracy: accuracy)
+            #expect(
+                near(walker.place?.left, 1500 + joined, within: 20 + 2 * accuracy) && walker.place?.isFinished == false)
+            // Only someone who has been away from the car is back there.
+            #expect(walker.events.filter { $0 == .backAtStart }.count <= (joined > 60 ? 1 : 0))
+            walker.events = []
+            walker.walk(part(line, 500, 2000) + part(line, 0, joined - 26).dropFirst(), accuracy: accuracy)
+            walker.walk(part(line, joined - 26, joined), accuracy: accuracy)
+            for _ in 0..<15 { walker.fix(at: part(line, 0, joined).last!, speed: 0, accuracy: accuracy) }
+            #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .backAtStart }.count == 1)
+            // Over the start and on the other way it is the same.
+            var other = Walker(line, kind: .loop)
+            other.walk(part(line, joined, 0) + part(line, 2000, joined + 100).dropFirst(), accuracy: accuracy)
+            #expect(near(other.place?.left, 100, within: 20 + 2 * accuracy) && other.place?.isFinished == false)
+            #expect(!other.events.contains(.backAtStart))
+        }
     }
 
     /// Joined on the stem, the part before that isn't walked.
@@ -290,11 +303,32 @@ struct RouteProgressTests {
         }
     }
 
+    /// One rough fix close to the end, while the hiker stands on the other side of a narrow bend.
+    @Test func aStopOppositeTheEndIsNotTheEnd() {
+        let line = [at(0, 0), at(110, 0), at(110, 2), at(50, 2)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 90))
+        walker.fix(at: at(50, 2), speed: 0, accuracy: 40)
+        for _ in 0..<20 { walker.fix(at: at(90, 0), speed: 0, accuracy: 40) }
+        #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+    }
+
+    @Test(arguments: [1.4, 3, 4, 5]) func aShortLoopIsFinished(speed: Double) {
+        let square = [at(0, 0), at(40, 0), at(40, 40), at(0, 40), at(0, 0)]
+        for line in [square, square.reversed()] {
+            var walker = Walker(line, kind: .loop)
+            walker.walk(line, speed: speed)
+            for _ in 0..<20 { walker.fix(at: at(0, 0), speed: 0) }
+            #expect(walker.place?.isFinished == true)
+        }
+    }
+
     /// The first and the last part of the loop are close together, but not the same.
     @Test(arguments: [false, true]) func aNarrowLoopIsNoStem(isBackwards: Bool) {
         let loop = [at(0, 0), at(700, 350), at(850, 0), at(700, -350), at(0, 0)]
         let narrow = [at(0, 0), at(800, 330), at(800, -330), at(0, 0)]
-        for line in [loop, narrow] {
+        let narrower = [at(0, 0), at(800, 100), at(800, -100), at(0, 0)]
+        for line in [loop, narrow, narrower] {
             let length = TrailGraph.Edge(line).length
             let way = part(line, 39, length) + part(line, 0, 39).dropFirst()
             var walker = Walker(line, kind: .loop)
@@ -305,23 +339,6 @@ struct RouteProgressTests {
             #expect(!walker.events.contains(.endOfRoute) && !walker.events.contains(.backAtStart))
             walker.walk(part(order, length - 60, length))
             #expect(walker.place?.isFinished == true)
-        }
-    }
-
-    /// Only a few steps past the start, it takes longer to tell which way the hiker goes.
-    @Test(arguments: [30.0, 40, 60, 80, 120, 350]) func turningRoundAtTheStartBeginsThere(joined: Double) {
-        for line in [round, round.reversed()] {
-            var walker = Walker(line, kind: .loop)
-            walker.walk(part(line, joined, 0) + part(line, 0, 500).dropFirst())
-            #expect(near(walker.place?.left, 1500, within: 20), "\(String(describing: walker.place?.left))")
-            walker.walk(part(line, 500, 1950))
-            #expect(walker.place?.isFinished == false && !walker.events.contains(.backAtStart))
-            walker.walk(part(line, 1950, 2000))
-            #expect(walker.place?.isFinished == true)
-            // Over the start and on the other way, it still ends where it was joined.
-            var other = Walker(line, kind: .loop)
-            other.walk(part(line, joined, 0) + part(line, 2000, joined + 60).dropFirst())
-            #expect(near(other.place?.left, 60) && other.place?.isFinished == false)
         }
     }
 
