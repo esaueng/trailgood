@@ -177,15 +177,42 @@ public struct HikeStore: Sendable {
 
     func settleInHealth(_ id: HikeRecording.ID) throws { try FileManager.default.removeItem(at: mark(of: id)) }
 
-    /// The workout of the watch, which stays in Apple Health also when the hike was deleted only here.
-    func workoutToKeep(of id: HikeRecording.ID) -> UUID? {
-        (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init)
+    /// What has to go from Apple Health of a hike with a mark.
+    enum Leftover: Equatable {
+        /// Nothing, or not now: the hike has no workout yet, or can't be read.
+        case nothing
+        /// Every workout but this one, which is that of the watch.
+        case others(than: UUID?)
+    }
+
+    /// Read in one step, as the workout of the watch can come at any moment. What this says of a hike stays true: nothing
+    /// brings back a deleted one, and the watch saves it as one workout.
+    func leftover(of id: HikeRecording.ID) -> Leftover {
+        Self.changes.withLock { _ in
+            guard let recording = saved(id) else {
+                if hasFolder(id) { return .nothing }
+                // Whoever deleted the hike only here wanted to keep the workout there.
+                return .others(than: (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init))
+            }
+            guard let workout = recording.healthWorkout else { return .nothing }
+            if recording.isWorkoutOfWatch == true { return .others(than: workout) }
+            // Its own, which is noted. Only the mark was left.
+            try? settleInHealth(id)
+            return .nothing
+        }
     }
 
     private func mark(of id: HikeRecording.ID) -> URL { root.appending(path: "\(id.uuidString).health") }
 
-    public func delete(_ recording: HikeRecording) throws {
-        try FileManager.default.removeItem(at: folder(of: recording))
+    /// - Parameter alsoFromHealth: It was to go from Apple Health too. When the workout of the watch has come since
+    ///   `recording` was read, `HealthSaver` removes that as well, as far as the iPhone may.
+    public func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) throws {
+        try Self.changes.withLock { _ in
+            if alsoFromHealth, let now = saved(recording.id), now.healthWorkout != recording.healthWorkout {
+                try disk.write(Data(), to: mark(of: recording.id))
+            }
+            try FileManager.default.removeItem(at: folder(of: recording))
+        }
     }
 
     /// Appends fixes to `recording`. One cut off mid-write is repaired first, so nothing after it is lost.

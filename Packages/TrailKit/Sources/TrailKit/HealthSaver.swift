@@ -99,11 +99,8 @@ public actor HealthSaver {
     /// was locked, or the app was closed.
     private func removeLeftovers() async {
         for id in store.unsettledInHealth {
-            let hike = store.saved(id)
-            // One that is still there is saved like any other, and one that can't be read isn't deleted.
-            if hike.map({ $0.healthWorkout == nil }) ?? store.hasFolder(id) { continue }
-            // Whoever deleted the hike only here wanted to keep it there.
-            let kept = hike?.healthWorkout ?? store.workoutToKeep(of: id)
+            // One that is still there without a workout is saved like any other.
+            guard case .others(let kept) = store.leftover(of: id) else { continue }
             do {
                 for workout in try await library.workouts(of: id) where workout != kept {
                     _ = try await library.remove(workout)

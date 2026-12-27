@@ -159,9 +159,9 @@ final class AppModel {
         reload()
     }
 
-    func delete(_ recording: HikeRecording) {
+    func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) {
         do {
-            try store.delete(recording)
+            try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
         } catch {
@@ -175,7 +175,7 @@ final class AppModel {
     func deleteAlsoFromHealth(_ recording: HikeRecording) async -> Bool {
         if recording.isWorkoutOfWatch == true, let workout = recording.healthWorkout {
             let isRemoved = (try? await health.remove(workout)) == true
-            delete(recording)
+            delete(recording, alsoFromHealth: true)
             if !isRemoved, problem == nil {
                 problem =
                     "TrailGood couldn’t remove this hike from Apple Health, as your Apple Watch saved it there. If you still see it there, delete it in the Health app."
@@ -192,7 +192,7 @@ final class AppModel {
                 "This hike couldn’t be removed from Apple Health, so it’s still in TrailGood too. Check in Settings that TrailGood may add hikes there, then try again."
             return false
         }
-        delete(recording)
+        delete(recording, alsoFromHealth: true)
         return true
     }
 

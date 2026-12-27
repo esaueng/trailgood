@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import WaterKit
 
@@ -325,6 +326,49 @@ struct HealthSaverTests {
         #expect(await saver.saveWaiting(since: 0) == .init())
         #expect(await health.all == [watch])
         #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    /// The workout of the watch comes in two writes, and nothing may look at the hike between them.
+    @Test func removesNothingWhileTheWorkoutOfTheWatchComes() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        #expect(await saver.saveWaiting(since: 0).saved == 1)
+        let (own, watch) = (try #require(store.saved(hike.id)?.healthWorkout), UUID())
+        await health.put(watch, for: hike.id)
+        // The mark is written, and then the storage is full. A file takes two steps.
+        var full = store
+        let steps = Mutex(0)
+        full.disk.willChange = {
+            if steps.withLock({
+                $0 += 1; return $0
+            }) > 2 {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        #expect(throws: CocoaError.self) { try full.note(workoutOfWatch: watch, of: hike.id) }
+        #expect(store.unsettledInHealth == [hike.id] && store.saved(hike.id)?.healthWorkout == own)
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await health.all == [own, watch])
+        // The watch sends it again.
+        #expect(try store.note(workoutOfWatch: watch, of: hike.id))
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await health.all == [watch])
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    /// The workout of the watch comes while the phone removes its own, as the hiker wanted the hike gone everywhere, or only
+    /// in TrailGood.
+    @Test(arguments: [true, false]) func deletesWhatTheHikerWanted(alsoFromHealth: Bool) async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        #expect(await saver.saveWaiting(since: 0).saved == 1)
+        let asked = try #require(store.saved(hike.id))
+        let (own, watch) = (try #require(asked.healthWorkout), UUID())
+        if alsoFromHealth { #expect(try await saver.remove(own)) }
+        await health.put(watch, for: hike.id)
+        #expect(try store.note(workoutOfWatch: watch, of: hike.id))
+        try store.delete(asked, alsoFromHealth: alsoFromHealth)
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await health.all == (alsoFromHealth ? [] : [watch]))
+        #expect(store.all().isEmpty && store.unsettledInHealth.isEmpty)
     }
 
     @Test func startsNoSaveOfAHikeThatTheWatchHasSaved() throws {
