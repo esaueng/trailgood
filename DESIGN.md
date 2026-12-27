@@ -128,16 +128,16 @@ The band says one thing at a time. If two are true, the one higher up wins.
 
 - **A closure is never dropped.** When something else wins, the line under it still says so: "Closed part 240 ft
   northeast."
-- **A warning doesn't take the way back away.** With a closed part ahead, and on a trail that is closed from end to end,
-  its button, its line on the map and its distance stay. On such a trail the watch has the arrow back and the distance
-  under the `closed` sign.
-- In two cases there is no way back to show, because it could lead along a closed part: on the closed part of a trail
-  that is open elsewhere, and when we can't place a closure. The map still shows where you walked.
-- "Closed part ahead" and "Turn around" are only for a closed part on the way you are walking. One that is only near,
-  such as another branch at a junction, goes in the line under the band, with the same buzz and taps.
-- No direction leads along or over a closed part, neither as an arrow nor in words: "The trail is 200 ft away, past a
-  closed part. Use the map to go around it." The one exception is leading someone out of a trail that is closed from end
-  to end, with the warning.
+- **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
+  its button, its line on the map and its distance stay, also under a red band. When there is none, say "We know no way
+  back that avoids the closed part" and show no direction. The map still shows where you walked. That is always so on
+  the closed part of a trail that is open elsewhere, and when we can't place a closure.
+- The one exception is a trail that is closed from end to end. Whoever is out there still gets the way back, or the way
+  to the trail, always with the warning. The watch then has the arrow and the distance under the `closed` sign.
+- No other direction leads along or over a closed part, neither as an arrow nor in words. Never suggest a detour nobody
+  has checked: "The trail is 200 ft away, past a closed part. Stay off that part."
+- "Closed part ahead", with "Turn around" under it, is only for a closed part on the way you are walking. One that is
+  only near, such as another branch at a junction, goes in the line under the band, with the same buzz and taps.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 
