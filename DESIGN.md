@@ -348,6 +348,14 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   small ones.
 - The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
 
+## Website
+
+[trailgood.app](docs/site.md) uses the same colors, type and words, in light and dark.
+
+- Hikes are shown only by real screenshots of the app, with the credit for the map.
+- The opening of the front page is the fold of the logo. Words stand only on its dark side. Dune is nowhere else.
+- No scripts, no animation and no store badge before the app is in the store.
+
 ## Still open
 
 | Question | Settled by |

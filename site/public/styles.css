@@ -1,0 +1,386 @@
+/* trailgood.app. Colors, type and words follow DESIGN.md. */
+
+@font-face {
+  font-family: "National Park";
+  src: url("/fonts/national-park-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "National Park";
+  src: url("/fonts/national-park-extrabold.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --lake: #0a4f57;
+  --ink: #0f2226;
+  --soft: #3c5155;
+  --paper: #ffffff;
+  --mist: #e9f2f1;
+  --line: #cbd9d8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lake: #97dddb;
+    --ink: #f1f6f4;
+    --soft: #bacacc;
+    --paper: #0b1b1f;
+    --mist: #172b30;
+    --line: #33494f;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: "National Park", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 800;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(min(2.125rem, 17vw), 1.5rem + 2.6vw, 3.5rem);
+}
+
+h2 {
+  font-size: clamp(1.625rem, 1.3rem + 1.3vw, 2.25rem);
+}
+
+h3 {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+p,
+ul {
+  margin: 0;
+}
+
+a {
+  color: var(--lake);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--lake);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 68rem;
+  margin-inline: auto;
+  /* With very large text on a small screen, the words need the room. */
+  padding-inline: clamp(min(1.125rem, 5vw), 4vw, 2.5rem);
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 1;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* Top and bottom of every page */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1.5rem;
+  padding-block: 0.625rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font: 800 1.375rem/1 "National Park", sans-serif;
+  text-decoration: none;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.links a[aria-current] {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.bottom {
+  margin-top: clamp(3.5rem, 8vw, 6rem);
+  border-top: 1px solid var(--line);
+  padding-block: 2rem 3rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+.bottom p {
+  max-width: 44rem;
+}
+
+.bottom p + p {
+  margin-top: 0.75rem;
+}
+
+.bottom .links {
+  margin-bottom: 0.75rem;
+}
+
+/* The opening: the fold of the logo, as on the opening screen of the app. Words stand only on the dark side. */
+
+.hero {
+  background:
+    url("/fold.svg") left top / 82% 9rem no-repeat,
+    linear-gradient(150deg, #053038, #0f6067);
+  color: #ffffff;
+}
+
+.hero .wrap {
+  display: grid;
+  gap: 2.5rem;
+  justify-items: center;
+  padding-block: 9.5rem 3rem;
+}
+
+.hero .words {
+  display: grid;
+  gap: 1.125rem;
+  justify-items: start;
+}
+
+.hero .words p {
+  max-width: 34rem;
+  font-size: 1.1875rem;
+}
+
+.hero .soon {
+  font-family: "National Park", sans-serif;
+  font-weight: 700;
+}
+
+/* A screenshot */
+
+.phone {
+  width: 100%;
+  max-width: 17.5rem;
+}
+
+.phone img {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 2.125rem;
+}
+
+.hero .phone img {
+  border: 0;
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  margin-top: 0.75rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+/* The rest of the front page */
+
+.part {
+  padding-top: clamp(3.5rem, 8vw, 6rem);
+}
+
+.pair {
+  display: grid;
+  gap: 3rem 2rem;
+  justify-items: center;
+}
+
+.pair .words {
+  display: grid;
+  gap: 1rem;
+  align-content: center;
+  width: 100%;
+}
+
+.pair .words p,
+.lead {
+  max-width: 36rem;
+}
+
+.points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 2rem 2.5rem;
+  margin-top: 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.points h3 {
+  margin-bottom: 0.25rem;
+}
+
+.quiet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: clamp(1.5rem, 4vw, 2.5rem) clamp(min(1.5rem, 5vw), 4vw, 2.5rem);
+  background: var(--mist);
+  border-radius: 1.625rem;
+}
+
+.quiet p {
+  max-width: 44rem;
+}
+
+@media (min-width: 46rem) {
+  .hero {
+    background:
+      url("/fold.svg") left top / 50% 100% no-repeat,
+      linear-gradient(150deg, #053038, #0f6067);
+  }
+
+  .hero .wrap {
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(2rem, 5vw, 4rem);
+    align-items: center;
+    padding-block: 3.5rem;
+  }
+
+  .hero .phone {
+    order: -1;
+  }
+
+  .hero .words {
+    padding-left: 1rem;
+  }
+
+  .pair {
+    grid-template-columns: repeat(2, 1fr);
+    align-items: start;
+  }
+
+  .pair .words {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 64rem) {
+  .pair {
+    grid-template-columns: 1.15fr 1fr 1fr;
+    align-items: center;
+  }
+
+  .pair .words {
+    grid-column: auto;
+  }
+}
+
+/* Pages of text */
+
+.text {
+  max-width: 46rem;
+  padding-top: clamp(1.5rem, 5vw, 3.5rem);
+}
+
+.text h1 {
+  margin-bottom: 1rem;
+}
+
+.text h2 {
+  margin: 2.75rem 0 0.75rem;
+  font-size: min(1.5rem, 14vw);
+}
+
+.text h3 {
+  margin: 1.75rem 0 0.375rem;
+}
+
+.text p + p,
+.text ul + p,
+.text p + ul {
+  margin-top: 0.875rem;
+}
+
+.text ul {
+  padding-left: 1.25rem;
+}
+
+.text li + li {
+  margin-top: 0.5rem;
+}
+
+.text .quiet {
+  margin-top: 1.75rem;
+}
+
+.text .quiet h2 {
+  margin: 0;
+}
+
+.text .quiet p + p {
+  margin-top: 0;
+}
+
+.text .date {
+  color: var(--soft);
+}

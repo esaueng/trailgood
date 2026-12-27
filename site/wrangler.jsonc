@@ -1,0 +1,18 @@
+// trailgood.app: the static site in public/, served as Cloudflare Workers static assets. There is no Worker code
+// (no `main`), no bindings, no routes and no account ID here, and scripts/check-site keeps it so (docs/site.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trailgood-site",
+  "compatibility_date": "2026-12-01",
+  // The deploy checks the pages on this address.
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "logpush": false,
+  "assets": {
+    "directory": "./public",
+    // /privacy serves privacy.html, and /privacy.html redirects to /privacy.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

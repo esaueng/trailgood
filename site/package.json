@@ -1,0 +1,14 @@
+{
+  "name": "@trailgood/site",
+  "private": true,
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.34.9",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "check": "../scripts/check-site",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
