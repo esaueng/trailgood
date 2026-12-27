@@ -172,6 +172,47 @@ struct RouteBuilderTests {
         #expect(!TrailNetwork(hikes: placed).plan(along).isReady)
     }
 
+    /// However short the closed part is, and however short the piece of trail that both share.
+    @Test(arguments: [1.8, 20]) func aShortClosureCountsForACopyToo(length: Double) {
+        let shut = hike("b", [[at(0, 0), at(400, 0)]], closed: [[at(200, 0), at(200 + length, 0)]])
+        let copies: [[[Coordinate]]] = [
+            [[at(0, 2), at(400, 2)]],
+            [[at(0, 6), at(400, 6)]],
+            // Three pieces, and the closed part is on the short one.
+            [[at(0, 2), at(195, 2)], [at(195, 2), at(225, 2)], [at(225, 2), at(400, 2)]],
+            // Only the bridge and a little before and after it is the same.
+            [[at(100, 100), at(190, 2), at(230, 2), at(320, -100)]],
+        ]
+        for copy in copies {
+            let hikes = [hike("a", copy), shut]
+            let (start, end) = (copy[0][0], copy[copy.count - 1].last!)
+            #expect(TrailNetwork(hikes: [hikes[0]]).plan(route(copy.flatMap(\.self))).isReady)
+            var route = RouteBuilder(network: TrailNetwork(hikes: [hikes[0], shut]))
+            #expect(route.add(start, within: 1) == nil)
+            #expect(route.add(end, within: 1) == .noWay(isClosed: true), "\(copy)")
+            let plan = TrailNetwork(hikes: hikes).plan(TrailKitTests.route(copy.flatMap(\.self)))
+            #expect(!plan.isReady && abs(plan.closedLength - length) < 2, "\(plan.closedLength)")
+        }
+    }
+
+    /// The banks are nearly in the same place, but the closed part leads round from one to the other.
+    @Test func aTightClosedBendIsNotCutShort() {
+        let bend = [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)]
+        let lines = [[at(0, 0)] + bend + [at(0, 60)]]
+        var route = builder([hike("a", lines, closed: [bend])], [at(50, 0)])
+        #expect(route.add(at(20, 54), within: 3) == .noWay(isClosed: true))
+    }
+
+    /// However it crosses: nobody walks along the closed one there.
+    @Test(arguments: [90.0, 45, 27, 20]) func aTrailThatCrossesAClosedOneIsAnother(angle: Double) {
+        let shut = hike("shut", [[at(-300, 0), at(300, 0)]], status: .partlyClosed, isPlaced: false)
+        let (x, y) = (300 * cos(angle * .pi / 180), 300 * sin(angle * .pi / 180))
+        let across = hike("across", [[at(-x, -y), at(x, y)]])
+        let network = TrailNetwork(hikes: [across, shut])
+        #expect(network.graph.edges.filter { $0.owners == [0] }.allSatisfy { !$0.isClosed })
+        #expect(abs(builder([across, shut], [at(-x, -y), at(x, y)]).length - 600) < 1)
+    }
+
     /// A trail across a closed one, or one that turns off it, is not that trail.
     @Test func aTrailAcrossAClosedOneStaysOpen() {
         let shut = hike("shut", [[at(0, 0), at(400, 0)]], status: .closed)
