@@ -796,7 +796,8 @@ struct Bounds {
     /// Whether the two overlap, or come this close to each other, m.
     func meets(_ other: Bounds, margin: Double) -> Bool {
         let lat = margin / (Geo.earthRadius * .pi / 180)
-        let lon = lat / cos(south * .pi / 180)
+        // Where a degree is least wide, so that long lines side by side are never left out.
+        let lon = lat / min(cos(north * .pi / 180), cos(other.north * .pi / 180))
         return other.south <= north + lat && other.north >= south - lat && other.west <= east + lon
             && other.east >= west - lon
     }

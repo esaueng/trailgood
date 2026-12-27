@@ -296,6 +296,21 @@ struct RouteBuilderTests {
         #expect(other.add(at(10.1, closed.upperBound + 500), within: 1) == nil)
     }
 
+    /// Both straight north, so that only the gap between them says that they belong together.
+    @Test func aLongCopyBesideAClosedPartFarNorthIsClosed() {
+        func line(_ latitudes: [Double], _ longitude: Double) -> [Coordinate] {
+            latitudes.map { Coordinate(latitude: $0, longitude: longitude) }
+        }
+        let (all, closed) = ([48.7, 48.8796842087], [48.8777057039, 48.8786050242])
+        let shut = hike("b", [line(all, -100)], closed: [line(closed, -100)])
+        let copy = line(all, -99.9998633192)
+        let taps = line([48.8775, 48.8788], -99.9998633192)
+        for drawn in [copy, copy.reversed()] {
+            var route = builder([hike("a", [drawn]), shut], [taps[0]])
+            #expect(route.add(taps[1], within: 1) == .noWay(isClosed: true))
+        }
+    }
+
     /// The same for a slanted trail drawn in many small steps, a hair within the limit on either side.
     @Test(arguments: [
         (14.142191118591729, 53.7...56.5, true), (-14.142194037593505, 50...52, true), (14.142, 50...52, true),
