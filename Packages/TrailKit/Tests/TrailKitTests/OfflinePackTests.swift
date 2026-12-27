@@ -237,7 +237,7 @@ struct OfflinePackTests {
                 #expect(abs((left.last ?? 0) - (course.length - length) * course.scale) < 40, "\(hike.id)")
             }
         }
-        // Which ones they are changes with the data.
-        #expect(found.count >= 8, "\(found.sorted())")
+        // Which ones they are changes with the data. The UI tests walk the one named here.
+        #expect(found.count >= 8 && found.contains("cedar-run-nature-trail"), "\(found.sorted())")
     }
 }
