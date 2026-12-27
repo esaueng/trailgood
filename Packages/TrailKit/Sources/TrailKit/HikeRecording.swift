@@ -17,6 +17,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var pauses: [Pause]?
     /// The route it follows, as it was at the start. Nil in hikes without one and from before there were any.
     public private(set) var route: Route?
+    /// The workout in Apple Health that this hike is saved as. Nil when it isn't there.
+    public var healthWorkout: UUID?
 
     public struct Pause: Sendable, Hashable, Codable {
         public var from: Double
@@ -56,6 +58,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
 
 public struct HikeStore: Sendable {
     private static let infoFile = "hike.json"
+    /// The hikes that came from another device.
+    private static let receivedFile = "received.json"
     /// A hike cut off no longer ago than this, s, goes on by itself. After longer it may have been forgotten.
     private static let goesOnFor = 3600.0
     public let root: URL
@@ -97,6 +101,36 @@ public struct HikeStore: Sendable {
 
     private func gpsFile(of recording: HikeRecording) -> URL {
         folder(of: recording).appending(path: RawFormat.Stream.gps.gzippedFileName)
+    }
+
+    /// All there is of a finished hike, to hand to another device.
+    public func parcel(of recording: HikeRecording) throws -> HikeParcel {
+        try repair(recording)
+        let url = gpsFile(of: recording)
+        let hasFixes = FileManager.default.fileExists(atPath: url.path)
+        return HikeParcel(recording: recording, gps: hasFixes ? try Data(contentsOf: url) : Data())
+    }
+
+    /// Saves a hike from another device. One that came before stays as it is here, also when it was deleted since: the
+    /// other device sends it again until it knows that it has arrived.
+    public func receive(_ parcel: HikeParcel) throws {
+        let recording = parcel.recording
+        var received = received()
+        if received.contains(recording.id) { return }
+        let folder = folder(of: recording)
+        if !FileManager.default.fileExists(atPath: folder.appending(path: Self.infoFile).path) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try parcel.gps.write(to: gpsFile(of: recording), options: .atomic)
+            // Last, as only this puts it on the list.
+            try save(recording)
+        }
+        received.append(recording.id)
+        try JSONEncoder().encode(received).write(to: root.appending(path: Self.receivedFile), options: .atomic)
+    }
+
+    private func received() -> [UUID] {
+        guard let data = try? Data(contentsOf: root.appending(path: Self.receivedFile)) else { return [] }
+        return (try? JSONDecoder().decode([UUID].self, from: data)) ?? []
     }
 
     /// Whether an unfinished hike was still being recorded shortly before `now`.

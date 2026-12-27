@@ -26,7 +26,8 @@ public struct OfflinePack: Sendable {
     }
 
     static let format = 1
-    static let required = ["hikes.geojson", "closures.geojson", "basemap.pmtiles", "terrain.pmtiles"]
+    private static let trailFiles = ["hikes.geojson", "closures.geojson"]
+    static let required = trailFiles + ["basemap.pmtiles", "terrain.pmtiles"]
     private static let attributionFile = "ATTRIBUTION.txt"
 
     /// The folder holding `basemap.pmtiles` and `terrain.pmtiles`.
@@ -71,6 +72,21 @@ public struct OfflinePack: Sendable {
             try? files.removeItem(at: old)
         }
         return pack
+    }
+
+    /// Opens the trails and closures of a pack without its map, for the watch. They are checked against the manifest of
+    /// the whole pack, so they are the same as on the phone.
+    public static func openTrails(in folder: URL) throws -> OfflinePack {
+        let manifest = try JSONDecoder().decode(
+            Manifest.self, from: Data(contentsOf: folder.appending(path: "manifest.json")))
+        guard manifest.format == format else { throw Problem.newerFormat(manifest.format) }
+        for file in trailFiles {
+            let contents = try? Data(contentsOf: folder.appending(path: file))
+            guard let contents, SHA256.hash(data: contents).hex == manifest.files[file]?.sha256 else {
+                throw Problem.damaged(file)
+            }
+        }
+        return try OfflinePack(folder: folder)
     }
 
     init(folder: URL) throws {
