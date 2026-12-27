@@ -296,6 +296,17 @@ struct RouteBuilderTests {
         #expect(other.add(at(10.1, closed.upperBound + 500), within: 1) == nil)
     }
 
+    /// The same for a slanted trail drawn in many small steps, a hair within the limit.
+    @Test(arguments: [(14.142191118591729, true), (14.142, true), (14.22, false)])
+    func aSlantedCopyAtTheLimitIsClosed(side: Double, isClosed: Bool) {
+        let shut = hike("b", [[at(0, 0), at(100, 100)]], closed: [[at(53.7, 53.7), at(56.5, 56.5)]])
+        let copy = stride(from: 0.0, through: 100, by: 0.25).map { at($0 + side, $0) }
+        for line in [copy, copy.reversed()] {
+            var route = builder([hike("a", [line]), shut], [at(45 + side, 45)])
+            #expect(route.add(at(52 + side, 52), within: 1) == (isClosed ? .noWay(isClosed: true) : nil))
+        }
+    }
+
     /// The banks are nearly in the same place, but the closed part leads round from one to the other.
     @Test(arguments: [
         [at(200, 0), at(200.7, 0.5), at(200.7, 0.9), at(200, 0.4)],
