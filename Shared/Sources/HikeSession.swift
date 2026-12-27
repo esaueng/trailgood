@@ -2,8 +2,6 @@ import CoreLocation
 import Foundation
 import Observation
 import TrailKit
-import UIKit
-import UserNotifications
 import WaterKit
 
 /// One hike being followed: takes fixes from Core Location, saves them and updates the tracker.
@@ -185,7 +183,7 @@ final class HikeSession: Identifiable {
         }
     }
 
-    private static let notSaving = "Your hike isn’t being saved. Free some space on your iPhone."
+    private static let notSaving = "Your hike isn’t being saved. Free some space on your \(ThisDevice.name)."
 
     /// Ends the hike and deletes what was recorded.
     func discard() throws {
@@ -206,7 +204,7 @@ final class HikeSession: Identifiable {
             guard writer.flushAndWait() else { throw CocoaError(.fileWriteUnknown) }
             try store.save(ended)
         } catch {
-            saveProblem = "This hike isn’t saved yet. Free some space on your iPhone, then try again."
+            saveProblem = "This hike isn’t saved yet. Free some space on your \(ThisDevice.name), then try again."
             return false
         }
         recording = ended
@@ -231,12 +229,12 @@ final class HikeSession: Identifiable {
         if !recording.isPaused { locate() }
         ticks = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: ThisDevice.tick, tolerance: ThisDevice.tick / 4)
                 guard !Task.isCancelled, let self else { return }
                 self.tick()
             }
         }
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        Announcer.prepare()
     }
 
     /// The compass only runs while someone looks at the screen.
@@ -358,35 +356,12 @@ final class HikeSession: Identifiable {
         for event in now { announce(event) }
     }
 
-    /// A vibration with the app open, a notification with the phone in a pocket.
     private func announce(_ event: HikeTracker.Event) {
         // Something else matters more now, such as the way back.
         if event == .offRoute, !guidance.now.isOffRoute { return }
         if event == .endOfRoute, guidance.now != .routeEnd { return }
-        let isGoodNews = [.reachedTrail, .backOnTrail, .gpsBack, .backAtStart, .endOfRoute].contains(event)
-        guard UIApplication.shared.applicationState != .active else {
-            return UINotificationFeedbackGenerator().notificationOccurred(isGoodNews ? .success : .warning)
-        }
         // Nobody knows which way a hiker faces when they read it.
-        let guidance = guidance(facing: nil)
-        let band = BandText(guidance, estimate)
-        let content = UNMutableNotificationContent()
-        switch (event, guidance.now) {
-        case (.reachedTrail, _), (.backOnTrail, _), (.gpsBack, _): return
-        case (.nearClosed, .closedAhead), (.offTrail, _), (.onClosed, _), (.driving, _), (.gpsLost, _),
-            (.backAtStart, _),
-            (.offRoute, _), (.endOfRoute, _):
-            content.title = band.title
-            content.body = band.line ?? hike.name
-        case (.nearClosed, _):
-            content.title = "Closed part nearby"
-            content.body = BandText.nearby(guidance) ?? hike.name
-        }
-        content.sound = .default
-        // A new warning replaces the last, but only one about a closed trail replaces another.
-        let isClosure = event == .nearClosed || event == .onClosed
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: isClosure ? "closure" : "hike", content: content, trigger: nil))
+        Announcer.announce(Warning(event, guidance(facing: nil), estimate, on: hike))
     }
 }
 

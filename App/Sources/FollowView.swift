@@ -285,17 +285,3 @@ private struct Band: View {
         .background(text.tone.ground)
     }
 }
-
-extension BandText.Tone {
-    /// The same in light and dark.
-    fileprivate var ground: Color {
-        switch self {
-        case .green: Color(uiColor: UIColor(hex: 0x0F5233))
-        case .amber: Color(uiColor: UIColor(hex: 0xFFC12E))
-        case .red: Color(uiColor: UIColor(hex: 0x941210))
-        case .ink: Color(uiColor: UIColor(hex: 0x0F2226))
-        }
-    }
-
-    fileprivate var words: Color { self == .amber ? Color(uiColor: UIColor(hex: 0x0F2226)) : .white }
-}
