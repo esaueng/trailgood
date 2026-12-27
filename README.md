@@ -45,6 +45,7 @@ xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 
 | `App/Resources/MapAssets/` | Map style, fonts and icons, made by `scripts/make-map-assets.sh` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The offline pack (not in git) |
+| `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
 
 ## What comes from MadeGood
 
