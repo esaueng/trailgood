@@ -33,8 +33,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
         public var notes: [String]
         /// Managed seasons, such as "04/01-11/30".
         public var season: [String]
-        /// The day closures were last read, YYYY-MM-DD.
-        public var asOf: String?
+        /// When closures were last read. Which day that is depends on where the hiker is.
+        public var asOf: Date?
         /// Every listed closure and reroute is in `sections`, on the hike's own lines. Without this any part of
         /// the trail may be closed.
         public var isPlaced = false
@@ -168,7 +168,8 @@ struct HikeCollection: Decodable {
                 access: Hike.Access(
                     status: Hike.Access.Status(rawValue: p.access.status) ?? .closed,
                     closedMiles: p.access.closed_miles, notes: p.access.notes, season: p.access.season ?? [],
-                    asOf: p.access.as_of.map { String($0.prefix(10)) }, isPlaced: p.access.sections_placed ?? false),
+                    asOf: p.access.as_of.flatMap { try? Date($0, strategy: .iso8601) },
+                    isPlaced: p.access.sections_placed ?? false),
                 parking: p.parking.map {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))
                 },
