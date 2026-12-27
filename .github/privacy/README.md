@@ -87,11 +87,13 @@ Use one terminal for all of this, with command tracing off (`set +x`). Neither w
 shell history.
 
 **For new denylist entries, use the current key.** Paste it from the password manager; nothing appears while you do. The
-second line fails if it is not the key of the current `policy.json`; stop there if so:
+last line tests it against the policy on `main`, not a local copy. If that fails, it is the wrong key: stop there.
 
 ```sh
 read -rs HISTORY_PRIVACY_HMAC_KEY && export HISTORY_PRIVACY_HMAC_KEY
-python3 .github/privacy/history_privacy.py --repo . --head "$(git rev-parse origin/main)"
+git fetch origin main
+python3 .github/privacy/history_privacy.py --repo . --head "$(git rev-parse origin/main)" \
+  --policy <(git show origin/main:.github/privacy/policy.json)
 ```
 
 **Only for the first setup or a key rotation, make a new one:**
