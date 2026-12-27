@@ -78,7 +78,7 @@ struct WristTests {
         #expect(faces.count > 5)
         for face in faces {
             for size in [DynamicTypeSize.large, .accessibility5] {
-                let words = FaceWords(text: face, height: 197, limits: .smallest) {}
+                let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .smallest) {}
                     .frame(width: 158).environment(\.dynamicTypeSize, size)
                 let height = try #require(ImageRenderer(content: words).uiImage).size.height
                 // 197 points, less 40 for the clock.

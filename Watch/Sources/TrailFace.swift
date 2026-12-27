@@ -35,7 +35,7 @@ struct TrailFace<Buttons: View>: View {
     }
 
     private func all(_ height: CGFloat, _ limits: FaceWords<Buttons>.Limits) -> some View {
-        FaceWords(text: text, problems: problems, height: height, limits: limits) { buttons }
+        FaceWords(text: text, problems: problems, isDimmed: isDimmed, height: height, limits: limits) { buttons }
     }
 }
 
@@ -57,11 +57,12 @@ struct FaceWords<Buttons: View>: View {
 
     let text: WristText
     var problems: [String] = []
+    /// Passed on, as a view in here can be told something else than the face.
+    let isDimmed: Bool
     /// Of the screen.
     let height: CGFloat
     let limits: Limits
     @ViewBuilder var buttons: Buttons
-    @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
         VStack(spacing: 0) {
