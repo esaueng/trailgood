@@ -36,6 +36,9 @@ enum Units {
         return "\(minutes / 60):\(String(format: "%02d", minutes % 60))"
     }
 
+    /// The day it was here, such as "Dec 26, 2026".
+    static func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+
     /// "2026-12-26" as "Dec 26, 2026".
     static func day(_ iso: String) -> String {
         guard let date = try? Date(iso, strategy: .iso8601.year().month().day()) else { return iso }

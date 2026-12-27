@@ -44,6 +44,7 @@ struct OfflinePackTests {
     @Test func everyHikeMatchesTheDataProject() throws {
         let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes
         for hike in hikes {
+            #expect((hike.access.asOf == nil) == (hike.access.status == .unknown), "\(hike.id)")
             let graph = TrailGraph(lines: hike.lines)
             let miles = graph.length / 1609.344
             #expect(abs(miles - hike.trailMiles) <= max(0.02, hike.trailMiles * 0.005), "\(hike.id): \(miles)")
