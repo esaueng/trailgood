@@ -63,8 +63,8 @@ Names, headings, numbers and buttons use **National Park**, a typeface drawn aft
 
 ## Words
 
-Short, plain, and to the hiker: "You're back", not "Hike destination reached". Only the first word gets a capital letter:
-"Start hike". No exclamation marks.
+Short, plain, and to the hiker: "You're back", not "Hike destination reached". Only the first word gets a capital
+letter: "Start hike". No exclamation marks.
 
 | Say | Not |
 |---|---|
@@ -93,13 +93,15 @@ Never stronger than the data, and always with who said it and when. It is the fi
 | The data says | In a list | On the hike | Sign and color |
 |---|---|---|---|
 | Closed | Closed | **Closed.** The reason. Read from the Michigan DNR on December 26. | `closed`, Stop |
-| Partly closed | Partly closed | **Partly closed: 1.2 mi.** What is closed, and how far from this walk. If we can't show it on the map, say so. | `closed`, Stop |
+| Partly closed | Partly closed | **Partly closed: 1.2 mi.** What is closed, and how far from this walk. | `closed`, Stop |
 | Rerouted | Rerouted | **Rerouted.** Follow the signs there. | !, Care |
 | Outside its season | Out of season | **Out of season.** The listed season is April 1 to November 30. | !, Care |
 | No source reports closures | Closures unknown | **Closures unknown.** None of our sources reports closures for this trail. Look at the sign at the start. | ?, Care |
 | Nothing listed | | **No closure listed.** Read from the Michigan DNR on December 26. That doesn't mean it is open: posted signs come first. | None |
 
 - If two are true, the one higher up is the title, and the other is still said.
+- If we can't show a closure or a reroute on the map, say "We can't show where on the map", and show no walk and no
+  directions, on the phone or the watch.
 - "No closure listed" never gets a tick or green. Both would say "open".
 - The reason stays close to the agency's own words. Never guess how long a closure lasts.
 
@@ -109,7 +111,7 @@ Never stronger than the data, and always with who said it and when. It is the fi
 
 ### On the trail
 
-The app says one thing at a time. If two are true, the one higher up wins.
+The band says one thing at a time. If two are true, the one higher up wins.
 
 | Now | Band | Sign | Line under it | On the wrist |
 |---|---|---|---|---|
@@ -124,9 +126,20 @@ The app says one thing at a time. If two are true, the one higher up wins.
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. | |
 
-Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the words
-name the direction. An arrow never points along or over a closed part, except to lead someone out of a trail that is
-closed from end to end.
+- **A closure is never dropped.** When something else wins, the line under it still says so: "Closed part 240 ft
+  northeast."
+- **A warning doesn't take the way back away.** With a closed part ahead, and on a trail that is closed from end to end,
+  its button, its line on the map and its distance stay. On such a trail the watch has the arrow back and the distance
+  under the `closed` sign.
+- Two times there is no way back to show, because it could lead along a closed part: on the closed part of a trail that
+  is open elsewhere, and when we can't place a closure. The map still shows where you walked.
+- "Closed part ahead" and "Turn around" are only for a closed part on the way you are walking. One that is only near,
+  such as another branch at a junction, goes in the line under the band, with the same buzz and taps.
+- No direction leads along or over a closed part, neither as an arrow nor in words: "The trail is 200 ft away, past a
+  closed part. Use the map to go around it." The one exception is leading someone out of a trail that is closed from end
+  to end, with the warning.
+- Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
+  words name the direction.
 
 ## Signs
 
@@ -135,12 +148,13 @@ and `find` and `my-hikes` for the two tabs. They are our own because Apple's sym
 products, and a sign has to look the same on every device.
 
 - One meaning, one sign: the eight-sided `closed` sign is the same in the band, in a list, on the map and on the watch.
-- A sign always has its word next to it. VoiceOver and TalkBack read the word and skip the sign.
+- A sign has its word next to it, except on the map. VoiceOver and TalkBack read the word and skip the sign. For the map
+  they read what is on it, closed parts first.
 - For everyday things such as back, share and search, use what each device has.
 
 ## Screens
 
-- The main button is the lowest thing within reach of a thumb: 64 points high, filled with Go, one on each screen.
+- The main button is at the bottom, within reach of a thumb: 64 points high, filled with Go, and never two on a screen.
   Another button has an outline. On the watch the main button is as wide as the screen.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button.
 - Corners: 18 points on buttons, 26 on sheets. Shadows only on what lies on the map.
@@ -158,13 +172,14 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | | Light | Dark | Edge in light mode | Line |
 |---|---|---|---|---|
 | You, an arrow the way you face | `#0A47A9` | `#0A47A9` | White | 50 high. A dot when the phone doesn't know. |
-| Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
 | Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
+| Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
 | The walk | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9 |
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
+| Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
 | Height lines | `#C5B188` | `#4E4A38` | None | 0.6, and 1.2 for every fifth |
 
 In dark mode every edge is `#0C1210`, except around you, which stays white.
@@ -176,10 +191,9 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 | Wetland | `#D9E6DC` | `#1D2E2C` |
 | Sand | `#F3E6BD` | `#3A3524` |
 | Water | `#A5D2EC` | `#123A52` |
-| Streams | `#5FA9D3` | `#2D6A8D` |
 
-- Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground. Two
-  stand out by their edge instead: the way back in light mode, and you in dark mode.
+- Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
+  table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
 - Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
   out where it would cover another one.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
