@@ -137,11 +137,12 @@ The band says one thing at a time. If two are true, the one higher up wins.
   is led back to it only after asking for the way back.
 - No other direction leads along or over a closed part, neither as an arrow nor in words. Never suggest a detour nobody
   has checked: "The trail is 200 ft away, past a closed part. Stay off that part."
-- "Closed part ahead" is only for a closed part on the way you are walking. One that is only near, such as another branch
-  at a junction, goes in the line under the band, with the same buzz and taps.
+- "Closed part ahead" is only for a closed part on the way you are walking. One that is only near, such as another
+  branch at a junction, goes in the line under the band, with the same buzz and taps.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "Closed bridge in 240 ft.
   Don't go past it."
-- "Turn back" on a closed part only means off it, the way you came onto it. It comes without an arrow or a distance.
+- On the closed part of a trail that is open elsewhere, "Turn back" only means off it, the way you came onto it. It
+  comes without an arrow or a distance.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 
