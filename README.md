@@ -67,6 +67,7 @@ pack. Until it can, TestFlight builds are only for people who know that.
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The offline pack (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
+| `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
 ## What comes from MadeGood
 

@@ -327,7 +327,9 @@ leads over it, and that a closure that can't be placed gives no directions.
 ## 7. App Store
 
 - [x] App icon.
-- [ ] Screenshots, support page and privacy policy.
+- [ ] Screenshots for the App Store.
+- [ ] Support page and privacy policy. Both are written, with the [website](docs/site.md). Still to do: put it online, and
+      link to both from the app.
 - [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
 - [ ] A public TestFlight with hikers from all over Michigan, through at least a month of real hiking.
