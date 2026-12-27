@@ -471,6 +471,35 @@ struct HikeTrackerTests {
         #expect(tracker.end(at: 3000) == hiked)
     }
 
+    /// Lines of cars at walking pace, each further than a hiker has to walk for the hike to go on, and then home.
+    @Test func crawlingInTrafficDoesNotMoveTheEndOfTheHike() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.end(at: 1100)
+        var step = try #require(tracker.lastFix)
+        func go(_ speed: Double, _ seconds: Int) {
+            for _ in 0..<seconds {
+                step.t += 1
+                step.longitude += speed / 78_800
+                step.speed = speed
+                tracker.ingest(step)
+            }
+        }
+        for _ in 0..<3 {
+            go(2.5, 120)
+            #expect(tracker.endBeforeDrive == nil)
+            go(15, 60)
+            #expect(tracker.end(at: step.t) == hiked)
+        }
+        go(1, 100)
+        #expect(!tracker.isDriving)
+        #expect(tracker.end(at: step.t) == hiked)
+        // A second trail, long enough to be one.
+        go(1, 600)
+        go(15, 60)
+        #expect(tracker.end(at: step.t).at == step.t - 60)
+    }
+
     /// 50 m on foot after the drive, a rest without fixes at the same place, and 250 m more. GPS can be rough until
     /// the rest.
     @Test(arguments: [31, 300], [5.0, 36]) func aRestSoonAfterADriveKeepsTheWalkBeforeIt(
@@ -515,12 +544,24 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < (speed == nil ? 50 : 10), "\(tracker.distance)")
     }
 
-    @Test(arguments: [1, nil]) func aRestAfterRoughGPSKeepsTheWalkBeforeIt(speed: Double?) {
+    /// Without a speed, a gap of more than ten minutes could also be a drive.
+    @Test(arguments: [(1, 40, 0), (1, 900, 0), (nil, 40, nil), (nil, 40, 0)])
+    func aRestAfterRoughGPSKeepsTheWalkBeforeIt(speed: Double?, rest: Double, after: Double?) {
         var tracker = tracker()
         for t in 0...50 { tracker.ingest(fix(Double(t), Double(t), 0, accuracy: 36, speed: speed)) }
-        tracker.ingest(fix(90, 50, 0, speed: speed.map { _ in 0 }))
-        for t in 1...250 { tracker.ingest(fix(90 + Double(t), 50 + Double(t), 0, speed: speed)) }
+        tracker.ingest(fix(50 + rest, 50, 0, speed: after))
+        for t in 1...250 { tracker.ingest(fix(50 + rest + Double(t), 50 + Double(t), 0, speed: speed)) }
         #expect(abs(tracker.distance - 300) < 15, "\(tracker.distance)")
+    }
+
+    /// Two gaps with 55 m between them, each too short to count at once: together they are further than one gap allows.
+    @Test func aGapSoonAfterAGapCounts() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, 0, 0, speed: 0))
+        tracker.ingest(fix(40, 25, 0, accuracy: 30, speed: 1))
+        for t in 1...55 { tracker.ingest(fix(40 + Double(t), 25 + Double(t), 0, accuracy: 30, speed: 1)) }
+        tracker.ingest(fix(127, 110, 0, speed: 0))
+        #expect(abs(tracker.distance - 110) < 1, "\(tracker.distance)")
     }
 
     /// 50 m on foot after the drive, a rest with a few fixes 9 m out either way, and 160 m more.
@@ -553,6 +594,22 @@ struct HikeTrackerTests {
         }
         // No more than the false speed itself adds up to, 1 m each time.
         #expect(tracker.distance < 30, "\(tracker.distance)")
+    }
+
+    /// Straight on, but every other 25 m without GPS and ending in a stop.
+    @Test(arguments: [1, nil]) func shortGapsBeforeAStopCount(speed: Double?) {
+        var tracker = tracker()
+        for t in 0...500 { tracker.ingest(fix(Double(t), Double(t), 0, speed: speed)) }
+        var (time, east) = (500.0, 500.0)
+        for _ in 0..<5 {
+            (time, east) = (time + 40, east + 25)
+            tracker.ingest(fix(time, east, 0, accuracy: 9, speed: speed.map { _ in 0 }))
+            for _ in 0..<25 {
+                (time, east) = (time + 1, east + 1)
+                tracker.ingest(fix(time, east, 0, speed: speed))
+            }
+        }
+        #expect(abs(tracker.distance - 750) < 15, "\(tracker.distance)")
     }
 
     /// 10 m without GPS, too short to count, and then twice round a square of 25 m.

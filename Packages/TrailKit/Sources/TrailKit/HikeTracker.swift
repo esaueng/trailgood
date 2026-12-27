@@ -37,6 +37,8 @@ public struct HikeTracker: Sendable {
         public var driveOverAfter = 60.0
         /// Walking this far after a drive goes on with the hike, m. Less is the way from the car to the door.
         public var hikeOnAfter = 200.0
+        /// Driving on before walking this far, m, takes that back: a line of cars can look like a walk.
+        public var minimumHikeOn = 500.0
         /// Fixes further apart than this are a gap in the path, s.
         public var pathGap = 30.0
         /// A gap in GPS counts as walked in a straight line only up to this speed, m/s, and this long, s.
@@ -114,14 +116,20 @@ public struct HikeTracker: Sendable {
     private var counted: GPSFix?
     /// How far the hiker has moved since then by measured speed, m.
     private var moved = 0.0
-    /// Part of the way since then was not measured: a gap, or no speed.
-    private var isPartUnmeasured = false
+    /// For how long of the way since then no speed was measured, s: in a gap, or by GPS too poor for it.
+    private var unmeasured = 0.0
+    /// Some of that was seen, by GPS too poor for a speed, so the hiker may have walked without it showing.
+    private var hasMissedSpeed = false
     /// When the hiker got too fast to be on foot, and where the hike ended if that is a drive.
     private var fast: (since: Double, end: End)?
     /// The slow part after a drive: how long it was seen, s, and where it went in gaps, degrees north and east.
     private var slow: (seen: Double, north: Double, east: Double)?
     /// What that part adds to the hike once it is clear that the drive is over.
     private var pending: (distance: Double, path: [[Coordinate]]) = (0, [])
+    /// Where the hike ended before a drive, though it seems to have gone on since.
+    private var endTakenBack: End?
+    /// `distance` when the last drive was over.
+    private var distanceAfterDrive = 0.0
     private var origin: TrailGraph.Origin?
     /// The phone is not moving, so Core Location has stopped sending fixes on purpose.
     private var isStill = false
@@ -288,6 +296,7 @@ public struct HikeTracker: Sendable {
             fast = began
             guard !isDriving, fix.t - began.since >= config.driveAfter else { return false }
             isDriving = true
+            if distance - distanceAfterDrive < config.minimumHikeOn { endBeforeDrive = endBeforeDrive ?? endTakenBack }
             endBeforeDrive = endBeforeDrive ?? began.end
             return true
         }
@@ -317,6 +326,7 @@ public struct HikeTracker: Sendable {
         if part.seen >= config.driveOverAfter {
             isDriving = false
             slow = nil
+            distanceAfterDrive = distance
             path += pending.path
             add(pending.distance)
             pending = (0, [])
@@ -339,10 +349,11 @@ public struct HikeTracker: Sendable {
             guard (config.minimumSpeed...config.maximumSpeed).contains(speed) else { return }
             moved += speed * time
         } else {
-            isPartUnmeasured = true
+            unmeasured += time
+            hasMissedSpeed = true
         }
         let step = last.coordinate.distance(to: fix.coordinate)
-        let isMeasured = !isPartUnmeasured || moved * config.speedMargin >= step
+        let isMeasured = unmeasured == 0 || moved * config.speedMargin >= step
         let wander = (isMeasured ? 1.5 : 3) * (fix.horizontalAccuracy ?? 0)
         guard step >= max(config.minimumStep, wander) else { return }
         var left = 0.0
@@ -351,7 +362,7 @@ public struct HikeTracker: Sendable {
             add(walked)
             left = min(moved - walked / config.speedMargin, config.maximumCarry)
         } else {
-            guard step / (fix.t - last.t) <= config.maximumGapSpeed else { return count(from: fix) }
+            guard step <= reach else { return count(from: fix) }
             add(step)
         }
         drawPath { $0[$0.count - 1].append(fix.coordinate) }
@@ -362,26 +373,29 @@ public struct HikeTracker: Sendable {
     /// Adds the straight line across a gap, the least that was walked. Faster than a run is not a walk.
     private mutating func measureGap(to fix: GPSFix, from last: GPSFix, after previous: GPSFix, speed: Double?) {
         let time = fix.t - previous.t
+        unmeasured += time
         let step = last.coordinate.distance(to: fix.coordinate)
         // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
-        // Both the move since that fix and the step that would count have to fit in it, or drift would count.
-        let move = max(step, previous.coordinate.distance(to: fix.coordinate))
-        guard fast == nil, time <= config.maximumGap, move / time <= config.maximumGapSpeed else {
+        // Both the move since that fix and the step that would count have to be possible, or drift would count.
+        let move = previous.coordinate.distance(to: fix.coordinate)
+        guard fast == nil, time <= config.maximumGap, move / time <= config.maximumGapSpeed, step <= reach else {
+            // Not what was measured before it, though.
+            if fast == nil {
+                add(min(last.coordinate.distance(to: previous.coordinate), moved * config.speedMargin))
+            }
             return count(from: fix)
         }
         let isStill = speed.map { $0 < config.minimumSpeed } ?? false
         // With no speed that shows a move, the last place can also be the one that is out.
-        let isUnsure = isStill || speed == nil && !isPartUnmeasured
+        let isUnsure = isStill || speed == nil
         let wander = 3 * (isUnsure ? Self.accuracy(last, fix) : fix.horizontalAccuracy ?? 0)
         if step >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) {
             add(step)
             start(at: fix)
-        } else if isUnsure, last.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) {
+        } else if isUnsure, !hasMissedSpeed, last.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) {
             // Not a move in the gap, so a much better fix is where the hiker was all along.
             add(min(step, moved * config.speedMargin))
             return count(from: fix)
-        } else if speed != nil, !isStill {
-            isPartUnmeasured = true
         }
         drawPath { $0.append([fix.coordinate]) }
     }
@@ -400,13 +414,20 @@ public struct HikeTracker: Sendable {
     private mutating func start(at fix: GPSFix) {
         counted = fix
         moved = 0
-        isPartUnmeasured = false
+        unmeasured = 0
+        hasMissedSpeed = false
     }
+
+    /// The furthest the hiker can have come since the last counted place, m.
+    private var reach: Double { moved * config.speedMargin + unmeasured * config.maximumGapSpeed }
 
     private mutating func add(_ walked: Double) {
         guard !isDriving else { return pending.distance += walked }
         distance += walked
-        if let end = endBeforeDrive, distance - end.distance >= config.hikeOnAfter { endBeforeDrive = nil }
+        if let end = endBeforeDrive, distance - distanceAfterDrive >= config.hikeOnAfter {
+            endBeforeDrive = nil
+            endTakenBack = end
+        }
     }
 
     private mutating func drawPath(_ change: (inout [[Coordinate]]) -> Void) {
