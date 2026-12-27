@@ -169,7 +169,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
       it is what hikers will compare us with. So far we have only seen their App Store pictures.
 - [ ] Draw the five main screens (find, hike, on the trail, summary, my hikes) and the watch screen as a clickable
       prototype. Try it with three hikers before writing code.
-- [ ] A short design guide: colors, words, icons and map style. iPhone, Watch and Android all follow it.
+- [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [ ] App: a map style of our own that reads well in the sun, in light and dark.
 - [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 12 of 38 have it.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
