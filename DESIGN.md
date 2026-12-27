@@ -11,35 +11,63 @@ It comes from the clickable prototype and has not been tried with hikers yet. Wh
 *On the trail, in light and dark, and on the watch. Map data © OpenStreetMap contributors, trails from the Michigan DNR
 and the USDA Forest Service.*
 
+## Logo
+
+<img src="Design/logo/icon-light.svg" width="120" alt="The app icon: an arrow in two colors, tilted to the upper right."> <img src="Design/logo/icon-dark.svg" width="120" alt="The dark app icon."> <img src="Design/logo/icon-tinted.svg" width="120" alt="The tinted app icon, in grays.">
+
+An arrow, split by one soft fold into two colors, **Lake** and **Dune**. The files are in [`Design/logo`](Design/logo):
+the bare logo for light and dark grounds and in one color, and the three app icons.
+
+| Part | From, top left | To, bottom right |
+|---|---|---|
+| Dark half (Lake) | `#053038` | `#157A80` |
+| Dark half on a dark ground | `#3FAEAF` | `#1C858C` |
+| Light half (Dune) | `#FFEBCB` | `#F0BE86` |
+| Ground of the light icon | `#F6F1E6` | `#F6F1E6` |
+| Ground of the dark icon | `#04262D` | `#0C4E56` |
+
+- It is always tilted the same way. It never turns, and it never points the way.
+- It stays off every screen of a hike under way. There an arrow is a direction. You on the map have the same shape, but
+  upright and blue, and that one does turn.
+- Dune is only for the logo and the opening screen. Never use it for a button or a notice: it is too close to amber.
+- Leave a quarter of its width free on every side. Where only one color prints, use `logo-one-color.svg`.
+- The opening screen is the fold, as large as the screen, with the name. It is there only while the app loads, never
+  longer.
+- The app icons in `App/Resources/Assets.xcassets` are the `icon-*.svg` files at 1024 by 1024 pixels, without rounded
+  corners: the device cuts those.
+
 ## Colors
 
-Every color has one meaning, and never says anything alone: there is always a word or a sign with it.
+Every color has one meaning, and never says anything alone: there is always a word or a sign with it. Lake is for what
+you can tap, in one flat color. Green, amber and red are kept for the trail, so a button never looks like a promise
+about it.
 
 | Name | Light | Dark | For |
 |---|---|---|---|
-| Go | `#0F5233` | `#7BE0AB` | The main button, and the walk on the map |
-| On go | `#FFFFFF` | `#06170E` | Words on Go |
+| Lake | `#0A4F57` | `#97DDDB` | The main button, other things to tap, the tab you are on, and the hikes on the map of an area |
+| On lake | `#FFFFFF` | `#08262B` | Words on Lake |
+| Go | `#0F5233` | `#7BE0AB` | The walk on the map |
 | Stop | `#941210` | `#FF9A90` | Closed. Also deleting something for good. Nothing else is red. |
 | Stop ground | `#FBE6E2` | `#431512` | Behind a closure |
 | Care | `#6B4300` | `#FFD27A` | Rerouted, out of season, closures unknown |
 | Care ground | `#FDEECB` | `#3A2A08` | Behind those |
 | You | `#0A47A9` | `#7DB4FF` | Where you have walked |
-| Ink | `#14201A` | `#F1F5F0` | Words |
-| Soft | `#435349` | `#BCCAC0` | Less important words |
-| Paper | `#FFFFFF` | `#121A16` | The background |
-| Raised | `#EEF2E8` | `#1F2A24` | Quiet blocks |
-| Line | `#D3DACB` | `#34423A` | Lines between things. Never the only way to see something. |
+| Ink | `#0F2226` | `#F1F6F4` | Words |
+| Soft | `#3C5155` | `#BACACC` | Less important words |
+| Paper | `#FFFFFF` | `#0B1B1F` | The background |
+| Mist | `#E9F2F1` | `#172B30` | Quiet blocks, such as "No closure listed" |
+| Line | `#CBD9D8` | `#33494F` | Lines between things. Never the only way to see something. |
 
 On the trail, the band at the top and the watch face have one of four colors, the same in light and dark:
 
 | Band | Color | Words on it | Means |
 |---|---|---|---|
 | Green | `#0F5233` | `#FFFFFF` | You are right |
-| Amber | `#FFC12E` | `#14201A` | Look: you left the trail |
+| Amber | `#FFC12E` | `#0F2226` | Look: you left the trail |
 | Red | `#941210` | `#FFFFFF` | Closed |
-| Ink | `#14201A` | `#FFFFFF` | The app isn't guiding you now |
+| Ink | `#0F2226` | `#FFFFFF` | The app isn't guiding you now |
 
-**Contrast.** Words have at least 7 to 1 on everything they stand on. The lowest is 7.2, Soft on Raised in light mode.
+**Contrast.** Words have at least 7 to 1 on everything they stand on. The lowest is 7.2, Stop on Mist in dark mode.
 Work it out again when a color changes.
 
 ## Type
@@ -105,7 +133,7 @@ Never stronger than the data, and always with who said it and when. It is the fi
 - "No closure listed" never gets a tick or green. Both would say "open".
 - The reason stays close to the agency's own words. Never guess how long a closure lasts.
 
-![The list of hikes, a closed hike and a hike with unknown closures.](Design/before-the-hike.png)
+![The list of hikes, a hike with no closure listed, and a closed hike in dark mode.](Design/before-the-hike.png)
 
 *Before the hike. Map data © OpenStreetMap contributors, trails from the Michigan DNR and the USDA Forest Service.*
 
@@ -159,11 +187,26 @@ products, and a sign has to look the same on every device.
 
 ## Screens
 
-- The main button is at the bottom, within reach of a thumb: 64 points high, filled with Go, and never two on a screen.
-  Another button has an outline. On the watch the main button is as wide as the screen.
-- On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button.
-- Corners: 18 points on buttons, 26 on sheets. Shadows only on what lies on the map.
+- The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
+  screen. Another button has an outline. On the watch the main button is as wide as the screen.
+- On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
+- Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
+  on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
+
+![The opening screen, a saved hike with the map of where you walked, and My hikes with a small map for each hike.](Design/opening-and-after.png)
+
+*Opening, and after the hike. Map data © OpenStreetMap contributors, trails from the Michigan DNR and the USDA Forest
+Service.*
+
+**A hike is shown by its own map**, also when it is small: in a list, in My hikes and on the watch. Never by a filled
+shape or a drawing of its outline. That hides the trail, and says nothing about where it is.
+
+- The walk is green. Where you walked is blue.
+- There are no names, height lines or parking on it. Under 90 points wide there are also no roads and no other trails.
+- Under 200 points wide its lines are 0.8 times as wide as on a large map, and under 90 points 0.6 times.
+- A closed hike shows its trails as other trails, under one large `closed` sign. When only a part is closed, that part
+  keeps its red dashes, and the sign is next to the word.
 
 **The watch** says one thing: the sign on top, at least a third of the height, then the word, the number, and what it
 counts to. On the trail the sign is the arrow back, and the tick only when there is no way back to show. The map is one
@@ -176,7 +219,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 
 | | Light | Dark | Edge in light mode | Line |
 |---|---|---|---|---|
-| You, an arrow the way you face | `#0A47A9` | `#0A47A9` | White | 50 high. A dot when the phone doesn't know. |
+| You, the logo's shape upright, the way you face | `#0A47A9`, right half `#062F73` | the same | White | 47 high with its edge. A dot of `#0A47A9` when the phone doesn't know. |
 | Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
@@ -205,6 +248,8 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.
 - On the trail, up is the way you are walking. At home, up is north.
+- Every phone screen with a map says "© OpenStreetMap contributors", in the corner of the large map or once under the
+  small ones.
 - The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
 
 ## Still open
