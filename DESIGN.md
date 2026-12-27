@@ -126,18 +126,22 @@ The band says one thing at a time. If two are true, the one higher up wins.
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. | |
 
-- **A closure is never dropped.** When something else wins, the line under it still says so: "Closed part 240 ft
-  northeast."
+- **A closure is never dropped while we know where you are.** When something else wins, the line under it still says so:
+  "Closed part 240 ft northeast."
 - **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
   its button, its line on the map and its distance stay, also under a red band. When there is none, say "We know no way
   back that avoids the closed part" and show no direction. The map still shows where you walked. That is always so on
   the closed part of a trail that is open elsewhere, and when we can't place a closure.
-- The one exception is a trail that is closed from end to end. Whoever is out there still gets the way back, or the way
-  to the trail, always with the warning. The watch then has the arrow and the distance under the `closed` sign.
+- The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
+  the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
+  is led back to it only after asking for the way back.
 - No other direction leads along or over a closed part, neither as an arrow nor in words. Never suggest a detour nobody
   has checked: "The trail is 200 ft away, past a closed part. Stay off that part."
-- "Closed part ahead", with "Turn around" under it, is only for a closed part on the way you are walking. One that is
-  only near, such as another branch at a junction, goes in the line under the band, with the same buzz and taps.
+- "Closed part ahead" is only for a closed part on the way you are walking. One that is only near, such as another branch
+  at a junction, goes in the line under the band, with the same buzz and taps.
+- "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "Closed bridge in 240 ft.
+  Don't go past it."
+- "Turn back" on a closed part only means off it, the way you came onto it. It comes without an arrow or a distance.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 
@@ -161,9 +165,9 @@ products, and a sign has to look the same on every device.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
 
 **The watch** says one thing: the sign on top, at least a third of the height, then the word, the number, and what it
-counts to. On the trail the sign is the arrow back, not the tick. The map is one tap away. When the always-on display is
-dimmed, the ground is black, and the sign and the number keep the dark-mode color of what is happening: Go, `#FFC12E` or
-Stop.
+counts to. On the trail the sign is the arrow back, and the tick only when there is no way back to show. The map is one
+tap away. When the always-on display is dimmed, the ground is black, and the sign and the number keep the dark-mode
+color of what is happening: Go, `#FFC12E` or Stop.
 
 ## Map
 
