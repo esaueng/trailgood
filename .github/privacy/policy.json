@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "baseline": "d6d524e6391dd6e474137ed5bb755c972c7a731b",
+  "verification_digest": "0874786d0f8ff0e878f4726c0ba85a64935e2d1e840bce84c9e10a9ccb7f0366",
+  "identifiers": [
+    {
+      "length": 15,
+      "prefix_digest": "9474b0d94632f9665e2b2433f8b68c63d8d6ed01302851ff4c3c1493d38ece69",
+      "digest": "c096aad41cb483df0e6a5220d763112964062e43b87beb0aa95b2c5ea8f88885"
+    },
+    {
+      "length": 17,
+      "prefix_digest": "9474b0d94632f9665e2b2433f8b68c63d8d6ed01302851ff4c3c1493d38ece69",
+      "digest": "076b5b430ee80518a13cea4ec2baf24ca3923fc34b7522a6ac76335eaa6672fd"
+    },
+    {
+      "length": 11,
+      "prefix_digest": "9474b0d94632f9665e2b2433f8b68c63d8d6ed01302851ff4c3c1493d38ece69",
+      "digest": "5707ecd252518be8ffc86ab0b7da3dc5c4d5c2fd1af21a6f8c35613ceb20b552"
+    },
+    {
+      "length": 19,
+      "prefix_digest": "9474b0d94632f9665e2b2433f8b68c63d8d6ed01302851ff4c3c1493d38ece69",
+      "digest": "d203ab3dc57dbb72b31adc48e33d6aae0543db1632ab0b7be608285390c57c52"
+    },
+    {
+      "length": 30,
+      "prefix_digest": "9474b0d94632f9665e2b2433f8b68c63d8d6ed01302851ff4c3c1493d38ece69",
+      "digest": "e3ebb56e8473943ba3093901e44681b7e6dcf89caa562c9897aff4f287412fc3"
+    },
+    {
+      "length": 33,
+      "prefix_digest": "2e331dea3b0ad90a692583976cac372bcf90ae9744463acfbc849638c4a721e8",
+      "digest": "ce342ff398fe2ef76aef2fa366b0b4c1168491ba3e8f8dd2ac416b09de046ea6"
+    }
+  ]
+}
