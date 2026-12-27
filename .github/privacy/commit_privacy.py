@@ -105,9 +105,12 @@ def read_baseline(path):
         policy = json.loads(path.read_text(encoding="utf-8"))
         tokens = policy["identifiers"]
         if (policy["version"] != POLICY_VERSION or not SHA.fullmatch(policy["baseline"]) or
-                not HEX256.fullmatch(policy["verification_digest"]) or not isinstance(tokens, list) or not tokens or
-                not all(HEX256.fullmatch(t[k]) for t in tokens for k in ("digest", "prefix_digest"))):
+                not HEX256.fullmatch(policy["verification_digest"]) or not isinstance(tokens, list) or not tokens):
             raise ValueError()
+        for token in tokens:  # the same limits as history_privacy.Policy
+            if (not isinstance(token["length"], int) or not 3 <= token["length"] <= 4096 or
+                    not HEX256.fullmatch(token["digest"]) or not HEX256.fullmatch(token["prefix_digest"])):
+                raise ValueError()
         return policy["baseline"]
     except (KeyError, TypeError, ValueError, OSError):
         raise CheckError("Privacy policy is missing or invalid.") from None

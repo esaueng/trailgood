@@ -69,23 +69,39 @@ Merge queues are not supported: candidates would never receive these checks.
 
 ## Changing the policy
 
-- **Denylist entries:** make `policy.json` again with the current key. Never commit plaintext values or unkeyed hashes.
+- **Denylist entries:** make `policy.json` again with the current key and merge it. The secret stays as it is. Never commit
+  plaintext values or unkeyed hashes.
 - **Key rotation:** pull requests are audited with the policy on `main`, so the key there has to match until the new policy
   is merged. Keep this order:
   1. Make `policy.json` with the new key and open a pull request. Leave the secret alone; the checks pass with the old key.
   2. Merge it, then replace the secret right away. Every run in between fails.
-  3. Run the audit on `main` by hand (`gh workflow run history-privacy.yml --ref main`) and run any failed ones again.
+  3. Audit `main` by hand: `gh workflow run history-privacy.yml --ref main`.
+  4. Audit each open pull request that failed in between as described under "Auditing one commit by hand". Do not use
+     "Re-run jobs" for these: it repeats the old run, which still reads the old policy.
 - **Approved identities:** edit `PROTECTED_LOGINS`, `PUBLIC_DISPLAY_NAMES` or the bot tables in `commit_privacy.py`.
   Public handles only.
 
-Make a new key without showing it on screen or typing it, so that it stays out of the shell history. Use one terminal
-for all of this, with command tracing off:
+### 1. Load the key
+
+Use one terminal for all of this, with command tracing off (`set +x`). Neither way shows the key or leaves it in the
+shell history.
+
+**For new denylist entries, use the current key.** Paste it from the password manager; nothing appears while you do. The
+second line fails if it is not the key of the current `policy.json`; stop there if so:
 
 ```sh
-set +x
+read -rs HISTORY_PRIVACY_HMAC_KEY && export HISTORY_PRIVACY_HMAC_KEY
+python3 .github/privacy/history_privacy.py --repo . --head "$(git rev-parse origin/main)"
+```
+
+**Only for the first setup or a key rotation, make a new one:**
+
+```sh
 export HISTORY_PRIVACY_HMAC_KEY="$(openssl rand -hex 32)"
 printf %s "$HISTORY_PRIVACY_HMAC_KEY" | pbcopy   # paste it into the password manager, then copy something else
 ```
+
+### 2. Make and check the policy
 
 This reads the local denylist and writes only fingerprints. Run it at the root of an up-to-date checkout:
 
@@ -113,7 +129,9 @@ Then audit the whole history with it. The baseline is only valid if this passes:
 python3 .github/privacy/history_privacy.py --repo . --full --head "$(git rev-parse origin/main)"
 ```
 
-Store the key at the moment the steps above say so, then forget it:
+### 3. Store a new key, and forget it
+
+Skip the first line if you used the current key. For a new one, run it at the moment "Setup" or "Key rotation" says so:
 
 ```sh
 printf %s "$HISTORY_PRIVACY_HMAC_KEY" | gh secret set HISTORY_PRIVACY_HMAC_KEY --env history-privacy
@@ -122,11 +140,12 @@ unset HISTORY_PRIVACY_HMAC_KEY
 
 ## Auditing one commit by hand
 
-For a pull request whose run could not publish. That can happen on one opened by Dependabot, whose runs receive only
-Dependabot secrets:
+This starts a new run from `main`, with the policy that is there now, and publishes both checks on the pull request's
+head. Use it after a key rotation, or when a run could not publish. That can happen on a pull request opened by
+Dependabot, whose runs receive only Dependabot secrets:
 
 ```sh
-gh workflow run history-privacy.yml -f audit_head="$(gh pr view <number> --json headRefOid --jq .headRefOid)"
+gh workflow run history-privacy.yml --ref main -f audit_head="$(gh pr view <number> --json headRefOid --jq .headRefOid)"
 ```
 
 ## Tests

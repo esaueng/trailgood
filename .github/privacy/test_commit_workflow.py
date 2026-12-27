@@ -12,9 +12,11 @@ import unittest
 from unittest.mock import patch
 
 
+TOKEN = {"length": 9, "prefix_digest": "1" * 64, "digest": "2" * 64}
+
+
 def policy_fixture(clean, **changes):
-    token = {"length": 9, "prefix_digest": "1" * 64, "digest": "2" * 64}
-    policy = {"version": 2, "baseline": clean, "verification_digest": "3" * 64, "identifiers": [token], **changes}
+    policy = {"version": 2, "baseline": clean, "verification_digest": "3" * 64, "identifiers": [TOKEN], **changes}
     return {name: value for name, value in policy.items() if value is not None}
 
 
@@ -74,7 +76,9 @@ class MetadataWorkflowTests(unittest.TestCase):
         damaged = [policy_fixture(head, **change) for change in (
             {"baseline": "main"}, {"baseline": None}, {"version": 1}, {"version": None}, {"verification_digest": None},
             {"verification_digest": "short"}, {"identifiers": []}, {"identifiers": None}, {"identifiers": "text"},
-            {"identifiers": [{"length": 9}]})]
+            *({"identifiers": [TOKEN, {k: v for k, v in TOKEN.items() if k != missing}]} for missing in TOKEN),
+            *({"identifiers": [TOKEN, {**TOKEN, "length": length}]} for length in (None, "9", 0, 2, 4097)),
+            {"identifiers": [{**TOKEN, "digest": "short"}]}, {"identifiers": [{**TOKEN, "prefix_digest": "short"}]})]
         for policy in ({"side_effect": FileNotFoundError()}, {"return_value": "{}"}, {"return_value": "[]"},
                        {"return_value": "not json"}, *({"return_value": json.dumps(value)} for value in damaged)):
             with self.subTest(policy=policy), tempfile.TemporaryDirectory() as directory:
