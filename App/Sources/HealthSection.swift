@@ -30,7 +30,7 @@ struct HealthSection: View {
             )
             .foregroundStyle(.soft)
             Text(
-                "This switch is for this iPhone. Your Apple Watch saves the hikes you record on it by itself, if you allowed that there. No hike is saved twice."
+                "This switch is for this iPhone. Your Apple Watch saves the hikes you record on it by itself, if you allowed that there. Your iPhone doesn’t save those a second time."
             )
             .foregroundStyle(.soft)
             if health.isOn { finished(health) }
