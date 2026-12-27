@@ -38,8 +38,8 @@ It answers one question at each moment, at a glance:
 3. A closure comes before anything else about a hike.
 4. On the trail, readable at arm's length in the sun: solid backgrounds, big numbers, contrast of at least 7 to 1.
 5. On the trail, the main buttons are at the bottom and at least 60 points high, for a gloved thumb.
-6. Nothing to set up. No account, no map settings, and a permission is asked for only when it is needed, with the
-   reason.
+6. Nothing to set up. No account to use the app, no map settings, and a permission is asked for only when it is
+   needed, with the reason.
 7. Works with VoiceOver, the largest text size and dark mode.
 8. A feature that makes one of the five tasks below slower does not go in.
 
@@ -73,6 +73,18 @@ something.
 
 Tried on a Mac on December 26, 2026, with the same model framework: 6 of 8 searches came out right, and it was wrong
 about what was closed in 2 of 4 real DNR notices. Reading photos of signs has not been tried yet.
+
+### Private by default
+
+Hikers trust the app with where they are. Every feature follows these rules, and one that can't does not go in.
+
+1. The app sends nothing about you or your hikes until you tap **Send**, and it shows you first what will go.
+2. Ask for as little as possible. What isn't needed is not asked for, not sent and not kept.
+3. Everything works without an account. You need one only to share something with other hikers.
+4. You can delete your account and everything you sent, in the app and without asking anyone. Only trail facts that a
+   person already approved stay, with nothing that points to you.
+5. No ads, no tracking, and no data sold.
+6. Before a feature is built, we write down what it sends, who can see it and how long it is kept.
 
 ## Where it stands (December 2026)
 
@@ -292,7 +304,8 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 **Remember**
 
 - [ ] Photos on the map where you took them. The app places them by the time they were taken along your path, so even a
-      photo without a location finds its spot. They stay on your phone.
+      photo without a location finds its spot. The app sees only the photos you pick, not your whole library. They stay
+      on your phone unless you [share one](#8-hikers-add-data).
 - [ ] A summary worth keeping: map, photos, distance, climb and time, to share as a picture. Say so when the map in it
       shows where you started.
 - [ ] Climb, moving time and a height chart, and totals over time.
@@ -322,15 +335,43 @@ no signal and goes out later.
 Every contribution is a **suggestion**. It is compared with what is known, and a person approves it before it is
 published. That is already the rule in the data project, and it is what makes the data worth trusting.
 
+**Sign in, only to share**
+
+An account lets you delete what you sent, and lets us block someone who misuses it. It is for nothing else.
+
+- [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you tap **Send**, never
+      when the app opens. With no signal, what you want to send waits and the app asks later.
+- [ ] Recommend **Hide My Email** right above the button: "Choose Hide My Email, and we never see your real address."
+      The choice is on Apple's own screen, so the app can suggest it but not make it for you.
+- [ ] Ask Apple for the email address only, not the name. Use it only to tell you what happened to something you sent.
+      Keep only what the sign-in needs, that address, and what you sent.
+- [ ] Delete the account in the app. Everything you sent and your address go with it, and the link to your Apple sign-in
+      is ended. Apple requires this, and only pausing an account is not enough.
+
+**Share your photos**
+
+- [ ] After a hike, pick your photos, see each one at its place on the trail, and tap **Send**.
+- [ ] The place comes from the photo's own location, or from the time it was taken along your path. The app moves it
+      onto the trail, and you can correct it. A photo that wasn't taken near a trail can't be shared.
+- [ ] Send only the spot on the trail and the month. Your exact position, the time, your path and everything else hidden
+      in the photo stay on the phone.
+- [ ] Photos go out only after the hike has ended, so nobody can see where you are now.
+- [ ] Blur faces and number plates on the phone, and show the result before sending.
+- [ ] A person looks at every photo before others see it. It then shows on the map at its spot, and a few good ones go
+      on the hike's page. Your name is there only if you type one.
+- [ ] Delete a photo whenever you want. It leaves the server, and other phones at their next update. So photos never go
+      into the open data, which anyone may copy and nobody can take back. You keep the rights to your photo.
+- [ ] Looking at photos needs no account, and we keep no record of who looked at which hike.
+- [ ] Apple requires a filter, a way to report a photo, a way to block someone, and a contact address.
+
 **Report what you see**
 
 - [ ] Take a photo and pick one: tree down, bridge out, flooded, sign missing, closed. The place is filled in for you.
 - [ ] Once a person has checked it, everyone sees it on the map with its photo and date.
 - [ ] After two weeks without a new report it is marked as old. It goes away when a hiker or the agency says it is
       fixed. It never replaces an official closure, and always looks different from one.
-- [ ] A few good photos for each hike page, chosen by a person, with the hiker's name if they want it.
-- [ ] Before sending, remove everything hidden in the photo except place and time, and blur faces on the phone.
-- [ ] Apple requires a filter, a way to report a photo, a way to block someone, and a contact address.
+- [ ] Before sending, remove everything hidden in the photo except place and time, and blur faces and number plates on
+      the phone. A report needs both, because others have to know where the tree is and whether it is still there.
 
 **Send a hike**
 
@@ -358,12 +399,17 @@ published. That is already the rule in the data project, and it is what makes th
 
 - [ ] A small upload service and a private review page. Published data stays plain files, so the app never depends on
       it.
-- [ ] Terms that let contributions be published under the data's license (ODbL).
+- [ ] Accounts and photos are kept apart from the open trail data, and only the people who review can see what is
+      waiting. Say how long things stay in backups after they are deleted.
+- [ ] Update the privacy policy and the privacy details in the App Store before the first hiker can sign in.
+- [ ] Terms that let trail facts be published under the data's license (ODbL). Photos get their own terms: TrailGood may
+      show them until you delete them, and nothing more.
 - [ ] A new kind of source, "field report", so contributed facts never look like official ones.
 - [ ] The 50 photos become a test set with known answers. Before opening it to everyone, 95% of the facts must be right
       and no closure may be made up.
 
-**Done when** ten hikers who don't know the project have each had a correction published, without asking how.
+**Done when** ten hikers who don't know the project have each had a correction published and shared a photo that shows
+at the right spot, without asking how, and a test shows that deleting an account leaves nothing personal on the server.
 
 ## 9. Android
 
@@ -372,6 +418,7 @@ published. That is already the rule in the data project, and it is what makes th
       Linux. If the trial is painful, write it again in Kotlin and prove it with the recorded hikes from step 1.
 - [ ] A native Android interface with MapLibre, using the same packs and the same design guide. It should feel like an
       Android app, not a copy of the iPhone one.
+- [ ] A way to sign in for sharing without an Apple account, just as quick and just as private.
 - [ ] Google Play and F-Droid. Wear OS later, if people ask.
 
 **Done when** the same recorded hikes give the same results on both, an Android phone passes the airplane mode test, and
@@ -435,5 +482,5 @@ back?" by voice, ski and snowshoe trails in winter, and a map of trails you have
 
 ## Not planned
 
-Accounts to use the app, subscriptions, ads, selling location data, a social feed, star ratings, and trail facts made up
-by AI.
+An account just to use the app, public profiles, subscriptions, ads, selling location data, a social feed, star ratings,
+and trail facts made up by AI.
