@@ -109,7 +109,8 @@ The data covers all of Michigan. The app doesn't yet: it opens the one region it
 - Closures are read twice a day by the data project, but the app only gets them when a new version is built.
 - Adding hikes no longer needs a list written by hand. Checking them still needs a person, and that does not scale to
   2,825.
-- For the whole state to be in the app, it has to choose and download regions, and the data has to be public.
+- The data is public, and signed files for the app are published twice a day, for all 13 regions. The code that gets
+  them is written. The screens for it are not, and until then the app has only its one region.
 
 ## Order
 
@@ -211,11 +212,11 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 
 This is what stands between the app and all of Michigan.
 
-- [ ] Data: split the pack. Trails and closures are small and change daily: 0.3 MB compressed for Northeast Michigan,
+- [x] Data: split the pack. Trails and closures are small and change daily: 0.3 MB compressed for Northeast Michigan,
       2.3 MB for Southeast Michigan, which has the most hikes. Map and terrain are large and change slowly.
-- [ ] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
+- [x] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
-- [ ] Data: make the project public. Until then its downloads answer "not found" to everyone else.
+- [x] Data: make the project public, so that every phone can get the files without an account.
 - [ ] App: get trails and closures by itself whenever it is opened with a connection. Try in the background too, but iOS
       decides whether that runs, so never count on it.
 - [ ] App: always show how old the closures are, and warn when they are too old.
@@ -516,8 +517,7 @@ The large cost is people's time to review, not servers. Spend effort there.
 - Hike with it: a real phone, real trees, real cold.
 - Find five hikers for the five-task test, and watch them without helping.
 - Approve hikes, until there are other trusted reviewers.
-- Make both projects public, after checking their history for anything private. The launch depends on it: until the data
-  is public, no phone can download a region.
+- Make the app's project public too, after checking its history for anything private. The data project already is.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 
 ## Ideas to try later
