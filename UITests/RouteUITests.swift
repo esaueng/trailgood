@@ -9,7 +9,7 @@ final class RouteUITests: XCTestCase {
 
     func testBuildsSavesAndFollowsARoute() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         allowWhatIsAsked()
         app.launch()
         startClean(in: app)
@@ -86,7 +86,7 @@ final class RouteUITests: XCTestCase {
     /// the trail, but walked the other way.
     func testTellsHowFarTheRouteStillIs() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         allowWhatIsAsked()
         app.launch()
         startClean(in: app)
@@ -152,7 +152,7 @@ final class RouteUITests: XCTestCase {
     /// The same without the map, for someone who can't see it. Then renamed, shared and deleted.
     func testSaysThatThereAreNoRoutesOnlyOnceTheyAreRead() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         allowWhatIsAsked()
         app.launch()
         startClean(in: app)
@@ -185,7 +185,7 @@ final class RouteUITests: XCTestCase {
     }
 
     func testBuildsARouteFromTheList() throws {
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launch()
         startClean(in: app)
         app.buttons["Build a route"].firstMatch.tap()
@@ -193,9 +193,20 @@ final class RouteUITests: XCTestCase {
         let list = app.scrollViews["route-list"]
         XCTAssertTrue(list.staticTexts["Where do you want to hike?"].waitForTheTrails())
         let hike = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
-        for _ in 0..<15 where !hike.exists || !hike.isHittable { list.swipeUp() }
+        let field = list.textFields["Trail or park"]
+        field.tap()
+        field.typeText("ridge")
+        XCTAssertTrue(hike.waitForExistence(timeout: 5))
         hike.tap()
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
+        // Another one can be chosen until something is built.
+        list.buttons["Another trail"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("ridge")
+        XCTAssertTrue(hike.waitForExistence(timeout: 5))
+        hike.tap()
+        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
         list.buttons.firstMatch.tap()
         XCTAssertTrue(list.staticTexts["Where to?"].waitForExistence(timeout: 5))
         for step in 1...2 {

@@ -164,7 +164,7 @@ public actor Library {
     /// The edition in use. Nil before `open`.
     public var edition: Edition? { current }
     /// The one that knows the newest files.
-    private var newest: Edition? { next ?? current }
+    var newest: Edition? { next ?? current }
 
     /// Looks for newer trails and closures and gets them, always for the whole state. If anything goes wrong, all stays as
     /// it was. What has come so far is kept for the next time.

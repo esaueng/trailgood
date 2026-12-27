@@ -91,26 +91,25 @@ Hikers trust the app with where they are. Every feature follows these rules, and
 
 ## Where it stands (December 2026)
 
-The data covers all of Michigan. The app doesn't yet: it opens the one region it is built with.
+The data covers all of Michigan, and so does the app.
 
 | Counted on December 27, 2026 | In the app | In the data |
 |---|---|---|
-| Counties | 4 | all 83, in 13 regions |
-| Hikes | 53 | 2,825 |
-| Miles of trail | 424 | about 11,900 |
-| Two sources agree, or a person checked it | 26 | 557 |
+| Counties | all 83 | all 83, in 13 regions |
+| Hikes | 2,831 | 2,831 |
+| Miles of trail | about 11,900 | about 11,900 |
+| Two sources agree, or a person checked it | 568 | 568 |
 | Checked by a person | 2 | 2 |
-| Need review, as something disagrees | 6 | 98 |
-| No source of ours reports closures | 20 | 2,265 |
-| Offline packs | 46 MB | about 1.2 GB, from 12 to 207 MB a region |
+| Need review, as something disagrees | 86 | 86 |
+| No source of ours reports closures | 2,265 | 2,265 |
+| Maps | the state 9 MB, regions when asked for | about 1.2 GB, from 12 to 207 MB a region |
 
 - The app shows hikes on a map and in a list, follows one offline and records it. All package and UI tests pass. It has not been tested on a
   real iPhone in airplane mode.
-- Closures are read twice a day by the data project, but the app only gets them when a new version is built.
+- Closures are read twice a day by the data project. The app gets them when it is opened with a connection.
 - Adding hikes no longer needs a list written by hand. Checking them still needs a person, and that does not scale to
   2,825.
-- The data is public, and signed files for the app are published twice a day, for all 13 regions. The code that gets
-  them is written. The screens for it are not, and until then the app has only its one region.
+- The data is public, and signed files for the app are published twice a day, for all 13 regions.
 
 ## Order
 
@@ -197,7 +196,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 - [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [x] App: a map style of our own, in light and dark. Whether it reads well in the sun is still to be tried outside.
 - [ ] Data and app: height lines. They need contour data in the pack.
-- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,277 of 2,825 have a climb.
+- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,287 of 2,831 have a climb.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
       the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
       placed on the map, say so, and give no suggested walk and no directions. Tests cover a closed part, a trail system
@@ -217,20 +216,24 @@ This is what stands between the app and all of Michigan.
 - [x] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
 - [x] Data: make the project public, so that every phone can get the files without an account.
-- [ ] App: get trails and closures by itself whenever it is opened with a connection. Try in the background too, but iOS
-      decides whether that runs, so never count on it.
-- [ ] App: always show how old the closures are, and warn when they are too old.
-- [ ] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
+- [x] App: get trails and closures by itself whenever it is opened with a connection.
+- [ ] App: try that in the background too. iOS decides whether it runs, so never count on it.
+- [x] App: always show how old the closures are, and warn when they are more than 7 days old.
+- [x] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
       after a bad signal.
-- [ ] App: find a trail anywhere in Michigan before downloading a map. The trails and closures of the whole state are
-      about 10 MB compressed, so every phone could have all of them. A trail whose map isn't on the phone yet says so,
+- [x] App: find a trail anywhere in Michigan before downloading a map. The trails and closures of the whole state are
+      about 9 MB compressed, so every phone has all of them. A trail whose map isn't on the phone yet says so,
       and gets it in one tap.
-- [ ] App: the first time it opens, offer the region you are in, or let you pick one without giving your location.
-- [ ] App: a trail that goes on in the next region goes on in the app. The North Country Trail has a part in 8 regions.
-- [ ] App: the list, the map and the search stay quick with all 2,825 hikes, on the oldest iPhone the app supports.
-- [ ] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A
+- [x] App: the first time it opens, there is nothing to choose. All trails are there, and a region only matters for its
+      map.
+- [ ] App: a trail that goes on in the next region goes on in the app. The North Country Trail has a part in 8 regions. A
+      route can already go over the border, and then asks for both maps. The hikes are still listed as one for each
+      region.
+- [ ] App: the list, the map and the search stay quick with all 2,831 hikes, on the oldest iPhone the app supports. They
+      do in the simulator, and a real iPhone is still to be tried.
+- [x] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A
       test cuts off an update in the middle of a hike and checks both.
-- [ ] App: keep the rule that nothing on the trail needs a connection. The map itself stays blocked from the network.
+- [x] App: keep the rule that nothing on the trail needs a connection. The map itself stays blocked from the network.
 
 **Done when** every region of Michigan can be downloaded and hiked in airplane mode, a closure published in the morning
 shows in the app the next time it is opened with a connection, and an interrupted update loses nothing.

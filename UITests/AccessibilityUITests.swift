@@ -15,7 +15,7 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensOfARoute() throws {
         for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
-            let app = XCUIApplication()
+            let app = try appWithTrails()
             app.launchArguments = [
                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
             ]
@@ -67,7 +67,7 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensOnTheTrail() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launch()
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
@@ -102,7 +102,7 @@ final class AccessibilityUITests: XCTestCase {
     }
 
     private func auditScreens(textSize: String, colors: String = "light") throws {
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize, "-colors", colors]
         app.launch()
         let search = app.buttons["Search"].firstMatch

@@ -7,7 +7,7 @@ final class FollowHikeUITests: XCTestCase {
 
     func testFollowsAHikeFromStartToSaved() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         takeLocationAway(from: app)
         allowWhatIsAsked()
         app.launch()
@@ -95,9 +95,9 @@ final class FollowHikeUITests: XCTestCase {
     }
 
     /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
-    func testAsksBeforeStoppingAHikeThatHardlyBegan() {
+    func testAsksBeforeStoppingAHikeThatHardlyBegan() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launch()
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
@@ -118,9 +118,9 @@ final class FollowHikeUITests: XCTestCase {
     }
 
     /// The app learns only now where the hiker is, and that is not at the trail.
-    func testAFirstHikeIsNotStartedFromHome() {
+    func testAFirstHikeIsNotStartedFromHome() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
@@ -143,7 +143,7 @@ final class FollowHikeUITests: XCTestCase {
     /// others, as they leave a better place behind.
     func testABetterPlaceIsWaitedFor() throws {
         place(Self.onTrail, accuracy: 100_000)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
@@ -175,7 +175,7 @@ final class FollowHikeUITests: XCTestCase {
     /// GPS can take minutes, so a hike starts without it. Once the app knows that this was too early, it says so.
     func testAHikeStartedTooFarAwayIsNotKept() throws {
         XCUIDevice.shared.location = nil
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
@@ -217,8 +217,8 @@ final class FollowHikeUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge'")).firstMatch.exists)
     }
 
-    func testAClosedHikeCannotBeStarted() {
-        let app = XCUIApplication()
+    func testAClosedHikeCannotBeStarted() throws {
+        let app = try appWithTrails()
         app.launch()
         open("Chippewa Hills Pathway", in: app)
         XCTAssertTrue(app.staticTexts["Closed"].waitForExistence(timeout: 5))
@@ -228,8 +228,8 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Under 1 hour"].waitForExistence(timeout: 5))
     }
 
-    func testAsksBeforeStartingAPartlyClosedHike() {
-        let app = XCUIApplication()
+    func testAsksBeforeStartingAPartlyClosedHike() throws {
+        let app = try appWithTrails()
         app.launch()
         open("High Country Pathway", in: app)
         XCTAssertTrue(app.staticTexts["Partly closed: 0.3\u{00A0}mi"].waitForExistence(timeout: 5))
@@ -243,8 +243,8 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start hike"].exists)
     }
 
-    func testChoosesTheColors() {
-        let app = XCUIApplication()
+    func testChoosesTheColors() throws {
+        let app = try appWithTrails()
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         app.buttons["Settings"].tap()

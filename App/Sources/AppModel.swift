@@ -79,11 +79,16 @@ final class AppModel {
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
+    #if DEBUG
+        @ObservationIgnored private var test: TestLibrary?
+    #endif
+
     init() {
         #if DEBUG
             if let test = TestLibrary() {
                 (library, events) = (test.library, nil)
                 maps = Maps(library, connection: Connection(from: test.folder))
+                (self.test, waiting) = (test, test.route)
                 return
             }
         #endif
@@ -110,6 +115,9 @@ final class AppModel {
             await resume(unfinished, in: edition)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             await takeOverOldMap()
+            #if DEBUG
+                await test?.putMaps()
+            #endif
             await maps.follow()
             nearby = Order(hikes: await Self.sorted(edition.hikes, from: nil), edition: edition.number)
             // On a hike nobody sees the lists.
@@ -358,7 +366,8 @@ final class AppModel {
 
     /// The hike a recording is on, and the regions whose maps show it. With a route it is the trails around that, and
     /// without the route when a newer edition has something closed on it.
-    private func hike(of recording: HikeRecording, in edition: Edition) async -> (hike: Hike, regions: Set<Region.ID>)? {
+    private func hike(of recording: HikeRecording, in edition: Edition) async -> (hike: Hike, regions: Set<Region.ID>)?
+    {
         if let route = recording.route {
             let plan = await Self.plan(route, in: edition)
             if !plan.along.isEmpty { return (plan.hike, plan.regions) }
