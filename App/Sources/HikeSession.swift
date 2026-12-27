@@ -172,7 +172,7 @@ final class HikeSession: Identifiable {
     /// Too little to be worth keeping: most likely started by accident.
     var isTiny: Bool {
         let now = Date.now.timeIntervalSince1970
-        return tracker.end(at: now).distance < 100 && recording.duration(at: now) < 600
+        return HikeRecording.isTiny(distance: tracker.end(at: now).distance, duration: recording.duration(at: now))
     }
 
     private func saveRecording() {
