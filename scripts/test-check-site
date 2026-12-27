@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Break a copy of the website in one way at a time, and see that scripts/check-site says so."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PNG_TEXT = b"\x00\x00\x00\x04tEXtA\x00me" + b"\x00" * 4
+
+# File, what to replace, with what, and what the check says. An empty text adds at the end of the file.
+BREAKS = [
+    ("wrangler.jsonc", '"trailgood-site"', '"another"', "name must be"),
+    ("wrangler.jsonc", '"logpush": false,', '"logpush": false, "main": "worker.js",', "main must be left out"),
+    ("public/_headers", "default-src 'none';", "default-src 'none'; script-src 'self';", "Content-Security-Policy"),
+    ("public/index.html", "</main>", "<script></script></main>", "<script> is not allowed"),
+    ("public/index.html", "<h1>", '<h1 onclick="x()">', "onclick"),
+    ("public/index.html", "<h1>", '<h1 style="color: red">', "style"),
+    ("public/index.html", "/logo.svg", "https://example.com/logo.svg", "from elsewhere"),
+    ("public/index.html", "/logo.svg", "//example.com/logo.svg", "from elsewhere"),
+    ("public/index.html", "/screenshots/find-dark.webp", "/screenshots/gone.webp", "is missing"),
+    ("public/index.html", 'href="/support"', 'href="/help"', "leads nowhere"),
+    ("public/support.html", "/privacy#delete", "/privacy#gone", "no such part"),
+    ("public/index.html", 'alt="" width="36"', 'width="36"', "has no alt"),
+    ("public/index.html", 'alt="" width="36"', 'alt=""', "has no width"),
+    ("public/privacy.html", '<html lang="en">', "<html>", "needs a lang"),
+    ("public/privacy.html", '<meta name="description"', '<meta name="other"', "needs a description"),
+    ("public/styles.css", "/fold.svg", "https://example.com/fold.svg", "not a file of the site"),
+    ("public/fold.svg", "<defs>", "<script/><defs>", "only shapes"),
+    ("public/apple-touch-icon.png", b"", PNG_TEXT, "holds metadata"),
+]
+
+
+class CheckSiteTests(unittest.TestCase):
+    def check(self, site):
+        return subprocess.run([sys.executable, ROOT / "scripts/check-site", site], capture_output=True, text=True)
+
+    def test_the_site_passes(self):
+        result = self.check(ROOT / "site")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_every_break_is_found(self):
+        for name, old, new, message in BREAKS:
+            with self.subTest(file=name, new=new), tempfile.TemporaryDirectory() as folder:
+                site = Path(folder) / "site"
+                shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+                (old, new) = (text.encode() if isinstance(text, str) else text for text in (old, new))
+                data = (site / name).read_bytes()
+                self.assertIn(old, data)
+                (site / name).write_bytes(data.replace(old, new) if old else data + new)
+                result = self.check(site)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

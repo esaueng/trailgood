@@ -6,3 +6,6 @@ Derived/
 *.xcodeproj
 *.xcworkspace
 /Config/Local.xcconfig
+node_modules/
+.wrangler/
+__pycache__/
