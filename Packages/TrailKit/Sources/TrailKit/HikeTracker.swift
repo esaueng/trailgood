@@ -112,12 +112,16 @@ public struct HikeTracker: Sendable {
     private var hasToldOnClosed = false
     /// The last place that counts in `distance`.
     private var counted: GPSFix?
-    /// How far the hiker can have moved since then by measured speed, m. Nil when that is not known.
-    private var moved: Double? = 0
+    /// How far the hiker has moved since then by measured speed, m.
+    private var moved = 0.0
+    /// Part of the way since then was not measured: a gap, or no speed.
+    private var isPartUnmeasured = false
     /// When the hiker got too fast to be on foot, and where the hike ended if that is a drive.
     private var fast: (since: Double, end: End)?
-    /// The slow part after a drive: how long it was seen, s, and how far it went in gaps, m.
-    private var slow: (seen: Double, unseen: Double)?
+    /// The slow part after a drive: how long it was seen, s, and where it went in gaps, degrees north and east.
+    private var slow: (seen: Double, north: Double, east: Double)?
+    /// What that part adds to the hike once it is clear that the drive is over.
+    private var pending: (distance: Double, path: [[Coordinate]]) = (0, [])
     private var origin: TrailGraph.Origin?
     /// The phone is not moving, so Core Location has stopped sending fixes on purpose.
     private var isStill = false
@@ -290,85 +294,123 @@ public struct HikeTracker: Sendable {
         fast = nil
         guard isDriving else { return false }
         // Judged by places too, as there can be no measured speed. Both can be out by their accuracy.
-        let move = counted.coordinate.distance(to: fix.coordinate) - 2 * (fix.horizontalAccuracy ?? 0)
+        let move = counted.coordinate.distance(to: fix.coordinate) - 2 * Self.accuracy(counted, fix)
         let isSlow =
             speed ?? 0 <= config.maximumGapSpeed && move / (fix.t - counted.t) <= config.maximumGapSpeed
         guard isSlow, var part = slow else {
-            slow = isSlow ? (0, 0) : nil
+            slow = isSlow ? (0, 0, 0) : nil
             return false
         }
         // A gap can be a rest, a walk or a line of cars. So it is no part of the wait, and after more than a rest
         // the wait starts again.
         if gap > config.pathGap {
-            part.unseen += previous.coordinate.distance(to: fix.coordinate)
-            if part.unseen >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix)) { part = (0, 0) }
+            // Drift goes back and forth, and a line of cars goes on.
+            part.north += fix.latitude - previous.latitude
+            part.east += fix.longitude - previous.longitude
+            let from = Coordinate(latitude: fix.latitude - part.north, longitude: fix.longitude - part.east)
+            let unseen = from.distance(to: fix.coordinate)
+            if unseen >= max(config.minimumStillStep, 3 * Self.accuracy(previous, fix)) { part = (0, 0, 0) }
         } else {
             part.seen += gap
         }
-        isDriving = part.seen < config.driveOverAfter
-        slow = isDriving ? part : nil
+        slow = part
+        if part.seen >= config.driveOverAfter {
+            isDriving = false
+            slow = nil
+            path += pending.path
+            add(pending.distance)
+            pending = (0, [])
+        }
         return false
     }
 
     /// Adds the way to `fix` once it is further than GPS wanders, and no more than the measured speed allows.
     private mutating func measure(_ fix: GPSFix, after previous: GPSFix?, speed: Double?) {
-        let here = fix.coordinate
         guard let last = counted, let previous else { return count(from: fix) }
         // The walk after a drive counts from where the slow part began, once it is clear that it was one.
-        if isDriving, slow?.seen ?? 0 == 0 { return count(from: fix) }
-        let step = last.coordinate.distance(to: here)
+        if isDriving, slow?.seen ?? 0 == 0 {
+            pending = (0, [])
+            return count(from: fix)
+        }
         let time = fix.t - previous.t
-        let isGap = time > config.pathGap
-        if isGap {
-            // The straight line across a gap is the least that was walked. Faster than a run is not a walk.
-            // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
-            // Both the move since that fix and the step that would count have to fit in it, or drift would count.
-            let move = max(step, previous.coordinate.distance(to: here))
-            guard fast == nil, time <= config.maximumGap, move / time <= config.maximumGapSpeed else {
-                return count(from: fix)
-            }
-            path.append([here])
-            moved = nil
-        } else if let speed {
-            let isWalk = (config.minimumSpeed...config.maximumSpeed).contains(speed)
-            moved = moved.map { $0 + (isWalk ? speed * time : 0) }
-            guard isWalk else { return }
-        } else {
-            moved = nil
-        }
-        guard !isDriving else { return }
+        if time > config.pathGap { return measureGap(to: fix, from: last, after: previous, speed: speed) }
 
-        let isStill = speed.map { $0 < config.minimumSpeed } ?? false
-        // After a gap, with no speed that shows a move, the last place can also be the one that is out.
-        let isUnsure = isGap && speed ?? 0 < config.minimumSpeed
-        let accuracy = isUnsure ? Self.accuracy(last, fix) : fix.horizontalAccuracy ?? 0
-        let wander = (moved == nil ? 3 : 1.5) * accuracy
-        guard step >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) else {
-            // Not a move, so a much better fix is where the hiker was all along.
-            if isUnsure, last.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) { count(from: fix) }
-            return
+        if let speed {
+            guard (config.minimumSpeed...config.maximumSpeed).contains(speed) else { return }
+            moved += speed * time
+        } else {
+            isPartUnmeasured = true
         }
-        if let moved {
+        let step = last.coordinate.distance(to: fix.coordinate)
+        let isMeasured = !isPartUnmeasured || moved * config.speedMargin >= step
+        let wander = (isMeasured ? 1.5 : 3) * (fix.horizontalAccuracy ?? 0)
+        guard step >= max(config.minimumStep, wander) else { return }
+        var left = 0.0
+        if isMeasured {
             let walked = min(step, moved * config.speedMargin)
-            distance += walked
-            self.moved = min(moved - walked / config.speedMargin, config.maximumCarry)
+            add(walked)
+            left = min(moved - walked / config.speedMargin, config.maximumCarry)
         } else {
             guard step / (fix.t - last.t) <= config.maximumGapSpeed else { return count(from: fix) }
-            distance += step
-            self.moved = 0
+            add(step)
         }
-        if !isGap { path[path.count - 1].append(here) }
-        counted = fix
-        if let end = endBeforeDrive, distance - end.distance >= config.hikeOnAfter { endBeforeDrive = nil }
+        drawPath { $0[$0.count - 1].append(fix.coordinate) }
+        start(at: fix)
+        moved = left
+    }
+
+    /// Adds the straight line across a gap, the least that was walked. Faster than a run is not a walk.
+    private mutating func measureGap(to fix: GPSFix, from last: GPSFix, after previous: GPSFix, speed: Double?) {
+        let time = fix.t - previous.t
+        let step = last.coordinate.distance(to: fix.coordinate)
+        // The gap starts at the last fix, not the last counted place: a rest before it is not part of it.
+        // Both the move since that fix and the step that would count have to fit in it, or drift would count.
+        let move = max(step, previous.coordinate.distance(to: fix.coordinate))
+        guard fast == nil, time <= config.maximumGap, move / time <= config.maximumGapSpeed else {
+            return count(from: fix)
+        }
+        let isStill = speed.map { $0 < config.minimumSpeed } ?? false
+        // With no speed that shows a move, the last place can also be the one that is out.
+        let isUnsure = isStill || speed == nil && !isPartUnmeasured
+        let wander = 3 * (isUnsure ? Self.accuracy(last, fix) : fix.horizontalAccuracy ?? 0)
+        if step >= max(isStill ? config.minimumStillStep : config.minimumStep, wander) {
+            add(step)
+            start(at: fix)
+        } else if isUnsure, last.horizontalAccuracy ?? 0 >= 2 * (fix.horizontalAccuracy ?? 0) {
+            // Not a move in the gap, so a much better fix is where the hiker was all along.
+            add(min(step, moved * config.speedMargin))
+            return count(from: fix)
+        } else if speed != nil, !isStill {
+            isPartUnmeasured = true
+        }
+        drawPath { $0.append([fix.coordinate]) }
     }
 
     /// Counts from this fix on, and not the way to it.
     private mutating func count(from fix: GPSFix) {
-        // A piece of one place is no path.
-        if path.last?.count == 1 { path.removeLast() }
-        path.append([fix.coordinate])
+        drawPath {
+            // A piece of one place is no path.
+            if $0.last?.count == 1 { $0.removeLast() }
+            $0.append([fix.coordinate])
+        }
+        start(at: fix)
+    }
+
+    /// The next step is measured from here.
+    private mutating func start(at fix: GPSFix) {
         counted = fix
         moved = 0
+        isPartUnmeasured = false
+    }
+
+    private mutating func add(_ walked: Double) {
+        guard !isDriving else { return pending.distance += walked }
+        distance += walked
+        if let end = endBeforeDrive, distance - end.distance >= config.hikeOnAfter { endBeforeDrive = nil }
+    }
+
+    private mutating func drawPath(_ change: (inout [[Coordinate]]) -> Void) {
+        if isDriving { change(&pending.path) } else { change(&path) }
     }
 
     /// The accuracy to judge a move between two fixes by, m: that of the last one, or more when the first was worse.

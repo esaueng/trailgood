@@ -515,6 +515,58 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < (speed == nil ? 50 : 10), "\(tracker.distance)")
     }
 
+    @Test(arguments: [1, nil]) func aRestAfterRoughGPSKeepsTheWalkBeforeIt(speed: Double?) {
+        var tracker = tracker()
+        for t in 0...50 { tracker.ingest(fix(Double(t), Double(t), 0, accuracy: 36, speed: speed)) }
+        tracker.ingest(fix(90, 50, 0, speed: speed.map { _ in 0 }))
+        for t in 1...250 { tracker.ingest(fix(90 + Double(t), 50 + Double(t), 0, speed: speed)) }
+        #expect(abs(tracker.distance - 300) < 15, "\(tracker.distance)")
+    }
+
+    /// 50 m on foot after the drive, a rest with a few fixes 9 m out either way, and 160 m more.
+    @Test func driftInARestSoonAfterADriveIsNotAGapInTheDrive() throws {
+        var events: [HikeTracker.Event] = []
+        var tracker = hikeAndDrive(15, events: &events)
+        let hiked = tracker.distance
+        let parked = try #require(tracker.lastFix)
+        func ingest(_ time: Double, _ east: Double, accuracy: Double = 5, speed: Double) {
+            var step = parked
+            step.t += time
+            step.longitude += east / 78_800
+            step.horizontalAccuracy = accuracy
+            step.speed = speed
+            tracker.ingest(step)
+        }
+        for t in 1...50 { ingest(Double(t), Double(t), speed: 1) }
+        for (n, out) in [9.0, -9, 0].enumerated() { ingest(90 + 40 * Double(n), 50 + out, accuracy: 10, speed: 0) }
+        for t in 1...160 { ingest(170 + Double(t), 50 + Double(t), speed: 1) }
+        #expect(abs(tracker.distance - hiked - 210) < 11, "\(tracker.distance - hiked)")
+        #expect(tracker.end(at: 2000).at == 2000)
+    }
+
+    /// GPS that comes back now and then, 8 m out either way, at first with the speed of a walk.
+    @Test func aFalseSpeedAtRestIsNotAWalk() {
+        var tracker = tracker()
+        for n in 0..<30 {
+            let (time, out) = (100 * Double(n), n % 2 == 0 ? 8.0 : -8)
+            for t in 0...5 { tracker.ingest(fix(time + Double(t), out, 0, accuracy: 8, speed: t < 2 ? 1 : 0)) }
+        }
+        // No more than the false speed itself adds up to, 1 m each time.
+        #expect(tracker.distance < 30, "\(tracker.distance)")
+    }
+
+    /// 10 m without GPS, too short to count, and then twice round a square of 25 m.
+    @Test func aShortGapDoesNotHideTheWalkAfterIt() {
+        var tracker = tracker()
+        tracker.ingest(fix(0, -10, 0, accuracy: 15, speed: 0))
+        for walked in 0...200 {
+            let (side, along) = (walked / 25 % 4, Double(walked % 25))
+            let place = [(along, 0), (25, along), (25 - along, 25), (0, 25 - along)][side]
+            tracker.ingest(fix(40 + Double(walked), place.0, place.1, accuracy: 15, speed: 1))
+        }
+        #expect(tracker.distance > 150 && tracker.distance < 215, "\(tracker.distance)")
+    }
+
     @Test func aWalkSeenOnlyAtItsStopsCounts() {
         var tracker = tracker()
         for t in 0...10 { tracker.ingest(fix(40 * Double(t), t % 2 == 0 ? 0 : 40, 0, speed: 0)) }
