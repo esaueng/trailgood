@@ -28,7 +28,9 @@ struct AppleHealth: HealthLibrary {
     func ask() async throws { try await health.requestAuthorization(toShare: Self.types, read: []) }
 
     func workout(of hike: HikeRecording.ID) async throws -> UUID? {
-        try await clearly {
+        // Without this, "not allowed to look" could pass for "not there".
+        guard access == .allowed else { throw HealthObstacle.notAllowed }
+        return try await clearly {
             let ours = HKQuery.predicateForObjects(
                 withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
             return try await samples(.workoutType(), ours, limit: 1).first?.uuid

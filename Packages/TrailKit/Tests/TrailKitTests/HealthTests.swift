@@ -252,6 +252,76 @@ struct HealthSaverTests {
         #expect(await health.workouts.isEmpty)
     }
 
+    /// The switch goes off while the phone still looks whether the hike is there.
+    @Test func beginsNoSaveAfterItIsTurnedOff() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        let saver = saver
+        await health.duringLookup { await saver.stop() }
+        #expect(await saver.saveWaiting(since: 0) == .init(saved: 0, left: 1))
+        #expect(await health.saves.isEmpty)
+        #expect(store.saved(hike.id)?.healthWorkout == nil)
+    }
+
+    @Test func leavesAHikeToTheWatchThatWasFasterThanTheLookup() async throws {
+        var hike = try saveHike(in: store, startedAt: 0)
+        hike.healthWorkout = UUID()
+        let (store, saved) = (store, hike)
+        await health.duringLookup { try? store.save(saved) }
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(await health.saves.isEmpty)
+        #expect(store.all() == [saved])
+    }
+
+    @Test func keepsTheWorkoutOfTheWatchThatWasFasterThanTheSave() async throws {
+        var hike = try saveHike(in: store, startedAt: 0)
+        hike.healthWorkout = UUID()
+        let (store, saved) = (store, hike)
+        await health.duringSave { try? store.save(saved) }
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(store.all() == [saved])
+        // Its own is gone again.
+        #expect(await health.saves == [hike.id])
+        #expect(await health.workouts.isEmpty)
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    /// Deleted during the save, which a locked phone finishes without telling as what.
+    @Test func removesADeletedHikeOnceThePhoneIsUnlocked() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        let store = store
+        await health.duringSave { try? store.delete(hike) }
+        await health.hideNext()
+        #expect(await saver.saveWaiting(since: 0) == .init(saved: 0, left: 1))
+        #expect(await health.workouts.count == 1)
+        #expect(store.unsettledInHealth == [hike.id] && store.all().isEmpty)
+
+        // The app was started again, and the switch is off by now.
+        let saver = HealthSaver(store: store, library: health)
+        await health.fail(with: .locked)
+        #expect(await saver.saveWaiting(since: nil) == .init())
+        #expect(store.unsettledInHealth == [hike.id])
+        await health.fail(with: nil)
+        #expect(await saver.saveWaiting(since: nil) == .init())
+        #expect(await health.workouts.isEmpty)
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    @Test func removesNothingOfAHikeThatIsStillThere() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        await health.hideNext()
+        _ = await saver.saveWaiting(since: 0)
+        _ = await saver.saveWaiting(since: nil)
+        // Not deleted, but it can't be read.
+        let file = store.folder(of: hike).appending(path: "hike.json")
+        let info = try Data(contentsOf: file)
+        try Data("?".utf8).write(to: file)
+        _ = await saver.saveWaiting(since: nil)
+        #expect(await health.workouts.count == 1)
+        try info.write(to: file)
+        #expect(await saver.saveWaiting(since: 0) == .init(saved: 1, left: 0))
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
     @Test func stopsWhenTurnedOff() async throws {
         for start in 0..<3 { _ = try saveHike(in: store, startedAt: Double(start) * 10_000) }
         let saver = saver
@@ -284,6 +354,10 @@ struct HealthFieldTests {
         let workout = UUID()
         #expect(try store.note(healthWorkout: workout, of: hike.id))
         hike.healthWorkout = workout
+        #expect(store.all() == [hike])
+        // The first one stays.
+        #expect(try !store.note(healthWorkout: UUID(), of: hike.id))
+        #expect(try store.note(healthWorkout: workout, of: hike.id))
         #expect(store.all() == [hike])
         // Nothing of it in a file for others.
         let xml = HikeGPX.string(name: hike.hikeName, fixes: try store.track(of: hike))
@@ -335,16 +409,20 @@ private actor Health: HealthLibrary {
     private var refused: HikeRecording.ID?
     private var hides = false
     private var meanwhile: (@Sendable () -> Void)?
+    private var whileLooking: (@Sendable () async -> Void)?
 
     func put(_ workout: UUID, for hike: HikeRecording.ID) { workouts[hike] = workout }
     func fail(with obstacle: HealthObstacle?) { self.obstacle = obstacle }
     func refuse(_ hike: HikeRecording.ID) { refused = hike }
     func hideNext() { hides = true }
     func duringSave(_ action: @escaping @Sendable () -> Void) { meanwhile = action }
+    func duringLookup(_ action: @escaping @Sendable () async -> Void) { whileLooking = action }
 
     func workout(of hike: HikeRecording.ID) async throws -> UUID? {
         if let obstacle { throw obstacle }
-        return workouts[hike]
+        let found = workouts[hike]
+        await whileLooking?()
+        return found
     }
 
     func save(_ workout: HikeWorkout) async throws -> UUID? {
@@ -361,6 +439,7 @@ private actor Health: HealthLibrary {
     }
 
     func remove(_ workout: UUID) async throws -> Bool {
+        if let obstacle { throw obstacle }
         guard let hike = workouts.first(where: { $0.value == workout })?.key else { return false }
         workouts[hike] = nil
         return true

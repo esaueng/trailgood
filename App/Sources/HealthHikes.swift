@@ -55,8 +55,10 @@ final class HealthHikes {
         saveWaiting()
     }
 
+    /// With the switch off, this only removes what is left there of deleted hikes.
     func saveWaiting() {
-        guard isOn, let since else { return }
+        guard access == .allowed else { return }
+        let since = since
         Task { note(await saver.saveWaiting(since: since)) }
     }
 

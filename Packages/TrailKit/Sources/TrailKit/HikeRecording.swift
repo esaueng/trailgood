@@ -88,14 +88,20 @@ public struct HikeStore: Sendable {
         read(root.appending(path: id.uuidString, directoryHint: .isDirectory))
     }
 
+    /// Whether it is there, also when it can't be read.
+    func hasFolder(_ id: HikeRecording.ID) -> Bool {
+        FileManager.default.fileExists(atPath: root.appending(path: id.uuidString).path)
+    }
+
     private func read(_ folder: URL) -> HikeRecording? {
         guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
         return try? JSONDecoder().decode(HikeRecording.self, from: data)
     }
 
-    /// Notes where a finished hike is in Apple Health. False when it was deleted meanwhile: that must not bring it back.
+    /// Notes where a finished hike is in Apple Health. False when it was deleted meanwhile, which must not bring it
+    /// back, or has another workout, such as that of the watch, which stays.
     func note(healthWorkout: UUID, of id: HikeRecording.ID) throws -> Bool {
-        guard var recording = saved(id) else { return false }
+        guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else { return false }
         recording.healthWorkout = healthWorkout
         do {
             // Without its folder this fails.
@@ -106,6 +112,19 @@ public struct HikeStore: Sendable {
             throw error
         }
         return true
+    }
+
+    /// Hikes that may be in Apple Health without a note of it. Each is an empty file beside the hikes, with only the id
+    /// in its name, so it stays when the hike is deleted.
+    var unsettledInHealth: [HikeRecording.ID] {
+        ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "health" }
+            .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+    }
+
+    func setUnsettledInHealth(_ id: HikeRecording.ID, _ isUnsettled: Bool) throws {
+        let mark = root.appending(path: "\(id.uuidString).health")
+        if isUnsettled { try Data().write(to: mark) } else { try FileManager.default.removeItem(at: mark) }
     }
 
     public func delete(_ recording: HikeRecording) throws {
