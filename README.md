@@ -46,8 +46,9 @@ trailhead, one large sign that says whether you are on the trail and which way l
 wrist when you leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a
 hiking workout if you allow that, and goes to My hikes on the iPhone by itself. Health only puts the heart rate and
 distance into a workout that the app may read, so on the watch TrailGood asks for those two. It never reads them itself.
-Newer trails and closures come from the iPhone, whenever that is near and has some. The watch checks their signature
-itself, and never uses them in the middle of a hike.
+Its list has the nearest trails, and all others by region and park or county. Newer trails and closures come from the
+iPhone, only the files that the watch doesn't have, once the watch app was opened for the first time. The watch checks
+their signature itself, and never uses them in the middle of a hike.
 
 Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
 files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
@@ -67,7 +68,7 @@ published trails and checks their signature.
 ```sh
 git submodule update --init      # MadeGood, for its GPS code
 mise install                     # Tuist
-scripts/get-pack.sh --maps       # the published trails, 18 MB, and two maps for the UI tests, 97 MB
+scripts/get-pack.sh --maps       # the published trails, 18 MB, 9 MB for the watch, two maps for the UI tests, 97 MB
 tuist install && tuist generate
 ```
 
@@ -104,7 +105,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording. No UI. |
 | `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
-| `Pack/` | The trails that come with the app, and maps for the tests (not in git) |
+| `Pack/` | The trails that come with both apps, and maps for the tests (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
 | `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
@@ -130,7 +131,7 @@ warn once) are the model for the off-trail warning.
 - Closures are as new as the last time the app was opened with a connection. If a listed closure can't be placed on the route, the app says so and gives no way
   back to the start, as it could lead through the closed part.
 - Trails and closures are not renewed while the app is closed, only the maps you asked for go on downloading. The watch gets
-  newer ones only from the iPhone, so they are as new as those.
+  newer ones only from the iPhone, so they are never newer than those. After 7 days it says that its closures are old.
 - A trail that goes on in the next region is listed once for each region, with its part there. A route can go over both.
 - The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes and new
   closures get from one device to the other still have to be seen on a real watch.

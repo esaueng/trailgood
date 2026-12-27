@@ -136,8 +136,7 @@ final class WatchHikeUITests: XCTestCase {
         picture("saved-large")
         tap("Done", in: app)
         // Below all the trails.
-        for _ in 0..<25 where !app.buttons["About the data"].exists { app.swipeUp(velocity: .fast) }
-        tap("About the data", in: app)
+        reach(app.buttons.matching(identifier: "About the data"), in: app, isFar: true).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'OpenStreetMap'")).firstMatch.exists)
         picture("about-large")
     }

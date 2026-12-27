@@ -52,4 +52,16 @@ struct RecoveryTests {
         #expect(saved.count == 1 && saved[0].endedAt != nil)
         #expect(saved[0].distance ?? 0 > 50)
     }
+
+    /// Of an older version, on a trail that isn't in the data any more. It can't go on, but it isn't lost.
+    @Test func aHikeOnATrailThatIsGoneIsSaved() async throws {
+        var recording = try await cutOff(ago: 60)
+        recording.hikeID = "a-trail-of-long-ago"
+        try HikeStore(root: root).save(recording)
+        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
+        await model.open()
+        #expect(model.session == nil && model.forgotten == nil && model.problem == nil)
+        let saved = HikeStore(root: root).all()
+        #expect(saved.count == 1 && saved[0].endedAt != nil && saved[0].distance ?? 0 > 50)
+    }
 }

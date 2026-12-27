@@ -251,7 +251,9 @@ recommend most for the watch alone, and the one to beat.
 **Start**
 
 - [x] The trails near you, their closures and their lines are already on the watch. There is nothing to send by hand. They
-      are as old as the app: newer packs come with step 5.
+      are those of all Michigan, and the list leads to the ones far away by region and park or county.
+- [ ] Newer trails and closures come from the iPhone by themselves, never during a hike. The watch checks their signature,
+      and says when they are old. Built and tested, except for Apple's part in between, which only works on real devices.
 - [x] At a trailhead it offers that hike. One tap starts it.
 - [ ] Start from the watch face, or with the Action button on an Apple Watch Ultra.
 

@@ -154,7 +154,7 @@ private struct OldClosures: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 MarkSign(mark: "!", color: .care)
-                Text("Closures are old").font(.heading).foregroundStyle(.care)
+                Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
             }
             Text("Last read on \(Units.day(read)). Trails may have closed since. \(NoticeText.getNew)")
                 .font(.words).foregroundStyle(.ink)
@@ -176,6 +176,7 @@ private struct CountRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+                .fixedSize(horizontal: false, vertical: true)
             Text(count == 1 ? "1 trail" : "\(count.formatted()) trails").font(.words).foregroundStyle(.soft)
         }
         .padding(.vertical, 4)
@@ -242,7 +243,9 @@ private struct HikeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            // Never cut off: many names only differ at the end.
             Text(hike.name).font(isLarge ? .now : .heading).lineHeight(.tight).foregroundStyle(.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 3)
             Text(hike.summary).foregroundStyle(.ink)
             if let whereText { Text(whereText).foregroundStyle(.soft) }
@@ -370,7 +373,7 @@ private struct HikePage: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         NoticeSign(notice: notice)
-                        Text(notice.title).font(.heading).foregroundStyle(notice.color)
+                        Text(notice.title).font(.heading).lineHeight(.tight).foregroundStyle(notice.color)
                     }
                     Text(notice.text).foregroundStyle(.ink)
                 }

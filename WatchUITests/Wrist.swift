@@ -22,9 +22,13 @@ extension XCTestCase {
         ]
     }
 
-    /// - Parameter largeText: The largest text a watch has in its settings.
-    func launch(_ extra: [String] = [], largeText: Bool = false) -> XCUIApplication {
+    /// - Parameters:
+    ///   - largeText: The largest text a watch has in its settings.
+    ///   - edition: Other trails than those in the app. Not for a hike that has to go on after the app was killed, as watchOS
+    ///     then starts it without them.
+    func launch(_ extra: [String] = [], largeText: Bool = false, with edition: TestEdition? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        edition?.use(in: app)
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
         app.launchArguments =
             extra
@@ -102,9 +106,12 @@ extension XCTestCase {
     }
 
     /// Scrolls down a little at a time until it can be tapped.
+    /// - Parameter isFar: It is some screens down.
     /// - Returns: The one that can. A question can lie over a button with the same words.
     @discardableResult
-    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication) -> XCUIElement {
+    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication, isFar: Bool = false) -> XCUIElement {
+        // In a list it only exists once it is near.
+        if isFar { for _ in 0..<25 where !elements.firstMatch.exists { app.swipeUp(velocity: .fast) } }
         let window = app.windows.firstMatch
         let screen = window.frame
         for _ in 0..<20 {

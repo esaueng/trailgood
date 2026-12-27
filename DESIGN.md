@@ -333,7 +333,8 @@ color of what is happening: Go, `#FFC12E` or Stop.
 
 | On the watch | |
 |---|---|
-| Trails | The nearest first, or by name until the watch may know where you are. At a trailhead that trail is on top with "Start hike" under it. |
+| Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
+| All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
 | Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, and what is wrong with the workout, if anything. |
@@ -341,6 +342,9 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
 
+- "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
+  watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
+  and the list doesn't move under the finger for them.
 - The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
   part is on a red line of its own, and the number gets smaller to make room.
 - The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which
