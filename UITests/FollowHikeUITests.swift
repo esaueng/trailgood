@@ -8,10 +8,7 @@ final class FollowHikeUITests: XCTestCase {
     func testFollowsAHikeFromStartToSaved() throws {
         place(Self.onTrail)
         let app = XCUIApplication()
-        // One that still runs, or is just starting, could ask again as soon as this is taken away.
-        app.terminate()
-        app.resetAuthorizationStatus(for: .location)
-        sleep(2)
+        takeLocationAway(from: app)
         allowWhatIsAsked()
         app.launch()
         endAnyHike(in: app)
@@ -124,7 +121,7 @@ final class FollowHikeUITests: XCTestCase {
     func testAFirstHikeIsNotStartedFromHome() {
         place(Self.onTrail)
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
@@ -147,7 +144,7 @@ final class FollowHikeUITests: XCTestCase {
     func testABetterPlaceIsWaitedFor() throws {
         place(Self.onTrail, accuracy: 100_000)
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
@@ -179,7 +176,7 @@ final class FollowHikeUITests: XCTestCase {
     func testAHikeStartedTooFarAwayIsNotKept() throws {
         XCUIDevice.shared.location = nil
         let app = XCUIApplication()
-        app.resetAuthorizationStatus(for: .location)
+        takeLocationAway(from: app)
         app.launch()
         open("Norway Ridge Pathway", in: app)
         app.buttons["Start hike"].tap()
