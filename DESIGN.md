@@ -111,14 +111,15 @@ Never stronger than the data, and always with who said it and when. It is the fi
 
 ### On the trail
 
-The band says one thing at a time. If two are true, the one higher up wins.
+The band says one thing at a time. If two are true, the one higher up wins. The table shows the usual case: where a rule
+below it says otherwise, the rule wins.
 
 | Now | Band | Sign | Line under it | On the wrist |
 |---|---|---|---|---|
 | **Paused** | Ink | `paused` | Nothing is counted until you go on. | |
 | **Finding you** | Ink | `gps` | This can take a few minutes. Stay in the open. | |
 | **GPS signal lost** | Ink | `gps-lost` | The map shows where you last were. | One long buzz |
-| **This part is closed** | Red | `closed` | Turn back, or follow posted signs. | One long buzz, three taps |
+| **This part is closed** | Red | `closed` | Leave it, and follow posted signs. | One long buzz, three taps |
 | **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
 | **Closed part ahead** | Red | `closed` | Closed bridge in 240 ft. Turn around. | One long buzz, three taps |
 | **You're back** | Green | `tick` | This is the parking. | One short tap |
@@ -134,15 +135,14 @@ The band says one thing at a time. If two are true, the one higher up wins.
   the closed part of a trail that is open elsewhere, and when we can't place a closure.
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
   the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
-  is led back to it only after asking for the way back.
+  is led back to it only after asking for the way back. Until then "Off the trail" has no arrow, and says "The trail is
+  listed as closed."
 - No other direction leads along or over a closed part, neither as an arrow nor in words. Never suggest a detour nobody
   has checked: "The trail is 200 ft away, past a closed part. Stay off that part."
 - "Closed part ahead" is only for a closed part on the way you are walking. One that is only near, such as another
   branch at a junction, goes in the line under the band, with the same buzz and taps.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "Closed bridge in 240 ft.
   Don't go past it."
-- On the closed part of a trail that is open elsewhere, "Turn back" only means off it, the way you came onto it. It
-  comes without an arrow or a distance.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 
