@@ -53,9 +53,15 @@ final class WatchModel {
     private let store: HikeStore
     private let workout = WristWorkout.shared
 
-    init(root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory)) {
+    init(
+        root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
+        link: any PhoneLink = SystemLink()
+    ) {
         store = HikeStore(root: root)
-        sender = HikeSender(store: store)
+        sender = HikeSender(store: store, link: link)
+        // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
+        // wake the app only to send them.
+        for hike in store.all() where hike.healthWorkout == nil { sender.hold(hike.id) }
     }
 
     // MARK: Opening
@@ -78,14 +84,13 @@ final class WatchModel {
         } catch {
             state = .failed(error.localizedDescription)
         }
-        // The app can have been cut off while it saved the workout of one of these. Any other is sent right away.
-        let withoutWorkout = withoutWorkout()
-        for hike in withoutWorkout { sender.hold(hike.id) }
+        // Any that has its workout is sent right away.
         sender.activate()
         sender.send()
+        let withoutWorkout = withoutWorkout().map(\.id)
         Task {
             await settleWorkout()
-            await findWorkouts(of: withoutWorkout.map(\.id))
+            await findWorkouts(of: withoutWorkout)
         }
     }
 

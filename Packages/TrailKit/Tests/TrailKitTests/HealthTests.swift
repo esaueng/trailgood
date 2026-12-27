@@ -307,6 +307,33 @@ struct HealthSaverTests {
         #expect(store.unsettledInHealth.isEmpty)
     }
 
+    /// Deleted only in TrailGood, before the phone could remove its own workout. That of the watch was to stay.
+    @Test(arguments: [true, false]) func keepsTheWorkoutOfTheWatchOfADeletedHike(isWhileSaving: Bool) async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        let (store, watch) = (store, UUID())
+        if isWhileSaving {
+            // The app is closed in the middle of it.
+            #expect(try store.startSavingInHealth(hike.id) != nil)
+            await health.put(UUID(), for: hike.id)
+        } else {
+            #expect(await saver.saveWaiting(since: 0).saved == 1)
+        }
+        await health.put(watch, for: hike.id)
+        #expect(try store.note(workoutOfWatch: watch, of: hike.id))
+        try store.delete(hike)
+        #expect(await health.all.count == 2)
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(await health.all == [watch])
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    @Test func startsNoSaveOfAHikeThatTheWatchHasSaved() throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        #expect(try store.note(workoutOfWatch: UUID(), of: hike.id))
+        #expect(try store.startSavingInHealth(hike.id) == nil)
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
     /// Its workout comes at any moment while the phone saves its own.
     @Test func endsWithTheWorkoutOfTheWatchWheneverItComes() async throws {
         for moment in 0..<4 {

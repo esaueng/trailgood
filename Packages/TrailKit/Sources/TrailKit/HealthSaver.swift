@@ -102,11 +102,13 @@ public actor HealthSaver {
             let hike = store.saved(id)
             // One that is still there is saved like any other, and one that can't be read isn't deleted.
             if hike.map({ $0.healthWorkout == nil }) ?? store.hasFolder(id) { continue }
+            // Whoever deleted the hike only here wanted to keep it there.
+            let kept = hike?.healthWorkout ?? store.workoutToKeep(of: id)
             do {
-                for workout in try await library.workouts(of: id) where workout != hike?.healthWorkout {
+                for workout in try await library.workouts(of: id) where workout != kept {
                     _ = try await library.remove(workout)
                 }
-                try store.setUnsettledInHealth(id, false)
+                try store.settleInHealth(id)
             } catch {
                 // The next round tries again.
             }
@@ -122,8 +124,7 @@ public actor HealthSaver {
     /// False when there is nothing to save any more. Throws when it has to be tried again.
     private func save(_ id: HikeRecording.ID, stops: Int) async throws -> Bool {
         // It can have been deleted since the round began, or have come from the watch with its own workout.
-        guard let hike = store.saved(id), hike.healthWorkout == nil else { return false }
-        try store.setUnsettledInHealth(id, true)
+        guard let hike = try store.startSavingInHealth(id) else { return false }
         // The app can have been closed after saving it there and before noting that here.
         var workout = try await library.workouts(of: id).first
         if workout == nil {
@@ -132,7 +133,7 @@ public actor HealthSaver {
             guard stops == self.stops else { throw CancellationError() }
             guard let new, let now = store.saved(id), now.healthWorkout == nil else {
                 // There is none of it, as was just seen.
-                try? store.setUnsettledInHealth(id, false)
+                try? store.settleInHealth(id)
                 return false
             }
             workout = try await library.save(new)
@@ -142,7 +143,7 @@ public actor HealthSaver {
         if try store.note(healthWorkout: workout, of: id) { return true }
         // Deleted meanwhile, by someone who couldn't be asked about Apple Health yet, or the watch has saved it too.
         _ = try await library.remove(workout)
-        try? store.setUnsettledInHealth(id, false)
+        try? store.settleInHealth(id)
         return false
     }
 }

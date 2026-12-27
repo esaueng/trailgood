@@ -47,12 +47,11 @@ struct SenderTests {
         return recording
     }
 
-    /// The system gives up on the last file.
-    private func fail() throws {
+    /// The system gives up on the last file, or has brought it to the iPhone.
+    private func finish(hasFailed: Bool) throws {
         let last = try #require(link.sent.last)
         link.onTheWay.remove(last.hike)
-        sender.hasFailed(last.hike, last.file)
-        sender.send()
+        sender.isDone(with: last.file, of: last.hike, hasFailed: hasFailed)
     }
 
     @Test func aHikeThatFailsIsSentAgainWithoutTheAppBeingOpened() throws {
@@ -61,15 +60,37 @@ struct SenderTests {
         #expect(link.sent.map(\.hike) == [hike.id])
         // The system has it now, and needs no help.
         #expect(link.wakes.isEmpty)
-        try fail()
+        try finish(hasFailed: true)
         #expect(link.sent.count == 2)
         #expect(link.wakes.isEmpty)
         // Not over and over.
-        try fail()
+        try finish(hasFailed: true)
         #expect(link.sent.count == 2)
         #expect(abs(try #require(link.wakes.last).timeIntervalSinceNow - 60) < 5)
         for _ in 0..<5 { sender.send() }
         #expect(link.sent.count == 2)
+    }
+
+    /// Such as on a full iPhone, which can't save the hike.
+    @Test func aHikeThatArrivesWithoutAnAnswerIsLookedAtAgain() throws {
+        let hike = try finishedHike()
+        sender.send()
+        try finish(hasFailed: false)
+        #expect(link.sent.map(\.hike) == [hike.id])
+        #expect(abs(try #require(link.wakes.last).timeIntervalSinceNow - 3600) < 5)
+        #expect(store.all().count == 1)
+    }
+
+    /// watchOS wakes the app for an answer after a crash, and the trails aren't open yet.
+    @Test func aHikeThatMayHaveAWorkoutIsHeldFromTheStart() throws {
+        let (unsure, sure) = (try finishedHike(), try finishedHike())
+        #expect(try store.note(workoutOfWatch: UUID(), of: sure.id))
+        let model = WatchModel(root: store.root, link: link)
+        model.sender.send()
+        #expect(link.sent.map(\.hike) == [sure.id])
+        // An answer to an earlier file must not take it from here either.
+        model.sender.isSaved(unsure.id, with: nil)
+        #expect(Set(store.all().map(\.id)) == [unsure.id, sure.id])
     }
 
     @Test func nothingWakesTheAppWhileNothingWaits() throws {

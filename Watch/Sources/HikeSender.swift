@@ -104,7 +104,16 @@ final class HikeSender: NSObject {
         waiting = finished().count
     }
 
-    func hasFailed(_ id: UUID, _ file: String) { sent[id]?.fail(file, at: Date.now.timeIntervalSince1970) }
+    private func hasFailed(_ id: UUID, _ file: String) {
+        sent[id]?.fail(file, at: Date.now.timeIntervalSince1970)
+    }
+
+    /// The system is done with a file. Also when that has arrived somebody has to look again: the answer can get lost, or the
+    /// iPhone be full.
+    func isDone(with file: String, of id: UUID, hasFailed: Bool) {
+        if hasFailed { self.hasFailed(id, file) }
+        send()
+    }
 
     /// The iPhone has the hike already, and its workout only came now.
     func tell(_ workout: UUID, of hike: UUID) {
@@ -140,10 +149,8 @@ extension HikeSender: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {
         let file = transfer.file.fileURL
         try? FileManager.default.removeItem(at: file)
-        guard error != nil, let id = HikeLink.id(HikeLink.hike, in: transfer.file.metadata) else { return }
-        Task { @MainActor in
-            hasFailed(id, file.lastPathComponent)
-            send()
-        }
+        guard let id = HikeLink.id(HikeLink.hike, in: transfer.file.metadata) else { return }
+        let hasFailed = error != nil
+        Task { @MainActor in isDone(with: file.lastPathComponent, of: id, hasFailed: hasFailed) }
     }
 }

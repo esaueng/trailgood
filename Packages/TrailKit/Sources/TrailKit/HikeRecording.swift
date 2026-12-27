@@ -121,7 +121,7 @@ public struct HikeStore: Sendable {
             recording.healthWorkout = healthWorkout
             guard try rewrite(recording) else { return false }
             // Settled in the same step: a workout from the watch that comes next unsettles it again.
-            try? setUnsettledInHealth(id, false)
+            try? settleInHealth(id)
             return true
         }
     }
@@ -137,8 +137,11 @@ public struct HikeStore: Sendable {
     private func take(workoutOfWatch workout: UUID, of id: HikeRecording.ID) throws -> Bool {
         guard var recording = saved(id) else { return false }
         if recording.healthWorkout == workout { return true }
-        // First, so that being cut off now can't leave two. Before it has one, `HealthSaver` sets the mark itself.
-        if recording.healthWorkout != nil { try disk.write(Data(), to: mark(of: id)) }
+        // First, so that being cut off now can't leave two. Before the iPhone saves one, `HealthSaver` sets the mark. It
+        // says which workout stays, as the hike can be deleted here before the other one is gone.
+        if recording.healthWorkout != nil || FileManager.default.fileExists(atPath: mark(of: id).path) {
+            try disk.write(Data(workout.uuidString.utf8), to: mark(of: id))
+        }
         recording.take(workoutOfWatch: workout)
         return try rewrite(recording)
     }
@@ -154,20 +157,29 @@ public struct HikeStore: Sendable {
         return true
     }
 
-    /// Hikes that may be in Apple Health without a note of it. Each is an empty file beside the hikes, with only the id
-    /// in its name, so it stays when the hike is deleted.
+    /// Hikes that may be in Apple Health without a note of it. Each is a file beside the hikes with the id in its name, so
+    /// it stays when the hike is deleted. It is empty, or has the id of the watch's workout in it.
     var unsettledInHealth: [HikeRecording.ID] {
         ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "health" }
             .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
     }
 
-    func setUnsettledInHealth(_ id: HikeRecording.ID, _ isUnsettled: Bool) throws {
-        if isUnsettled {
+    /// The hike, to save it in Apple Health now. Until that is settled there is a mark. Nil when it was deleted, or has a
+    /// workout.
+    func startSavingInHealth(_ id: HikeRecording.ID) throws -> HikeRecording? {
+        try Self.changes.withLock { _ in
+            guard let recording = saved(id), recording.healthWorkout == nil else { return nil }
             try Data().write(to: mark(of: id))
-        } else {
-            try FileManager.default.removeItem(at: mark(of: id))
+            return recording
         }
+    }
+
+    func settleInHealth(_ id: HikeRecording.ID) throws { try FileManager.default.removeItem(at: mark(of: id)) }
+
+    /// The workout of the watch, which stays in Apple Health also when the hike was deleted only here.
+    func workoutToKeep(of id: HikeRecording.ID) -> UUID? {
+        (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init)
     }
 
     private func mark(of id: HikeRecording.ID) -> URL { root.appending(path: "\(id.uuidString).health") }
