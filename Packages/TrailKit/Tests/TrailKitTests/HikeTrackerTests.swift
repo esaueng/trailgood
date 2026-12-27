@@ -822,12 +822,60 @@ struct HikeTrackerTests {
         #expect(abs(tracker.distance - 200) < 21)
     }
 
+    /// GPS says that the hiker stands still, then nothing about speed for a while, and they walk off at once.
+    @Test(arguments: [4.0, 6]) func aStartStaysWhileThereIsNoSpeed(pace: Double) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        tracker.ingest(fix(0, 0, 0, speed: nil))
+        tracker.ingest(fix(1, 0, 0, speed: 0))
+        for t in 2...40 { tracker.ingest(fix(Double(t), pace * Double(t - 1), 0, speed: t < 13 ? nil : pace)) }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
+    /// Someone runs off at once, with two fixes further along than they are. The first of them has no speed.
+    @Test func aStartStaysWhenASpeedIsMissing() {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        let places = [0.0, 16, 18] + (3...30).map { 5 * Double($0) }
+        for (t, place) in places.enumerated() {
+            tracker.ingest(fix(Double(t), place, 0, accuracy: 8, speed: t == 1 ? nil : 5))
+        }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
+    /// The first fix is further out than it says, and one of those after it has no speed.
+    @Test(arguments: [2.0, 3, nil]) func aBadStartIsNoStartWhenASpeedIsMissing(missing: Double?) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        tracker.ingest(fix(0, 15, 0, accuracy: 8, speed: 0))
+        for t in 1...25 { tracker.ingest(fix(Double(t), 0, 0, accuracy: 8, speed: Double(t) == missing ? nil : 0)) }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
+    /// GPS begins far away and without a speed, and then has it right.
+    @Test func aBadStartWithoutASpeedIsNoStart() {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        var events: [HikeTracker.Event] = []
+        for t in 0...1 { events += tracker.ingest(fix(Double(t), 70, 0, accuracy: 40, speed: nil)) }
+        for t in 7...25 { events += tracker.ingest(fix(Double(t), 0, 0, accuracy: 20, speed: 0)) }
+        for t in 26...200 { events += tracker.ingest(fix(Double(t), Double(t - 25), 0, accuracy: 20, speed: 1)) }
+        #expect(events == [.reachedTrail] && tracker.hasLeftStart)
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 5 } == true)
+    }
+
+    /// Someone who runs from the end of the trail right on into the woods is still told.
+    @Test(arguments: [1.4, 4, 6.8], [false, true]) func leavingTheTrailAtOnceIsTold(speed: Double, isMeasured: Bool) {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(-200, 0), at(0, 0)]]), startedAt: 0)
+        var events: [HikeTracker.Event] = []
+        for t in 0...60 {
+            events += tracker.ingest(fix(Double(t), speed * Double(t), 0, speed: isMeasured ? speed : nil))
+        }
+        #expect(events == [.reachedTrail, .offTrail] && tracker.status == .offTrail)
+    }
+
     @Test func besideAClosedPartIsNotOnIt() {
         var tracker = besideClosed()
-        tracker.ingest(fix(0, 240, 0))
+        for t in 0...12 { tracker.ingest(fix(Double(t), 240, 0, speed: 0)) }
         var events: [HikeTracker.Event] = []
         // 40 m from the closed branch, and 100 m from the open trail.
-        for t in 1...60 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
+        for t in 13...72 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
         #expect(events.contains(.offTrail))
         #expect(!events.contains(.onClosed))
     }
@@ -910,12 +958,12 @@ struct HikeTrackerTests {
         #expect(tracker.status == .onTrail && tracker.wayBack != nil)
     }
 
-    /// The place that shows that the hiker has left the start came while the app was closed.
+    /// The places that show that the hiker has left the start came while the app was closed.
     @Test func openingTheAppAgainChangesNothingAboutTheHike() {
         let before = (0...55).map { fix(Double($0), Double($0), 0, speed: 1) }
         // Then the hiker is nearly back.
         let now = (0...60).map { fix(1001 + Double($0), max(5, 50 - Double($0)), 0, speed: 1) }
-        let after = [fix(65, 65, 0, speed: 1)] + now
+        let after = (56...75).map { fix(Double($0), Double($0), 0, speed: 1) } + now
         var live = tracker()
         var replayed = tracker()
         for fix in before { #expect(live.ingest(fix) == replayed.ingest(fix)) }

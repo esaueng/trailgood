@@ -95,7 +95,10 @@ struct HikeView: View {
     private var ownRoute: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Your own route").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            Text("Tap where you want to go, and see how far it is and how long it takes.").foregroundStyle(.ink)
+            Text(
+                "Tap where you want to go, and see how far it is and how long it takes. On the hike you see how far you still have to go."
+            )
+            .foregroundStyle(.ink)
             Button("Build a route") { draft = RouteDraft(hike: hike) }.buttonStyle(.outline)
         }
     }

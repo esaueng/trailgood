@@ -1,0 +1,36 @@
+import Foundation
+
+/// How long it still takes and when that is, as rough as it is known: to 5 minutes, and to a quarter hour from about an
+/// hour on.
+public struct Estimate: Sendable, Hashable {
+    /// How long it still takes, s.
+    public private(set) var time: Double
+    /// When that is, Unix seconds.
+    public private(set) var finish: Double
+
+    public init(_ time: Double, at now: Double) {
+        let step = Self.step(time)
+        self.time = max((time / step).rounded(), 1) * step
+        finish = ((now + Self.toFinish(time, shown: self.time)) / step).rounded() * step
+    }
+
+    /// The next estimate. What is shown stays until it is clearly out, so that it doesn't go back and forth.
+    public func next(_ time: Double, at now: Double) -> Estimate {
+        var next = Estimate(time, at: now)
+        let limit = Self.step(time) * 0.7
+        if Self.step(time) == Self.step(self.time) {
+            if abs(time - self.time) < limit { next.time = self.time }
+            let toFinish = Self.toFinish(time, shown: next.time)
+            next.finish = ((now + toFinish) / Self.step(time)).rounded() * Self.step(time)
+            if abs(now + toFinish - finish) < limit { next.finish = finish }
+        }
+        return next
+    }
+
+    /// Someone who sees "15 min" at 2:24 adds it up, so the two have to fit. Nobody does with hours, and there the
+    /// rounded time would be out by more.
+    private static func toFinish(_ time: Double, shown: Double) -> Double { step(time) == 300 ? shown : time }
+
+    /// From 52½ minutes on the nearest quarter hour is an hour.
+    private static func step(_ time: Double) -> Double { time < 3150 ? 300 : 900 }
+}

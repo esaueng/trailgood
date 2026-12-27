@@ -55,13 +55,15 @@ final class RouteUITests: XCTestCase {
         found.tap()
 
         startHike(in: app)
-        stand(at: Self.onTrail, until: "On the trail", in: app)
+        // Where it was tapped on the map can be further along the trail than the first few steps.
+        let onIt = ["On the trail", "Off your route"]
+        stand(at: Self.onTrail, until: "On your route", or: onIt, in: app)
         walk(Array(Self.trail.dropLast(4)))
-        XCTAssertEqual(app.staticTexts["status"].label, "On the trail")
+        XCTAssertTrue((onIt + ["On your route"]).contains(app.staticTexts["status"].label))
         // Killed on the way, the app goes on with the same route.
         app.terminate()
         app.launch()
-        stand(at: Self.trail[7], until: "On the trail", in: app)
+        stand(at: Self.trail[7], until: "On your route", or: onIt, in: app)
         walk(Array(Self.trail[7...]))
         app.buttons["Pause or end"].tap()
         app.buttons["End hike"].tap()
@@ -79,6 +81,74 @@ final class RouteUITests: XCTestCase {
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
+    }
+
+    /// A route tells how far it still is, about when it is done, and when it ends. Here from the parking to the end of
+    /// the trail, but walked the other way.
+    func testTellsHowFarTheRouteStillIs() throws {
+        place(Self.onTrail)
+        let app = XCUIApplication()
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        deleteRoutes(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startBuilding(in: app)
+        app.buttons["List"].tap()
+        let list = app.scrollViews["route-list"]
+        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForExistence(timeout: 5))
+        list.buttons.firstMatch.tap()
+        let north = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'North,'")).firstMatch
+        for _ in 0..<2 {
+            XCTAssertTrue(north.waitForExistence(timeout: 5))
+            north.tap()
+            sleep(1)
+        }
+        XCTAssertTrue(list.buttons.firstMatch.label.hasPrefix("South,"), "Not at the end of the trail")
+        save(as: route, suggested: "Cedar Run Nature Trail, one way", in: app)
+
+        XCTAssertTrue(app.staticTexts[route].waitForExistence(timeout: 5))
+        sleep(1)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On your route", in: app)
+        walk(Array(Self.trail.dropLast(3)))
+        let line = app.staticTexts["status-line"]
+        XCTAssertEqual(app.staticTexts["status"].label, "On your route")
+        XCTAssertTrue(line.label.hasSuffix("along it."), line.label)
+        for name in ["left", "to go, about, on level ground", "finish, about"] {
+            let shown = figure(name, in: app)
+            XCTAssertTrue(shown.exists, name)
+            XCTAssertFalse(shown.label.contains("Not known"), shown.label)
+        }
+
+        // After the app was killed it is as far along as before.
+        let left = figure("left", in: app).label
+        app.terminate()
+        app.launch()
+        stand(at: Self.trail[8], until: "On your route", in: app)
+        XCTAssertEqual(figure("left", in: app).label, left)
+
+        // No guess where it would be wrong: off the trail, during a break, and on the way back.
+        stand(at: Self.offTrail, until: "Off the trail", in: app)
+        XCTAssertFalse(figure("finish, about", in: app).exists)
+        XCTAssertTrue(figure("hiked", in: app).exists)
+        stand(at: Self.trail[8], until: "On your route", in: app)
+        app.buttons["Way back"].tap()
+        XCTAssertTrue(app.buttons["Keep hiking"].waitForExistence(timeout: 5))
+        XCTAssertFalse(figure("finish, about", in: app).exists)
+        app.buttons["Keep hiking"].tap()
+        app.buttons["Pause or end"].tap()
+        stand(at: Self.trail[8], until: "Paused", in: app)
+        XCTAssertFalse(figure("finish, about", in: app).exists)
+        app.buttons["Keep hiking"].tap()
+        stand(at: Self.trail[8], until: "On your route", in: app)
+        walk(Array(Self.trail[8...]))
+        stand(at: Self.trail[11], until: "End of your route", in: app)
+        XCTAssertTrue(app.buttons["Walk on"].exists)
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        deleteRoutes(in: app)
     }
 
     /// The same without the map, for someone who can't see it. Then renamed, shared and deleted.

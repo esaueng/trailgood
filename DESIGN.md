@@ -115,6 +115,10 @@ letter: "Start hike". No exclamation marks.
 - Time: "About 2½ hours", to the nearest quarter hour, and "35 min" to the nearest 5 when it is under an hour. It is two
   miles an hour, and half an hour more for every 1,000 ft up. When the climb isn't known, say "on level ground". Give no
   time for more than 20 miles: that is more than a day.
+- How long it still takes on the trail starts out from the same rule. The longer you walk, the more your own pace on
+  this hike counts: after half an hour as much as the rule. Rests don't slow it down. It is always "about", and changes
+  only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock time of the end,
+  "2:35 PM", is as rough.
 - Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
@@ -170,11 +174,14 @@ below it says otherwise, the rule wins.
 | **Closed part ahead** | Red | `closed` | It starts in 240 ft. Turn around. | One long buzz, three taps |
 | **You're back** | Green | `tick` | This is the parking. | One short tap |
 | **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
-| **Keep going**, or **Turn around** | Green | `arrow` to the way back | 1.1 mi to the start, about 35 min. | |
-| **Look at the map** | Green | | Follow the yellow line. 1.1 mi to the start, about 35 min. Closed part 80 ft to your left. | |
+| **Keep going**, or **Turn around** | Green | `arrow` to the way back | 1.1 mi to the start. About 35 min, there at about 2:35 PM. | |
+| **Look at the map** | Green | | Follow the yellow line. 1.1 mi to the start. About 35 min, there at about 2:35 PM. Closed part 80 ft to your left. | |
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
+| **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
+| **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
+| **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
-| **On the trail** | Green | `tick` | 1.1 mi back, the way you came. | |
+| **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
 
 - **A closure is never dropped while we know where you are,** except during a break. When something else wins, the line under it still says so:
   "Closed part 240 ft northeast."
@@ -206,6 +213,15 @@ below it says otherwise, the rule wins.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
 - The way back gets a time from a quarter mile on. Before that the distance says enough.
+- **A walk to follow** is a route of your own, or the walk of a hike that has only one: a loop, there and back, or one
+  way. There the band says "On the trail" as everywhere, with "1.2 of 3.6 mi along it", and at its end "End of the
+  walk". A trail system has no walk to follow, and neither has a hike with a closed part. Its total is never shown as
+  what is left.
+- How far along you are comes from the whole way so far. So the same path there and back, or a place the walk comes by
+  twice, changes nothing. A loop can be walked either way round and begun anywhere, and then ends there.
+- Coming by the start in the middle of a walk is not "You're back", unless you are on the way back.
+- Someone who leaves their route is not led along another one. The band says how far back they left it, and the arrow
+  points there only when no closed part is near, by the rule for the way back.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 - When the phone gives no place at all, the band is Ink with `gps-lost`. It says "Location is off", "No location" or
@@ -227,10 +243,16 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
 
 - The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
   screen. Another button has an outline. On the watch the main button is as wide as the screen.
+- **The three numbers** are how far you have walked, for how long, and how far it is back. On a walk to follow they are
+  how far is left, how long that takes, and about when you are done: "2.4 mi left", "1¼ h to go, about", "3:45 PM finish,
+  about". When the climb isn't known, it says "on level ground".
+- They change to the first three whenever we can't say how far it still is, instead of guessing: off the route or the
+  trail, near or on a closed part, without GPS, during a break, and after a break or a restart until GPS says where you
+  are now. Also on the way back, as the walk is not what matters then, and at the end.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
   With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
 - Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
-  taps: a break has "Keep hiking" and "End hike". Someone who is back gets "End hike" and "Walk on".
+  taps: a break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
   minutes it asks first, "You've hardly left", as that was most likely started by accident. Then nothing is saved.
 - **Building a route:** a map, one line that says what to tap, and under it what the route is so far: how long, which
@@ -284,6 +306,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | You, the logo's shape upright, the way you face | `#0A47A9`, right half `#062F73` | the same | White | 47 high with its edge. A dot of `#0A47A9` when the phone doesn't know. |
 | Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
+| What is still to come of a walk to follow | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9. As the walk, but over where you walked: there and back, the same path is both. |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
 | The walk | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9 |
 | A part of a route that isn't on a trail we know | `#3C5155` | `#BACACC` | White | 3 in dots with gaps of 7, edge 6 |
@@ -311,6 +334,8 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
   smaller ring where it ends, when that is somewhere else. While building, all trails are drawn as other trails, so that
   the route stands out.
+- On a walk to follow only what is still to come is drawn as the walk. The rest is under where you walked, as other
+  trails.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.
 - Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
   out where it would cover another one.

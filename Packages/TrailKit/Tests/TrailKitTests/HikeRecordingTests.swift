@@ -238,6 +238,50 @@ struct HikeRecordingTests {
         #expect(store.all().first?.route == hike.route)
     }
 
+    /// After a restart it is as far along as before.
+    @Test func aHikeAlongARouteReplaysTheSame() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        var hike = testHike()
+        hike.route = Route(name: "Out and back", savedAt: 7, line: [at(0, 0), at(700, 0), at(0, 0)])
+        var recording = HikeRecording(hike: hike, startedAt: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        let graph = TrailGraph(hike: hike)
+        var live = HikeTracker(graph: graph, startedAt: 0, course: hike.course)
+        func walk(_ seconds: ClosedRange<Int>) {
+            for second in seconds {
+                let east = second <= 700 ? second : 1400 - second
+                let line = RawFormat.GPSLine(
+                    ts: Double(second), lat: at(Double(east), 0).latitude, lon: at(Double(east), 0).longitude, hacc: 5,
+                    spd: 1)
+                if recording.takes(line.fix) {
+                    writer.append(line)
+                    live.ingest(line.fix)
+                }
+            }
+        }
+        walk(0...300)
+        recording.pause(at: 300.5)
+        live.pause(at: 300.5)
+        recording.goOn(at: 301)
+        live.goOn(at: 301)
+        walk(301...1000)
+        #expect(writer.flushAndWait())
+        try store.save(recording)
+
+        let again = try store.tracker(of: recording, on: graph, along: hike.course)
+        #expect(again.onRoute == live.onRoute && again.ahead == live.ahead && again.distance == live.distance)
+        guard case .on(let place) = again.onRoute else {
+            Issue.record("Lost its place")
+            return
+        }
+        #expect(abs(place.left - 400) < 15)
+        // Followed or not, the hike itself is the same.
+        let plain = try store.tracker(of: recording, on: graph)
+        #expect(plain.onRoute == nil && plain.distance == again.distance && plain.path == again.path)
+        #expect(plain.wayBack == again.wayBack)
+    }
+
     @Test func readsAHikeFromBeforeThereWereBreaks() throws {
         let json = #"{"id":"6F1D9A60-0000-4000-8000-000000000000","hikeID":"a","hikeName":"A","startedAt":5,"endedAt":65}"#
         let recording = try JSONDecoder().decode(HikeRecording.self, from: Data(json.utf8))

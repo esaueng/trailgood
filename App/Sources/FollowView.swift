@@ -30,7 +30,8 @@ private struct TrailView: View {
 
     var body: some View {
         let isPaused = session.recording.isPaused
-        let text = session.issue.flatMap { isPaused ? nil : BandText($0) } ?? BandText(session.guidance)
+        let text =
+            session.issue.flatMap { isPaused ? nil : BandText($0) } ?? BandText(session.guidance, session.estimate)
         GeometryReader { space in
             VStack(spacing: 0) {
                 if textSize.isAccessibilitySize {
@@ -67,7 +68,13 @@ private struct TrailView: View {
             if phase != .active { session.flush() }
         }
         .onDisappear { session.watch(false) }
-        .sheet(isPresented: Binding { session.farAway != nil } set: { if !$0 { session.farAway = nil } }) { farSheet }
+        .sheet(
+            isPresented: Binding {
+                session.farAway != nil
+            } set: {
+                if !$0 { session.farAway = nil }
+            }
+        ) { farSheet }
         .sheet(isPresented: $asksIfTiny) { tinySheet }
         .interactiveDismissDisabled()
     }
@@ -94,7 +101,8 @@ private struct TrailView: View {
         return HikeMapView(
             hike: session.hike, pack: pack, walked: tracker.path,
             me: tracker.lastFix.map { HikeMapView.Me(place: $0.coordinate, facing: session.facing) },
-            back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], isOnTrail: true, shown: $shown,
+            back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead, isOnTrail: true,
+            shown: $shown,
             insets: .zero
         )
         .accessibilityElement(children: .ignore)
@@ -119,18 +127,35 @@ private struct TrailView: View {
             columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading), count: columns),
             alignment: .leading, spacing: 12
         ) {
-            figure(Units.long(session.tracker.distance), "hiked")
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                let time = session.recording.duration(at: context.date.timeIntervalSince1970)
-                figure(
-                    Units.time(time), "time",
-                    read: Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes], width: .wide)))
-            }
-            let back = session.guidance.wayBack
-            figure(back.map { Units.short($0.length) } ?? "–", "back", read: back == nil ? "Not known" : nil)
+            if case .onRoute(let place) = session.guidance.now { figuresAlong(place) } else { figuresOfHike }
         }
         .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 2)
         .background(.paper)
+    }
+
+    @ViewBuilder private var figuresOfHike: some View {
+        figure(Units.long(session.tracker.distance), "hiked")
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let time = session.recording.duration(at: context.date.timeIntervalSince1970)
+            figure(
+                Units.time(time), "time",
+                read: Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes], width: .wide)))
+        }
+        let back = session.guidance.wayBack
+        figure(back.map { Units.short($0.length) } ?? "–", "back", read: back == nil ? "Not known" : nil)
+    }
+
+    /// How far it still is on a walk, and about when it is done.
+    @ViewBuilder private func figuresAlong(_ place: HikeTracker.Place) -> some View {
+        let estimate = session.estimate
+        let hours = estimate.map { $0.time / 3600 }
+        figure(Units.short(place.left), "left")
+        figure(
+            hours.map { Units.duration(hours: $0, brief: true) } ?? "–",
+            place.isClimbKnown ? "to go, about" : "to go, about, on level ground",
+            read: hours.map { Units.duration(hours: $0) } ?? "Not known")
+        figure(
+            estimate.map { Units.clock($0.finish) } ?? "–", "finish, about", read: estimate == nil ? "Not known" : nil)
     }
 
     private func figure(_ value: String, _ name: String, read: String? = nil) -> some View {
@@ -162,7 +187,7 @@ private struct TrailView: View {
                 pauseButton
             } else {
                 switch session.guidance.now {
-                case .back:
+                case .back, .routeEnd:
                     endButton.buttonStyle(.main)
                     Button("Walk on") { session.walkOn() }.buttonStyle(.outline)
                 case .driving:

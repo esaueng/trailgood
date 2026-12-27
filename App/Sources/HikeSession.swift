@@ -43,6 +43,10 @@ final class HikeSession: Identifiable {
     private(set) var tracker: HikeTracker
     /// What to tell the hiker now.
     private(set) var guidance: Guidance
+    /// How long it still takes, and when that is.
+    private(set) var estimate: Estimate?
+    /// What is still to come of the walk, for the map. Nil when there is none to follow.
+    private(set) var ahead: [[Coordinate]]?
     /// Which way the hiker faces, degrees true. Nil when the phone doesn't know.
     private(set) var facing: Double?
     /// The hiker has asked for the way back.
@@ -65,7 +69,7 @@ final class HikeSession: Identifiable {
     private let store: HikeStore
     private let writer: RawStreamWriter
     private let compass = Compass()
-    /// The hiker is back at the start, but goes on.
+    /// The hiker is back at the start, or at the end of the walk, but goes on.
     private var walksOn = false
     private var warnings = Warnings()
     /// `recording` has changed and could not be saved yet.
@@ -109,7 +113,7 @@ final class HikeSession: Identifiable {
         _ recording: HikeRecording, hike: Hike, store: HikeStore
     ) async throws -> (RawStreamWriter, HikeTracker) {
         let writer = try store.writer(for: recording)
-        var tracker = try store.tracker(of: recording, on: TrailGraph(hike: hike))
+        var tracker = try store.tracker(of: recording, on: TrailGraph(hike: hike), along: hike.course)
         tracker.resume(at: Date.now.timeIntervalSince1970)
         return (writer, tracker)
     }
@@ -123,6 +127,7 @@ final class HikeSession: Identifiable {
         self.writer = writer
         self.store = store
         guidance = Guidance(tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
+        ahead = tracker.ahead
         sessionID = recording.id
     }
 
@@ -133,9 +138,9 @@ final class HikeSession: Identifiable {
         guide()
     }
 
-    /// Back at the start, the hike isn't over yet.
+    /// Back at the start, or at the end of the walk, the hike isn't over yet.
     func walkOn() {
-        walksOn = true
+        (walksOn, wantsWayBack) = (true, false)
         guide()
     }
 
@@ -271,21 +276,28 @@ final class HikeSession: Identifiable {
 
     private func receive(_ update: CLLocationUpdate) {
         issue = Issue(update)
+        let wasBack = guidance.now == .back
         if let line = update.location.flatMap(Self.line) {
             if recording.takes(line.fix) {
                 writer.append(line)
-                tell(tracker.ingest(line.fix))
+                let events = tracker.ingest(line.fix)
+                let ahead = tracker.ahead
+                if ahead != self.ahead { self.ahead = ahead }
+                tell(events)
             }
             // Also with a place too rough to follow the trail by.
             if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }
         tracker.setStill(update.stationary)
         guide()
+        // Led back to the start of a walk that goes on from there.
+        if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
     }
 
     private func tick() {
         let now = Date.now.timeIntervalSince1970
         tell(tracker.tick(at: now))
+        reckon(at: now)
         guard now - lastFlush >= Self.flushEvery else { return }
         lastFlush = now
         writer.flush()
@@ -294,10 +306,28 @@ final class HikeSession: Identifiable {
     }
 
     private func guide() {
-        if !tracker.isBackAtStart { walksOn = false }
+        if !tracker.isBackAtStart, !tracker.isAtEnd { walksOn = false }
         facing = recording.isPaused ? nil : tracker.isWalking ? tracker.heading : compass.direction
         guidance = guidance(facing: facing)
+        reckon(at: Date.now.timeIntervalSince1970)
     }
+
+    /// It gets later also while nothing else changes.
+    private func reckon(at now: Double) {
+        let isSame = goal == Goal(guidance)
+        goal = Goal(guidance)
+        let next = guidance.timeLeft.map {
+            isSame ? estimate?.next($0, at: now) ?? Estimate($0, at: now) : Estimate($0, at: now)
+        }
+        if next != estimate { estimate = next }
+    }
+
+    /// What the estimate is for. One for the way back doesn't go on from one for the walk.
+    private enum Goal {
+        case walk, start
+        init(_ guidance: Guidance) { if case .onRoute = guidance.now { self = .walk } else { self = .start } }
+    }
+    private var goal = Goal.start
 
     private func guidance(facing: Double?) -> Guidance {
         Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn)
@@ -330,17 +360,22 @@ final class HikeSession: Identifiable {
 
     /// A vibration with the app open, a notification with the phone in a pocket.
     private func announce(_ event: HikeTracker.Event) {
-        let isGoodNews = [.reachedTrail, .backOnTrail, .gpsBack, .backAtStart].contains(event)
+        // Something else matters more now, such as the way back.
+        if event == .offRoute, !guidance.now.isOffRoute { return }
+        if event == .endOfRoute, guidance.now != .routeEnd { return }
+        let isGoodNews = [.reachedTrail, .backOnTrail, .gpsBack, .backAtStart, .endOfRoute].contains(event)
         guard UIApplication.shared.applicationState != .active else {
             return UINotificationFeedbackGenerator().notificationOccurred(isGoodNews ? .success : .warning)
         }
         // Nobody knows which way a hiker faces when they read it.
         let guidance = guidance(facing: nil)
-        let band = BandText(guidance)
+        let band = BandText(guidance, estimate)
         let content = UNMutableNotificationContent()
         switch (event, guidance.now) {
         case (.reachedTrail, _), (.backOnTrail, _), (.gpsBack, _): return
-        case (.nearClosed, .closedAhead), (.offTrail, _), (.onClosed, _), (.driving, _), (.gpsLost, _), (.backAtStart, _):
+        case (.nearClosed, .closedAhead), (.offTrail, _), (.onClosed, _), (.driving, _), (.gpsLost, _),
+            (.backAtStart, _),
+            (.offRoute, _), (.endOfRoute, _):
             content.title = band.title
             content.body = band.line ?? hike.name
         case (.nearClosed, _):
@@ -353,6 +388,10 @@ final class HikeSession: Identifiable {
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: isClosure ? "closure" : "hike", content: content, trigger: nil))
     }
+}
+
+extension Guidance.Now {
+    fileprivate var isOffRoute: Bool { if case .offRoute = self { true } else { false } }
 }
 
 /// Which way the top of the phone points.

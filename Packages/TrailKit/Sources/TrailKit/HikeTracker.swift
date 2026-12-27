@@ -64,6 +64,11 @@ public struct HikeTracker: Sendable {
         /// Back at the start this close to it, m, once the hiker was `awayFromStart` from it.
         public var backWithin = 25.0
         public var awayFromStart = 60.0
+        /// For this long, s, so that one bad fix isn't it.
+        public var awayAfter = 10.0
+        /// GPS often begins with a bad fix. For this long, s, two in a row that are further from it than the hiker can have
+        /// gone mean that they didn't join the trail there.
+        public var settling = 10.0
 
         public init() {}
     }
@@ -84,6 +89,8 @@ public struct HikeTracker: Sendable {
     /// Something to tell the hiker.
     public enum Event: Sendable, Hashable {
         case reachedTrail, offTrail, backOnTrail, nearClosed, onClosed, driving, gpsLost, gpsBack, backAtStart
+        /// Off the route, on another trail. The route is done, somewhere else than where the hiker joined the trail.
+        case offRoute, endOfRoute
     }
 
     public let startedAt: Double
@@ -101,8 +108,20 @@ public struct HikeTracker: Sendable {
     public private(set) var heading: Double?
     /// Back where the hiker joined the trail, after having been away from there.
     public private(set) var isBackAtStart = false
+    /// The hiker only came by there in the middle of the walk.
+    public private(set) var isPassingStart = false
     /// The hiker has been on the trail further from where they joined it than GPS wanders.
     public private(set) var hasLeftStart = false
+    private var away = Spell()
+    /// They haven't, and by the last fix they are still there.
+    public var isStillAtStart: Bool { !hasLeftStart && !away.isOn }
+    /// Where they joined the trail, how fast they were at most since then, m/s, for how long nobody knows how fast, s, how
+    /// far they can have come in that time, m, and whether the last fix was too far away.
+    private var joinedAt: GPSFix?
+    private var fastest = 0.0
+    private var unknownFor = 0.0
+    private var unknownWay = 0.0
+    private var wasFarFromFirst = false
     /// The nearest closed stretch, when it is close enough to warn about.
     public private(set) var closedNearby: TrailGraph.Position?
     /// A closed part can be so close to the hiker that a rough direction could lead there: as far as `Way.heading`
@@ -122,7 +141,7 @@ public struct HikeTracker: Sendable {
     private let config: Config
     private var filter: GPSFilter
     private var isOff = false
-    /// The hiker has been told so. Not while they are back at the start: the car can be a little away from the trail.
+    /// The hiker has been told so. Not when they are back at the start: the car can be a little away from the trail.
     private var hasToldOff = false
     private var isLost = false
     private var isOnClosed = false
@@ -182,10 +201,23 @@ public struct HikeTracker: Sendable {
     /// Set after replaying a saved hike, until the first new fix.
     private var resumedAt: Double?
 
-    public init(graph: TrailGraph, startedAt: Double, config: Config = Config()) {
+    /// How far along the walk the hiker is, when there is one with a line.
+    private var progress: RouteProgress?
+    private var pace = WalkingPace()
+    /// Where the move began that counts next for `pace`.
+    private var paceFrom: GPSFix?
+    /// Where the hiker was last on the route, and once they are off it the ways back to there.
+    private var lastOnRoute: TrailGraph.Position?
+    private var routeOrigin: TrailGraph.Origin?
+    private var hasToldOffRoute = false
+    private var hasToldEnd = false
+
+    /// - Parameter course: The walk to follow, for how far it still is.
+    public init(graph: TrailGraph, startedAt: Double, course: RouteCourse? = nil, config: Config = Config()) {
         self.graph = graph
         self.startedAt = startedAt
         self.config = config
+        progress = course.map { RouteProgress(course: $0) }
         filter = Self.filter(config)
     }
 
@@ -229,7 +261,8 @@ public struct HikeTracker: Sendable {
     /// its length has the way there in it. Nil when none is known that keeps clear of every closed part, and after a
     /// break or a restart until GPS says where the hiker is now: that can be on the other side of one.
     public var wayBack: TrailGraph.Way? {
-        guard resumedAt == nil, let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin) else { return nil }
+        guard resumedAt == nil, let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin)
+        else { return nil }
         if from.distance > config.trailWidth { way.length += from.distance }
         return way
     }
@@ -239,6 +272,60 @@ public struct HikeTracker: Sendable {
         guard status == .onTrail, closedNearby != nil, let heading, let from = wayBackFrom else { return nil }
         return graph.closedAhead(of: from, heading: heading, within: 2 * config.closedWarning)
     }
+
+    /// Where on the walk the hiker is.
+    public struct Place: Sendable, Hashable {
+        /// Along the walk, m.
+        public var left: Double
+        /// The length of the walk, m.
+        public var total: Double
+        /// How long that takes at the hiker's own pace, s: an estimate. Nil when it is more than a day's walk.
+        public var time: Double?
+        /// Otherwise the time is for level ground.
+        public var isClimbKnown: Bool
+        public var isFinished: Bool
+    }
+
+    /// How the hike goes along the walk.
+    public enum OnRoute: Sendable, Hashable {
+        case on(Place)
+        /// On another trail. With the way back to where the hiker left the route, when one is known that keeps clear of
+        /// every closed part.
+        case off(TrailGraph.Way?)
+    }
+
+    /// Nil when there is no walk to follow or the hiker has not come to it yet, and whenever it would be wrong: off the
+    /// trail, on a closed part, without GPS, during a break, and after one until GPS says where the hiker is now.
+    public var onRoute: OnRoute? {
+        status == .onTrail ? placeOnRoute : nil
+    }
+
+    /// The same by the last fix, however old that is.
+    private var placeOnRoute: OnRoute? {
+        guard let progress, progress.hasJoined, isOnOpenTrail, !isDriving else { return nil }
+        if progress.isOff {
+            // Done with it, the hiker can go anywhere.
+            guard !progress.isFinished else { return nil }
+            guard let routeOrigin, let from = wayBackFrom else { return .off(nil) }
+            return .off(graph.way(from: from, backTo: routeOrigin))
+        }
+        guard let left = progress.left else { return nil }
+        let course = progress.course
+        return .on(
+            Place(
+                left: left * course.scale, total: max(progress.total, left) * course.scale,
+                time: left * course.scale <= Self.longestWalk ? left * course.pace * pace.factor : nil,
+                isClimbKnown: course.isClimbKnown, isFinished: progress.isFinished))
+    }
+
+    /// More than this, m, takes longer than a day.
+    private static let longestWalk = 20 * 1609.344
+
+    /// The part of the walk that is still to come, for a map. Nil when there is no walk to follow.
+    public var ahead: [[Coordinate]]? { progress?.ahead }
+
+    /// How long it takes to walk this far along a trail at the hiker's own pace, s: an estimate for level ground.
+    public func time(for distance: Double) -> Double { distance * RouteCourse.levelPace * pace.factor }
 
     /// Direction from the last fix to a place on the trail, degrees true.
     public func bearing(to position: TrailGraph.Position) -> Double? {
@@ -294,10 +381,29 @@ public struct HikeTracker: Sendable {
 
         let accuracy = min(max(fix.horizontalAccuracy ?? 0, 5), 40)
         let isOn = near.distance <= config.trailWidth
+        if let first = joinedAt, fix.t - first.t < config.settling {
+            if let speed = accepted.speed {
+                fastest = max(fastest, speed)
+            } else if let previous {
+                unknownFor += gap
+                unknownWay += min(previous.coordinate.distance(to: fix.coordinate), config.maximumSpeed * gap)
+            }
+            let most = fastest * (fix.t - first.t - unknownFor) + unknownWay
+            let isFar =
+                first.coordinate.distance(to: fix.coordinate)
+                >= RouteProgress.leastStep(accuracy) + most * config.speedMargin
+            if isFar, wasFarFromFirst {
+                (origin, beyondSince, away, lastOnRoute) = (nil, nil, Spell(), nil)
+                progress = progress.map { RouteProgress(course: $0.course) }
+            }
+            wasFarFromFirst = isFar
+        }
         if origin == nil {
             if isOn {
                 origin = graph.origin(at: way)
-                if !isOnClosed { events.append(.reachedTrail) }
+                let isFirst = joinedAt == nil
+                (joinedAt, fastest, unknownFor, unknownWay, wasFarFromFirst) = (fix, 0, 0, 0, false)
+                if !isOnClosed, isFirst { events.append(.reachedTrail) }
             }
         } else if isOff {
             if isOn {
@@ -317,7 +423,7 @@ public struct HikeTracker: Sendable {
         } else {
             beyondSince = nil
         }
-        if isOff, !hasToldOff, !isBackAtStart {
+        if isOff, !hasToldOff, !isBackAtStart || isPassingStart {
             hasToldOff = true
             events.append(.offTrail)
         }
@@ -331,8 +437,60 @@ public struct HikeTracker: Sendable {
         isNearClosed = [fix.coordinate, wayBackFrom?.coordinate].compactMap(\.self).contains {
             graph.nearest(to: $0, closed: true)?.distance ?? .infinity < TrailGraph.Way.reach + max(accuracy, 10)
         }
-        if noticeBack(at: fix.coordinate) { events.append(.backAtStart) }
+        follow(fix, gap: gap, from: way)
+        if noticeBack(fix) { events.append(.backAtStart) }
+        if let event = noticeRoute() { events.append(event) }
         return events
+    }
+
+    /// Moves on along the walk, and learns how fast the hiker is.
+    private mutating func follow(_ fix: GPSFix, gap: Double, from place: TrailGraph.Position) {
+        guard !isDriving else { return paceFrom = nil }
+        let hadJoined = progress?.hasJoined ?? true
+        let moved = progress?.ingest(fix)
+        if let start = paceFrom, gap <= config.pathGap, hadJoined || progress?.hasJoined == false {
+            let step = start.coordinate.distance(to: fix.coordinate)
+            if step >= RouteProgress.leastStep(min(max(fix.horizontalAccuracy ?? 0, 5), 40)) {
+                // Between two bends the trail is longer than the straight line.
+                pace.add(
+                    max(step, moved ?? 0), in: fix.t - start.t, rule: progress?.course.pace ?? RouteCourse.levelPace)
+                paceFrom = fix
+            }
+        } else {
+            paceFrom = fix
+        }
+        guard let progress, progress.hasJoined, !isUnsure, !isOff, !isOnClosed else { return }
+        if !progress.isOff {
+            // Beside the route, but not off it yet, is where the hiker left it.
+            if progress.isBeside { return }
+            (lastOnRoute, routeOrigin) = (place, nil)
+        } else if routeOrigin == nil, let lastOnRoute {
+            routeOrigin = graph.origin(at: lastOnRoute)
+        }
+    }
+
+    /// Tells once each time that the hiker is off the route, or at its end.
+    private mutating func noticeRoute() -> Event? {
+        guard let progress else { return nil }
+        if !progress.isOff { hasToldOffRoute = false }
+        if !progress.isFinished { hasToldEnd = false }
+        guard isOnOpenTrail, !isDriving else { return nil }
+        if progress.isOff, !hasToldOffRoute {
+            hasToldOffRoute = true
+            return progress.isFinished ? nil : .offRoute
+        }
+        guard progress.isFinished, !hasToldEnd else { return nil }
+        hasToldEnd = true
+        return isBackAtStart && !isPassingStart ? nil : .endOfRoute
+    }
+
+    /// At the end of the walk, or still close to it.
+    public var isAtEnd: Bool { progress?.isFinished ?? false }
+
+    /// The hiker is on the walk, and more of it is still to come than the last few steps.
+    private var isMidway: Bool {
+        guard case .on = placeOnRoute else { return false }
+        return progress?.isUnderWay ?? false
     }
 
     /// GPS tells the direction of someone who walks. Without that it takes a move further than GPS wanders.
@@ -349,17 +507,25 @@ public struct HikeTracker: Sendable {
     }
 
     /// True when the hiker has come back to where they joined the trail.
-    private mutating func noticeBack(at place: Coordinate) -> Bool {
+    private mutating func noticeBack(_ fix: GPSFix) -> Bool {
         guard let origin else { return false }
-        let away = place.distance(to: origin.position.coordinate)
-        if away > config.awayFromStart {
-            isBackAtStart = false
+        let distance = fix.coordinate.distance(to: origin.position.coordinate)
+        away.note(distance > config.awayFromStart, at: fix.t)
+        if away.isOn {
+            (isBackAtStart, isPassingStart) = (false, false)
             // Someone who strays off right at the start hasn't set out yet.
-            if isOnOpenTrail { hasLeftStart = true }
+            if isOnOpenTrail, away.lasts(config.awayAfter) { hasLeftStart = true }
         }
-        guard away <= config.backWithin, hasLeftStart, !isBackAtStart, isOnOpenTrail else { return false }
-        isBackAtStart = true
-        return !isDriving
+        guard distance <= config.backWithin, hasLeftStart, isOnOpenTrail else { return false }
+        if !isBackAtStart {
+            (isBackAtStart, isPassingStart) = (true, isMidway)
+        } else if isPassingStart, !(progress?.isUnderWay ?? false) {
+            // The walk ends here after all.
+            isPassingStart = false
+        } else {
+            return false
+        }
+        return !isDriving && !isPassingStart
     }
 
     /// True when the hiker should be warned of a closed stretch: once each time they come close to one.

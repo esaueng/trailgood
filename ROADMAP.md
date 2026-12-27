@@ -305,8 +305,10 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
 - [ ] Download what a plan needs, and see sunset for that day. All of it works offline afterwards.
 - [ ] Send the plan and expected return time to someone.
-- [ ] Follow a plan, with the next turn, on the phone and the watch. Today the app can only say whether you are on a
-      trail.
+- [x] Phone: see how far along a plan you are, how far is left, and about when you are done, at your own pace. The same
+      on the hikes with only one way to walk them.
+- [ ] Follow a plan, with the next turn, on the phone and the watch. The phone says when you are off your route, but not
+      yet where to turn.
 
 **Remember**
 
