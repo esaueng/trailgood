@@ -28,6 +28,7 @@ BREAKS = [
     ("public/privacy.html", '<html lang="en">', "<html>", "needs a lang"),
     ("public/privacy.html", '<meta name="description"', '<meta name="other"', "needs a description"),
     ("public/styles.css", "/fold.svg", "https://example.com/fold.svg", "not a file of the site"),
+    ("public/styles.css", "url(\"/fold.svg\")", "URL(\"/gone.svg\")", "not a file of the site"),
     ("public/fold.svg", "<defs>", "<script/><defs>", "only shapes"),
     ("public/apple-touch-icon.png", b"", PNG_TEXT, "holds metadata"),
 ]
