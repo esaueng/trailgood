@@ -279,7 +279,8 @@ still missing are listed openly, and 100 hikes chosen beforehand are checked by 
 - [ ] Filters: time, length, shape, climb, surface, permit. "Accessible" only when the whole walk is, and "not
       known" when a part is missing. Dogs only where a source says so.
 - [ ] A height profile, and a photo where we may use one.
-- [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report.
+- [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report. Say
+      first that we will see your address. A report in the app [replaces it in step 8](#8-hikers-add-data).
 
 **Know before you go**
 
@@ -372,6 +373,10 @@ An account lets you delete what you sent, and lets us block someone who misuses 
       fixed. It never replaces an official closure, and always looks different from one.
 - [ ] Before sending, remove everything hidden in the photo except place and time, and blur faces and number plates on
       the phone. A report needs both, because others have to know where the tree is and whether it is still there.
+- [ ] "Something is wrong here" becomes a report in the app and **replaces the email** from step 6. Pick what is wrong,
+      such as the parking, the length or the name, add a photo if it helps, and tap **Send**. We see no address, and you
+      can follow it and delete it like everything else you send.
+- [ ] Then take the email out of the app, and delete the old emails once each one is dealt with.
 
 **Send a hike**
 
