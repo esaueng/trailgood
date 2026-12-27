@@ -53,7 +53,13 @@ public actor Library {
     /// Where a test can hold a deletion that has waited for the download to stop.
     private let beforeDeleting: @Sendable () async -> Void
 
-    private var current: Edition?
+    /// Whoever changes it, `editions` tells the screens.
+    private var current: Edition? {
+        didSet {
+            guard let current, current.number != oldValue?.number else { return }
+            for follower in followers.values { follower.yield(current) }
+        }
+    }
     /// Newer, whole, and waiting for the hike to end.
     private var next: Edition?
     private var hold: Hold?
@@ -69,6 +75,7 @@ public actor Library {
     private var problems: [Region.ID: LibraryProblem] = [:]
     private var updating: Task<Update, any Error>?
     private var listeners: [UUID: AsyncStream<[RegionMap]>.Continuation] = [:]
+    private var followers: [UUID: AsyncStream<Edition>.Continuation] = [:]
     private var ticker: Task<Void, Never>?
 
     /// - Parameters:
@@ -510,7 +517,18 @@ public actor Library {
         return stream
     }
 
-    private func forget(_ listener: UUID) { listeners[listener] = nil }
+    /// The edition in use, and again each time another takes its place. That also happens without anyone asking for it, such
+    /// as when a map is gone from the server and the library looks for a newer one.
+    public func editions() -> AsyncStream<Edition> {
+        let (stream, follower) = AsyncStream.makeStream(of: Edition.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        followers[id] = follower
+        follower.onTermination = { _ in Task { await self.forget(id) } }
+        if let current { follower.yield(current) }
+        return stream
+    }
+
+    private func forget(_ listener: UUID) { (listeners[listener], followers[listener]) = (nil, nil) }
 
     private func publish() {
         guard !listeners.isEmpty else { return }

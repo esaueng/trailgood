@@ -60,6 +60,8 @@ final class AppModel {
     private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
     private var openingRoutes: Task<Void, Never>?
     private var opening: Task<Void, Never>?
+    /// Shows each edition that the library changes to.
+    private var following: Task<Void, Never>?
     /// The regions whose maps show the hike being followed.
     private(set) var sessionRegions: Set<Region.ID> = []
     /// When the app last heard whether there is something newer.
@@ -131,6 +133,7 @@ final class AppModel {
             state = .ready(edition)
             search = await Self.search(in: edition)
             openingRoutes = Task(priority: .utility) { await openRoutes() }
+            following = Task { for await edition in await library.editions() { await use(edition) } }
         } catch {
             // Saved hikes do not need the trails.
             reload()
@@ -195,7 +198,8 @@ final class AppModel {
             case .new(let edition): await use(edition)
             // Someone is just putting a new one there. It is asked again the next time.
             case .notNow: return look = .idle
-            case .upToDate: break
+            // The library can have got it by itself a moment ago, and it may not be on the screens yet.
+            case .upToDate: if let edition = await library.edition { await use(edition) }
             // It is used once the hike has ended.
             case .waitsForHike: return (look, lookedAt) = (.idle, .now)
             }

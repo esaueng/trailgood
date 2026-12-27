@@ -880,6 +880,25 @@ struct LibraryTests {
         guard case .failed(.missing, _) = await library.rest()[west]?.download else { return #expect(Bool(false)) }
     }
 
+    /// Nobody has asked for the newer edition then, but every screen has to show its closures.
+    @Test func aScreenIsToldOfAnEditionThatAMapBringsIn() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        var editions = await library.editions().makeAsyncIterator()
+        #expect(await editions.next()?.number == 1)
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+                $0.closed = ["a"]
+            }
+        }
+        try await library.getMap(of: "east", onCellular: false)
+        let edition = await editions.next()
+        #expect(edition?.number == 2 && edition?.hikes[0].access.status == .closed)
+    }
+
     @Test func aFullPhoneIsNoticedBeforeAnythingIsFetched() async throws {
         var phone = try Phone(.make())
         phone.free = FreeSpace.kept + 100

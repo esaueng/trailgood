@@ -48,7 +48,8 @@ struct MapControls: View {
             }
             .buttonStyle(ChipButton())
         case .waitsForWiFi(let bytes):
-            progress(bytes, "Waiting for Wi-Fi")
+            // With a hyphen that never ends a line.
+            progress(bytes, "Waiting for Wi\u{2011}Fi")
             Flow(spacing: 8) {
                 Button("Use cellular now") { maps.get(map, onCellular: true) }
                 cancel
