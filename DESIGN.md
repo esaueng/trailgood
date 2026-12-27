@@ -4,7 +4,7 @@ How TrailGood looks and talks. iPhone, Apple Watch and Android all follow it. Th
 screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 
 It comes from the clickable prototype and has not been tried with hikers yet. What they may change is
-[at the end](#still-open). The app follows it before and after a hike. The screen on the trail comes next.
+[at the end](#still-open). The iPhone app follows it. The watch app comes later.
 
 ![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
 
@@ -147,25 +147,27 @@ below it says otherwise, the rule wins.
 
 | Now | Band | Sign | Line under it | On the wrist |
 |---|---|---|---|---|
-| **Paused** | Ink | `paused` | Nothing is counted until you go on. | |
+| **Paused** | Ink | `paused` | No distance, time or warnings until you go on. | |
 | **Finding you** | Ink | `gps` | This can take a few minutes. Stay in the open. | |
 | **GPS signal lost** | Ink | `gps-lost` | The map shows where you last were. | One long buzz |
+| **Still hiking?** | Ink | | You seem to be driving, so nothing is counted. | One long buzz |
 | **This part is closed** | Red | `closed` | Leave it, and follow posted signs. | One long buzz, three taps |
-| **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
-| **Closed part ahead** | Red | `closed` | Closed bridge in 240 ft. Turn around. | One long buzz, three taps |
+| **Closed part ahead** | Red | `closed` | It starts in 240 ft. Turn around. | One long buzz, three taps |
 | **You're back** | Green | `tick` | This is the parking. | One short tap |
+| **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
 | **Keep going**, or **Turn around** | Green | `arrow` to the way back | 1.1 mi to the start, about 35 min. | |
+| **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. | |
 
-- **A closure is never dropped while we know where you are.** When something else wins, the line under it still says so:
+- **A closure is never dropped while we know where you are,** except during a break. When something else wins, the line under it still says so:
   "Closed part 240 ft northeast."
 - **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
   its button, its line on the map and its distance stay, also under a red band. With "Turn around" they are there on the
   phone without being asked for. On the watch the red face says "turn around", and the way back is on its map, one tap
   away. When there is none, say "We know no way back that avoids the closed part" and show no direction. The map still
   shows where you walked. That is always so on the closed part of a trail that is open elsewhere, and when we can't
-  place a closure.
+  place a closure. Where nothing is closed, say "We know no way back along the trail".
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
   the warning. The watch then has the arrow and the distance under the `closed` sign. Someone who has left such a trail
   is led back to it only after asking for the way back. Until then "Off the trail" has no arrow, and says "The trail is
@@ -174,10 +176,14 @@ below it says otherwise, the rule wins.
   has checked: "The trail is 200 ft away, past a closed part. Stay off that part."
 - "Closed part ahead" is only for a closed part on the way you are walking. One that is only near, such as another
   branch at a junction, goes in the line under the band, with the same buzz and taps.
-- "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "Closed bridge in 240 ft.
+- "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
+- "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
+- The way back gets a time from a quarter mile on. Before that the distance says enough.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
+- When the phone gives no place at all, the band is Ink with `gps-lost`. It says "Location is off", "No location" or
+  "Precise Location is off" and where to turn it on, and the main button opens Settings.
 
 ## Signs
 
@@ -196,6 +202,11 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
 - The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
   screen. Another button has an outline. On the watch the main button is as wide as the screen.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
+  With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
+- Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
+  taps: a break has "Keep hiking" and "End hike". Someone who is back gets "End hike" and "Walk on".
+- After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
+  minutes it asks first, "You've hardly left", as that was most likely started by accident. Then nothing is saved.
 - Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
