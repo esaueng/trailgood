@@ -106,7 +106,7 @@ struct RouteView: View {
         let trails = plan.along.map(\.name).formatted(.list(type: .and))
         guard let place = model.whereabouts.place, plan.isReady else { return trails }
         let away = plan.hike.distance(from: place)
-        return "\(trails), \(away <= HikeView.there ? "you’re here" : "\(Units.far(away)) away")"
+        return "\(trails), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
     }
 
     private var notes: [String] {

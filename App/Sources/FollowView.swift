@@ -220,10 +220,7 @@ private struct TrailView: View {
     // MARK: Questions
 
     private var farSheet: some View {
-        AskSheet(
-            title: "You’re \(session.farAway.map(Units.far) ?? "too far") away",
-            texts: ["Start the hike when you get there. Nothing is saved of this one."]
-        ) {
+        AskSheet(.startedTooFar(session.farAway)) {
             Button("Stop this hike") {
                 session.farAway = nil
                 model.discard(session)
@@ -234,10 +231,7 @@ private struct TrailView: View {
     }
 
     private var tinySheet: some View {
-        AskSheet(
-            title: "You’ve hardly left",
-            texts: ["\(Units.short(session.tracker.distance)) so far. Too little to save."]
-        ) {
+        AskSheet(.hardlyLeft(session.tracker.distance)) {
             Button("Keep hiking") {
                 asksIfTiny = false
                 session.goOn()
@@ -284,18 +278,4 @@ private struct Band: View {
         .foregroundStyle(text.tone.words)
         .background(text.tone.ground)
     }
-}
-
-extension BandText.Tone {
-    /// The same in light and dark.
-    fileprivate var ground: Color {
-        switch self {
-        case .green: Color(uiColor: UIColor(hex: 0x0F5233))
-        case .amber: Color(uiColor: UIColor(hex: 0xFFC12E))
-        case .red: Color(uiColor: UIColor(hex: 0x941210))
-        case .ink: Color(uiColor: UIColor(hex: 0x0F2226))
-        }
-    }
-
-    fileprivate var words: Color { self == .amber ? Color(uiColor: UIColor(hex: 0x0F2226)) : .white }
 }

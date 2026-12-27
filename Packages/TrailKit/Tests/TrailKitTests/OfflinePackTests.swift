@@ -40,6 +40,22 @@ struct OfflinePackTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: packs.path).count == 1)
     }
 
+    /// The watch app has only these files of the pack.
+    @Test func theTrailsAloneAreTheSameAsInThePack() throws {
+        let folder = try temporaryFolder()
+        let archive = try ZipArchive(url: packURL)
+        for file in ["manifest.json", "hikes.geojson", "closures.geojson", "ATTRIBUTION.txt"] {
+            try archive.contents(of: file).write(to: folder.appending(path: file))
+        }
+        let trails = try OfflinePack.openTrails(in: folder)
+        let pack = try OfflinePack.install(zip: packURL, in: temporaryFolder())
+        #expect(trails.hikes == pack.hikes && trails.built == pack.built && trails.attribution == pack.attribution)
+
+        // From another pack than the manifest.
+        try Data("{}".utf8).write(to: folder.appending(path: "closures.geojson"))
+        #expect(throws: OfflinePack.Problem.damaged("closures.geojson")) { try OfflinePack.openTrails(in: folder) }
+    }
+
     /// The app joins the lines itself, so it must agree with what TrailGood Data worked out in Python.
     @Test func everyHikeMatchesTheDataProject() throws {
         let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes

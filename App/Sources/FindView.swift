@@ -293,7 +293,7 @@ private struct HikeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(hike.name).font(.heading).foregroundStyle(.ink)
                 Text(hike.summary).fontWeight(.semibold).foregroundStyle(.ink)
-                Text(near.away.map { $0 <= HikeView.there ? "You’re here" : "\(Units.far($0)) away" } ?? hike.place)
+                Text(near.awayText ?? hike.place)
                     .foregroundStyle(.soft)
                 NoticeFlag(notice: NoticeText(hike))
             }

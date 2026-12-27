@@ -1,90 +1,93 @@
-import Foundation
+// Not on the watch, as `WebSource` isn't there either.
+#if !os(watchOS)
+    import Foundation
 
-extension SigningKey {
-    /// The only keys the app trusts, in every build. A debug build can be told to trust another one, but only together
-    /// with another place to get the files from.
-    static let builtIn: [SigningKey] = [
-        SigningKey(id: "app-1", base64: "pCXJISPteWHR2C21UO6kPI6c4T+IDZKquT/spApDmTI=")
-    ].compactMap(\.self)
-}
-
-/// Where iOS tells what it has downloaded while the app was closed.
-public struct LibraryEvents: Sendable {
-    /// For `.backgroundTask(.urlSession(...))`.
-    public static let session = "app.trailgood.maps"
-
-    let library: Library
-    let source: WebSource
-
-    /// Waits until everything that has come is put away, or iOS ends the task.
-    public func handle() async {
-        await source.events()
-        await library.settle()
-    }
-}
-
-extension Library {
-    /// The library of the app. Create only one: iOS has one background session with this name.
-    ///
-    /// - Parameters:
-    ///   - root: A folder that nothing else uses. It is left out of backups.
-    ///   - bundle: The folder in the app with an edition, without the maps of the regions.
-    public static func inApp(root: URL, bundle: URL?) -> (library: Library, events: LibraryEvents) {
-        inApp(root: root, bundle: bundle, keys: SigningKey.builtIn, base: WebSource.base)
+    extension SigningKey {
+        /// The only keys the app trusts, in every build. A debug build can be told to trust another one, but only together
+        /// with another place to get the files from.
+        static let builtIn: [SigningKey] = [
+            SigningKey(id: "app-1", base64: "pCXJISPteWHR2C21UO6kPI6c4T+IDZKquT/spApDmTI=")
+        ].compactMap(\.self)
     }
 
-    private static func inApp(
-        root: URL, bundle: URL?, keys: [SigningKey], base: URL
-    ) -> (library: Library, events: LibraryEvents) {
-        let store = LibraryStore(root: root, bundle: bundle, keys: keys)
-        let maps = WebSource(.background(identifier: LibraryEvents.session), base: base, parts: store.parts)
-        let library = Library(
-            store: store, quick: WebSource(.foreground, base: base, parts: store.parts), slow: maps)
-        return (library, LibraryEvents(library: library, source: maps))
+    /// Where iOS tells what it has downloaded while the app was closed.
+    public struct LibraryEvents: Sendable {
+        /// For `.backgroundTask(.urlSession(...))`.
+        public static let session = "app.trailgood.maps"
+
+        let library: Library
+        let source: WebSource
+
+        /// Waits until everything that has come is put away, or iOS ends the task.
+        public func handle() async {
+            await source.events()
+            await library.settle()
+        }
+    }
+
+    extension Library {
+        /// The library of the app. Create only one: iOS has one background session with this name.
+        ///
+        /// - Parameters:
+        ///   - root: A folder that nothing else uses. It is left out of backups.
+        ///   - bundle: The folder in the app with an edition, without the maps of the regions.
+        public static func inApp(root: URL, bundle: URL?) -> (library: Library, events: LibraryEvents) {
+            inApp(root: root, bundle: bundle, keys: SigningKey.builtIn, base: WebSource.base)
+        }
+
+        private static func inApp(
+            root: URL, bundle: URL?, keys: [SigningKey], base: URL
+        ) -> (library: Library, events: LibraryEvents) {
+            let store = LibraryStore(root: root, bundle: bundle, keys: keys)
+            let maps = WebSource(.background(identifier: LibraryEvents.session), base: base, parts: store.parts)
+            let library = Library(
+                store: store, quick: WebSource(.foreground, base: base, parts: store.parts), slow: maps)
+            return (library, LibraryEvents(library: library, source: maps))
+        }
+
+        #if DEBUG
+            /// For tests of the app: an edition from a folder, or from a server on this computer, signed with a throwaway key.
+            /// Not in the app that people get.
+            public static func forTests(root: URL, bundle: URL?, from base: URL, key: SigningKey) -> Library {
+                let store = LibraryStore(root: root, bundle: bundle, keys: [key])
+                guard base.isFileURL else {
+                    precondition(["localhost", "127.0.0.1"].contains(base.host()), "Only this computer")
+                    let source = WebSource(.foreground, base: base, parts: store.parts)
+                    return Library(store: store, quick: source, slow: source)
+                }
+                let source = FolderSource(folder: base, parts: store.parts)
+                return Library(store: store, quick: source, slow: source)
+            }
+        #endif
     }
 
     #if DEBUG
-        /// For tests of the app: an edition from a folder, or from a server on this computer, signed with a throwaway key.
-        /// Not in the app that people get.
-        public static func forTests(root: URL, bundle: URL?, from base: URL, key: SigningKey) -> Library {
-            let store = LibraryStore(root: root, bundle: bundle, keys: [key])
-            guard base.isFileURL else {
-                precondition(["localhost", "127.0.0.1"].contains(base.host()), "Only this computer")
-                let source = WebSource(.foreground, base: base, parts: store.parts)
-                return Library(store: store, quick: source, slow: source)
+        /// Gets the files from a folder. `pause` between the parts of a file leaves time to look at a download.
+        struct FolderSource: AssetSource {
+            var folder: URL
+            var parts: URL
+            var pause = Duration.zero
+
+            func index() async throws -> Data {
+                guard let data = try? Data(contentsOf: folder.appending(path: AppIndex.name)) else {
+                    throw LibraryProblem.missing(AppIndex.name)
+                }
+                return data
             }
-            let source = FolderSource(folder: base, parts: store.parts)
-            return Library(store: store, quick: source, slow: source)
+
+            func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
+                guard let file = try? FileHandle(forReadingFrom: folder.appending(path: piece.name)) else {
+                    throw LibraryProblem.missing(piece.name)
+                }
+                defer { try? file.close() }
+                try file.seek(toOffset: UInt64(piece.range.lowerBound))
+                try await Task.sleep(for: pause)
+                let data = try file.read(upToCount: piece.range.count) ?? Data()
+                try data.write(to: parts.appending(path: piece.key), options: .atomic)
+                received(data.count)
+            }
+
+            func stop(except keys: Set<String>) async {}
         }
     #endif
-}
-
-#if DEBUG
-    /// Gets the files from a folder. `pause` between the parts of a file leaves time to look at a download.
-    struct FolderSource: AssetSource {
-        var folder: URL
-        var parts: URL
-        var pause = Duration.zero
-
-        func index() async throws -> Data {
-            guard let data = try? Data(contentsOf: folder.appending(path: AppIndex.name)) else {
-                throw LibraryProblem.missing(AppIndex.name)
-            }
-            return data
-        }
-
-        func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
-            guard let file = try? FileHandle(forReadingFrom: folder.appending(path: piece.name)) else {
-                throw LibraryProblem.missing(piece.name)
-            }
-            defer { try? file.close() }
-            try file.seek(toOffset: UInt64(piece.range.lowerBound))
-            try await Task.sleep(for: pause)
-            let data = try file.read(upToCount: piece.range.count) ?? Data()
-            try data.write(to: parts.appending(path: piece.key), options: .atomic)
-            received(data.count)
-        }
-
-        func stop(except keys: Set<String>) async {}
-    }
 #endif

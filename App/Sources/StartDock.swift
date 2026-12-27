@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import SwiftUI
 import TrailKit
 import UserNotifications
@@ -19,17 +18,15 @@ struct StartDock: View {
     /// Finds the hiker, and then starts.
     @State private var starting: Task<Void, Never>?
 
-    private var toWhere: String { "Directions to the \(hike.parking.isEmpty ? "start" : "parking")" }
-
     var body: some View {
         Dock {
             if hike.access.status == .closed {
                 Button("Find another trail", action: findAnother).buttonStyle(.main)
-            } else if let away, away <= HikeView.there {
+            } else if let away, away <= Hike.there {
                 startButton.buttonStyle(.main)
             } else {
                 if hike.givesDirections {
-                    Button(toWhere, action: drive).buttonStyle(.main)
+                    Button(hike.toWhere, action: drive).buttonStyle(.main)
                 } else {
                     Button("Find another trail", action: findAnother).buttonStyle(.main)
                 }
@@ -47,14 +44,7 @@ struct StartDock: View {
         Button(starting == nil ? "Start hike" : "Finding you") { start() }.disabled(starting != nil)
     }
 
-    /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
-    private func drive() {
-        let parking = hike.parking(from: model.whereabouts.place)
-        guard let end = parking?.coordinate ?? hike.start else { return }
-        let item = MKMapItem(location: CLLocation(latitude: end.latitude, longitude: end.longitude), address: nil)
-        item.name = parking?.name ?? (parking == nil ? hike.name : "Parking for \(hike.name)")
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
-    }
+    private func drive() { hike.drive(from: model.whereabouts.place) }
 
     /// One thing after the other, and nothing more once the hiker has gone back.
     private func run(_ steps: @escaping () async -> Void) {
@@ -105,12 +95,9 @@ struct StartDock: View {
     @ViewBuilder private func sheet(_ ask: Ask) -> some View {
         switch ask {
         case .far:
-            AskSheet(
-                title: "You’re \(away.map(Units.far) ?? "too far") away",
-                texts: ["Start the hike when you get there."]
-            ) {
+            AskSheet(.tooFar(away)) {
                 if hike.givesDirections {
-                    Button(toWhere) {
+                    Button(hike.toWhere) {
                         self.ask = nil
                         drive()
                     }
@@ -121,9 +108,7 @@ struct StartDock: View {
                 }
             }
         case .warned:
-            AskSheet(
-                title: notice.title, texts: [notice.text, "Posted signs come first, even off the trail on the map."]
-            ) {
+            AskSheet(.warned(notice)) {
                 Button("Start hike") {
                     // The next question comes in the same place, once this one is gone.
                     self.ask = nil

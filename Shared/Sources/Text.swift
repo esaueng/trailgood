@@ -425,7 +425,7 @@ struct BandText: Equatable {
         "\(Units.short(to.distance)) \(side(to))"
     }
 
-    private static func side(_ to: Guidance.Toward) -> String {
+    static func side(_ to: Guidance.Toward) -> String {
         switch to.turn.map(eighth) {
         case nil: Units.direction(to.bearing)
         case 0?: "straight ahead"
@@ -435,5 +435,5 @@ struct BandText: Equatable {
     }
 
     /// The nearest of eight directions, so that an arrow doesn't tremble.
-    private static func eighth(_ turn: Double) -> Double { (turn / 45).rounded() * 45 }
+    static func eighth(_ turn: Double) -> Double { (turn / 45).rounded() * 45 }
 }

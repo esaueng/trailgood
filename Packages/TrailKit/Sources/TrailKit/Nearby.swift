@@ -6,6 +6,8 @@ public struct Nearby: Sendable, Identifiable {
     /// In a straight line, m. Nil when the app doesn't know where the hiker is.
     public let away: Double?
 
+    public init(hike: Hike, away: Double?) { (self.hike, self.away) = (hike, away) }
+
     public var id: Hike.ID { hike.id }
 }
 

@@ -29,6 +29,10 @@ struct HealthSection: View {
                 "Apple Health keeps its own copy. Your Health and iCloud settings decide whether that is synced to your other devices, and which apps may read it."
             )
             .foregroundStyle(.soft)
+            Text(
+                "This switch is for this iPhone. Your Apple Watch saves the hikes you record on it by itself, if you allowed that there. Your iPhone doesn’t save those a second time."
+            )
+            .foregroundStyle(.soft)
             if health.isOn { finished(health) }
         }
     }
