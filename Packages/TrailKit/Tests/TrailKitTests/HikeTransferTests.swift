@@ -57,12 +57,114 @@ struct HikeTransferTests {
         let recording = try finishedHike()
         let parcel = try send(recording)
         try phone.receive(parcel)
-        // What the phone has added since stays.
-        var changed = recording
-        changed.healthWorkout = UUID()
-        try phone.save(changed)
         try phone.receive(parcel)
-        #expect(phone.all() == [changed])
+        #expect(phone.all() == [recording])
+        #expect(phone.unsettledInHealth.isEmpty)
+    }
+
+    /// The storage is full, or the phone is cut off, at every single change to the disk in turn.
+    @Test(arguments: [true, false]) func aHikeIsOnlyTakenWhole(isDeletedInBetween: Bool) throws {
+        let recording = try finishedHike()
+        let parcel = try send(recording)
+        var failures = 0
+        while true {
+            var phone = HikeStore(root: try temporaryFolder())
+            let full = PowerCut(after: failures, POSIXError(.ENOSPC))
+            phone.disk = full.disk
+            let isTaken = (try? phone.receive(parcel)) != nil
+            // Only with this answer may the watch delete it.
+            #expect(isTaken == !full.hasCome)
+            phone.disk = Disk()
+            if isTaken {
+                #expect(phone.all() == [recording])
+                #expect(try phone.fixes(of: recording).count == 301)
+                break
+            }
+            // Whatever the hiker sees and deletes meanwhile doesn't come back.
+            let isDeleted = isDeletedInBetween && !phone.all().isEmpty
+            if isDeleted { try phone.delete(recording) }
+            try phone.receive(parcel)
+            #expect(phone.all() == (isDeleted ? [] : [recording]))
+            if !isDeleted {
+                #expect(try phone.fixes(of: recording).count == 301)
+                try phone.delete(recording)
+            }
+            try phone.receive(parcel)
+            #expect(phone.all().isEmpty)
+            failures += 1
+        }
+        // The fixes, the receipt and the hike: each written and then renamed.
+        #expect(failures >= 6)
+    }
+
+    /// Without this the next hike would replace all of them, and every deleted one could come back.
+    @Test func receiptsThatCanNotBeReadAreKept() throws {
+        let first = try finishedHike()
+        try phone.receive(try send(first))
+        try phone.delete(first)
+        let receipts = phone.root.appending(path: "received.json")
+        let parcel = try send(try finishedHike())
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: receipts.path)
+        #expect(throws: (any Error).self) { try phone.receive(parcel) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receipts.path)
+        try phone.receive(parcel)
+        try phone.receive(try send(first))
+        #expect(phone.all() == [parcel.recording])
+    }
+
+    /// One that can't be read isn't here.
+    @Test func aDamagedHikeIsReplacedByTheOneFromTheWatch() throws {
+        let recording = try finishedHike()
+        let parcel = try send(recording)
+        try phone.receive(parcel)
+        try Data("?".utf8).write(to: phone.folder(of: recording).appending(path: "hike.json"))
+        try phone.receive(parcel)
+        #expect(phone.all() == [recording])
+    }
+
+    /// The watch was cut off before its workout was saved, and sent the hike without it.
+    @Test func aWorkoutThatComesLaterIsTakenOver() throws {
+        let whole = try finishedHike()
+        var early = whole
+        early.healthWorkout = nil
+        try watch.save(early)
+        try phone.receive(try send(early))
+        // The answer to that is not about the hike as the watch has it now.
+        let workout = UUID()
+        #expect(try watch.note(workoutOfWatch: workout, of: whole.id))
+        let late = try #require(watch.saved(whole.id))
+        #expect(late.isWorkoutOfWatch == true && watch.unsettledInHealth.isEmpty)
+        #expect(!HikeOutbox.isDone(late, saved: nil) && HikeOutbox.isDone(late, saved: workout))
+        #expect(HikeOutbox.isDone(early, saved: nil))
+        try phone.receive(try send(late))
+        #expect(phone.all() == [late])
+        #expect(try phone.fixes(of: late).count == 301)
+    }
+
+    @Test func aWorkoutOfADeletedHikeDoesNotBringItBack() throws {
+        let recording = try finishedHike()
+        try watch.delete(recording)
+        #expect(try !watch.note(workoutOfWatch: UUID(), of: recording.id))
+        #expect(!FileManager.default.fileExists(atPath: watch.folder(of: recording).path))
+        #expect(watch.unsettledInHealth.isEmpty)
+    }
+
+    /// The hike goes on, or has just ended without its workout.
+    @Test func aHikeWaitsForItsWorkoutButNotForever() {
+        var recording = HikeRecording(hike: testHike(), startedAt: 0)
+        #expect(HikeOutbox.waitsForWorkout(recording, now: 10) == nil && !HikeOutbox.isDone(recording, saved: nil))
+        recording.endedAt = 1000
+        #expect(HikeOutbox.waitsForWorkout(recording, now: 1010) == 4600)
+        #expect(HikeOutbox.waitsForWorkout(recording, now: 4600) == nil)
+        // The clock was set back by a day.
+        #expect(HikeOutbox.waitsForWorkout(recording, now: 1000 - 86400) == nil)
+        recording.healthWorkout = UUID()
+        #expect(HikeOutbox.waitsForWorkout(recording, now: 1010) == nil)
+        // Only that one waits.
+        let (a, b) = (UUID(), UUID())
+        #expect(
+            HikeOutbox.plan(kept: [a, b], held: [a: 4600], onTheWay: [], sent: [:], now: 1010)
+                == .init(send: [b], next: 4600))
     }
 
     @Test func aHikeDeletedOnThePhoneDoesNotComeBack() throws {
@@ -109,16 +211,52 @@ struct HikeTransferTests {
     @Test func aHikeIsSentUntilThePhoneHasIt() {
         let (a, b) = (UUID(), UUID())
         // Just ended.
-        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sentAt: [:], now: 0) == .init(send: [a]))
-        // On its way for hours, with the phone in the car: the system keeps at it, so no second one yet.
-        #expect(HikeOutbox.plan(kept: [a, b], onTheWay: [a], sentAt: [a: 0], now: 3000) == .init(send: [b]))
+        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sent: [:], now: 0) == .init(send: [a]))
+        // On its way for hours, with the phone in the car: the system keeps at it, so no second one yet, and the app need
+        // not wake for it.
+        let sent = [a: HikeOutbox.Sent("1", at: 0, after: nil)]
+        #expect(HikeOutbox.plan(kept: [a, b], onTheWay: [a], sent: sent, now: 3000) == .init(send: [b]))
+        // It arrived, but no answer came yet.
+        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sent: sent, now: 3000) == .init(next: 3600))
         // It got stuck, or the answer got lost.
-        #expect(HikeOutbox.plan(kept: [a], onTheWay: [a], sentAt: [a: 0], now: 4000) == .init(send: [a], cancel: [a]))
-        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sentAt: [a: 0], now: 4000) == .init(send: [a]))
+        #expect(HikeOutbox.plan(kept: [a], onTheWay: [a], sent: sent, now: 4000) == .init(send: [a], cancel: [a]))
+        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sent: sent, now: 4000) == .init(send: [a]))
         // The clock was set back.
-        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sentAt: [a: 9000], now: 0) == .init(send: [a]))
-        // The phone has it, so the watch no longer does.
-        #expect(HikeOutbox.plan(kept: [], onTheWay: [a], sentAt: [a: 0], now: 4000) == .init())
+        #expect(HikeOutbox.plan(kept: [a], onTheWay: [], sent: sent, now: -9000) == .init(send: [a]))
+        // The phone has it, so the watch no longer does, and nothing wakes the app any more.
+        #expect(HikeOutbox.plan(kept: [], onTheWay: [a], sent: sent, now: 4000) == .init())
+    }
+
+    /// Right away the first time, and then ever more rarely, however often it fails.
+    @Test func aHikeThatCanNotBeSentIsTriedAgainMoreAndMoreRarely() {
+        let a = UUID()
+        var sent: HikeOutbox.Sent?
+        var now = 0.0
+        var waits: [Double] = []
+        func plan(isNear: Bool = false) -> HikeOutbox.Plan {
+            HikeOutbox.plan(kept: [a], onTheWay: [], sent: sent.map { [a: $0] } ?? [:], isNear: isNear, now: now)
+        }
+        for file in 0..<6 {
+            #expect(plan().send == [a])
+            sent = HikeOutbox.Sent("\(file)", at: now, after: sent)
+            sent?.fail("\(file)", at: now)
+            // Told twice, and an old one that fails late, count for nothing.
+            sent?.fail("\(file)", at: now + 5)
+            sent?.fail("old", at: now + 5)
+            let next = plan().next ?? now
+            if next > now {
+                #expect(plan().send.isEmpty)
+                // With the phone near it doesn't take that long, but never less than a minute.
+                now += 59
+                #expect(plan(isNear: true).send.isEmpty)
+                now += 1
+                #expect(plan(isNear: true).send == [a])
+                now -= 60
+            }
+            waits.append(next - now)
+            now = next
+        }
+        #expect(waits == [0, 60, 300, 3600, 3600, 3600])
     }
 
     @Test func hikesFromBeforeHealthStillOpen() throws {

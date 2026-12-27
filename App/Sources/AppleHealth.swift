@@ -27,13 +27,13 @@ struct AppleHealth: HealthLibrary {
     /// Brings up Apple's screen, the first time only. Throws when it is left without an answer too.
     func ask() async throws { try await health.requestAuthorization(toShare: Self.types, read: []) }
 
-    func workout(of hike: HikeRecording.ID) async throws -> UUID? {
+    func workouts(of hike: HikeRecording.ID) async throws -> [UUID] {
         // Without this, "not allowed to look" could pass for "not there".
         guard access == .allowed else { throw HealthObstacle.notAllowed }
         return try await clearly {
             let ours = HKQuery.predicateForObjects(
                 withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
-            return try await samples(.workoutType(), ours, limit: 1).first?.uuid
+            return try await samples(.workoutType(), ours).map(\.uuid)
         }
     }
 
@@ -107,9 +107,10 @@ struct AppleHealth: HealthLibrary {
                     as? HKWorkout
             else { return false }
             let parts = HKQuery.predicateForObjects(from: found)
-            let all =
-                try await samples(Self.route, parts) + samples(Self.distance, parts) + [found]
-            try await health.delete(all)
+            // One that can't be deleted, such as a distance that the watch measured by itself, would stop all of it.
+            let all = try await (samples(Self.route, parts) + samples(Self.distance, parts))
+                .filter { $0.sourceRevision.source == found.sourceRevision.source }
+            try await health.delete(all + [found])
             return true
         }
     }

@@ -235,7 +235,7 @@ struct AskView: View {
                 question: StartQuestion(
                     title: "We tap your wrist when you leave the trail",
                     texts: [
-                        "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off.",
+                        "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off. Notifications take over if that workout stops.",
                         "Your hike is saved on this watch and your iPhone, and in their backups. TrailGood never sends it anywhere else.",
                     ])
             ) {

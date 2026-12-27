@@ -285,6 +285,59 @@ struct HealthSaverTests {
         #expect(store.unsettledInHealth.isEmpty)
     }
 
+    /// The hike came without its workout, and the phone has saved one by the time that of the watch comes. It doesn't
+    /// matter whether the phone gets to see that one.
+    @Test(arguments: [true, false]) func removesItsOwnWhenTheWatchHasSavedItToo(seesTheOther: Bool) async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        #expect(await saver.saveWaiting(since: 0).saved == 1)
+        let own = try #require(store.saved(hike.id)?.healthWorkout)
+        let watch = UUID()
+        if seesTheOther { await health.put(watch, for: hike.id) }
+        #expect(try store.note(workoutOfWatch: watch, of: hike.id))
+        // The phone is locked, and the switch is off by the time it isn't.
+        await health.fail(with: .locked)
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await health.all.contains(own))
+        await health.fail(with: nil)
+        #expect(await saver.saveWaiting(since: nil) == .init())
+        #expect(await health.all == (seesTheOther ? [watch] : []))
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(await health.saves == [hike.id])
+        #expect(store.saved(hike.id)?.healthWorkout == watch && store.saved(hike.id)?.isWorkoutOfWatch == true)
+        #expect(store.unsettledInHealth.isEmpty)
+    }
+
+    /// Its workout comes at any moment while the phone saves its own.
+    @Test func endsWithTheWorkoutOfTheWatchWheneverItComes() async throws {
+        for moment in 0..<4 {
+            let (store, health) = (HikeStore(root: try temporaryFolder()), Health())
+            let saver = HealthSaver(store: store, library: health)
+            let hike = try saveHike(in: store, startedAt: 0)
+            let watch = UUID()
+            let come: @Sendable () -> Void = { try? store.note(workoutOfWatch: watch, of: hike.id) }
+            switch moment {
+            case 0: come()
+            case 1: await health.duringLookup(come)
+            case 2: await health.duringSave(come)
+            default: _ = await saver.saveWaiting(since: 0) { _ in come() }
+            }
+            for _ in 0..<2 { _ = await saver.saveWaiting(since: 0) }
+            #expect(await health.all.isEmpty, "\(moment)")
+            #expect(store.saved(hike.id)?.healthWorkout == watch)
+            #expect(store.unsettledInHealth.isEmpty)
+        }
+    }
+
+    /// The watch was cut off before it could note its workout, so the hike came without. The phone may see it.
+    @Test func takesTheWorkoutOfTheWatchThatItFinds() async throws {
+        let hike = try saveHike(in: store, startedAt: 0)
+        let watch = UUID()
+        await health.put(watch, for: hike.id)
+        #expect(await saver.saveWaiting(since: 0).saved == 1)
+        #expect(store.saved(hike.id)?.healthWorkout == watch)
+        #expect(await health.saves.isEmpty)
+    }
+
     /// Deleted during the save, which a locked phone finishes without telling as what.
     @Test func removesADeletedHikeOnceThePhoneIsUnlocked() async throws {
         let hike = try saveHike(in: store, startedAt: 0)
@@ -403,7 +456,9 @@ private actor Seen {
 /// Stands in for Apple Health.
 private actor Health: HealthLibrary {
     struct Refusal: Error {}
-    private(set) var workouts: [HikeRecording.ID: UUID] = [:]
+    private var there: [(hike: HikeRecording.ID, workout: UUID)] = []
+    var workouts: [HikeRecording.ID: UUID] { Dictionary(there.map { ($0.hike, $0.workout) }) { first, _ in first } }
+    var all: Set<UUID> { Set(there.map(\.workout)) }
     private(set) var saves: [HikeRecording.ID] = []
     private var obstacle: HealthObstacle?
     private var refused: HikeRecording.ID?
@@ -411,16 +466,16 @@ private actor Health: HealthLibrary {
     private var meanwhile: (@Sendable () -> Void)?
     private var whileLooking: (@Sendable () async -> Void)?
 
-    func put(_ workout: UUID, for hike: HikeRecording.ID) { workouts[hike] = workout }
+    func put(_ workout: UUID, for hike: HikeRecording.ID) { there.append((hike, workout)) }
     func fail(with obstacle: HealthObstacle?) { self.obstacle = obstacle }
     func refuse(_ hike: HikeRecording.ID) { refused = hike }
     func hideNext() { hides = true }
     func duringSave(_ action: @escaping @Sendable () -> Void) { meanwhile = action }
     func duringLookup(_ action: @escaping @Sendable () async -> Void) { whileLooking = action }
 
-    func workout(of hike: HikeRecording.ID) async throws -> UUID? {
+    func workouts(of hike: HikeRecording.ID) async throws -> [UUID] {
         if let obstacle { throw obstacle }
-        let found = workouts[hike]
+        let found = there.filter { $0.hike == hike }.map(\.workout)
         await whileLooking?()
         return found
     }
@@ -432,7 +487,7 @@ private actor Health: HealthLibrary {
         try await Task.sleep(for: .milliseconds(5))
         meanwhile?()
         let id = UUID()
-        workouts[workout.id] = id
+        there.append((workout.id, id))
         saves.append(workout.id)
         defer { hides = false }
         return hides ? nil : id
@@ -440,8 +495,8 @@ private actor Health: HealthLibrary {
 
     func remove(_ workout: UUID) async throws -> Bool {
         if let obstacle { throw obstacle }
-        guard let hike = workouts.first(where: { $0.value == workout })?.key else { return false }
-        workouts[hike] = nil
+        guard all.contains(workout) else { return false }
+        there.removeAll { $0.workout == workout }
         return true
     }
 }

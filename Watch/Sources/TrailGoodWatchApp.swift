@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailKit
+import UserNotifications
 import WatchKit
 
 /// Opens the trails at launch and not when a screen appears: watchOS starts the app again in the background after a
@@ -7,10 +8,21 @@ import WatchKit
 final class WatchDelegate: NSObject, WKApplicationDelegate {
     let model = WatchModel()
 
-    func applicationDidFinishLaunching() { Task { await model.open() } }
+    func applicationDidFinishLaunching() {
+        UNUserNotificationCenter.current().delegate = self
+        Task { await model.open() }
+    }
 
     /// After a crash. `open` has everything to do with that already.
     func handleActiveWorkoutRecovery() { Task { await model.open() } }
+}
+
+extension WatchDelegate: UNUserNotificationCenterDelegate {
+    /// With the wrist down the app is still in front for a while, and watchOS then says nothing by itself. A warning only
+    /// becomes a notification while nobody looks.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
 }
 
 @main
@@ -21,9 +33,14 @@ struct TrailGoodWatchApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(delegate.model)
-                .onChange(of: phase) { if phase == .active { delegate.model.sender.send() } }
+                // Also on its way off the screen: watchOS only wakes the app for hikes that wait while it isn't in front.
+                .onChange(of: phase) { if phase != .inactive { Task { await delegate.model.sendWaiting() } } }
         }
         .backgroundTask(.watchConnectivity) { await delegate.model.sender.takeAnswers() }
+        .backgroundTask(.appRefresh(HikeSender.refresh)) {
+            await delegate.model.sender.takeAnswers()
+            await delegate.model.sendWaiting()
+        }
     }
 }
 

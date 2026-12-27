@@ -79,6 +79,7 @@ extension XCTestCase {
                 let all = sheet.switches.firstMatch
                 if all.isHittable, all.value as? String == "0" { all.tap() } else { sheet.swipeUp() }
             } else if system.alerts.firstMatch.exists {
+                print("ASKED", system.alerts.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label))
                 // The button is below the edge.
                 system.swipeUp()
             } else {

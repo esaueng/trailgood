@@ -1,0 +1,50 @@
+import Foundation
+import WatchConnectivity
+import WatchKit
+
+/// What `HikeSender` needs of the system, so that a test can stand in for it.
+@MainActor
+protocol PhoneLink {
+    var isActive: Bool { get }
+    /// The iPhone can be reached now.
+    var isNear: Bool { get }
+    /// The hikes whose file the system still holds.
+    var onTheWay: Set<UUID> { get }
+    func send(_ file: URL, of hike: UUID)
+    /// Takes back every file of a hike that isn't sent yet.
+    func takeBack(_ hike: UUID)
+    /// The system keeps it until the iPhone has got it.
+    func tell(_ message: [String: String])
+    /// Wakes the app in the background, not before `time`. Only the last one counts.
+    func wake(at time: Date)
+}
+
+struct SystemLink: PhoneLink {
+    private var session: WCSession { .default }
+
+    var isActive: Bool { WCSession.isSupported() && session.activationState == .activated }
+    var isNear: Bool { session.isReachable }
+    var onTheWay: Set<UUID> { Set(session.outstandingFileTransfers.compactMap(Self.hike)) }
+
+    func send(_ file: URL, of hike: UUID) { session.transferFile(file, metadata: [HikeLink.hike: hike.uuidString]) }
+
+    func takeBack(_ hike: UUID) {
+        for transfer in session.outstandingFileTransfers where Self.hike(of: transfer) == hike {
+            transfer.cancel()
+            try? FileManager.default.removeItem(at: transfer.file.fileURL)
+        }
+    }
+
+    func tell(_ message: [String: String]) { session.transferUserInfo(message) }
+
+    func wake(at time: Date) {
+        // As a string it is the name of the task for `backgroundTask(.appRefresh)`.
+        WKApplication.shared().scheduleBackgroundRefresh(
+            withPreferredDate: time, userInfo: HikeSender.refresh as NSString
+        ) { _ in }
+    }
+
+    private static func hike(of transfer: WCSessionFileTransfer) -> UUID? {
+        HikeLink.id(HikeLink.hike, in: transfer.file.metadata)
+    }
+}

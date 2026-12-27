@@ -12,18 +12,32 @@ import WaterKit
 final class WristWorkout: NSObject {
     static let shared = WristWorkout()
 
-    /// What the hiker is missing, in words. Nil when all is well.
-    private(set) var problem: String?
+    /// What the hiker is missing.
+    enum Problem {
+        case notAllowed, stopped
+
+        /// - Parameter mayNotify: Notifications can still warn with the screen off.
+        func text(mayNotify: Bool) -> String {
+            switch (self, mayNotify) {
+            case (.notAllowed, true):
+                "Your watch won’t save this hike in Apple Health, and warnings can come late with the screen off. Allow TrailGood in the Health settings."
+            case (.notAllowed, false):
+                "Your watch won’t save this hike in Apple Health, and can’t warn you with the screen off. Allow TrailGood in the Health settings, or its notifications."
+            case (.stopped, true):
+                "The workout has stopped, as when another app starts one. Warnings can come late with the screen off."
+            case (.stopped, false):
+                "The workout has stopped, as when another app starts one. TrailGood can’t warn you with the screen off, as its notifications are off."
+            }
+        }
+    }
+    /// Nil when all is well.
+    private(set) var problem: Problem?
     var isRunning: Bool { session != nil }
 
     private static let saved: Set<HKSampleType> = [.workoutType(), HKSeriesType.workoutRoute()]
     /// Health only puts into the workout what the app may read. TrailGood itself reads none of it.
     private static let kept: Set<HKObjectType> = [HKQuantityType(.heartRate), HKQuantityType(.distanceWalkingRunning)]
     private nonisolated static let log = Logger(subsystem: "app.trailgood", category: "workout")
-    private static let notAllowed =
-        "This hike won’t be in Apple Health, and warnings can come late with the screen off. Allow TrailGood in the Health settings."
-    private static let stopped =
-        "The workout has stopped, as when another app starts one. Warnings can come late with the screen off."
 
     private let store = HKHealthStore()
     private var session: HKWorkoutSession?
@@ -54,7 +68,7 @@ final class WristWorkout: NSObject {
     /// Without it the hike is still recorded and guided.
     func begin(_ recording: HikeRecording) async {
         guard session == nil else { return }
-        guard Self.isAvailable, isAllowed else { return problem = Self.notAllowed }
+        guard Self.isAvailable, isAllowed else { return problem = .notAllowed }
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .hiking
         configuration.locationType = .outdoor
@@ -70,7 +84,7 @@ final class WristWorkout: NSObject {
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
             session?.end()
-            (session, builder, problem) = (nil, nil, Self.notAllowed)
+            (session, builder, problem) = (nil, nil, .notAllowed)
         }
     }
 
@@ -111,7 +125,7 @@ final class WristWorkout: NSObject {
     func goOn() { if session?.state == .paused { session?.resume() } }
 
     /// Ends the workout and saves it with the way the hiker went.
-    /// - Returns: The workout in Health. Nil when it isn't there.
+    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch.
     func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
         guard let session, let builder else { return nil }
         (self.session, self.builder) = (nil, nil)
@@ -132,6 +146,16 @@ final class WristWorkout: NSObject {
             Self.log.error("Workout not saved: \(error.localizedDescription, privacy: .public)")
             return nil
         }
+    }
+
+    /// What a hike was already saved as, if anything. Health shows an app what it saved itself. Throws while Health can't
+    /// tell, as on a locked watch.
+    func saved(as hike: HikeRecording.ID) async throws -> UUID? {
+        guard Self.isAvailable, isAllowed else { return nil }
+        let ours = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
+        return try await HKSampleQueryDescriptor(predicates: [.workout(ours)], sortDescriptors: [], limit: 1)
+            .result(for: store).first?.uuid
     }
 
     /// The hike is saved without it too, so a route that fails is no reason to lose the workout.
@@ -160,7 +184,7 @@ final class WristWorkout: NSObject {
     private func hasEnded(_ ended: HKWorkoutSession) {
         guard ended === session else { return }
         // The hike goes on by itself, as without Health.
-        (session, builder, problem) = (nil, nil, Self.stopped)
+        (session, builder, problem) = (nil, nil, .stopped)
     }
 }
 

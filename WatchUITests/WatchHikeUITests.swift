@@ -156,7 +156,8 @@ final class WatchHikeUITests: XCTestCase {
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
         walk(Array(Self.trail.prefix(3)))
         turnPage(app, down: false)
-        let missing = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'won’t be in Apple Health'"))
+        let missing = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS 'won’t save this hike in Apple Health'"))
         XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         picture("without-health")
 

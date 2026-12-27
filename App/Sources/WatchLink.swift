@@ -2,7 +2,8 @@ import Foundation
 import TrailKit
 import WatchConnectivity
 
-/// Takes in the hikes that the watch has finished, and tells it once they are saved here. Nothing else goes either way.
+/// Takes in the hikes that the watch has finished, and tells it once they are saved here. Apart from the workout of a hike
+/// in Apple Health, nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
@@ -23,7 +24,17 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard let parcel = try? HikeParcel(contentsOf: file.fileURL), (try? store.receive(parcel)) != nil else {
             return
         }
-        session.transferUserInfo([HikeLink.saved: parcel.recording.id.uuidString])
+        var answer = [HikeLink.saved: parcel.recording.id.uuidString]
+        answer[HikeLink.workout] = parcel.recording.healthWorkout?.uuidString
+        session.transferUserInfo(answer)
+        Task { [onHike] in await onHike() }
+    }
+
+    /// The hike is here already, and its workout took longer.
+    func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
+        guard let hike = HikeLink.id(HikeLink.hike, in: info), let workout = HikeLink.id(HikeLink.workout, in: info)
+        else { return }
+        _ = try? store.note(workoutOfWatch: workout, of: hike)
         Task { [onHike] in await onHike() }
     }
 

@@ -42,6 +42,8 @@ final class WatchModel {
     var ask: Ask?
     /// The hike that is about to start, while the watch looks where the hiker is.
     private(set) var starting: Hike.ID?
+    /// Without a workout only notifications can warn with the screen off.
+    private var mayNotify = true
     private var steps: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "app.trailgood", category: "hike")
@@ -76,15 +78,43 @@ final class WatchModel {
         } catch {
             state = .failed(error.localizedDescription)
         }
+        // The app can have been cut off while it saved the workout of one of these. Any other is sent right away.
+        let withoutWorkout = withoutWorkout()
+        for hike in withoutWorkout { sender.hold(hike.id) }
+        sender.activate()
+        sender.send()
         Task {
             await settleWorkout()
-            sender.start()
+            await findWorkouts(of: withoutWorkout.map(\.id))
         }
-        // Health can take its time, or never answer.
-        Task {
-            try? await Task.sleep(for: .seconds(20))
-            sender.start()
+    }
+
+    private func withoutWorkout() -> [HikeRecording] {
+        store.all().filter { $0.endedAt != nil && $0.healthWorkout == nil }
+    }
+
+    /// What Health couldn't tell before, such as on a locked watch.
+    private var unsure: Set<HikeRecording.ID> = []
+
+    /// Health can have had the workout before that was noted here. Only once that is clear is the hike let go.
+    private func findWorkouts(of hikes: some Sequence<HikeRecording.ID>) async {
+        for hike in hikes {
+            do {
+                if let found = try await workout.saved(as: hike) { try note(found, of: hike) }
+                unsure.remove(hike)
+                sender.release(hike)
+            } catch {
+                unsure.insert(hike)
+            }
         }
+    }
+
+    /// On its way to or from the screen, and whenever watchOS wakes the app for the hikes that wait.
+    func sendWaiting() async {
+        await open()
+        mayNotify = await Announcer.mayNotify()
+        sender.send()
+        await findWorkouts(of: unsure)
     }
 
     @concurrent
@@ -120,7 +150,8 @@ final class WatchModel {
             await accompany(session)
         } else if forgotten == nil, let start {
             // Cut off between saving the hike and saving its workout.
-            let ended = store.all().first { abs($0.startedAt - start) < 1 && $0.healthWorkout == nil }
+            let ended = withoutWorkout().first { abs($0.startedAt - start) < 1 }
+            // The hike can also be on the iPhone by now, which has saved it in Health itself if it may.
             if let ended { await saveWorkout(of: ended) } else { workout.discard() }
         }
     }
@@ -170,7 +201,7 @@ final class WatchModel {
     /// Ends and saves a hike that does not go on.
     func finish(_ recording: HikeRecording) async {
         close(recording)
-        if let closed = store.all().first(where: { $0.id == recording.id }) { await saveWorkout(of: closed) }
+        if let closed = store.saved(recording.id), closed.endedAt != nil { await saveWorkout(of: closed) }
         sender.send()
     }
 
@@ -185,10 +216,22 @@ final class WatchModel {
 
     // MARK: Starting
 
-    /// Whether anything still has to be allowed before a hike can start.
-    private func needsPermission() async -> Bool {
-        if CLLocationManager().authorizationStatus == .notDetermined { return true }
-        return await workout.hasToAsk()
+    /// What watchOS asks about, one after the other: Health has several pages, so it comes last.
+    enum Permission { case location, notifications, health }
+
+    /// What nobody has answered yet. The notifications are asked for with the workout allowed too: another app can end that
+    /// on the trail, and with the wrist down it is too late to ask.
+    nonisolated static func unanswered(
+        location: CLAuthorizationStatus, notifications: UNAuthorizationStatus, health: Bool
+    ) -> [Permission] {
+        (location == .notDetermined ? [.location] : []) + (notifications == .notDetermined ? [.notifications] : [])
+            + (health ? [.health] : [])
+    }
+
+    private func unanswered() async -> [Permission] {
+        Self.unanswered(
+            location: CLLocationManager().authorizationStatus, notifications: await Announcer.status(),
+            health: await workout.hasToAsk())
     }
 
     /// One tap at the trailhead. Asks first where the phone does too.
@@ -201,7 +244,7 @@ final class WatchModel {
                 ask = .tooFar(hike)
             } else if !isWarned, NoticeText(hike).asksFirst {
                 ask = .warned(hike)
-            } else if await needsPermission() {
+            } else if await !unanswered().isEmpty {
                 ask = .permission(hike)
             } else {
                 await begin(hike)
@@ -215,6 +258,7 @@ final class WatchModel {
             if !Whereabouts.isAllowed { await whereabouts.look(for: hike, asking: true) }
             if Task.isCancelled { return }
             if whereabouts.isTooFar(from: hike) == true { return ask = .tooFar(hike) }
+            await Announcer.ask()
             await workout.ask()
             await begin(hike)
         }
@@ -240,10 +284,7 @@ final class WatchModel {
             session = started
             // Recording doesn't wait for it.
             await workout.begin(started.recording)
-            // Then only a notification can reach a hiker who isn't looking.
-            if !workout.isRunning {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-            }
+            mayNotify = await Announcer.mayNotify()
         } catch is CancellationError {
             // The hiker has gone back.
         } catch {
@@ -255,7 +296,7 @@ final class WatchModel {
 
     /// What is wrong with the hike under way, apart from what the face says.
     var problems: [String] { [session?.saveProblem].compactMap(\.self) }
-    var healthProblem: String? { workout.problem }
+    var healthProblem: String? { workout.problem?.text(mayNotify: mayNotify) }
 
     func pause() {
         session?.pause()
@@ -271,20 +312,30 @@ final class WatchModel {
     func end() {
         guard let session, session.end() else { return }
         let recording = session.recording
-        sender.hold(recording)
-        Task {
-            await saveWorkout(of: recording)
-            sender.release(recording)
-        }
+        // Right now, or it could be sent before the task begins.
+        sender.hold(recording.id)
+        Task { await saveWorkout(of: recording) }
     }
 
     private func saveWorkout(of recording: HikeRecording) async {
-        guard workout.isRunning else { return }
-        let track = (try? await Self.track(of: recording, in: store)) ?? []
-        guard let id = await workout.finish(recording, track: track) else { return }
-        var saved = recording
-        saved.healthWorkout = id
-        try? store.save(saved)
+        sender.hold(recording.id)
+        if workout.isRunning {
+            let track = (try? await Self.track(of: recording, in: store)) ?? []
+            if let saved = await workout.finish(recording, track: track) {
+                do {
+                    try note(saved, of: recording.id)
+                    return sender.release(recording.id)
+                } catch {
+                    // Such as on a full watch. It is found again below, or later.
+                }
+            }
+        }
+        await findWorkouts(of: [recording.id])
+    }
+
+    /// Never brings back a hike that is on the iPhone by now. That learns of the workout then.
+    private func note(_ workout: UUID, of hike: HikeRecording.ID) throws {
+        if try !store.note(workoutOfWatch: workout, of: hike) { sender.tell(workout, of: hike) }
     }
 
     @concurrent

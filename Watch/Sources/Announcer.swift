@@ -42,6 +42,19 @@ enum Announcer {
 
     static func prepare() {}
 
+    /// Whether watchOS has been given an answer. An answer on the iPhone can count for the watch too: Apple says that either
+    /// app asks. So the watch only asks while this says that nobody has answered.
+    static func status() async -> UNAuthorizationStatus {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    static func mayNotify() async -> Bool { [.authorized, .provisional].contains(await status()) }
+
+    static func ask() async {
+        guard await status() == .notDetermined else { return }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
     static func announce(_ warning: Warning) {
         if let taps = Taps(warning) { play(taps) }
         // Only a workout lets an app tap the wrist with the screen off. Without one a notification has to do it.

@@ -30,7 +30,7 @@ let project = Project(
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
                 // Never shown, as nothing is asked for. The App Store wants it from every app that uses Apple Health.
                 "NSHealthShareUsageDescription":
-                    "TrailGood doesn’t read your health data. It only finds the hikes it saved itself.",
+                    "On your iPhone, TrailGood doesn’t read your health data. It only finds the hikes it saved itself.",
                 "UIBackgroundModes": ["location"],
                 // The color of the opening screen, so that nothing flashes before it.
                 "UILaunchScreen": ["UIColorName": "Opening"],
@@ -88,11 +88,11 @@ let project = Project(
                 // Audio, as Apple asks for it when a workout taps the wrist with the screen off.
                 "UIBackgroundModes": ["location", "audio"],
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups. TrailGood never sends them anywhere else.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups, and in Apple Health if you allow that. TrailGood itself never sends them anywhere else.",
                 "NSHealthUpdateUsageDescription":
-                    "TrailGood saves your hike as a workout with its route. The workout also lets it tap your wrist with the screen off.",
+                    "TrailGood saves each hike you finish as a workout, with its time and route. The workout also lets it tap your wrist with the screen off.",
                 "NSHealthShareUsageDescription":
-                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them. TrailGood doesn’t show them or use them for anything else.",
+                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them on your watch. TrailGood doesn’t show them or use them for anything else.",
                 "UIAppFonts": fonts,
                 "ITSAppUsesNonExemptEncryption": false,
             ]),
