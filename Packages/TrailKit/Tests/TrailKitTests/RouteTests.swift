@@ -296,14 +296,17 @@ struct RouteBuilderTests {
         #expect(other.add(at(10.1, closed.upperBound + 500), within: 1) == nil)
     }
 
-    /// The same for a slanted trail drawn in many small steps, a hair within the limit.
-    @Test(arguments: [(14.142191118591729, true), (14.142, true), (14.22, false)])
-    func aSlantedCopyAtTheLimitIsClosed(side: Double, isClosed: Bool) {
-        let shut = hike("b", [[at(0, 0), at(100, 100)]], closed: [[at(53.7, 53.7), at(56.5, 56.5)]])
+    /// The same for a slanted trail drawn in many small steps, a hair within the limit on either side.
+    @Test(arguments: [
+        (14.142191118591729, 53.7...56.5, true), (-14.142194037593505, 50...52, true), (14.142, 50...52, true),
+        (-14.142, 50...52, true), (14.22, 53.7...56.5, false), (-14.22, 50...52, false),
+    ]) func aSlantedCopyAtTheLimitIsClosed(side: Double, closed: ClosedRange<Double>, isClosed: Bool) {
+        let part = [closed.lowerBound, closed.upperBound].map { at($0, $0) }
+        let shut = hike("b", [[at(0, 0), at(100, 100)]], closed: [part])
         let copy = stride(from: 0.0, through: 100, by: 0.25).map { at($0 + side, $0) }
         for line in [copy, copy.reversed()] {
-            var route = builder([hike("a", [line]), shut], [at(45 + side, 45)])
-            #expect(route.add(at(52 + side, 52), within: 1) == (isClosed ? .noWay(isClosed: true) : nil))
+            var route = builder([hike("a", [line]), shut], [at(35 + side, 35)])
+            #expect(route.add(at(75 + side, 75), within: 1) == (isClosed ? .noWay(isClosed: true) : nil))
         }
     }
 

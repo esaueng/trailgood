@@ -9,6 +9,9 @@ import WaterKit
 /// Closed stretches stay in the network, so a hiker on one is still found, but no way leads along them.
 public struct TrailGraph: Sendable {
     static let snap = 10.0
+    /// Two lines this close to each other that go the same way are one trail, m. At the very limit two ways to measure can
+    /// differ, so this is a hair more than `snap`: all within that is found, and nothing 5 cm further away.
+    fileprivate static let sameTrail = snap + 0.01
     /// A line's end meets its own side only this far along from it, m. Closer is a bend.
     static let bend = 50.0
     /// A closed stretch is cut from the trail's own lines, so it is this close to them, m.
@@ -402,7 +405,7 @@ public struct TrailGraph: Sendable {
         return closed.flatMap { stretch -> [Edge] in
             let around = Bounds(stretch.points)
             let others = lines.indices.filter {
-                lines[$0].owners != stretch.owners && bounds[$0].meets(around, margin: snap)
+                lines[$0].owners != stretch.owners && bounds[$0].meets(around, margin: sameTrail)
             }
             guard !others.isEmpty else { return [] }
             func distance(_ line: Edge) -> Double {
@@ -494,7 +497,8 @@ extension TrailGraph.Edge {
             let ends = ends.compactMap { line.nearest(to: $0)?.offset }.filter { part.contains($0) }
             return (Self.steps(from: part.lowerBound, to: part.upperBound) + ends).sorted().compactMap { at in
                 let point = line.point(at: at)
-                guard let near = nearest(to: point), near.distance <= TrailGraph.snap, !isPastEnd(point, near.offset)
+                guard let near = nearest(to: point), near.distance <= TrailGraph.sameTrail,
+                    !isPastEnd(point, near.offset)
                 else { return nil }
                 return (at, near.offset, near.distance)
             }
@@ -585,8 +589,7 @@ extension TrailGraph.Edge {
     /// out for each two straight pieces, as between places a few steps apart it can come near and go away again.
     private func near(_ other: Self, in part: ClosedRange<Double>) -> [ClosedRange<Double>] {
         let metres = Geo.earthRadius * .pi / 180
-        // At the very limit two ways to measure can differ. All within it is found, and nothing 5 cm further away.
-        let reach = TrailGraph.snap + 0.01
+        let reach = TrailGraph.sameTrail
         return points.indices.dropFirst().flatMap { i -> [ClosedRange<Double>] in
             let piece = along[i] - along[i - 1]
             guard piece > 0, along[i] >= part.lowerBound, along[i - 1] <= part.upperBound else { return [] }
