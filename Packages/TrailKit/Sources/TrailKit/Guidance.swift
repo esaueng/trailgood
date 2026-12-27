@@ -123,7 +123,7 @@ public struct Guidance: Sendable, Hashable {
         }
 
         // A walk can come by its start on the way, and that is not being back, unless the hiker wants to be.
-        let isBack = tracker.isBackAtStart && !walksOn && (wantsWayBack || !tracker.isMidway)
+        let isBack = tracker.isBackAtStart && !walksOn && (wantsWayBack || !tracker.isPassingStart)
         // Nobody is led along a walk that a closed part could be on.
         let onRoute = hike.hasUnplacedClosure ? nil : tracker.onRoute
         switch tracker.status {
@@ -148,7 +148,9 @@ public struct Guidance: Sendable, Hashable {
                 now = .allClosed
             } else {
                 switch onRoute {
-                case .on(let place) where !place.isFinished: now = .onRoute(place)
+                // Close to a closed part the way back matters more, and GPS can't tell for sure which trail this is.
+                case .on(let place) where !place.isFinished:
+                    now = isNearClosed || tracker.closedNearby != nil ? .onTrail : .onRoute(place)
                 case .on where !walksOn: now = .routeEnd
                 case .off(let way) where isOwnRoute:
                     let bearing = isNearClosed ? nil : way?.heading

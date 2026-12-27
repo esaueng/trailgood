@@ -126,13 +126,111 @@ struct RouteProgressTests {
         #expect(walker.left[100...(left.count - 60)].allSatisfy { ($0 ?? 0) > 20 })
     }
 
-    /// The way from the car to the start of the loop comes on top.
+    /// The car can be a little way along the loop. All of the loop is still to come, whichever way the hiker goes.
+    @Test(arguments: [false, true]) func aLoopJoinedNearItsStartEndsWhereItWasJoined(isBackwards: Bool) {
+        var walker = Walker(round, kind: .loop)
+        let way = part(round, 200, 2000) + part(round, 0, 200).dropFirst()
+        walker.walk(part(isBackwards ? way.reversed() : way, 0, 1000))
+        #expect(near(walker.left[5], 2000) && near(walker.place?.left, 1000))
+        walker.walk(part(isBackwards ? way.reversed() : way, 1000, 1900))
+        #expect(near(walker.place?.left, 100) && walker.place?.isFinished == false)
+        #expect(!walker.events.contains(.backAtStart) && !walker.events.contains(.endOfRoute))
+        walker.walk(part(isBackwards ? way.reversed() : way, 1900, 2000))
+        #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+    }
+
+    /// Whoever goes back to the start first and turns round there walks the loop from its start.
     @Test func walkingToTheStartFirstIsNoEnd() {
         var walker = Walker(round, kind: .loop)
         walker.walk(part(round, 200, 0))
-        #expect(near(walker.place?.left, 2000, within: 40) && walker.place?.isFinished == false)
-        walker.walk(part(round, 0, 600))
-        #expect(near(walker.place?.left, 1400))
+        #expect(walker.place?.isFinished == false)
+        walker.walk(part(round, 0, 200))
+        #expect(near(walker.place?.left, 1800) && !walker.events.contains(.backAtStart))
+        walker.walk(part(round, 200, 1900))
+        #expect(near(walker.place?.left, 100) && walker.place?.isFinished == false)
+        walker.walk(part(round, 1900, 2000))
+        #expect(walker.place?.isFinished == true)
+    }
+
+    /// Joined on the stem, the part before that isn't walked.
+    @Test func aStemJoinedOnTheWayEndsThere() {
+        let stem = [at(-400, 0), at(0, 0)]
+        let line = stem + round.dropFirst() + [at(-400, 0)]
+        for loop in [round, round.reversed()] {
+            var walker = Walker(line, kind: .loop, trails: [stem, round])
+            walker.walk([at(-250, 0)] + loop)
+            #expect(near(walker.left[5], 2500) && near(walker.place?.left, 250))
+            #expect(abs((walker.place?.total ?? 0) - 2500) < 5)
+            walker.walk([at(0, 0), at(-250, 0)])
+            #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+        }
+    }
+
+    /// The same for there and back, also when the hiker goes to the start first.
+    @Test(arguments: [false, true]) func thereAndBackJoinedNearItsStartEndsThere(isStartFirst: Bool) {
+        var walker = Walker(thereAndBack, kind: .thereAndBack)
+        if isStartFirst {
+            walker.walk(part(straight, 300, 0))
+            #expect(near(walker.place?.left, 3700, within: 60) && walker.place?.isFinished == false)
+            walker.walk(part(straight, 0, 300))
+        }
+        walker.walk(part(straight, 300, 2000))
+        #expect(near(walker.place?.left, 1700) && !walker.events.contains(.backAtStart))
+        walker.walk(part(straight, 2000, 400))
+        #expect(near(walker.place?.left, 100) && walker.place?.isFinished == false)
+        walker.walk(part(straight, 400, 300))
+        #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+    }
+
+    /// The way back runs beside the way out, and the end is close to where the hiker stands.
+    @Test func oneBadFixAtTheEndIsNotTheEnd() {
+        let line = [at(0, 0), at(515, 0), at(515, 40), at(0, 40)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 80))
+        walker.stand(20)
+        for bad in [at(80, 40), at(40, 40), at(10, 40), at(0, 40)] {
+            walker.fix(at: bad, speed: 0)
+            #expect(walker.place?.isFinished != true)
+            walker.fix(at: at(80, 0), speed: 0)
+            walker.stand(20)
+            #expect(near(walker.place?.left, 990, within: 40))
+        }
+        #expect(!walker.events.contains(.endOfRoute))
+        walker.walk(part(line, 80, 1070))
+        #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .endOfRoute }.count == 1)
+    }
+
+    /// The second round is much shorter than the way from a car can be.
+    @Test func aShortSecondRoundIsStillToCome() {
+        let first = [at(0, 0), at(200, 0), at(200, 200), at(0, 200), at(0, 0)]
+        let second = [at(0, 0), at(-85, 0), at(-85, -85), at(0, -85), at(0, 0)]
+        var walker = Walker(first + second.dropFirst(), kind: .loop)
+        walker.walk(first)
+        #expect(near(walker.place?.left, 340) && walker.tracker.isPassingStart)
+        #expect(!walker.events.contains(.backAtStart))
+        walker.walk(second)
+        #expect(walker.place?.isFinished == true && !walker.tracker.isPassingStart)
+        #expect(walker.events.filter { $0 == .backAtStart }.count == 1)
+    }
+
+    /// Coming by the start, the hiker strays off. The car being there is no reason to say nothing.
+    @Test func strayingOffWhilePassingTheStartIsTold() {
+        let right = [at(0, 0), at(300, -200), at(300, 200), at(0, 0)]
+        let left = [at(0, 0), at(-300, -200), at(-300, 200), at(0, 0)]
+        var walker = Walker(right + left.dropFirst(), kind: .loop)
+        walker.walk(right)
+        #expect(walker.tracker.isPassingStart && !walker.events.contains(.offTrail))
+        walker.walk([at(0, 0), at(0, 54)])
+        walker.stand(20)
+        #expect(walker.tracker.status == .offTrail && walker.events.contains(.offTrail))
+        walker.walk([at(0, 54), at(0, 0)])
+        #expect(walker.events.contains(.backOnTrail))
+        // At the end the car can be a little off the trail.
+        walker.events = []
+        walker.walk(left)
+        walker.walk([at(0, 0), at(0, 54)])
+        walker.stand(20)
+        #expect(walker.tracker.status == .offTrail && !walker.events.contains(.offTrail))
     }
 
     @Test func thereAndBackBegunOnTheWayEndsThere() {
@@ -160,7 +258,7 @@ struct RouteProgressTests {
         var walker = Walker(eight, kind: .loop)
         walker.walk(right, wander: 5)
         #expect(near(walker.place?.left, length / 2, within: 30) && walker.place?.isFinished == false)
-        #expect(!walker.events.contains(.backAtStart) && walker.tracker.isMidway)
+        #expect(!walker.events.contains(.backAtStart) && walker.tracker.isPassingStart)
         walker.walk(left, wander: 5)
         #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
         let seen = walker.left.compactMap(\.self)

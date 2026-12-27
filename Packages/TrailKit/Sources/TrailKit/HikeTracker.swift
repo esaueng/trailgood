@@ -103,6 +103,8 @@ public struct HikeTracker: Sendable {
     public private(set) var heading: Double?
     /// Back where the hiker joined the trail, after having been away from there.
     public private(set) var isBackAtStart = false
+    /// The hiker only came by there in the middle of the walk.
+    public private(set) var isPassingStart = false
     /// The hiker has been on the trail further from where they joined it than GPS wanders.
     public private(set) var hasLeftStart = false
     /// The nearest closed stretch, when it is close enough to warn about.
@@ -124,7 +126,7 @@ public struct HikeTracker: Sendable {
     private let config: Config
     private var filter: GPSFilter
     private var isOff = false
-    /// The hiker has been told so. Not while they are back at the start: the car can be a little away from the trail.
+    /// The hiker has been told so. Not when they are back at the start: the car can be a little away from the trail.
     private var hasToldOff = false
     private var isLost = false
     private var isOnClosed = false
@@ -287,6 +289,8 @@ public struct HikeTracker: Sendable {
     private var placeOnRoute: OnRoute? {
         guard let progress, progress.hasJoined, isOnOpenTrail, !isDriving else { return nil }
         if progress.isOff {
+            // Done with it, the hiker can go anywhere.
+            guard !progress.isFinished else { return nil }
             guard let routeOrigin, let from = wayBackFrom else { return .off(nil) }
             return .off(graph.way(from: from, backTo: routeOrigin))
         }
@@ -294,7 +298,7 @@ public struct HikeTracker: Sendable {
         let course = progress.course
         return .on(
             Place(
-                left: left * course.scale, total: course.total,
+                left: left * course.scale, total: max(progress.total, left) * course.scale,
                 time: left * course.scale <= Self.longestWalk ? left * course.pace * pace.factor : nil,
                 isClimbKnown: course.isClimbKnown, isFinished: progress.isFinished))
     }
@@ -385,7 +389,7 @@ public struct HikeTracker: Sendable {
         } else {
             beyondSince = nil
         }
-        if isOff, !hasToldOff, !isBackAtStart {
+        if isOff, !hasToldOff, !isBackAtStart || isPassingStart {
             hasToldOff = true
             events.append(.offTrail)
         }
@@ -443,15 +447,15 @@ public struct HikeTracker: Sendable {
         }
         guard progress.isFinished, !hasToldEnd else { return nil }
         hasToldEnd = true
-        return isBackAtStart ? nil : .endOfRoute
+        return isBackAtStart && !isPassingStart ? nil : .endOfRoute
     }
 
     /// At the end of the walk, or still close to it.
     public var isAtEnd: Bool { progress?.isFinished ?? false }
 
-    /// The hiker comes by the start in the middle of the walk.
-    public var isMidway: Bool {
-        guard case .on(let place) = placeOnRoute, !place.isFinished else { return false }
+    /// The hiker is on the walk, and more of it is still to come than the last few steps.
+    private var isMidway: Bool {
+        guard case .on = placeOnRoute else { return false }
         return progress?.isUnderWay ?? false
     }
 
@@ -473,13 +477,20 @@ public struct HikeTracker: Sendable {
         guard let origin else { return false }
         let away = place.distance(to: origin.position.coordinate)
         if away > config.awayFromStart {
-            isBackAtStart = false
+            (isBackAtStart, isPassingStart) = (false, false)
             // Someone who strays off right at the start hasn't set out yet.
             if isOnOpenTrail { hasLeftStart = true }
         }
-        guard away <= config.backWithin, hasLeftStart, !isBackAtStart, isOnOpenTrail else { return false }
-        isBackAtStart = true
-        return !isDriving && !isMidway
+        guard away <= config.backWithin, hasLeftStart, isOnOpenTrail else { return false }
+        if !isBackAtStart {
+            (isBackAtStart, isPassingStart) = (true, isMidway)
+        } else if isPassingStart, !(progress?.isUnderWay ?? false) {
+            // The walk ends here after all.
+            isPassingStart = false
+        } else {
+            return false
+        }
+        return !isDriving && !isPassingStart
     }
 
     /// True when the hiker should be warned of a closed stretch: once each time they come close to one.

@@ -118,6 +118,13 @@ public struct RouteCourse: Sendable {
         return found
     }
 
+    /// The line ends with its first part backwards, for at least this long, m.
+    func isThereAndBack(for distance: Double) -> Bool {
+        stride(from: 0, through: distance, by: 20).allSatisfy {
+            path.point(at: $0).distance(to: path.point(at: length - $0)) <= 2 * TrailGraph.snap
+        }
+    }
+
     /// The line from one place along it to another, also backwards.
     func part(from: Double, to: Double) -> [Coordinate] { path.part(from: from, to: to) }
 }

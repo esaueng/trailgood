@@ -344,6 +344,19 @@ struct GuidanceTests {
         if case .onRoute = beside.now {} else { Issue.record("\(beside.now)") }
     }
 
+    /// A trail beside the route is closed. So close to it nobody can say for sure how far along the route it is.
+    @Test func nearAClosedPartTheRouteHasNoNumbers() {
+        let hike = Self.routeHike(closed: [[at(620, 0), at(900, 0)]])
+        let near = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (600, 15)]), hike)
+        #expect(near.now == .onTrail && near.closedNearby != nil, "\(near.now)")
+        #expect(
+            near.timeLeft
+                == near.wayBack.flatMap { Self.walk(hike, [(0, 0), (600, 0), (600, 15)]).time(for: $0.length) })
+        let further = Self.guide(Self.walk(hike, [(0, 0), (600, 0), (600, 250)]), hike)
+        #expect(further.closedNearby == nil)
+        if case .onRoute = further.now {} else { Issue.record("\(further.now)") }
+    }
+
     @Test func leadsNobodyAlongARouteThatAnUnplacedClosureCouldBeOn() {
         var hike = Self.routeHike(closed: [[at(700, 0), at(900, 0)]])
         hike.access.isPlaced = false

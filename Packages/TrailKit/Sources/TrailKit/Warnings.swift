@@ -30,7 +30,7 @@ extension HikeTracker {
         case .nearClosed: closedNearby != nil && status != .onClosed
         case .offTrail: status == .offTrail
         case .reachedTrail, .backOnTrail: status == .onTrail
-        case .backAtStart: isBackAtStart
+        case .backAtStart: isBackAtStart && !isPassingStart
         case .driving: isDriving
         case .gpsLost: status == .gpsLost
         case .gpsBack: status != .gpsLost
