@@ -46,4 +46,5 @@ repository secrets:
 
 The domain `trailgood.app` is attached to the Worker by hand, in Cloudflare. The config has no routes, so a deploy leaves
 it alone. In Cloudflare, keep Web Analytics off for the domain: the policy says that there are no scripts and no
-statistics.
+statistics. `www.trailgood.app`, `trailgood.com` and `trailgood.org` forward to it with a redirect rule in each zone. Their
+DNS records point nowhere on purpose, as the rule answers first.

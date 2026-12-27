@@ -49,7 +49,7 @@ It answers one question at each moment, at a glance:
 **How we know it is better: the five-task test.** Five hikers who know none of the apps do the same tasks in TrailGood,
 OpenHikes and Organic Maps, in a different order each. We note the time and every mistake.
 
-1. Find a hike near you that takes under two hours.
+1. Find a trail near you that takes under two hours.
 2. Say whether any of it is closed.
 3. Get directions to the parking.
 4. Start the hike, then say which way leads back.
@@ -178,7 +178,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 
 | | That day | Instead |
 |---|---|---|
-| ✔ | Opens on parks from A to Z. No map, and no distance from you. | Opens on hikes near you, on a map and in a list. Closed ones say so. |
+| ✔ | Opens on parks from A to Z. No map, and no distance from you. | Opens on trails near you, on a map and in a list. Closed ones say so. |
 | | "6.4 mi of trails" and "Around the outside 6.0 mi". No time. | One suggested walk with length, time and climb. The rest of the trail system comes second. |
 | ✔ | "No closure listed" is at the bottom, below the surface and the parking. | One line right under the name: closed, partly closed, rerouted, no closure listed, or "closures unknown" when no source of ours reports them (4 of 5 hikes in the data). With the date it was read, when there is one. |
 | ✔ | "Parking on the map: 1" | A **Directions** button to the trailhead. |
@@ -221,9 +221,9 @@ This is what stands between the app and all of Michigan.
 - [ ] App: always show how old the closures are, and warn when they are too old.
 - [ ] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
       after a bad signal.
-- [ ] App: find a hike anywhere in Michigan before downloading a map. The trails and closures of the whole state are
-      about 10 MB compressed, so every phone could have all of them. A hike whose map isn't on the phone yet says
-      so, and gets it in one tap.
+- [ ] App: find a trail anywhere in Michigan before downloading a map. The trails and closures of the whole state are
+      about 10 MB compressed, so every phone could have all of them. A trail whose map isn't on the phone yet says so,
+      and gets it in one tap.
 - [ ] App: the first time it opens, offer the region you are in, or let you pick one without giving your location.
 - [ ] App: a trail that goes on in the next region goes on in the app. The North Country Trail has a part in 8 regions.
 - [ ] App: the list, the map and the search stay quick with all 2,825 hikes, on the oldest iPhone the app supports.
@@ -356,8 +356,8 @@ leads over it, and that a closure that can't be placed gives no directions.
 
 - [x] App icon.
 - [ ] Screenshots for the App Store.
-- [ ] Support page and privacy policy. Both are written, with the [website](docs/site.md). Still to do: put it online, and
-      link to both from the app.
+- [ ] Support page and privacy policy. Both are online, on the [website](docs/site.md). Still to do: link to both from the
+      app.
 - [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
 - [ ] A public TestFlight with all of Michigan in it and hikers from all over the state, through at least a month of
