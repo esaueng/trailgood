@@ -1,0 +1,188 @@
+import Foundation
+
+/// The trails of all hikes in a pack as one network, to build routes over and to check them against the closures.
+///
+/// Nothing leads along a closed part, nor anywhere on a hike with a closure that can't be placed on the map.
+public struct TrailNetwork: Sendable {
+    /// This close to a route, m, trails and closures matter to whoever walks it.
+    private static let area = 1609.344
+    /// A parking this close to a route, m, is one to walk it from.
+    private static let parking = 400.0
+
+    public let hikes: [Hike]
+    let graph: TrailGraph
+    let grid: SegmentGrid
+
+    public init(hikes: [Hike]) {
+        self.hikes = hikes
+        graph = TrailGraph(
+            owned: hikes.enumerated().flatMap { index, hike in hike.lines.map { (index, $0) } },
+            closed: hikes.flatMap { hike in
+                hike.access.status == .closed || hike.hasUnplacedClosure ? hike.lines : hike.lines(.closed)
+            })
+        grid = SegmentGrid(graph)
+    }
+
+    /// Why nobody is led along an edge.
+    public enum Block: Sendable, Hashable {
+        /// With the reasons the agency gives.
+        case closed([String])
+        /// A part of this hike is closed, and nobody can say which.
+        case unplaced(hike: String)
+    }
+
+    func block(of edge: Int) -> Block? {
+        let edge = graph.edges[edge]
+        guard edge.isClosed else { return nil }
+        let owners = edge.owners.map { hikes[$0] }
+        if let hike = owners.first(where: \.hasUnplacedClosure) { return .unplaced(hike: hike.name) }
+        var reasons: [String] = []
+        for reason in owners.flatMap(\.access.reasons) where !reasons.contains(reason) { reasons.append(reason) }
+        return .closed(reasons)
+    }
+
+    /// The hikes whose trails these are, the one with the longest part first.
+    func hikes(along spans: [TrailGraph.Span]) -> [Hike] {
+        var lengths: [Int: Double] = [:]
+        for span in spans {
+            for owner in graph.edges[span.edge].owners { lengths[owner, default: 0] += span.length }
+        }
+        return lengths.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { hikes[$0.key] }
+    }
+
+    /// Fits a route to the trails and closures of this pack. `plan.route` then follows today's trails.
+    public func plan(_ route: Route) -> RoutePlan {
+        let fit = fit(route.line)
+        var plan = RoutePlan(route: route)
+        plan.closed = fit.closed
+        plan.unknown = fit.unknown
+        plan.ends = fit.ends
+        plan.known = fit.pieces.map(graph.line)
+        plan.along = hikes(along: fit.pieces.flatMap(\.self) + fit.blocked)
+        for block in fit.blocked.compactMap({ block(of: $0.edge) }) + fit.crossed.compactMap(block) {
+            switch block {
+            case .closed(let reasons): plan.reasons += reasons.filter { !plan.reasons.contains($0) }
+            case .unplaced(let hike): if !plan.unplaced.contains(hike) { plan.unplaced.append(hike) }
+            }
+        }
+        plan.longest = fit.pieces.max { $0.reduce(0) { $0 + $1.length } < $1.reduce(0) { $0 + $1.length } } ?? []
+        plan.first = fit.pieces.first ?? []
+        if plan.isReady, let line = plan.known.first { plan.route.line = line }
+        plan.hike = hike(for: plan)
+        return plan
+    }
+
+    /// The trails around a route as one hike, to show and to follow. It carries the route only when that can be walked.
+    private func hike(for plan: RoutePlan) -> Hike {
+        let line = plan.route.line
+        let bounds = Bounds(line)
+        let near = graph.edges.filter { bounds.meets(Bounds($0.points), margin: Self.area) }
+        let owners = Set(near.flatMap(\.owners)).sorted().map { hikes[$0] }
+        let closed = near.filter { edge in edge.isClosed && !edge.owners.contains { hikes[$0].hasUnplacedClosure } }
+        let isUnplaced = owners.contains(where: \.hasUnplacedClosure)
+        let main = plan.along.first
+        let read = plan.along.map(\.access.asOf)
+        let status: Hike.Access.Status =
+            isUnplaced || !closed.isEmpty
+            ? .partlyClosed : plan.along.contains { $0.access.asOf == nil } ? .unknown : .noClosureListed
+        var hike = Hike(
+            id: "route-\(plan.route.id.uuidString)", name: plan.route.name, place: main?.place ?? "",
+            shape: .network, trailMiles: near.reduce(0) { $0 + $1.length } / 1609.344,
+            access: Hike.Access(
+                status: status, closedMiles: closed.reduce(0) { $0 + $1.length } / 1609.344, notes: [], season: [],
+                asOf: read.contains(nil) ? nil : read.compactMap(\.self).min(), isPlaced: !isUnplaced,
+                reasons: plan.reasons),
+            parking: [], sources: [], confidence: main?.confidence ?? .needsReview, issues: [],
+            lines: near.map(\.points),
+            sections: closed.isEmpty ? [] : [Hike.Section(kind: .closed, lines: closed.map(\.points))])
+        for parking in owners.flatMap(\.parking)
+        where parking.coordinate.distance(to: line) <= Self.parking && !hike.parking.contains(parking) {
+            hike.parking.append(parking)
+        }
+        if plan.isReady { hike.route = plan.route }
+        return hike
+    }
+}
+
+/// A route as today's pack sees it.
+public struct RoutePlan: Sendable, Identifiable {
+    public internal(set) var route: Route
+    /// Parts that are listed as closed, or that belong to a hike with a closure nobody can place.
+    public internal(set) var closed: [[Coordinate]] = []
+    /// Parts that are not on a trail we know.
+    public internal(set) var unknown: [[Coordinate]] = []
+    /// Short bits before and after the trails, such as from a car. They are left out.
+    public internal(set) var ends: [[Coordinate]] = []
+    /// The parts that can be walked, in order.
+    public internal(set) var known: [[Coordinate]] = []
+    /// Hikes with a part that is closed and can't be placed, which the route uses.
+    public internal(set) var unplaced: [String] = []
+    /// Why something on the route is closed, in the agency's words.
+    public internal(set) var reasons: [String] = []
+    /// The hikes whose trails it uses, the one it uses most first.
+    public internal(set) var along: [Hike] = []
+    /// The trails around it.
+    public internal(set) var hike: Hike
+    var longest: [TrailGraph.Span] = []
+    var first: [TrailGraph.Span] = []
+
+    public var id: Route.ID { route.id }
+
+    init(route: Route) {
+        self.route = route
+        hike = Hike(
+            id: "", name: route.name, place: "", shape: .network, trailMiles: 0,
+            access: Hike.Access(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
+            confidence: .needsReview, issues: [], lines: [])
+    }
+
+    /// It follows trails we know from end to end, and nothing on it is closed.
+    public var isReady: Bool { closed.isEmpty && unknown.isEmpty && unplaced.isEmpty && known.count == 1 }
+
+    /// How much of it is not on a trail we know, m.
+    public var unknownLength: Double { Self.length(unknown) }
+    public var closedLength: Double { Self.length(closed) }
+    public var endsLength: Double { Self.length(ends) }
+
+    private static func length(_ lines: [[Coordinate]]) -> Double {
+        lines.reduce(0) { $0 + Route.length(of: $1) }
+    }
+}
+
+/// Which edges pass near a place, without looking at all of them.
+struct SegmentGrid: Sendable {
+    private struct Cell: Hashable { var x, y: Int32 }
+    /// About 55 m high, and 40 m wide in Michigan.
+    private static let size = 0.0005
+    private var cells: [Cell: [Int32]] = [:]
+
+    init(_ graph: TrailGraph) {
+        for (index, edge) in graph.edges.enumerated() {
+            for (a, b) in zip(edge.points, edge.points.dropFirst()) {
+                let steps = Int(max(abs(a.latitude - b.latitude), abs(a.longitude - b.longitude)) / Self.size) + 1
+                for step in 0...steps {
+                    let share = Double(step) / Double(steps)
+                    let cell = Self.cell(
+                        a.latitude + share * (b.latitude - a.latitude),
+                        a.longitude + share * (b.longitude - a.longitude))
+                    if cells[cell]?.last != Int32(index) { cells[cell, default: []].append(Int32(index)) }
+                }
+            }
+        }
+    }
+
+    private static func cell(_ latitude: Double, _ longitude: Double) -> Cell {
+        Cell(x: Int32((longitude / size).rounded(.down)), y: Int32((latitude / size).rounded(.down)))
+    }
+
+    /// The edges that can be within 40 m of `place`, in order.
+    func edges(near place: Coordinate) -> [Int] {
+        let middle = Self.cell(place.latitude, place.longitude)
+        // Two to the side, as cells get narrower to the north.
+        var found: Set<Int32> = []
+        for x in middle.x - 2...middle.x + 2 {
+            for y in middle.y - 1...middle.y + 1 { found.formUnion(cells[Cell(x: x, y: y)] ?? []) }
+        }
+        return found.map(Int.init).sorted()
+    }
+}

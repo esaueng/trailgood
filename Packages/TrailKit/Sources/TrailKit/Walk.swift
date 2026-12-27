@@ -111,10 +111,11 @@ extension Hike {
 
     private static let tooFar = 1609.344
 
-    /// How far `place` is from the nearest trail or parking here, m, in a straight line.
+    /// How far `place` is from the nearest trail or parking here, m, in a straight line. With a route chosen only that
+    /// counts, and not the other trails around it.
     public func distance(from place: Coordinate) -> Double {
         let cars = parking.map { place.distance(to: $0.coordinate) }.min() ?? .infinity
-        return lines.reduce(cars) { min($0, place.distance(to: $1)) }
+        return (route.map { [$0.line] } ?? lines).reduce(cars) { min($0, place.distance(to: $1)) }
     }
 
     /// The parking to drive to from `place`. Nil when the data has none.
@@ -124,7 +125,7 @@ extension Hike {
     }
 
     /// Where to mark the hike on a map, or to drive to where no parking is known: an end of the trail.
-    public var start: Coordinate? { parking.first?.coordinate ?? lines.first?.first }
+    public var start: Coordinate? { parking.first?.coordinate ?? route?.line.first ?? lines.first?.first }
 }
 
 extension Coordinate {

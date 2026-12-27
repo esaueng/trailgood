@@ -64,6 +64,8 @@ public struct TrailGraph: Sendable {
         /// Distance along the edge at each point, m.
         var along: [Double]
         var isClosed = false
+        /// Whose trail it is, where that was given: indices of hikes. Several can share one.
+        var owners: [Int] = []
 
         var length: Double { along[along.count - 1] }
 
@@ -79,9 +81,9 @@ public struct TrailGraph: Sendable {
     public let hasClosed: Bool
     /// Listed as closed from end to end. Then no edge is, so that there is a way out.
     public private(set) var isAllClosed = false
-    private let links: [[(node: Int, length: Double, stretch: Stretch)]]
+    let links: [[(node: Int, length: Double, stretch: Stretch)]]
     /// Every stretch that leaves a junction, also a closed one.
-    private let leaving: [[Stretch]]
+    let leaving: [[Stretch]]
 
     /// Total trail, m.
     public var length: Double { edges.reduce(0) { $0 + $1.length } }
@@ -97,12 +99,27 @@ public struct TrailGraph: Sendable {
 
     /// `closed` are stretches of `lines`.
     public init(lines: [[Coordinate]], closed: [[Coordinate]] = []) {
+        self.init(edges: lines.filter { $0.count >= 2 }.map { Edge($0) }, closed: closed)
+    }
+
+    /// The trails of several hikes, each with the index of its hike. Where two hikes share a trail, both draw it: it
+    /// stays once, with both as its owners.
+    init(owned lines: [(owner: Int, line: [Coordinate])], closed: [[Coordinate]]) {
+        let edges = lines.filter { $0.line.count >= 2 }.map { owner, line in
+            var edge = Edge(line)
+            edge.owners = [owner]
+            return edge
+        }
+        self.init(edges: edges, closed: closed)
+    }
+
+    private init(edges lines: [Edge], closed: [[Coordinate]]) {
         let shut = closed.filter { $0.count >= 2 }.map { Edge($0) }
-        var edges = Self.splitAtJunctions(
-            lines.filter { $0.count >= 2 }.map { Edge($0) }, also: shut.flatMap(\.ends))
+        var edges = Self.splitAtJunctions(lines, also: shut.flatMap(\.ends))
         if !shut.isEmpty {
             for i in edges.indices { edges[i].isClosed = edges[i].runs(along: shut) }
         }
+        if lines.contains(where: { !$0.owners.isEmpty }) { edges = Self.withoutCopies(edges) }
         let ends = edges.flatMap(\.ends)
         var parent = Array(ends.indices)
         func root(_ i: Int) -> Int {
@@ -341,8 +358,32 @@ public struct TrailGraph: Sendable {
                 points = [cut.point]
             }
             pieces.append(Edge(points + edge.points[next...]))
+            for i in pieces.indices { pieces[i].owners = edge.owners }
             return pieces
         }
+    }
+
+    /// Leaves out what another owner has drawn already. A copy that is closed closes the trail.
+    private static func withoutCopies(_ edges: [Edge]) -> [Edge] {
+        let bounds = edges.map { Bounds($0.points) }
+        var kept = edges
+        var isCopy = [Bool](repeating: false, count: edges.count)
+        for i in edges.indices {
+            let others = edges.indices.prefix(i).filter {
+                !isCopy[$0] && edges[$0].owners != edges[i].owners && bounds[$0].meets(bounds[i], margin: sameLine)
+            }
+            guard !others.isEmpty, edges[i].runs(along: others.map { edges[$0] }) else { continue }
+            isCopy[i] = true
+            for other in others {
+                let isPart = edges[other].runs(along: [edges[i]])
+                guard isPart || edges[i].runs(along: [edges[other]]) else { continue }
+                if edges[i].isClosed { kept[other].isClosed = true }
+                // A few feet of a long trail don't make it a part of the other hike.
+                guard isPart || edges[i].length >= edges[other].length / 2 else { continue }
+                kept[other].owners += edges[i].owners.filter { !kept[other].owners.contains($0) }
+            }
+        }
+        return edges.indices.filter { !isCopy[$0] }.map { kept[$0] }
     }
 }
 
@@ -357,7 +398,7 @@ extension TrailGraph.Edge {
         return start <= end ? line : line.reversed()
     }
 
-    private func point(at offset: Double) -> Coordinate {
+    func point(at offset: Double) -> Coordinate {
         guard let next = along.firstIndex(where: { $0 >= offset }), next > 0 else {
             return offset <= 0 ? points[0] : points[points.count - 1]
         }
@@ -403,7 +444,7 @@ extension TrailGraph.Edge {
 
     /// The nearest point on this edge. The segments are measured on a flat map centered on `place`,
     /// which is exact enough wherever the answer is close by. `part` looks only between two places along it.
-    fileprivate func nearest(
+    func nearest(
         to place: Coordinate, in part: ClosedRange<Double>? = nil
     ) -> (point: Coordinate, distance: Double, offset: Double)? {
         let metres = Geo.earthRadius * .pi / 180
@@ -440,7 +481,7 @@ extension TrailGraph.Edge {
     }
 }
 
-private struct Bounds {
+struct Bounds {
     var south = Double.infinity
     var north = -Double.infinity
     var west = Double.infinity
@@ -461,6 +502,14 @@ private struct Bounds {
         return p.latitude >= south - lat && p.latitude <= north + lat && p.longitude >= west - lon
             && p.longitude <= east + lon
     }
+
+    /// Whether the two overlap, or come this close to each other, m.
+    func meets(_ other: Bounds, margin: Double) -> Bool {
+        let lat = margin / (Geo.earthRadius * .pi / 180)
+        let lon = lat / cos(south * .pi / 180)
+        return other.south <= north + lat && other.north >= south - lat && other.west <= east + lon
+            && other.east >= west - lon
+    }
 }
 
 extension Coordinate {
@@ -473,7 +522,7 @@ extension Coordinate {
         Geo.bearing(lat1: latitude, lon1: longitude, lat2: other.latitude, lon2: other.longitude)
     }
 
-    fileprivate func isNear(_ other: Coordinate, within limit: Double) -> Bool {
+    func isNear(_ other: Coordinate, within limit: Double) -> Bool {
         // The latitude check is cheap and rules out nearly every pair.
         abs(latitude - other.latitude) * 111_000 <= limit * 1.01 && distance(to: other) <= limit
     }

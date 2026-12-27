@@ -96,6 +96,102 @@ struct OfflinePackTests {
         #expect(back < most, "\(back) of \(graph.length) m")
     }
 
+    // MARK: Routes
+
+    /// Once for all of these tests, as it takes seconds without optimization.
+    private static let network = Result {
+        try TrailNetwork(hikes: OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes)
+    }
+
+    /// The same places every time, but any of them.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 29)
+        }
+    }
+
+    @Test func theNetworkHasEveryTrailOnce() throws {
+        let network = try Self.network.get()
+        let hikes = network.hikes
+        for (index, hike) in hikes.enumerated() {
+            let own = network.graph.edges.filter { $0.owners.contains(index) }
+            let miles = own.reduce(0) { $0 + $1.length } / 1609.344
+            #expect(abs(miles - hike.trailMiles) <= max(0.03, hike.trailMiles * 0.01), "\(hike.id): \(miles)")
+            #expect(own.contains(where: \.isClosed) == [.closed, .partlyClosed].contains(hike.access.status), "\(hike.id)")
+        }
+        // Three pairs of hikes share about 7 miles.
+        let total = hikes.reduce(0) { $0 + $1.trailMiles }
+        #expect(network.graph.length / 1609.344 < total - 6)
+    }
+
+    /// Whatever is tapped, no route lies on a closed part, and each is found again when it is opened.
+    @Test(arguments: 0..<6) func noRouteLeadsOverAClosedPart(part: Int) throws {
+        let network = try Self.network.get()
+        let hikes = network.hikes
+        let closed = TrailGraph(lines: hikes.flatMap { $0.lines(.closed) })
+        var dice = Dice(state: 42 + UInt64(part))
+        var built = 0
+        let open = hikes.enumerated().filter { $0 % 6 == part && $1.access.status != .closed && !$1.hasUnplacedClosure }
+        for hike in open.map(\.element) {
+            for _ in 0..<3 {
+                var builder = RouteBuilder(network: network)
+                for _ in 0..<4 {
+                    guard let place = hike.lines.randomElement(using: &dice)?.randomElement(using: &dice) else { continue }
+                    _ = builder.add(place, within: 60)
+                }
+                if Bool.random(using: &dice) { builder.closeLoop() } else { builder.goBack() }
+                guard builder.isRoute, builder.length < 60_000 else { continue }
+                built += 1
+                let edge = TrailGraph.Edge(builder.line)
+                let onClosed = stride(from: 0, through: edge.length, by: 20).filter {
+                    // A junction with a closed trail is not walking on it.
+                    let place = edge.point(at: $0)
+                    guard let near = closed.nearest(to: place), near.distance < 0.5 else { return false }
+                    return near.offset > 1 && near.offset < closed.edges[near.edge].length - 1
+                }
+                #expect(onClosed.isEmpty, "\(hike.id)")
+                let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
+                #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
+                #expect(abs(plan.route.length - builder.length) < 10 + builder.length * 0.01, "\(hike.id)")
+            }
+        }
+        #expect(built > 9)
+    }
+
+    /// Next to the closed bridge: a route takes the way around it, and one from before it closed is refused.
+    @Test func highCountryRoutesStayOffTheClosedBridge() throws {
+        let network = try Self.network.get()
+        let hikes = network.hikes
+        let index = try #require(hikes.firstIndex { $0.id == "high-country-pathway" })
+        guard hikes[index].access.status == .partlyClosed, let bridge = hikes[index].lines(.closed).first else { return }
+        let (from, to) = (bridge[0], bridge[bridge.count - 1])
+        var before = hikes
+        before[index].access.status = .noClosureListed
+        before[index].sections = []
+        var old = RouteBuilder(network: TrailNetwork(hikes: before))
+        #expect(old.add(from, within: 30) == nil && old.add(to, within: 30) == nil)
+        let bridgeLength = TrailGraph(lines: [bridge]).length
+        #expect(abs(old.length - bridgeLength) < 60)
+
+        let plan = network.plan(Route(name: "", savedAt: 0, line: old.line))
+        #expect(!plan.isReady)
+        #expect(plan.closedLength > bridgeLength * 0.8)
+        // Its north end is a junction with open trails. From there to the trail south of the river.
+        var new = RouteBuilder(network: network)
+        #expect(new.add(to, within: 30) == nil)
+        #expect(new.add(Coordinate(latitude: 45.109011, longitude: -84.383973), within: 30) == nil)
+        #expect(new.length > 3 * bridgeLength)
+        let onBridge = TrailGraph(lines: [bridge])
+        #expect(new.line.dropFirst().allSatisfy { onBridge.nearest(to: $0)?.distance ?? 0 > 10 })
+        if case .closed(let reasons) = new.add(bridge[bridge.count / 2], within: 30) {
+            #expect(!reasons.isEmpty)
+        } else {
+            Issue.record("The closed bridge could be chosen")
+        }
+    }
+
     /// Beside every closed stretch, the way to the trail is to a part that is not closed.
     @Test func offTheTrailNeverPointsToAClosedPart() throws {
         let hikes = try OfflinePack.install(zip: packURL, in: temporaryFolder()).hikes

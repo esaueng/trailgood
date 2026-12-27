@@ -1,0 +1,463 @@
+import Foundation
+import Testing
+
+@testable import TrailKit
+
+/// A hike with its closures, for a network of several.
+func hike(
+    _ id: String, _ lines: [[Coordinate]], closed: [[Coordinate]] = [], status: Hike.Access.Status? = nil,
+    isPlaced: Bool = true, reasons: [String] = [], parking: [Coordinate] = []
+) -> Hike {
+    Hike(
+        id: id, name: id.capitalized, place: "Alpena", shape: .network, trailMiles: 1,
+        access: .init(
+            status: status ?? (closed.isEmpty ? .noClosureListed : .partlyClosed), closedMiles: 0, notes: [],
+            season: [], isPlaced: isPlaced, reasons: reasons),
+        parking: parking.map { .init(name: nil, coordinate: $0) }, sources: [], confidence: .unverified, issues: [],
+        lines: lines, sections: closed.isEmpty ? [] : [.init(kind: .closed, lines: closed)])
+}
+
+/// A square of 400 m with a trail across its middle, from west to east.
+let west = [at(0, 200), at(0, 0), at(200, 0), at(400, 0), at(400, 200)]
+let north = [at(0, 200), at(0, 400), at(200, 400), at(400, 400), at(400, 200)]
+let middle = [at(0, 200), at(200, 200), at(400, 200)]
+let bridge = [at(150, 0), at(250, 0)]
+let square = [west, north, middle]
+
+func route(_ line: [Coordinate]) -> Route { Route(name: "Test", savedAt: 0, line: line) }
+
+/// The points of `line` less than `limit` m from any of `others`.
+private func near(_ line: [Coordinate], _ others: [[Coordinate]], within limit: Double) -> Bool {
+    let edge = TrailGraph.Edge(line)
+    return stride(from: 0, through: edge.length, by: 2).contains { offset in
+        others.contains { edge.point(at: offset).distance(to: $0) < limit }
+    }
+}
+
+struct RouteBuilderTests {
+    private func builder(_ hikes: [Hike], _ places: [Coordinate]) -> RouteBuilder {
+        var builder = RouteBuilder(network: TrailNetwork(hikes: hikes))
+        for place in places { #expect(builder.add(place, within: 20) == nil) }
+        return builder
+    }
+
+    @Test func followsTheShortestWayFromTapToTap() {
+        let route = builder([hike("a", square)], [at(3, 205), at(300, 5)])
+        // From the junction and not from 5 m beside it.
+        #expect(abs(route.length - 500) < 1)
+        #expect(route.line.first?.distance(to: at(0, 200)) ?? 99 < 1)
+    }
+
+    @Test func undoesOneTapAtATime() {
+        var route = builder([hike("a", square)], [at(0, 200), at(200, 200), at(400, 200)])
+        #expect(abs(route.length - 400) < 1)
+        route.undo()
+        #expect(abs(route.length - 200) < 1)
+        route.undo()
+        #expect(!route.isRoute && !route.isEmpty)
+        route.undo()
+        #expect(route.isEmpty)
+        route.undo()
+    }
+
+    @Test func goesBackTheSameWayAndAlongTheRestOfALoop() throws {
+        var there = builder([hike("a", square)], [at(0, 200), at(400, 200)])
+        #expect(abs(try #require(there.lengthThereAndBack) - 800) < 1)
+        // Both ways round are as long, so it takes one of them.
+        #expect(abs(try #require(there.lengthOfLoop) - 1200) < 1)
+        var round = there
+        there.goBack()
+        #expect(route(there.line).shape == .thereAndBack)
+        #expect(there.lengthThereAndBack == nil && there.lengthOfLoop == nil)
+        round.closeLoop()
+        #expect(route(round.line).shape == .loop)
+        #expect(abs(round.length - 1200) < 1)
+        round.undo()
+        #expect(abs(round.length - 400) < 1)
+    }
+
+    @Test func offersNoLoopWhereThereIsOnlyTheWayBack() {
+        let route = builder([hike("a", [[at(0, 0), at(1000, 0)]])], [at(0, 0), at(700, 0)])
+        #expect(route.lengthThereAndBack != nil)
+        #expect(route.lengthOfLoop == nil)
+    }
+
+    @Test func crossesFromOneHikeToAnother() {
+        // The second hike shares a part of the first one's trail, and begins 6 m beside it.
+        let a = hike("a", [[at(0, 0), at(500, 0), at(1000, 0)]])
+        let b = hike("b", [[at(500, 0), at(1000, 0)], [at(800, 6), at(800, 300)]])
+        let route = builder([a, b], [at(0, 0), at(800, 300)])
+        #expect(abs(route.length - 1100) < 2)
+        #expect(route.hikes.map(\.id) == ["a", "b"])
+        // The shared part is there once.
+        #expect(abs(route.network.graph.length - 1294) < 2)
+    }
+
+    // MARK: Closures
+
+    @Test func neverLeadsOverAClosedPart() {
+        let hikes = [hike("a", square, closed: [bridge], reasons: ["Bridge out"])]
+        var route = builder(hikes, [at(100, 0), at(300, 0)])
+        // 200 m over the bridge, and 800 m round it.
+        #expect(abs(route.length - 1000) < 1)
+        #expect(!near(route.line, [[at(160, 0), at(200, 0), at(240, 0)]], within: 5))
+        #expect(route.add(at(200, 5), within: 20) == .closed(["Bridge out"]))
+        #expect(abs(route.length - 1000) < 1)
+        // At its end the open trail is meant.
+        #expect(route.add(at(149, 0), within: 20) == nil)
+    }
+
+    @Test func saysWhenOnlyAClosedPartJoinsTwoPlaces() {
+        let line = [at(0, 0), at(150, 0), at(250, 0), at(400, 0)]
+        var route = builder([hike("a", [line, [at(0, 500), at(400, 500)]], closed: [bridge])], [at(50, 0)])
+        #expect(route.add(at(350, 0), within: 20) == .noWay(isClosed: true))
+        #expect(route.add(at(200, 500), within: 20) == .noWay(isClosed: false))
+        #expect(route.add(at(200, 250), within: 20) == .notATrail)
+        #expect(route.add(at(50, 0), within: 20) == .here)
+        #expect(!route.isRoute)
+    }
+
+    @Test func aHikeWithAnUnplacedClosureHasNoRoutes() {
+        let shut = hike("shut", [[at(400, 200), at(900, 200)]], status: .partlyClosed, isPlaced: false)
+        var route = builder([hike("a", square), shut], [at(0, 200)])
+        #expect(route.add(at(700, 200), within: 20) == .unplaced(hike: "Shut"))
+        #expect(route.starts(on: shut).isEmpty)
+        // One that shares its trail with another hike closes it there too.
+        let shared = hike("shared", [middle], status: .rerouted, isPlaced: false)
+        var other = RouteBuilder(network: TrailNetwork(hikes: [hike("a", square), shared]))
+        #expect(other.add(at(200, 200), within: 20) == .unplaced(hike: "Shared"))
+        #expect(other.add(at(100, 0), within: 20) == nil)
+        #expect(other.add(at(200, 400), within: 20) == nil)
+        #expect(abs(other.length - 700) < 1)
+    }
+
+    @Test func aClosedHikeClosesATrailItShares() {
+        let shut = hike("shut", [middle], status: .closed)
+        var route = RouteBuilder(network: TrailNetwork(hikes: [hike("a", square), shut]))
+        #expect(route.add(at(200, 200), within: 20) == .closed([]))
+    }
+
+    // MARK: Without the map
+
+    @Test func canBeBuiltFromAList() throws {
+        var route = RouteBuilder(
+            network: TrailNetwork(hikes: [hike("a", square, closed: [bridge], parking: [at(-60, 200)])]))
+        let start = try #require(route.starts(on: route.network.hikes[0]).first)
+        #expect(start.kind == .parking(nil))
+        #expect(abs(start.distance - 60) < 1)
+        route.begin(at: start)
+        #expect(route.choices.count == 3)
+        let south = try #require(route.choices.first { abs($0.bearing - 180) < 5 })
+        #expect(south.end == .closedPart)
+        #expect(abs(south.length - 350) < 1)
+        route.take(south)
+        #expect(route.choices.map(\.isBack).sorted { !$0 && $1 } == [false, true])
+        let bridge = try #require(route.choices.first { !$0.isBack })
+        #expect(bridge.refusal == .closed([]))
+        route.take(bridge)
+        #expect(abs(route.length - 350) < 1)
+        route.undo()
+        let across = try #require(route.choices.first { abs($0.bearing - 90) < 5 })
+        #expect(across.end == .junction(3))
+        route.take(across)
+        let round = try #require(route.choices.first { $0.bearing < 5 || $0.bearing > 355 })
+        #expect(round.end == .start)
+        route.take(round)
+        #expect(self.isLoop(route))
+    }
+
+    private func isLoop(_ builder: RouteBuilder) -> Bool { route(builder.line).shape == .loop }
+
+    /// Begun between two junctions, the list still leads back there.
+    @Test func theListKnowsAStartBetweenJunctions() throws {
+        var route = builder([hike("a", square)], [at(200, 200)])
+        #expect(route.choices.count == 2)
+        for _ in 0..<2 {
+            let on = try #require(route.choices.first { !$0.isBack })
+            route.take(on)
+        }
+        let back = route.choices.filter { $0.end == .start }
+        #expect(!back.isEmpty)
+    }
+}
+
+struct RoutePlanTests {
+    private let network = TrailNetwork(hikes: [hike("a", square)])
+
+    /// Out over the bottom, back through the middle.
+    private var loop: [Coordinate] {
+        [at(0, 200), at(0, 0), at(200, 0), at(400, 0), at(400, 200), at(200, 200), at(0, 200)]
+    }
+
+    @Test func fitsWhatWasBuiltOnTheSameTrails() {
+        for line in [loop, loop.reversed(), [at(0, 200), at(200, 200), at(0, 200)], [at(30, 200), at(310, 200)]] {
+            let plan = network.plan(route(line))
+            #expect(plan.isReady)
+            #expect(abs(plan.route.length - route(line).length) < 1)
+            #expect(plan.hike.route == plan.route)
+            #expect(plan.route.shape == route(line).shape)
+        }
+    }
+
+    /// The figure eight goes through its middle twice, straight on each time.
+    @Test func keepsTheOrderOfARouteThatCrossesItself() {
+        let eight = [
+            [at(0, 0), at(200, 200)], [at(200, 200), at(400, 400), at(400, 0), at(200, 200)],
+            [at(200, 200), at(0, 400), at(0, 0)],
+        ]
+        let line = [at(0, 0), at(200, 200), at(400, 400), at(400, 0), at(200, 200), at(0, 400), at(0, 0)]
+        let plan = TrailNetwork(hikes: [hike("a", eight)]).plan(route(line))
+        #expect(plan.isReady)
+        #expect(plan.route.line == line)
+    }
+
+    /// Three times round, over the same trails in the same direction.
+    @Test func keepsARouteThatGoesRoundMoreThanOnce() {
+        let plan = network.plan(route(loop + loop.dropFirst() + loop.dropFirst()))
+        #expect(plan.isReady)
+        #expect(abs(plan.route.length - 3 * route(loop).length) < 1)
+    }
+
+    @Test func fitsALineFromAnotherMap() {
+        // 8 m to the side, with places 7 m out along the way.
+        var shaky: [Coordinate] = []
+        for east in stride(from: 0.0, through: 400, by: 6) {
+            shaky.append(at(east + (Int(east / 6) % 3 == 0 ? -7 : 2), 200 + (Int(east / 6) % 2 == 0 ? 8 : 1)))
+        }
+        let plan = network.plan(route(shaky))
+        #expect(plan.isReady)
+        #expect(abs(plan.route.length - 400) < 15)
+    }
+
+    @Test func saysWhatIsNotOnATrail() {
+        // Straight across the square, 100 m from any trail.
+        let plan = network.plan(route([at(0, 200), at(0, 100), at(400, 100), at(400, 200)]))
+        #expect(!plan.isReady)
+        #expect(plan.hike.route == nil)
+        #expect(abs(plan.unknownLength - 400) < 60)
+        #expect(plan.known.count == 2)
+        #expect(plan.closed.isEmpty)
+        let nowhere = network.plan(route([at(9000, 0), at(9900, 0)]))
+        #expect(!nowhere.isReady && nowhere.known.isEmpty)
+        #expect(abs(nowhere.unknownLength - 900) < 1)
+        #expect(!network.plan(route([])).isReady)
+        #expect(!network.plan(route([at(0, 0)])).isReady)
+    }
+
+    /// A line across a trail is not on it.
+    @Test func aCrossingIsNotATrail() {
+        let plan = network.plan(route([at(200, 300), at(200, 100)]))
+        #expect(plan.known.isEmpty)
+        #expect(abs(plan.unknownLength - 200) < 1)
+    }
+
+    @Test func leavesOutTheWayFromTheCar() {
+        let plan = network.plan(route([at(-120, 200), at(0, 200), at(400, 200)]))
+        #expect(plan.isReady)
+        #expect(abs(plan.route.length - 400) < 10)
+        #expect(abs(plan.endsLength - 120) < 30)
+        #expect(!network.plan(route([at(-400, 200), at(0, 200), at(400, 200)])).isReady)
+    }
+
+    // MARK: Closures that come later
+
+    /// The loop was saved before the bridge was closed.
+    @Test func aLoopSavedBeforeABridgeClosedIsNotReady() {
+        let saved = network.plan(route(loop)).route
+        let now = TrailNetwork(hikes: [hike("a", square, closed: [bridge], reasons: ["Bridge out"])])
+        let plan = now.plan(saved)
+        #expect(!plan.isReady)
+        #expect(plan.hike.route == nil)
+        #expect(abs(plan.closedLength - 100) < 1)
+        #expect(plan.reasons == ["Bridge out"])
+        #expect(plan.unknown.isEmpty)
+        #expect(plan.known.count == 2)
+        #expect(!plan.known.contains { near($0, [[at(152, 0), at(248, 0)]], within: 1) })
+
+        // Changing it begins with what is left before the bridge.
+        var builder = RouteBuilder(network: now, changing: plan)
+        #expect(abs(builder.length - 350) < 1)
+        #expect(builder.add(at(400, 0), within: 20) == nil)
+        #expect(!near(builder.line, [[at(160, 0), at(200, 0), at(240, 0)]], within: 5))
+        #expect(abs(builder.length - (350 + 150 + 200 + 400 + 200)) < 1)
+        #expect(now.plan(route(builder.line)).isReady)
+    }
+
+    /// Only a few feet, crossed on the way: the trails on both sides end at the closed one.
+    @Test func aClosedFootbridgeIsFoundToo() {
+        let lines = [[at(0, 0), at(200, 0)], [at(200, 0), at(204, 0)], [at(204, 0), at(400, 0)]]
+        let saved = route([at(0, 0), at(200, 0), at(204, 0), at(400, 0)])
+        #expect(TrailNetwork(hikes: [hike("a", lines)]).plan(saved).isReady)
+        let plan = TrailNetwork(hikes: [hike("a", lines, closed: [lines[1]])]).plan(saved)
+        #expect(!plan.isReady)
+        #expect(!plan.closed.isEmpty)
+    }
+
+    @Test func aRouteOverAnUnplacedClosureIsNotReady() {
+        let now = TrailNetwork(hikes: [hike("a", square, status: .partlyClosed, isPlaced: false)])
+        let plan = now.plan(route(loop))
+        #expect(!plan.isReady)
+        #expect(plan.unplaced == ["A"])
+        #expect(plan.hike.route == nil)
+        #expect(plan.hike.hasUnplacedClosure)
+        #expect(!plan.hike.givesDirections)
+        #expect(RouteBuilder(network: now, changing: plan).isEmpty)
+    }
+
+    /// It can still be walked, but nobody can say which way leads clear of the closure beside it.
+    @Test func anUnplacedClosureBesideTheRouteGivesNoOtherDirections() {
+        let beside = hike("beside", [[at(400, 200), at(900, 200)]], status: .partlyClosed, isPlaced: false)
+        let plan = TrailNetwork(hikes: [hike("a", square), beside]).plan(route(loop))
+        #expect(plan.isReady)
+        #expect(plan.hike.hasUnplacedClosure)
+    }
+
+    @Test func aClosedPartNearbyIsFollowedToo() {
+        let plan = TrailNetwork(hikes: [hike("a", square, closed: [bridge])]).plan(
+            route([at(0, 200), at(200, 200), at(400, 200)]))
+        #expect(plan.isReady)
+        let graph = TrailGraph(hike: plan.hike)
+        #expect(graph.hasClosed)
+        #expect(!plan.hike.hasUnplacedClosure)
+        #expect(abs(graph.length - 2000) < 2)
+    }
+
+    @Test func aTrailThatMovedALittleIsStillTheSame() {
+        let moved = square.map { $0.map { Coordinate(latitude: $0.latitude + 0.0001, longitude: $0.longitude) } }
+        let plan = TrailNetwork(hikes: [hike("a", moved)]).plan(route(loop))
+        #expect(plan.isReady)
+        #expect(plan.route.line != loop)
+        // Gone, it is said.
+        let gone = TrailNetwork(hikes: [hike("a", [north, middle])]).plan(route(loop))
+        #expect(!gone.isReady)
+        #expect(gone.unknownLength > 700)
+    }
+}
+
+struct RouteStoreTests {
+    @Test func savesChangesAndDeletes() throws {
+        let store = RouteStore(root: try temporaryFolder().appending(path: "Routes"))
+        #expect(store.all().isEmpty)
+        var first = route(middle)
+        let second = Route(name: "Second", savedAt: 5, line: north)
+        try store.save(first)
+        try store.save(second)
+        #expect(store.all() == [second, first])
+        first.name = "New name"
+        try store.save(first)
+        #expect(store.all().last?.name == "New name")
+        try store.delete(second)
+        #expect(store.all() == [first])
+    }
+
+    /// Cut off while saving, only a file that isn't the route's own can be half written.
+    @Test func damagedAndNewerFilesAreLeftAlone() throws {
+        let root = try temporaryFolder()
+        let store = RouteStore(root: root)
+        try store.save(route(middle))
+        try Data("{\"version\":1,\"na".utf8).write(to: root.appending(path: "\(UUID().uuidString).json"))
+        try Data().write(to: root.appending(path: "\(UUID().uuidString).json"))
+        let newer = String(decoding: try JSONEncoder().encode(route(north)), as: UTF8.self)
+            .replacing("\"version\":1", with: "\"version\":2")
+        try Data(newer.utf8).write(to: root.appending(path: "\(UUID().uuidString).json"))
+        #expect(store.all().count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).count == 4)
+    }
+
+    @Test func namesAreShortAndOnOneLine() {
+        #expect(Route.clean("  To the\nlake \u{202E}& back\t ") == "To the lake & back")
+        #expect(Route.clean(String(repeating: "a", count: 500)).count == Route.longestName)
+    }
+
+    @Test func givesNoTimeForMoreThanADay() {
+        #expect(abs((route([at(0, 0), at(3218.688, 0)]).hours ?? 0) - 1) < 0.01)
+        #expect(route([at(0, 0), at(40_000, 0)]).hours == nil)
+    }
+}
+
+struct RouteFileTests {
+    private func read(_ xml: String) throws -> RouteFile.Opened { try RouteFile.read(Data(xml.utf8)) }
+
+    @Test func opensWhatItShares() throws {
+        let shared = Route(name: "Bell & <Falls> \"loop\"", savedAt: 1_766_000_000, line: west)
+        let opened = try read(RouteFile.string(shared))
+        #expect(opened.name == shared.name)
+        #expect(opened.line.count == west.count)
+        #expect(zip(opened.line, west).allSatisfy { $0.distance(to: $1) < 0.2 })
+        #expect(TrailNetwork(hikes: [hike("a", square)]).plan(route(opened.line)).isReady)
+    }
+
+    /// The file has a name and a line, and nothing else.
+    @Test func sharesNothingAboutTheHiker() {
+        let shared = Route(name: "Loop", savedAt: 1_766_000_000, line: [at(0, 0), at(10, 0)])
+        #expect(
+            RouteFile.string(shared) == """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <gpx version="1.1" creator="TrailGood" xmlns="http://www.topografix.com/GPX/1/1">
+                  <trk>
+                    <name>Loop</name>
+                    <type>hiking</type>
+                    <trkseg>
+                      <trkpt lat="45.000000" lon="-83.500000"></trkpt>
+                      <trkpt lat="45.000000" lon="-83.499873"></trkpt>
+                    </trkseg>
+                  </trk>
+                </gpx>
+
+                """)
+    }
+
+    @Test func readsOtherApps() throws {
+        let track = """
+            <?xml version='1.0'?><g:gpx xmlns:g="http://www.topografix.com/GPX/1/1" version="1.1">
+            <g:wpt lat="1" lon="1"><g:name>Not this</g:name></g:wpt>
+            <g:rte><g:name>Nor this</g:name><g:rtept lat="45" lon="-83"/><g:rtept lat="46" lon="-83"/></g:rte>
+            <g:trk><g:name><![CDATA[Short]]></g:name><g:trkseg><g:trkpt lat="45" lon="-83"/><g:trkpt lat="45.001" lon="-83"/></g:trkseg></g:trk>
+            <g:trk><g:name>Long &amp; far</g:name><g:trkseg><g:trkpt lat="45" lon="-83"><g:ele>1</g:ele><g:time>2025-01-01T00:00:00Z</g:time></g:trkpt></g:trkseg>
+            <g:trkseg><g:trkpt lat="45.01" lon="-83"/></g:trkseg></g:trk></g:gpx>
+            """
+        let opened = try read(track)
+        #expect(opened.name == "Long & far")
+        #expect(opened.line.count == 2)
+        #expect(opened.hasMore)
+        #expect(
+            try read("<gpx><rte><rtept lat='45' lon='-83'/><rtept lat='45.1' lon='-83'/></rte></gpx>").line.count == 2)
+    }
+
+    @Test(arguments: [
+        "", "not xml", "<html></html>", "<gpx><trk><trkseg>",
+        "<gpx><trk><trkseg><trkpt lat='x' lon='1'/></trkseg></trk></gpx>",
+        "<gpx><trk><trkseg><trkpt lat='nan' lon='1'/></trkseg></trk></gpx>",
+        "<gpx><trk><trkseg><trkpt lat='1e300' lon='1'/></trkseg></trk></gpx>",
+        "<!DOCTYPE gpx [<!ENTITY a 'aaaa'><!ENTITY b '&a;&a;'>]><gpx><trk><name>&b;</name></trk></gpx>",
+        "<!DOCTYPE gpx SYSTEM 'file:///etc/passwd'><gpx/>",
+        String(repeating: "<gpx>", count: 5000),
+    ]) func refusesWhatIsNotGPX(_ xml: String) {
+        #expect(throws: RouteFile.Problem.unreadable) { try read(xml) }
+    }
+
+    @Test func refusesAnotherEncoding() {
+        let xml = "<?xml version='1.0' encoding='UTF-16'?><!DOCTYPE gpx [<!ENTITY a 'b'>]><gpx/>"
+        #expect(throws: RouteFile.Problem.unreadable) { try RouteFile.read(xml.data(using: .utf16)!) }
+    }
+
+    @Test func refusesTooMuch() throws {
+        #expect(throws: RouteFile.Problem.tooLarge) { try RouteFile.read(Data(count: RouteFile.largest + 1)) }
+        let many = String(repeating: "<trkpt lat='45' lon='-83'/>", count: RouteFile.mostPoints + 1)
+        #expect(throws: RouteFile.Problem.tooLarge) { try read("<gpx><trk><trkseg>\(many)</trkseg></trk></gpx>") }
+        #expect(throws: RouteFile.Problem.tooLarge) {
+            try read("<gpx><trk><trkseg><trkpt lat='45' lon='-83'/><trkpt lat='10' lon='20'/></trkseg></trk></gpx>")
+        }
+        let url = try temporaryFolder().appending(path: "big.gpx")
+        try Data(count: RouteFile.largest + 5).write(to: url)
+        #expect(throws: RouteFile.Problem.tooLarge) { try RouteFile.open(url) }
+        #expect(throws: RouteFile.Problem.unreadable) { try RouteFile.open(url.appending(path: "none")) }
+    }
+
+    @Test func saysWhenThereIsNoLine() {
+        #expect(throws: RouteFile.Problem.noLine) { try read("<gpx><wpt lat='1' lon='1'/></gpx>") }
+        #expect(throws: RouteFile.Problem.noLine) {
+            try read("<gpx><trk><trkseg><trkpt lat='45' lon='-83'/><trkpt lat='45' lon='-83'/></trkseg></trk></gpx>")
+        }
+    }
+}

@@ -213,7 +213,7 @@ public enum HikeGPX {
         return xml + "    </trkseg>\n  </trk>\n</gpx>\n"
     }
 
-    private static func escape(_ text: String) -> String {
+    static func escape(_ text: String) -> String {
         text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
     }
 }
