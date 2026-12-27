@@ -72,7 +72,8 @@ extension XCTestCase {
     /// Until the main button at the bottom doesn't cover it.
     func scroll(to button: XCUIElement, in app: XCUIApplication) {
         let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
-        for _ in 0..<5 {
+        // With the largest text a page is four screens high.
+        for _ in 0..<15 {
             let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
             if button.isHittable, button.frame.maxY < bar { return }
             guard bar < .infinity else {
@@ -82,8 +83,8 @@ extension XCTestCase {
             // From above the buttons at the bottom: they don't scroll.
             let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: bar - 40))
             start.press(
-                forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .slow,
-                thenHoldForDuration: 0.1)
+                forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -min(bar - 160, 400))),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
         }
     }
 
