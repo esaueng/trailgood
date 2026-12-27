@@ -62,6 +62,8 @@ warn once) are the model for the off-trail warning.
 - The pack is built into the app. There is no download or update yet.
 - No Apple Watch app yet.
 
+What comes next is in the [roadmap](ROADMAP.md).
+
 ## License
 
 Code: [Apache 2.0](LICENSE). Hike data: ODbL 1.0. Others: [NOTICE](NOTICE).
