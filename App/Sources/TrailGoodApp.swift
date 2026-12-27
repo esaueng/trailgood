@@ -65,7 +65,12 @@ struct RootView: View {
                 }
             }
             .tint(.lake)
-            .fullScreenCover(item: $model.session) { FollowView(session: $0, pack: pack) }
+            .fullScreenCover(item: $model.session) {
+                FollowView(session: $0, pack: pack) {
+                    screen = .mine
+                    model.close()
+                }
+            }
             .modifier(Alerts())
             .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
         }

@@ -53,6 +53,9 @@ extension Font {
     /// The number that matters now.
     static let figure = Font.custom("NationalPark-ExtraBold", size: 28, relativeTo: .title)
     static let button = Font.custom("NationalPark-Bold", size: 20, relativeTo: .title3)
+    /// What is happening now, during a hike, and the line under it.
+    static let now = Font.custom("NationalPark-ExtraBold", size: 34, relativeTo: .largeTitle)
+    static let line = Font.custom("NationalPark-SemiBold", size: 20, relativeTo: .title3)
     /// Headings, and names in lists.
     static let heading = Font.custom("NationalPark-Bold", size: 19, relativeTo: .headline)
 }
@@ -115,6 +118,10 @@ extension ButtonStyle where Self == MainButton {
 
 extension ButtonStyle where Self == QuietButton {
     static var quiet: QuietButton { QuietButton() }
+}
+
+extension ButtonStyle where Self == OutlineButton {
+    static var outline: OutlineButton { OutlineButton() }
 }
 
 /// The buttons at the bottom of a screen, within reach of a thumb.

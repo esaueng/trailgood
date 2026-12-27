@@ -10,9 +10,13 @@ enum MapLook {
         var edge: Double
         /// Dash and gap, points. Empty for an unbroken line.
         var dash: [Double] = []
+        var edgeColor = MapLook.edge
 
         static let walk = Line(color: .go, width: 5.5, edge: 9)
         static let walked = Line(color: .you, width: 4, edge: 7)
+        /// The way back, which stands out by its edge in light mode.
+        static let back = Line(
+            color: .pair(0xFFC12E, 0xFFC12E), width: 7.5, edge: 12, edgeColor: .pair(0x0F2226, 0x0C1210))
         static let closed = Line(color: .stop, width: 5.5, edge: 9, dash: [9, 8])
         static let other = Line(color: .pair(0x24563B, 0x6FAE8A), width: 2.4, edge: 5, dash: [7, 5])
     }
@@ -42,7 +46,7 @@ enum MapLook {
                     (line.dash[0] - line.width / 2) / line.width, (line.dash[1] + line.width / 2) / line.width,
                 ])
         }
-        return [layer("edge", edge, line.edge), top]
+        return [layer("edge", line.edgeColor, line.edge), top]
     }
 
     static func shape(_ lines: [[Coordinate]]) -> MLNShape {

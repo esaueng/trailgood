@@ -4,8 +4,13 @@ import TrailKit
 
 /// The offline map with one hike's trails and parking, and where the hiker walked.
 struct HikeMapView: UIViewRepresentable {
-    enum Tracking {
-        case none, follow, heading
+    /// What a map shows during a hike: all of the trail, the hiker, or where the hiker has moved it.
+    enum Shown { case whole, me, other }
+
+    struct Me: Equatable {
+        var place: Coordinate
+        /// Degrees true. Nil when the phone doesn't know.
+        var facing: Double?
     }
 
     /// Nil when a newer pack no longer has the hike.
@@ -16,9 +21,12 @@ struct HikeMapView: UIViewRepresentable {
     var isOver = false
     /// Where the hiker is before the hike, from one look.
     var place: Coordinate?
-    /// Keeps showing where the hiker is.
-    var showsUser = false
-    var tracking: Binding<Tracking> = .constant(.none)
+    /// Where the hiker is during the hike. Then the names are larger too.
+    var me: Me?
+    /// The way back, when it is to be seen.
+    var back: [Coordinate] = []
+    var isOnTrail = false
+    var shown: Binding<Shown> = .constant(.whole)
     /// Space covered by panels, kept clear when the map is fitted or centered.
     var insets = UIEdgeInsets(top: 32, left: 32, bottom: 32, right: 32)
 
@@ -33,9 +41,12 @@ struct HikeMapView: UIViewRepresentable {
         let map = SizedMapView(frame: .zero, styleURL: coordinator.styleURL(dark: colorScheme == .dark))
         map.delegate = coordinator
         map.setUp()
+        map.locationManager = coordinator.location
+        if isOnTrail { map.compassView.isHidden = true }
         map.onResize = { [weak coordinator] in
             coordinator?.fit($0)
-            coordinator?.track(on: $0)
+            coordinator?.show(on: $0)
+            coordinator?.location.tell()
         }
         map.accessibilityIdentifier = "map"
         return map
@@ -48,8 +59,7 @@ struct HikeMapView: UIViewRepresentable {
         if map.contentInset != insets { map.setContentInset(insets, animated: false, completionHandler: nil) }
         coordinator.fit(map)
         coordinator.draw()
-        if map.showsUserLocation != showsUser { map.showsUserLocation = showsUser }
-        coordinator.track(on: map)
+        coordinator.show(on: map)
     }
 
     @MainActor
@@ -61,26 +71,30 @@ struct HikeMapView: UIViewRepresentable {
         private var isMoved = false
         private var hasFitted: Bool { fitted != .zero }
         private var walked: MLNShapeSource?
+        private var back: MLNShapeSource?
         private var me: MLNShapeSource?
         private var drawnPoints = -1
+        private var drawnBack: [Coordinate]?
+        let location = GivenLocation()
+        private var showing: Shown?
 
         init(_ parent: HikeMapView) { self.parent = parent }
 
         func useStyle(on map: MLNMapView, dark: Bool) {
             guard isDark != dark else { return }
-            (walked, me) = (nil, nil)
+            (walked, back, me) = (nil, nil, nil)
             map.styleURL = styleURL(dark: dark)
         }
 
         func styleURL(dark: Bool) -> URL? {
             isDark = dark
-            return MapStyle.url(of: parent.pack, dark: dark)
+            return MapStyle.url(of: parent.pack, dark: dark, detail: parent.isOnTrail ? .trail : .full)
         }
 
         /// Shows the whole trail, or the whole hike when it is over, until the map is moved.
         func fit(_ map: SizedMapView) {
             let size = map.laidOutSize
-            guard size.width > 0, fitted != size, !hasFitted || !isMoved && !parent.showsUser else { return }
+            guard size.width > 0, fitted != size, !hasFitted || !isMoved && !parent.isOnTrail else { return }
             let lines = parent.isOver && !parent.walked.isEmpty ? parent.walked : parent.hike?.lines ?? []
             guard let bounds = MLNCoordinateBounds(around: lines.joined()) else { return }
             fitted = size
@@ -88,20 +102,39 @@ struct HikeMapView: UIViewRepresentable {
             if map.zoomLevel > 16 { map.setZoomLevel(16, animated: false) }
         }
 
-        /// Follows the hiker. Only after the map is fitted: that moves the map, which stops tracking.
-        func track(on map: MLNMapView) {
-            let mode: MLNUserTrackingMode =
-                switch parent.tracking.wrappedValue {
-                case .none: .none
-                case .follow: .follow
-                case .heading: .followWithHeading
-                }
-            guard hasFitted, parent.showsUser, map.userTrackingMode != mode else { return }
-            if mode != .none, map.zoomLevel < 14 { map.setZoomLevel(15, animated: false) }
-            map.setUserTrackingMode(mode, animated: !parent.reduceMotion, completionHandler: nil)
+        /// Follows the hiker, with the way they face up, or shows the whole trail. Only after the map is fitted: that
+        /// moves the map, which stops following.
+        func show(on map: MLNMapView) {
+            guard hasFitted, let me = parent.me else { return }
+            location.me = me
+            if !map.showsUserLocation { map.showsUserLocation = true }
+            let shown = parent.shown.wrappedValue
+            guard showing != shown else { return }
+            showing = shown
+            let glides = !parent.reduceMotion
+            switch shown {
+            case .other: map.setUserTrackingMode(.none, animated: false, completionHandler: nil)
+            case .me:
+                if map.zoomLevel < 14 { map.setZoomLevel(15, animated: false) }
+                map.setUserTrackingMode(.followWithCourse, animated: glides, completionHandler: nil)
+            case .whole:
+                map.setUserTrackingMode(.none, animated: false, completionHandler: nil)
+                let places = (parent.hike?.lines ?? []).joined() + [me.place]
+                guard let bounds = MLNCoordinateBounds(around: places) else { return }
+                let upright = map.camera
+                upright.heading = 0
+                let camera = map.camera(
+                    upright, fitting: bounds, edgePadding: UIEdgeInsets(top: 72, left: 34, bottom: 34, right: 34))
+                map.setCamera(camera, animated: glides)
+            }
         }
 
-        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) { track(on: mapView) }
+        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) { show(on: mapView) }
+
+        /// More of the map ahead of the hiker than behind them.
+        func mapViewUserLocationAnchorPoint(_ mapView: MLNMapView) -> CGPoint {
+            CGPoint(x: mapView.bounds.midX, y: mapView.bounds.height * 0.68)
+        }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             func source(_ id: String, _ shape: MLNShape?) -> MLNShapeSource {
@@ -111,6 +144,7 @@ struct HikeMapView: UIViewRepresentable {
             }
             let lines = parent.isOver ? Hike.Drawn(other: parent.hike?.lines ?? []) : parent.hike?.drawn ?? .init()
             let walked = source("walked", nil)
+            let back = source("back", nil)
             let me = source("me", nil)
 
             // Under the names, so they stay readable.
@@ -119,6 +153,7 @@ struct HikeMapView: UIViewRepresentable {
                 MapLook.layers("other", source("other", MapLook.shape(lines.other)), .other, dark: isDark),
                 MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark),
                 MapLook.layers("walked", walked, .walked, dark: isDark),
+                MapLook.layers("back", back, .back, dark: isDark),
                 MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
             ].joined() {
                 if let names { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
@@ -140,14 +175,18 @@ struct HikeMapView: UIViewRepresentable {
             style.addLayer(MapLook.symbols("parking-signs", source("parking", parking), image: "parking-sign"))
             style.addLayer(MapLook.dot(me))
 
-            (self.walked, self.me) = (walked, me)
-            drawnPoints = -1
+            (self.walked, self.back, self.me) = (walked, back, me)
+            (drawnPoints, drawnBack) = (-1, nil)
             draw()
         }
 
         /// What changes while the map is open.
         func draw() {
             me?.shape = parent.place.map { MapLook.points([$0]) }
+            if let back, drawnBack != parent.back {
+                drawnBack = parent.back
+                back.shape = MapLook.shape([parent.back])
+            }
             let points = parent.walked.reduce(0) { $0 + $1.count }
             guard let walked, points != drawnPoints else { return }
             drawnPoints = points
@@ -158,20 +197,78 @@ struct HikeMapView: UIViewRepresentable {
             if !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut]) {
                 isMoved = true
             }
-            // Only a hiker moving the map stops tracking. Told later, as this can arrive during a view update.
-            guard reason.contains(.gesturePan), parent.tracking.wrappedValue != .none else { return }
-            let tracking = parent.tracking
-            Task { tracking.wrappedValue = .none }
+            // Only a hiker moving the map ends this. Told later, as this can arrive during a view update.
+            guard reason.contains(.gesturePan), parent.shown.wrappedValue != .other else { return }
+            showing = .other
+            let shown = parent.shown
+            Task { shown.wrappedValue = .other }
         }
 
-        func mapView(
-            styleForDefaultUserLocationAnnotationView mapView: MLNMapView
-        ) -> MLNUserLocationAnnotationViewStyle {
-            let style = MLNUserLocationAnnotationViewStyle()
-            style.puckFillColor = MapLook.blue
-            style.puckArrowFillColor = MapLook.blue
-            return style
+        func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
+            annotation is MLNUserLocation ? YouView(annotation: annotation, reuseIdentifier: "you") : nil
         }
+    }
+}
+
+/// Tells the map where the hiker is, so that it never asks for the location itself and shows the same place as the rest
+/// of the screen.
+@MainActor
+final class GivenLocation: NSObject, @preconcurrency MLNLocationManager {
+    weak var delegate: MLNLocationManagerDelegate?
+    var headingOrientation = CLDeviceOrientation.portrait
+    var authorizationStatus: CLAuthorizationStatus { .authorizedWhenInUse }
+    var me: HikeMapView.Me? { didSet { if me != oldValue { tell() } } }
+
+    func tell() {
+        guard let me else { return }
+        let location = CLLocation(
+            coordinate: me.place.location, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: -1,
+            course: me.facing ?? -1, speed: 0, timestamp: .now)
+        delegate?.locationManager(self, didUpdate: [location])
+    }
+
+    func startUpdatingLocation() { tell() }
+    func stopUpdatingLocation() {}
+    func requestAlwaysAuthorization() {}
+    func requestWhenInUseAuthorization() {}
+    func startUpdatingHeading() {}
+    func stopUpdatingHeading() {}
+    func dismissHeadingCalibrationDisplay() {}
+}
+
+/// You on the map: the logo's shape, upright and blue, the way you face. A dot when the phone doesn't know.
+private final class YouView: MLNUserLocationAnnotationView {
+    private let arrow = UIImageView(image: UIImage(named: "you"))
+    private let dot = UIView(frame: CGRect(x: 0, y: 0, width: 25, height: 25))
+
+    override init(annotation: MLNAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        setUp()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setUp()
+    }
+
+    private func setUp() {
+        frame = CGRect(x: 0, y: 0, width: 56, height: 56)
+        isUserInteractionEnabled = false
+        dot.backgroundColor = MapLook.blue
+        dot.layer.cornerRadius = 12.5
+        dot.layer.borderWidth = 3.5
+        dot.layer.borderColor = UIColor.white.cgColor
+        for view in [arrow, dot] {
+            view.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            addSubview(view)
+        }
+    }
+
+    override func update() {
+        let facing = userLocation?.location?.course ?? -1
+        (arrow.isHidden, dot.isHidden) = (facing < 0, facing >= 0)
+        guard facing >= 0, let mapView else { return }
+        arrow.transform = CGAffineTransform(rotationAngle: (facing - mapView.direction) * .pi / 180)
     }
 }
 
