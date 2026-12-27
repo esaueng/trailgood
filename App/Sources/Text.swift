@@ -153,7 +153,7 @@ enum FollowText {
                 color: .blue)
         case .onClosed:
             Status(
-                title: "This part is closed", detail: "Turn back, or follow posted signs.", icon: "nosign", color: .red)
+                title: "This part is closed", detail: "Leave it, and follow posted signs.", icon: "nosign", color: .red)
         case .onTrail:
             Status(title: "On the trail", detail: toClosed, icon: "checkmark.circle.fill", color: .accentColor)
         case .offTrail:
