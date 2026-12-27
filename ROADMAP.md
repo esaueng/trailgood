@@ -341,12 +341,12 @@ An account lets you delete what you sent, and lets us block someone who misuses 
 
 - [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you tap **Send**, never
       when the app opens. With no signal, what you want to send waits and the app asks later.
-- [ ] Recommend **Hide My Email** right above the button: "Choose Hide My Email, and we never see your real address."
-      The choice is on Apple's own screen, so the app can suggest it but not make it for you.
-- [ ] Ask Apple for the email address only, not the name. Use it only to tell you what happened to something you sent.
-      Keep only what the sign-in needs, that address, and what you sent.
-- [ ] Delete the account in the app. Everything you sent and your address go with it, and the link to your Apple sign-in
-      is ended. Apple requires this, and only pausing an account is not enough.
+- [ ] Ask Apple for **no email and no name**, and say so above the button: "We don't get your name or your email." Keep
+      only what the sign-in needs, and what you sent.
+- [ ] Show in the app what happened to each thing you sent: waiting, published, or not used and why. We have no address
+      to write to, so nothing depends on an email.
+- [ ] Delete the account in the app. Everything you sent goes with it, and the link to your Apple sign-in is ended.
+      Apple requires this, and only pausing an account is not enough.
 
 **Share your photos**
 
