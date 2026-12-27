@@ -93,7 +93,8 @@ struct FindView: View {
             }
             .padding(.horizontal, 18)
         }
-        .keepsStill($list)
+        // The heading and the filters are above the first one.
+        .keepsStill($list, top: 120)
     }
 
     private var chips: some View {
@@ -165,6 +166,8 @@ private struct FindHeading: View {
 /// Shows a new order of the hikes only when it moves nothing under the finger (`NearbyList`).
 private struct KeepsStill: ViewModifier {
     @Binding var list: NearbyList
+    /// How far the list can be scrolled with its first hike still in sight, points.
+    let top: Double
     @Environment(AppModel.self) private var model
     @State private var isMoving = false
     @State private var isAtTop = true
@@ -174,9 +177,8 @@ private struct KeepsStill: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollPhaseChange { _, phase in isMoving = phase != .idle }
-            // So far that the first hikes are still there.
             .onScrollGeometryChange(for: Bool.self) {
-                $0.contentOffset.y + $0.contentInsets.top < 120
+                $0.contentOffset.y + $0.contentInsets.top < top
             } action: {
                 isAtTop = $1
             }
@@ -188,7 +190,9 @@ private struct KeepsStill: ViewModifier {
 }
 
 extension View {
-    fileprivate func keepsStill(_ list: Binding<NearbyList>) -> some View { modifier(KeepsStill(list: list)) }
+    fileprivate func keepsStill(_ list: Binding<NearbyList>, top: Double) -> some View {
+        modifier(KeepsStill(list: list, top: top))
+    }
 }
 
 /// All hikes by name or park, and the hiker's own routes.
@@ -232,7 +236,8 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, 18)
             }
-            .keepsStill($list)
+            // The first one begins at the top, with this much space above its words.
+            .keepsStill($list, top: 13)
             .background(.paper)
             .overlay {
                 if isEmpty {
