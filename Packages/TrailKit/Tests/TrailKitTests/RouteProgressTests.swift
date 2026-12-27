@@ -213,6 +213,83 @@ struct RouteProgressTests {
         #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .endOfRoute }.count == 1)
     }
 
+    /// GPS often begins with a bad fix, and one can come soon after. The hike neither begins nor ends there.
+    @Test(arguments: [0, 1, 4, 9, 15, 25, 40], [50.0, 70]) func aBadFixNearTheStartIsNotLeavingIt(
+        second: Int, out: Double
+    ) {
+        let ring = (0...16).map { i in
+            let turn = 2 * .pi * Double(i) / 16
+            return at(150 - 150 * cos(turn), 150 * sin(turn))
+        }
+        let other = (0...16).map { i in
+            let turn = 2 * .pi * Double(i) / 16
+            return at(100 * cos(turn) - 100, 100 * sin(turn))
+        }
+        let bend = [at(0, 0), at(400, 0), at(400, 300)]
+        let courses: [([Coordinate], RouteCourse.Kind)] = [
+            (ring, .loop), (ring + other.dropFirst(), .loop), (bend + bend.reversed().dropFirst(), .thereAndBack),
+        ]
+        for (line, kind) in courses {
+            let edge = TrailGraph.Edge(line)
+            for bad in [edge.point(at: out), edge.point(at: edge.length - out), at(0, out), at(0, -out)] {
+                // Rough enough that the bad fix could be a good one.
+                let accuracy = 22.0
+                var walker = Walker(line, kind: kind)
+                func walk(to end: Double) {
+                    while Double(walker.fixes.count) * 1.4 < end {
+                        let isBad = walker.fixes.count == second
+                        let here = edge.point(at: Double(walker.fixes.count) * 1.4)
+                        walker.fix(at: isBad ? bad : here, speed: 1.4, accuracy: accuracy)
+                    }
+                }
+                walk(to: edge.length - 100)
+                #expect(!walker.events.contains(.backAtStart) && !walker.events.contains(.endOfRoute))
+                #expect(walker.events.filter { $0 == .reachedTrail }.count == 1)
+                #expect(near(walker.left.last ?? nil, 100, within: 45) && walker.place?.isFinished == false)
+                #expect(abs((walker.place?.total ?? 0) - edge.length) < 45)
+                walk(to: edge.length)
+                for _ in 0..<15 { walker.fix(at: line[0], speed: 0, accuracy: accuracy) }
+                #expect(walker.place?.isFinished == true && walker.tracker.isBackAtStart)
+                #expect(walker.events.filter { $0 == .backAtStart }.count == 1)
+            }
+        }
+    }
+
+    /// Nearly back and on the way out again are the same place.
+    @Test(arguments: [12.0, 22, 30]) func nearlyBackIsNotOnTheWayOutAgain(accuracy: Double) {
+        for more in stride(from: 0.0, to: 50, by: 1) {
+            let out = [at(0, 0), at(400, 0), at(400, 300 + more)]
+            let line = out + out.reversed().dropFirst()
+            let edge = TrailGraph.Edge(line)
+            var walker = Walker(line, kind: .thereAndBack)
+            for offset in stride(from: 0, through: edge.length, by: 1.4) {
+                walker.fix(at: edge.point(at: offset), speed: 1.4, accuracy: accuracy)
+            }
+            for _ in 0..<15 { walker.fix(at: line[0], speed: 0, accuracy: accuracy) }
+            #expect(walker.left.suffix(150).allSatisfy { $0 ?? .infinity < 250 })
+            #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .backAtStart }.count == 1)
+        }
+    }
+
+    /// The last steps are shorter than GPS wanders, so they are no move of their own.
+    @Test(arguments: [10.0, 20, 26, 30, 35]) func stoppingAtTheEndWithRoughGPSIsTheEnd(rest: Double) {
+        let accuracy = 24.0
+        // A move is counted each 27 fixes.
+        let length = 27 * 1.4 * 14 + rest
+        let line = [at(0, 0), at(length, 0)]
+        let half = [at(0, 0), at(length / 2, 0)]
+        for (line, kind) in [(line, RouteCourse.Kind.oneWay), (half + [at(0, 0)], .thereAndBack)] {
+            var walker = Walker(line, kind: kind)
+            let edge = TrailGraph.Edge(line)
+            for offset in stride(from: 0, through: length, by: 1.4) {
+                walker.fix(at: edge.point(at: offset), speed: 1.4, accuracy: accuracy)
+            }
+            for _ in 0..<15 { walker.fix(at: edge.point(at: length), speed: 0, accuracy: accuracy) }
+            #expect(walker.place?.isFinished == true)
+            #expect(walker.events.contains(kind == .oneWay ? .endOfRoute : .backAtStart))
+        }
+    }
+
     /// The first and the last part of the loop are close together, but not the same.
     @Test(arguments: [false, true]) func aNarrowLoopIsNoStem(isBackwards: Bool) {
         let loop = [at(0, 0), at(700, 350), at(850, 0), at(700, -350), at(0, 0)]

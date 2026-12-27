@@ -824,10 +824,10 @@ struct HikeTrackerTests {
 
     @Test func besideAClosedPartIsNotOnIt() {
         var tracker = besideClosed()
-        tracker.ingest(fix(0, 240, 0))
+        for t in 0...12 { tracker.ingest(fix(Double(t), 240, 0, speed: 0)) }
         var events: [HikeTracker.Event] = []
         // 40 m from the closed branch, and 100 m from the open trail.
-        for t in 1...60 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
+        for t in 13...72 { events += tracker.ingest(fix(Double(t), 240, 100, speed: 0)) }
         #expect(events.contains(.offTrail))
         #expect(!events.contains(.onClosed))
     }
@@ -910,12 +910,12 @@ struct HikeTrackerTests {
         #expect(tracker.status == .onTrail && tracker.wayBack != nil)
     }
 
-    /// The place that shows that the hiker has left the start came while the app was closed.
+    /// The places that show that the hiker has left the start came while the app was closed.
     @Test func openingTheAppAgainChangesNothingAboutTheHike() {
         let before = (0...55).map { fix(Double($0), Double($0), 0, speed: 1) }
         // Then the hiker is nearly back.
         let now = (0...60).map { fix(1001 + Double($0), max(5, 50 - Double($0)), 0, speed: 1) }
-        let after = [fix(65, 65, 0, speed: 1)] + now
+        let after = (56...75).map { fix(Double($0), Double($0), 0, speed: 1) } + now
         var live = tracker()
         var replayed = tracker()
         for fix in before { #expect(live.ingest(fix) == replayed.ingest(fix)) }
