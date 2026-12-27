@@ -120,8 +120,8 @@ public struct RouteCourse: Sendable {
 
     /// The line ends with its first part backwards, for at least this long, m.
     func isThereAndBack(for distance: Double) -> Bool {
-        stride(from: 0, through: distance, by: 20).allSatisfy {
-            path.point(at: $0).distance(to: path.point(at: length - $0)) <= 2 * TrailGraph.snap
+        (Array(stride(from: 0, to: distance, by: 5)) + [distance]).allSatisfy {
+            path.point(at: $0).distance(to: path.point(at: length - $0)) <= TrailGraph.snap
         }
     }
 

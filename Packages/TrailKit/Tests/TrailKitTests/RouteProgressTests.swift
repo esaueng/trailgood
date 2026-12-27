@@ -200,6 +200,64 @@ struct RouteProgressTests {
         #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .endOfRoute }.count == 1)
     }
 
+    /// The same, and after it GPS is too rough to tell the two apart by a move.
+    @Test(arguments: [1, 2]) func badFixesAtTheEndAreNotTheEnd(count: Int) {
+        let line = [at(0, 0), at(400, 0), at(400, 38), at(0, 38)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 66))
+        for _ in 0..<count { walker.fix(at: at(0, 38), speed: 0) }
+        for _ in 0..<30 { walker.fix(at: at(66, 0), speed: 0, accuracy: 30) }
+        #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+        if count == 1 { #expect(walker.left.suffix(31).allSatisfy { near($0, 772, within: 30) }) }
+        walker.walk(part(line, 66, 838))
+        #expect(walker.place?.isFinished == true && walker.events.filter { $0 == .endOfRoute }.count == 1)
+    }
+
+    /// The first and the last part of the loop are close together, but not the same.
+    @Test(arguments: [false, true]) func aNarrowLoopIsNoStem(isBackwards: Bool) {
+        let loop = [at(0, 0), at(700, 350), at(850, 0), at(700, -350), at(0, 0)]
+        let narrow = [at(0, 0), at(800, 330), at(800, -330), at(0, 0)]
+        for line in [loop, narrow] {
+            let length = TrailGraph.Edge(line).length
+            let way = part(line, 39, length) + part(line, 0, 39).dropFirst()
+            var walker = Walker(line, kind: .loop)
+            let order = isBackwards ? Array(way.reversed()) : way
+            walker.walk(part(order, 0, length - 60))
+            #expect(abs((walker.place?.total ?? 0) - length) < 1)
+            #expect(near(walker.place?.left, 60) && walker.place?.isFinished == false)
+            #expect(!walker.events.contains(.endOfRoute) && !walker.events.contains(.backAtStart))
+            walker.walk(part(order, length - 60, length))
+            #expect(walker.place?.isFinished == true)
+        }
+    }
+
+    /// Only a few steps past the start, it takes longer to tell which way the hiker goes.
+    @Test(arguments: [30.0, 40, 60, 80, 120, 350]) func turningRoundAtTheStartBeginsThere(joined: Double) {
+        for line in [round, round.reversed()] {
+            var walker = Walker(line, kind: .loop)
+            walker.walk(part(line, joined, 0) + part(line, 0, 500).dropFirst())
+            #expect(near(walker.place?.left, 1500, within: 20), "\(String(describing: walker.place?.left))")
+            walker.walk(part(line, 500, 1950))
+            #expect(walker.place?.isFinished == false && !walker.events.contains(.backAtStart))
+            walker.walk(part(line, 1950, 2000))
+            #expect(walker.place?.isFinished == true)
+            // Over the start and on the other way, it still ends where it was joined.
+            var other = Walker(line, kind: .loop)
+            other.walk(part(line, joined, 0) + part(line, 2000, joined + 60).dropFirst())
+            #expect(near(other.place?.left, 60) && other.place?.isFinished == false)
+        }
+    }
+
+    /// A few steps past the start is where this one ends, and not at the start.
+    @Test func aShortSpurPastTheStartIsStillToCome() {
+        let line = round + [at(-60, 0)]
+        var walker = Walker(line, kind: .oneWay)
+        walker.walk(part(line, 0, 2010))
+        #expect(!walker.events.contains(.backAtStart) && walker.place?.isFinished == false)
+        walker.walk(part(line, 2010, 2060))
+        #expect(walker.place?.isFinished == true)
+    }
+
     /// The second round is much shorter than the way from a car can be.
     @Test func aShortSecondRoundIsStillToCome() {
         let first = [at(0, 0), at(200, 0), at(200, 200), at(0, 200), at(0, 0)]
