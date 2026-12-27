@@ -51,7 +51,11 @@ struct HikeMapView: UIViewRepresentable {
         map.delegate = coordinator
         map.setUp()
         map.locationManager = coordinator.location
-        if isOnTrail { map.compassView.isHidden = true }
+        if isOnTrail {
+            map.compassView.isHidden = true
+            // Enough to follow someone on foot. More would only cost battery.
+            map.preferredFramesPerSecond = MLNMapViewPreferredFramesPerSecond(rawValue: 60)
+        }
         map.onResize = { [weak coordinator] in
             coordinator?.fit($0)
             coordinator?.show(on: $0)
@@ -86,6 +90,8 @@ struct HikeMapView: UIViewRepresentable {
         private var drawnPoints = -1
         private var drawnBack: [Coordinate]?
         private var drawnAhead: [[Coordinate]]?
+        /// Nil until it is drawn, also when that is nowhere.
+        private var drawnPlace: Coordinate??
         let location = GivenLocation()
         private var showing: Shown?
 
@@ -217,13 +223,16 @@ struct HikeMapView: UIViewRepresentable {
             style.addLayer(MapLook.dot(me))
 
             (self.walked, self.back, self.me, self.ahead) = (walked, back, me, ahead)
-            (drawnPoints, drawnBack, drawnAhead) = (-1, nil, nil)
+            (drawnPoints, drawnBack, drawnAhead, drawnPlace) = (-1, nil, nil, nil)
             draw()
         }
 
         /// What changes while the map is open.
         func draw() {
-            me?.shape = parent.place.map { MapLook.points([$0]) }
+            if let me, drawnPlace != .some(parent.place) {
+                drawnPlace = .some(parent.place)
+                me.shape = parent.place.map { MapLook.points([$0]) }
+            }
             if let back, drawnBack != parent.back {
                 drawnBack = parent.back
                 back.shape = MapLook.shape([parent.back])

@@ -24,14 +24,14 @@ struct StartDock: View {
     var body: some View {
         Dock {
             if hike.access.status == .closed {
-                Button("Find another hike", action: findAnother).buttonStyle(.main)
+                Button("Find another trail", action: findAnother).buttonStyle(.main)
             } else if let away, away <= HikeView.there {
                 startButton.buttonStyle(.main)
             } else {
                 if hike.givesDirections {
                     Button(toWhere, action: drive).buttonStyle(.main)
                 } else {
-                    Button("Find another hike", action: findAnother).buttonStyle(.main)
+                    Button("Find another trail", action: findAnother).buttonStyle(.main)
                 }
                 startButton.buttonStyle(.quiet)
             }

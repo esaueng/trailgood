@@ -15,6 +15,12 @@ enum Colors: String, CaseIterable {
         }
     }
 
+    /// What was chosen in Settings.
+    static var current: Colors { UserDefaults.standard.string(forKey: key).flatMap(Colors.init) ?? .phone }
+
+    /// Nil when the phone decides.
+    var isDark: Bool? { self == .phone ? nil : self == .dark }
+
     /// For the whole app. `preferredColorScheme` would leave out open sheets.
     @MainActor func use() {
         let style: UIUserInterfaceStyle =
@@ -76,7 +82,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var about: some View {
         Text("About the data").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        Text("\(pack.hikes.count) hikes in Northeast Michigan, put together on \(Units.day(pack.built)).")
+        Text("\(pack.hikes.count) trails in Northeast Michigan, put together on \(Units.day(pack.built)).")
         Text("Trails change and close. Posted signs and official notices come first.")
         Text(
             "Times are for an easy pace: two miles an hour, and half an hour more for every 1,000 feet up. Climbs are estimated from height data, and for most trail systems they are not known."

@@ -12,8 +12,7 @@ final class RouteUITests: XCTestCase {
         let app = XCUIApplication()
         allowWhatIsAsked()
         app.launch()
-        endAnyHike(in: app)
-        deleteRoutes(in: app)
+        startClean(in: app)
         open("Cedar Run Nature Trail", in: app)
         startBuilding(in: app)
         let hint = app.staticTexts["hint"]
@@ -90,8 +89,7 @@ final class RouteUITests: XCTestCase {
         let app = XCUIApplication()
         allowWhatIsAsked()
         app.launch()
-        endAnyHike(in: app)
-        deleteRoutes(in: app)
+        startClean(in: app)
         open("Cedar Run Nature Trail", in: app)
         startBuilding(in: app)
         app.buttons["List"].tap()
@@ -157,8 +155,7 @@ final class RouteUITests: XCTestCase {
         let app = XCUIApplication()
         allowWhatIsAsked()
         app.launch()
-        endAnyHike(in: app)
-        deleteRoutes(in: app)
+        startClean(in: app)
         app.terminate()
         app.launchArguments = ["-routesWait", "30"]
         app.launch()
@@ -179,7 +176,8 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(isWaiting.waitForExistence(timeout: 2))
         XCTAssertFalse(nothing.exists)
 
-        XCTAssertTrue(nothing.waitForExistence(timeout: 40))
+        // The 30 seconds, and then the trails have to be joined.
+        XCTAssertTrue(nothing.waitForExistence(timeout: 90))
         XCTAssertFalse(isWaiting.exists)
         app.buttons["Close"].firstMatch.tap()
         app.buttons["My hikes"].firstMatch.tap()
@@ -189,8 +187,7 @@ final class RouteUITests: XCTestCase {
     func testBuildsARouteFromTheList() throws {
         let app = XCUIApplication()
         app.launch()
-        endAnyHike(in: app)
-        deleteRoutes(in: app)
+        startClean(in: app)
         app.buttons["Build a route"].firstMatch.tap()
         app.buttons["List"].tap()
         let list = app.scrollViews["route-list"]
@@ -267,10 +264,33 @@ final class RouteUITests: XCTestCase {
         app.buttons["Save"].tap()
     }
 
-    /// Those of a run before that failed too, and only those of this test.
+    /// Without the hikes and routes that a run before left, as when it failed. Only those of these tests.
+    private func startClean(in app: XCUIApplication) {
+        endAnyHike(in: app)
+        deleteRoutes(in: app)
+        app.buttons["My hikes"].firstMatch.tap()
+        let hike = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS ' in '", route))
+            .firstMatch
+        for _ in 0..<4 {
+            while hike.waitForExistence(timeout: 1) {
+                for _ in 0..<3 where !hike.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+                hike.tap()
+                XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))
+                scroll(to: app.buttons["Delete this hike"], in: app)
+                app.buttons["Delete this hike"].tap()
+                app.buttons["Delete"].tap()
+                XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 5))
+            }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        app.buttons["Find"].firstMatch.tap()
+    }
+
     private func deleteRoutes(in app: XCUIApplication) {
         app.buttons["My hikes"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
+        // They come once the trails are joined.
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
         for name in [route, "Morning walk"] {
             // A route tells its shape, and a hike its day.
             let row = app.buttons.matching(
