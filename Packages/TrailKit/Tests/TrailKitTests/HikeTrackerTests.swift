@@ -831,8 +831,18 @@ struct HikeTrackerTests {
         #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
     }
 
-    /// The first fix is further out than it says, and one of the next has no speed.
-    @Test(arguments: [1.0, 2, 3, nil]) func aBadStartIsNoStartWhenASpeedIsMissing(missing: Double?) {
+    /// Someone runs off at once, with two fixes further along than they are. The first of them has no speed.
+    @Test func aStartStaysWhenASpeedIsMissing() {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
+        let places = [0.0, 16, 18] + (3...30).map { 5 * Double($0) }
+        for (t, place) in places.enumerated() {
+            tracker.ingest(fix(Double(t), place, 0, accuracy: 8, speed: t == 1 ? nil : 5))
+        }
+        #expect(tracker.start.map { $0.distance(to: at(0, 0)) < 1 } == true)
+    }
+
+    /// The first fix is further out than it says, and one of those after it has no speed.
+    @Test(arguments: [2.0, 3, nil]) func aBadStartIsNoStartWhenASpeedIsMissing(missing: Double?) {
         var tracker = HikeTracker(graph: TrailGraph(lines: [[at(0, 0), at(300, 0)]]), startedAt: 0)
         tracker.ingest(fix(0, 15, 0, accuracy: 8, speed: 0))
         for t in 1...25 { tracker.ingest(fix(Double(t), 0, 0, accuracy: 8, speed: Double(t) == missing ? nil : 0)) }

@@ -400,13 +400,44 @@ struct RouteProgressTests {
         }
     }
 
+    /// The two sides are close together, and the first fix is nearer to the wrong one.
+    @Test(arguments: [20.0, 40, 75]) func aNarrowLoopEndsWhereItWasJoined(joined: Double) {
+        let line = [at(0, 0), at(150, 0), at(150, 16), at(0, 16), at(0, 0)]
+        for line in [line, line.reversed()] {
+            for way in [1.0, -1] {
+                let edge = TrailGraph.Edge(line)
+                // On the first side, and just opposite.
+                let start = line[1] == at(150, 0) ? joined : 332 - joined
+                func place(_ walked: Double) -> Coordinate {
+                    edge.point(at: (start + way * walked + 332).truncatingRemainder(dividingBy: 332))
+                }
+                var walker = Walker(line, kind: .loop)
+                walker.fix(at: at(joined, 9), speed: 1, accuracy: 10)
+                for walked in 1...331 {
+                    walker.fix(at: place(Double(walked)), speed: 1)
+                    let here = place(Double(walked))
+                    guard here.distance(to: at(joined, 16)) < 0.6 else { continue }
+                    for _ in 0..<15 { walker.fix(at: here, speed: 0) }
+                    #expect(walker.place?.isFinished == false && !walker.events.contains(.endOfRoute))
+                }
+                for _ in 0..<15 { walker.fix(at: at(joined, 0), speed: 0) }
+                #expect(walker.place?.isFinished == true && walker.events.contains(.backAtStart))
+            }
+        }
+    }
+
     /// Three fixes are enough to tell that the hiker has been away, also with long gaps between them.
-    @Test func aLoopWithFewFixesIsFinished() {
+    @Test(arguments: [
+        [0, 5, 10, 65, 70, 125, 200, 255, 260],
+        [0, 5, 10, 22, 34, 46, 57, 62, 66, 114, 205, 235, 245, 250, 255, 260],
+        // The last of the three is on the second half.
+        [0, 5, 10, 22, 34, 46, 57, 62, 66, 135, 205, 235, 245, 250, 255, 260],
+    ]) func aLoopWithFewFixesIsFinished(offsets: [Double]) {
         let square = [at(0, 0), at(65, 0), at(65, 65), at(0, 65), at(0, 0)]
         for line in [square, square.reversed()] {
             var walker = Walker(line, kind: .loop)
             let edge = TrailGraph.Edge(line)
-            for offset in [0.0, 5, 10, 65, 70, 125, 200, 255, 260] {
+            for offset in offsets {
                 walker.time = offset / 5
                 walker.fix(at: edge.point(at: offset), speed: 5)
             }

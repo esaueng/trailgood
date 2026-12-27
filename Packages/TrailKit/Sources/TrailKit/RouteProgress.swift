@@ -51,6 +51,8 @@ struct RouteProgress: Sendable {
         var isBelieved = false
         /// How far along the course the last move was, m, when that was a usual one.
         var moved: Double?
+        /// Where on the course the hiker joined it, when this is where they are.
+        var joined: Double
     }
 
     let course: RouteCourse
@@ -73,8 +75,7 @@ struct RouteProgress: Sendable {
     private var short = 0.0
     /// The hiker has walked away from the start of the course, so being there again is its end.
     private var hasLeft = false
-    private var leftSince: Double?
-    /// While every fix is away from there, which begins sooner than a move can tell, and while every one is at the end.
+    /// While every fix is away from there, and while every one is at the end.
     private var away = Spell()
     private var atEnd = Spell()
     private var seemsFinished = false
@@ -105,13 +106,14 @@ struct RouteProgress: Sendable {
         let passes = course.passes(near: fix.coordinate, within: config.width + accuracy)
         noticeOff(passes.map(\.distance).min(), at: fix.t, gap: gap)
         guard let start = from, !spots.isEmpty else {
-            if passes.contains(where: { $0.distance <= config.width }) { begin(at: passes, fix) }
+            if passes.contains(where: { $0.distance <= config.width }) { begin(at: passes, fix, accuracy: accuracy) }
             return nil
         }
         let step = start.coordinate.distance(to: fix.coordinate)
         defer {
-            away.note(isAway(fix.coordinate, passes), at: fix.t)
-            if let leftSince, fix.t - leftSince >= config.leftAfter / 2, away.lasts(config.leftAfter) { hasLeft = true }
+            // Off the course nobody can tell.
+            if !passes.isEmpty { away.note(isAway(fix.coordinate, passes, accuracy: accuracy), at: fix.t) }
+            if away.lasts(config.leftAfter) { hasLeft = true }
             atEnd.note(isAtEnd(fix.coordinate, passes, accuracy: accuracy), at: fix.t)
             if atEnd.lasts(config.endAfter) { isFinished = true }
         }
@@ -124,7 +126,7 @@ struct RouteProgress: Sendable {
             return nil
         }
         move(to: passes, of: fix.coordinate, accuracy: accuracy)
-        noticeEnds(at: fix.t)
+        noticeEnds()
         return believed?.moved
     }
 
@@ -146,7 +148,7 @@ struct RouteProgress: Sendable {
         if time - since >= config.offAfter { isOff = true }
     }
 
-    private mutating func begin(at passes: [RouteCourse.Pass], _ fix: GPSFix) {
+    private mutating func begin(at passes: [RouteCourse.Pass], _ fix: GPSFix, accuracy: Double) {
         let length = course.length
         let nearEnd = min(config.ownStart, length / 4)
         spots = passes.flatMap { pass in
@@ -155,16 +157,24 @@ struct RouteProgress: Sendable {
                 // close to its start as the first, but where it goes back the same way they are the end of it.
                 let near = min(pass.offset, length - pass.offset)
                 let isRound = course.kind == .loop && !course.isThereAndBack(for: near)
-                var cost = pass.distance / 2 + 10 * (isRound ? near : pass.offset) / length
+                var cost = Self.beside(pass, accuracy) + 10 * (isRound ? near : pass.offset) / length
                 if !isForward { cost += config.backwards }
                 // Nobody begins with the end.
                 if !course.isClosed, (isForward ? length - pass.offset : pass.offset) < nearEnd { cost += config.turn }
-                return Spot(offset: pass.offset, isForward: isForward, cost: cost, seen: fix.coordinate)
+                return Spot(
+                    offset: pass.offset, isForward: isForward, cost: cost, seen: fix.coordinate, joined: pass.offset)
             }
         }
+        from = fix
         believe()
-        guard let offset = believed?.offset else { return }
-        (joined, from) = (offset, fix)
+    }
+
+    /// The nearest part to the first fix can be the wrong one, so the next ones can still say where the hiker joined the
+    /// course. It is always a place close to that fix.
+    private mutating func noticeJoined() {
+        guard let offset = believed?.joined, offset != joined else { return }
+        (joined, home, short, away) = (offset, 0, 0, Spell())
+        let length = course.length
         let near = min(offset, length - offset)
         guard course.isClosed else { return }
         guard course.kind == .thereAndBack || course.isThereAndBack(for: near) else { return home = offset }
@@ -175,6 +185,11 @@ struct RouteProgress: Sendable {
         } else {
             short = near
         }
+    }
+
+    /// What it costs that a fix is this far from the course, m.
+    private static func beside(_ pass: RouteCourse.Pass, _ accuracy: Double) -> Double {
+        min(5 * pow(pass.distance / max(accuracy, 10), 2), 45)
     }
 
     /// There and back is the same the other way round.
@@ -201,18 +216,18 @@ struct RouteProgress: Sendable {
         }
         var next: [Spot] = []
         for pass in passes {
-            let beside = pass.distance / max(accuracy, 10)
+            let beside = Self.beside(pass, accuracy)
             for isForward in directions {
                 var best: Spot?
                 for spot in spots {
                     let (way, out, fits) = along(from: spot, to: pass.offset, isForward: isForward)
                     let cost =
-                        spot.cost + out + (spot.isForward == isForward ? 0 : config.turn) + min(5 * beside * beside, 45)
+                        spot.cost + out + (spot.isForward == isForward ? 0 : config.turn) + beside
                     guard cost < best?.cost ?? .infinity else { continue }
                     let isUsual = fits && spot.isForward == isForward
                     best = Spot(
                         offset: pass.offset, isForward: isForward, cost: cost, seen: place,
-                        isBelieved: spot.isBelieved, moved: isUsual ? max(way, 0) : nil)
+                        isBelieved: spot.isBelieved, moved: isUsual ? max(way, 0) : nil, joined: spot.joined)
                 }
                 if let best { next.append(best) }
             }
@@ -243,6 +258,7 @@ struct RouteProgress: Sendable {
         believed = spots[chosen]
         if !spots[chosen].isBelieved { believed?.moved = nil }
         for i in spots.indices { spots[i].isBelieved = i == chosen }
+        noticeJoined()
     }
 
     // MARK: How far still
@@ -260,13 +276,21 @@ struct RouteProgress: Sendable {
         course.isClosed ? min(abs(a - b), course.length - abs(a - b)) : abs(a - b)
     }
 
-    /// Whether a fix is away from where the hiker joined the course. Where it comes by twice, it can be either part.
-    private func isAway(_ place: Coordinate, _ passes: [RouteCourse.Pass]) -> Bool {
-        guard let joined else { return false }
-        guard let nearest = passes.map(\.distance).min() else {
-            return course.path.point(at: joined).distance(to: place) >= awayFromStart
-        }
-        return !passes.contains { $0.distance <= nearest + 5 && apart($0.offset, joined) < awayFromStart }
+    /// Whether a fix is away from where the hiker joined the course, at a place that goes on from the one that is believed.
+    private func isAway(_ place: Coordinate, _ passes: [RouteCourse.Pass], accuracy: Double) -> Bool {
+        guard let joined, let believed, let nearest = passes.map(\.distance).min(),
+            course.path.point(at: joined).distance(to: place) > config.atEnd
+        else { return false }
+        let here = passes.filter {
+            $0.distance <= nearest + 5 && apart($0.offset, believed.offset) <= config.atEnd + Self.leastStep(accuracy)
+        }.map(\.offset)
+        return !here.isEmpty
+            && here.allSatisfy { at in
+                guard short > 0 else { return apart(at, joined) >= awayFromStart }
+                // Joined on the way out, the part before that is no walk of its own on the way home.
+                let to = believed.isForward ? course.length - at : at
+                return min(abs(at - joined), to - short) >= awayFromStart
+            }
     }
 
     /// Whether a fix is at the end of the course: the hiker has come there along it, but for the last steps, which can be
@@ -288,29 +312,22 @@ struct RouteProgress: Sendable {
         }
     }
 
-    private mutating func noticeEnds(at time: Double) {
-        guard let joined, let believed else { return }
-        let hasMoved = abs(believed.offset - joined) >= awayFromStart
+    private mutating func noticeEnds() {
+        guard let believed else { return }
         let (to, from) = ends(believed)
         let isAtEnd: Bool
         let isAway: Bool
-        let isLeaving: Bool
         if short > 0 {
-            isLeaving = hasMoved && to - short >= awayFromStart
             // Someone can go on from where they joined it to the start of the line.
             isAtEnd = abs(to - short) <= config.atEnd || to <= config.atEnd
             isAway = abs(to - short) > awayFromStart && to > config.atEnd
         } else if course.isClosed {
-            // Half of a short loop is soon walked.
-            isLeaving = hasMoved && min(to, from) >= awayFromStart && (from <= course.length / 2 || leftSince != nil)
             isAtEnd = min(to, from) <= config.atEnd
             isAway = min(to, from) > awayFromStart
         } else {
-            isLeaving = hasMoved
             isAtEnd = to <= config.atEnd
             isAway = to > awayFromStart
         }
-        leftSince = isLeaving ? leftSince ?? time : nil
         seemsFinished = hasLeft && isAtEnd
         if isAway { isFinished = false }
     }

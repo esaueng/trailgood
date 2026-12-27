@@ -385,10 +385,8 @@ public struct HikeTracker: Sendable {
             if let speed = accepted.speed {
                 fastest = max(fastest, speed)
             } else if let previous {
-                // Twice as fast as anyone on foot is a jump of GPS.
-                let (step, most) = (previous.coordinate.distance(to: fix.coordinate), config.maximumSpeed * gap)
                 unknownFor += gap
-                unknownWay += step > 2 * most ? 0 : min(step, most)
+                unknownWay += min(previous.coordinate.distance(to: fix.coordinate), config.maximumSpeed * gap)
             }
             let most = fastest * (fix.t - first.t - unknownFor) + unknownWay
             let isFar =
