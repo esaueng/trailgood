@@ -142,7 +142,8 @@ final class AppModel {
         try store.lines(of: recording)
     }
 
-    private func reload() { recordings = store.all().filter { $0.endedAt != nil } }
+    /// Also when a hike has come from the watch.
+    func reload() { recordings = store.all().filter { $0.endedAt != nil } }
 
     // MARK: Routes
 

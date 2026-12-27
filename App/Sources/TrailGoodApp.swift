@@ -4,10 +4,13 @@ import SwiftUI
 /// crash, and the hike has to go on being recorded with the phone still in a pocket.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     let model = AppModel()
+    private lazy var watch = WatchLink(store: model.store) { [model] in model.reload() }
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // iOS also starts the app in the background to hand over a hike from the watch.
+        watch.activate()
         Task { await model.open() }
         return true
     }
