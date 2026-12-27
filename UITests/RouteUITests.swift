@@ -49,9 +49,6 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("evening")
-        // The routes are there a moment after the app: until then nothing says that there is none.
-        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch
-        XCTAssertFalse(nothing.exists)
         let found = button(route, in: app)
         XCTAssertTrue(found.waitForExistence(timeout: 20))
         XCTAssertTrue(found.label.contains("there and back"), found.label)
@@ -85,6 +82,40 @@ final class RouteUITests: XCTestCase {
     }
 
     /// The same without the map, for someone who can't see it. Then renamed, shared and deleted.
+    func testSaysThatThereAreNoRoutesOnlyOnceTheyAreRead() throws {
+        place(Self.onTrail)
+        let app = XCUIApplication()
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        deleteRoutes(in: app)
+        app.terminate()
+        app.launchArguments = ["-routesWait", "30"]
+        app.launch()
+
+        let isWaiting = app.activityIndicators.firstMatch
+        let noRoutes = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Build a route on'")).firstMatch
+        app.buttons["My hikes"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(isWaiting.exists)
+        XCTAssertFalse(noRoutes.exists)
+
+        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch
+        app.buttons["Search"].firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("evening")
+        XCTAssertTrue(isWaiting.waitForExistence(timeout: 2))
+        XCTAssertFalse(nothing.exists)
+
+        XCTAssertTrue(nothing.waitForExistence(timeout: 40))
+        XCTAssertFalse(isWaiting.exists)
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["My hikes"].firstMatch.tap()
+        XCTAssertTrue(noRoutes.waitForExistence(timeout: 5))
+    }
+
     func testBuildsARouteFromTheList() throws {
         let app = XCUIApplication()
         app.launch()

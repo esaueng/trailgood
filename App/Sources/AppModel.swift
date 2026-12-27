@@ -39,6 +39,8 @@ final class AppModel {
     private(set) var routes: [RoutePlan] = []
     /// Until then nothing may say that there are none.
     private(set) var hasReadRoutes = false
+    /// How often the routes were read or changed. Only the last reading counts, as an earlier one can end after it.
+    private var readings = 0
     private(set) var opened: Opened?
     /// A file that came before the trails were ready.
     private var waiting: URL?
@@ -159,6 +161,10 @@ final class AppModel {
         if network == nil { network = await Self.join(pack.hikes) }
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedRoute.folder)
+        #if DEBUG
+            // A UI test looks at the screens until then.
+            try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))
+        #endif
         await loadRoutes()
         if let file = waiting {
             waiting = nil
@@ -168,8 +174,11 @@ final class AppModel {
 
     private func loadRoutes() async {
         guard let network else { return }
-        routes = await Self.plans(for: routeStore.all(), on: network)
-        hasReadRoutes = true
+        readings += 1
+        let reading = readings
+        let plans = await Self.plans(for: routeStore.all(), on: network)
+        guard reading == readings else { return }
+        (routes, hasReadRoutes) = (plans, true)
     }
 
     func plan(_ route: Route) async -> RoutePlan? {
@@ -194,6 +203,8 @@ final class AppModel {
             try routeStore.delete(route)
             mine = []
             routes.removeAll { $0.id == route.id }
+            readings += 1
+            Task { await loadRoutes() }
         } catch {
             problem = "Couldn’t delete the route. \(error.localizedDescription)"
         }
