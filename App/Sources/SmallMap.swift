@@ -4,147 +4,349 @@ import TrailKit
 
 /// A hike as a small picture of its own map: the walk in green, or where the hiker walked in blue.
 struct SmallMap: View {
-    let hike: Hike?
+    let subject: SmallMaps.Subject
     let pack: OfflinePack
-    /// A route over the trails of `hike`.
-    var plan: RoutePlan?
-    var walked: [[Coordinate]]?
-    /// Tells two saved hikes on the same trail apart.
-    var id = ""
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var scale
-    @State private var size = CGSize.zero
-    @State private var image: UIImage?
 
     var body: some View {
-        Color(uiColor: MapLook.land)
-            .overlay { if let image { Image(uiImage: image) } }
-            .clipped()
-            .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-            .task(id: request) {
-                guard let request else { return }
-                image = await SmallMaps.shared.image(request, pack: pack)
-            }
-            .accessibilityHidden(true)
+        // Tells the size in the same pass, so that a picture there is already is on the first frame.
+        GeometryReader { space in
+            Picture(
+                request: SmallMaps.Request(
+                    subject: subject, pack: pack, size: space.size, scale: scale, dark: colorScheme == .dark))
+        }
+        .accessibilityHidden(true)
     }
 
-    private var request: SmallMaps.Request? {
-        guard size.width >= 1, size.height >= 1, hike != nil || walked?.isEmpty == false else { return nil }
-        return SmallMaps.Request(
-            hike: hike, plan: plan, walked: walked, id: id, size: size, scale: scale, dark: colorScheme == .dark)
+    private struct Picture: View {
+        let request: SmallMaps.Request
+        @State private var drawn: (key: String, image: UIImage)?
+
+        var body: some View {
+            let image = drawn.flatMap { $0.key == request.key ? $0.image : nil } ?? SmallMaps.shared.kept(request)
+            Color(uiColor: MapLook.land)
+                .overlay { if let image { Image(uiImage: image) } }
+                .clipped()
+                .task(id: request.key) {
+                    // Held here too, as those that are kept can be dropped when memory is short.
+                    if let image = await SmallMaps.shared.image(request) { drawn = (request.key, image) }
+                }
+        }
     }
 }
 
-/// Draws the small maps one after the other, so that a list stays smooth, and keeps them.
+/// Draws the small maps one after the other, first those on screen, and keeps them.
+///
+/// Those of the pack's hikes are the same for everyone, so they are also kept as files, for the next time the app opens.
+/// Those of the hiker's own hikes and routes show where they were or want to go. They are never written anywhere.
 @MainActor
 final class SmallMaps {
-    struct Request: Equatable {
-        var hike: Hike?
-        var plan: RoutePlan?
-        var walked: [[Coordinate]]?
-        var id: String
-        var size: CGSize
-        var scale: Double
-        var dark: Bool
+    enum Subject {
+        case hike(Hike)
+        case route(RoutePlan)
+        /// Where the hiker walked, on the trails of a hike when the pack still has it. `read` reads the recording.
+        case walked(HikeRecording.ID, on: Hike?, read: @MainActor () async -> [[Coordinate]])
+    }
 
-        var key: NSString {
+    struct Request {
+        let subject: Subject
+        let pack: OfflinePack
+        let size: CGSize
+        let scale: Double
+        let dark: Bool
+        /// Two with the same key look the same. The pack is a part of it, as closures come with that.
+        let key: String
+
+        init(subject: Subject, pack: OfflinePack, size: CGSize, scale: Double, dark: Bool) {
+            (self.subject, self.pack, self.size, self.scale, self.dark) = (subject, pack, size, scale, dark)
             let what =
-                walked.map { "\(id) \($0.reduce(0) { $0 + $1.count })" } ?? plan.map { "\($0.id) \($0.route.line.hashValue)" }
-                ?? ""
-            return "\(hike?.id ?? "") \(what) \(size.width)x\(size.height)@\(scale) \(dark)" as NSString
+                switch subject {
+                case .hike(let hike): "hike \(hike.id)"
+                case .route(let plan): "route \(plan.id) \(plan.route.line.hashValue)"
+                case .walked(let id, _, _): SmallMaps.walked(id)
+                }
+            key = "\(what) \(size.width)x\(size.height)@\(scale) \(dark) \(pack.folder.lastPathComponent)"
         }
 
-        static func == (a: Request, b: Request) -> Bool { a.key == b.key }
+        /// Only of a hike of the pack.
+        fileprivate var file: URL? {
+            guard case .hike(let hike) = subject,
+                let name = hike.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+            else { return nil }
+            let look = "\(Int(size.width))x\(Int(size.height))@\(Int(scale))-\(dark ? "dark" : "light")"
+            return SmallMaps.folder(of: pack).appending(path: "\(name)-\(look).png")
+        }
+    }
+
+    /// One that waits to be drawn.
+    private final class Job {
+        let request: Request
+        var waiting: [UUID: CheckedContinuation<UIImage?, Never>] = [:]
+        /// Drawn before anyone sees its row.
+        var isAhead = false
+
+        init(_ request: Request) { self.request = request }
     }
 
     static let shared = SmallMaps()
-    private let kept = NSCache<NSString, UIImage>()
-    private var last: Task<Void, Never>?
+    /// In the lists, points.
+    static let row = CGSize(width: 68, height: 68)
+    /// Bytes. A screen of My hikes has about 5 MB.
+    private static let most = 64_000_000
 
-    func image(_ request: Request, pack: OfflinePack) async -> UIImage? {
-        if let image = kept.object(forKey: request.key) { return image }
-        let before = last
-        let drawing = Task { () -> UIImage? in
-            await before?.value
-            // Scrolled away while it waited.
-            guard !Task.isCancelled else { return nil }
-            return await self.draw(request, pack: pack)
-        }
-        last = Task { _ = await drawing.value }
-        let image = await withTaskCancellationHandler {
-            await drawing.value
-        } onCancel: {
-            drawing.cancel()
-        }
-        if let image { kept.setObject(image, forKey: request.key) }
+    private var images: [String: (image: UIImage, bytes: Int, used: Int)] = [:]
+    private var bytes = 0
+    /// What the keys of deleted hikes begin with: one can still be being drawn.
+    private var gone: Set<String> = []
+    private var uses = 0
+    private var jobs: [Job] = []
+    private var drawing: Job?
+    /// How often the app went to the background, where nothing can be drawn.
+    private var timesLeft = 0
+
+    private init() {
+        Self.skipCredits()
+        // Those on screen are held by their rows.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.forgetAll() } }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.timesLeft += 1 } }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in MainActor.assumeIsolated { SmallMaps.shared.drawNext() } }
+    }
+
+    // MARK: Keeping them
+
+    func kept(_ request: Request) -> UIImage? {
+        guard let image = images[request.key]?.image else { return nil }
+        uses += 1
+        images[request.key]?.used = uses
         return image
     }
 
-    private func draw(_ request: Request, pack: OfflinePack) async -> UIImage? {
+    private func keep(_ image: UIImage, for key: String) {
+        guard images[key] == nil, !gone.contains(where: key.hasPrefix) else { return }
+        uses += 1
+        let size = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
+        images[key] = (image, size, uses)
+        bytes += size
+        while bytes > Self.most, let oldest = images.min(by: { $0.value.used < $1.value.used })?.key { drop(oldest) }
+    }
+
+    private func drop(_ key: String) { bytes -= images.removeValue(forKey: key)?.bytes ?? 0 }
+
+    private func forgetAll() { (images, bytes) = ([:], 0) }
+
+    private nonisolated static func walked(_ id: HikeRecording.ID) -> String { "walked \(id.uuidString)" }
+
+    /// Of a hike that is deleted nothing stays.
+    func forget(_ id: HikeRecording.ID) {
+        let start = Self.walked(id)
+        gone.insert(start)
+        for key in images.keys where key.hasPrefix(start) { drop(key) }
+    }
+
+    // MARK: Files
+
+    private nonisolated static let root = URL.cachesDirectory.appending(path: "SmallMaps", directoryHint: .isDirectory)
+
+    /// Another pack can have other closures, and another build of the app can draw differently.
+    private nonisolated static func folder(of pack: OfflinePack) -> URL {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return root.appending(path: "\(pack.folder.lastPathComponent)-\(build)-1", directoryHint: .isDirectory)
+    }
+
+    /// Reads those of an earlier time before the first list is on screen, and removes those of other packs.
+    func open(_ pack: OfflinePack, scale: Double, dark: Bool) async {
+        let requests = pack.hikes.map {
+            Request(subject: .hike($0), pack: pack, size: Self.row, scale: scale, dark: dark)
+        }
+        let files = requests.compactMap { request in request.file.map { (key: request.key, file: $0) } }
+        for (key, image) in await Self.read(files, scale: scale, of: pack) { keep(image, for: key) }
+    }
+
+    @concurrent
+    private static func read(
+        _ files: [(key: String, file: URL)], scale: Double, of pack: OfflinePack
+    ) async -> [(String, UIImage)] {
+        let mine = folder(of: pack).lastPathComponent
+        for old in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        where old.lastPathComponent != mine {
+            try? FileManager.default.removeItem(at: old)
+        }
+        return files.compactMap { key, file in image(in: file, scale: scale).map { (key, $0) } }
+    }
+
+    /// Ready to be shown, so that the main thread doesn't have to unpack it.
+    private nonisolated static func image(in file: URL, scale: Double) -> UIImage? {
+        (try? Data(contentsOf: file)).flatMap { UIImage(data: $0, scale: scale) }?.preparingForDisplay()
+    }
+
+    @concurrent
+    private static func read(_ file: URL, scale: Double) async -> UIImage? { image(in: file, scale: scale) }
+
+    private nonisolated static func write(_ image: UIImage, to file: URL) {
+        Task(priority: .utility) { @concurrent in
+            // Without it the map is only drawn again.
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? image.pngData()?.write(to: file, options: .atomic)
+        }
+    }
+
+    // MARK: Drawing them
+
+    func image(_ request: Request) async -> UIImage? {
+        if let image = kept(request) { return image }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                guard !Task.isCancelled else { return done.resume(returning: nil) }
+                job(for: request).waiting[id] = done
+                drawNext()
+            }
+        } onCancel: {
+            // Scrolled away while it waited.
+            Task { @MainActor in self.leave(id) }
+        }
+    }
+
+    /// Draws the rows of these hikes when nothing on screen waits for its map.
+    func drawAhead(_ hikes: [Hike], of pack: OfflinePack, scale: Double, dark: Bool) {
+        for hike in hikes {
+            let request = Request(subject: .hike(hike), pack: pack, size: Self.row, scale: scale, dark: dark)
+            if images[request.key] == nil { job(for: request).isAhead = true }
+        }
+        drawNext()
+    }
+
+    private func job(for request: Request) -> Job {
+        if let job = jobs.first(where: { $0.request.key == request.key }) { return job }
+        let job = Job(request)
+        jobs.append(job)
+        return job
+    }
+
+    private func leave(_ id: UUID) {
+        for job in jobs { job.waiting.removeValue(forKey: id)?.resume(returning: nil) }
+        dropUnwanted()
+    }
+
+    /// The one being drawn is kept when it's done, so whoever comes back meanwhile waits for that.
+    private func dropUnwanted() { jobs.removeAll { $0.waiting.isEmpty && !$0.isAhead && $0 !== drawing } }
+
+    /// Only with the app open: iOS stops one that draws maps in the background, as after a restart during a hike.
+    private func drawNext() {
+        guard Self.isInFront, drawing == nil, let job = jobs.first(where: { !$0.waiting.isEmpty }) ?? jobs.first
+        else { return }
+        drawing = job
+        Task {
+            do {
+                let image = try await make(job.request)
+                if let image { keep(image, for: job.request.key) }
+                jobs.removeAll { $0 === job }
+                for done in job.waiting.values { done.resume(returning: image) }
+                drawing = nil
+            } catch {
+                // It stays in the queue until the app is back.
+                drawing = nil
+                dropUnwanted()
+            }
+            drawNext()
+        }
+    }
+
+    private static var isInFront: Bool { UIApplication.shared.applicationState != .background }
+
+    /// The app went to the background before the map was done.
+    private struct Left: Error {}
+
+    private func make(_ request: Request) async throws(Left) -> UIImage? {
+        if let image = kept(request) { return image }
+        guard let file = request.file else { return try await draw(request) }
+        if let image = await Self.read(file, scale: request.scale) { return image }
+        let image = try await draw(request)
+        if let image { Self.write(image, to: file) }
+        return image
+    }
+
+    private func draw(_ request: Request) async throws(Left) -> UIImage? {
         let size = request.size
         let short = min(size.width, size.height)
+        guard short >= 1 else { return nil }
         let detail: MapStyle.Detail = short < 90 ? .tiny : .small
-        let thin = short < 90 ? 0.6 : short < 200 ? 0.8 : 1
-        let shown = request.walked ?? request.plan.map { [$0.route.line] } ?? request.hike?.lines ?? []
-        guard let bounds = MLNCoordinateBounds(around: shown.joined()),
-            let url = MapStyle.url(of: pack, dark: request.dark, detail: detail)
+        let before = timesLeft
+        let sketch = await Self.sketch(request)
+        // The phone can have been locked while the recording or the file was read, and a locked one doesn't give all.
+        guard Self.isInFront, timesLeft == before else { throw Left() }
+        guard let bounds = sketch.bounds, let url = MapStyle.url(of: request.pack, dark: request.dark, detail: detail)
         else { return nil }
 
         let options = MLNMapSnapshotOptions(styleURL: url, camera: MLNMapCamera(), size: size)
-        let camera = MLNMapCamera(
+        options.camera = MLNMapCamera(
             lookingAtCenter: Self.middle(of: bounds), acrossDistance: 1000, pitch: 0, heading: 0)
-        options.camera = camera
         options.zoomLevel = Self.zoom(bounds, in: size, margin: short < 90 ? 11 : short * 0.15)
         options.scale = request.scale
         options.showsLogo = false
         options.showsAttribution = false
         let snapshotter = MLNMapSnapshotter(options: options)
-        let snapshot = await withCheckedContinuation { done in
-            snapshotter.start { snapshot, _ in
-                // Handed over once, on the main queue.
-                nonisolated(unsafe) let snapshot = snapshot
-                done.resume(returning: snapshot)
-            }
+        let image: UIImage? = await withCheckedContinuation { done in
+            // The lines are drawn on a queue of MapLibre, and not on the main thread.
+            snapshotter.start(overlayHandler: sketch.drawing) { snapshot, _ in done.resume(returning: snapshot?.image) }
         }
-        guard let snapshot else { return nil }
+        // One that was being drawn then can be empty.
+        guard timesLeft == before else { throw Left() }
+        return image
+    }
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = request.scale
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            snapshot.image.draw(at: .zero)
-            func stroke(_ lines: [[Coordinate]], _ line: MapLook.Line) {
-                let path = UIBezierPath()
-                for points in lines where points.count >= 2 {
-                    path.move(to: snapshot.point(for: points[0].location))
-                    for point in points.dropFirst() { path.addLine(to: snapshot.point(for: point.location)) }
-                }
-                (path.lineCapStyle, path.lineJoinStyle) = (.round, .round)
-                path.lineWidth = line.edge * thin
-                MapLook.edge.side(dark: request.dark).setStroke()
-                path.stroke()
-                path.lineWidth = line.width * thin
-                if !line.dash.isEmpty {
-                    path.setLineDash(line.dash.map { $0 * thin }, count: line.dash.count, phase: 0)
-                }
-                line.color.side(dark: request.dark).setStroke()
-                path.stroke()
-            }
-            let isClosed = request.hike?.access.status == .closed
-            if let walked = request.walked {
-                if detail == .small { stroke(request.hike?.lines ?? [], .other) }
-                stroke(walked, .walked)
-            } else if isClosed {
-                stroke(shown, .other)
-                MapLook.drawClosedSign(
-                    at: CGPoint(x: size.width / 2, y: size.height / 2), size: short * 0.44, dark: request.dark)
-            } else if let lines = request.plan?.drawn ?? request.hike?.drawn {
-                stroke(lines.other, .other)
-                stroke(lines.unknown, .unknown)
-                stroke(lines.walk, .walk)
-                stroke(lines.closed, .closed)
+    private static func sketch(_ request: Request) async -> Sketch {
+        let short = min(request.size.width, request.size.height)
+        var sketch = Sketch(
+            size: request.size, scale: request.scale, dark: request.dark,
+            thin: short < 90 ? 0.6 : short < 200 ? 0.8 : 1)
+        func draw(_ drawn: Hike.Drawn) {
+            sketch.lines = [
+                (drawn.other, .other), (drawn.unknown, .unknown), (drawn.walk, .walk), (drawn.closed, .closed),
+            ]
+        }
+        func show(_ hike: Hike) {
+            sketch.shown = hike.lines
+            sketch.isClosed = hike.access.status == .closed
+            if sketch.isClosed { sketch.lines = [(hike.lines, .other)] } else { draw(hike.drawn) }
+        }
+        switch request.subject {
+        case .hike(let hike): show(hike)
+        case .route(let plan):
+            draw(plan.drawn)
+            sketch.shown = [plan.route.line]
+        case .walked(_, let hike, let read):
+            let walked = await read()
+            if walked.isEmpty {
+                // Without fixes there is only the trail to show.
+                if let hike { show(hike) }
+            } else {
+                sketch.shown = walked
+                sketch.lines = [(short < 90 ? [] : hike?.lines ?? [], .other), (walked, .walked)]
             }
         }
+        return sketch
+    }
+
+    /// MapLibre has WebKit read the credit of each source as HTML, on the main thread and for every picture, also when it
+    /// isn't shown and when there is none. That stops a list for a moment each time. No option leaves it out, so the one
+    /// method for it finds nothing here. Our screens show the credit themselves (`SmallMapsCredit`, `MapCredit`).
+    private static func skipCredits() {
+        let selector = NSSelectorFromString("attributionInfosFromHTMLString:fontSize:linkColor:")
+        guard let credits = NSClassFromString("MLNAttributionInfo"),
+            let method = class_getClassMethod(credits, selector)
+        else { return assertionFailure("MapLibre reads its credits another way now. See whether lists still stop.") }
+        let none: @convention(block) (AnyObject, NSString?, CGFloat, UIColor?) -> NSArray = { _, _, _, _ in [] }
+        method_setImplementation(method, imp_implementationWithBlock(none))
     }
 
     // MARK: Where the map stands, in the web's map projection, where the world is one square wide and high
@@ -166,5 +368,57 @@ final class SmallMaps {
         let fits = min((size.width - 2 * margin) / max(wide, 1e-9), (size.height - 2 * margin) / max(high, 1e-9))
         // Closer than this there is nothing more to see.
         return min(max(log2(fits / 512), 4), 16)
+    }
+}
+
+/// What is drawn on the ground of a small map.
+private struct Sketch: Sendable {
+    let size: CGSize
+    let scale: Double
+    let dark: Bool
+    /// How wide the lines are, next to those of a large map.
+    let thin: Double
+    /// From bottom to top.
+    var lines: [(lines: [[Coordinate]], look: MapLook.Line)] = []
+    /// What has to fit on it.
+    var shown: [[Coordinate]] = []
+    var isClosed = false
+
+    var bounds: MLNCoordinateBounds? { MLNCoordinateBounds(around: shown.joined()) }
+
+    /// Not made on the main actor: MapLibre calls it on a queue of its own.
+    nonisolated var drawing: @Sendable (MLNMapSnapshotOverlay) -> Void { { draw(on: $0) } }
+
+    private nonisolated func draw(on map: MLNMapSnapshotOverlay) {
+        // Points closer together than half a pixel can't be seen. With all of them, the longest trails took seconds.
+        let least = 0.5 / scale
+        for (lines, look) in lines {
+            let path = UIBezierPath()
+            for points in lines where points.count >= 2 {
+                var last = map.point(for: points[0].location)
+                path.move(to: last)
+                for (index, point) in points.enumerated().dropFirst() {
+                    let next = map.point(for: point.location)
+                    guard index == points.count - 1 || hypot(next.x - last.x, next.y - last.y) >= least else {
+                        continue
+                    }
+                    path.addLine(to: next)
+                    last = next
+                }
+            }
+            (path.lineCapStyle, path.lineJoinStyle) = (.round, .round)
+            path.lineWidth = look.edge * thin
+            MapLook.edge.side(dark: dark).setStroke()
+            path.stroke()
+            path.lineWidth = look.width * thin
+            if !look.dash.isEmpty { path.setLineDash(look.dash.map { $0 * thin }, count: look.dash.count, phase: 0) }
+            look.color.side(dark: dark).setStroke()
+            path.stroke()
+        }
+        if isClosed {
+            MapLook.drawClosedSign(
+                at: CGPoint(x: size.width / 2, y: size.height / 2), size: min(size.width, size.height) * 0.44,
+                dark: dark)
+        }
     }
 }

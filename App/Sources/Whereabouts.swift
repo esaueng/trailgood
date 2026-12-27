@@ -38,9 +38,11 @@ final class Whereabouts {
                 issue = problem == .approximate ? nil : problem
                 if issue != nil { return }
                 guard let location = update.location, location.horizontalAccuracy >= 0 else { continue }
-                place = Coordinate(
+                let found = Coordinate(
                     latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
-                found = (location.timestamp, location.horizontalAccuracy)
+                // Someone who hasn't moved changes nothing on screen.
+                if found != place { place = found }
+                self.found = (location.timestamp, location.horizontalAccuracy)
                 return
             }
         } catch {}

@@ -49,6 +49,7 @@ struct MyHikesView: View {
         }
         .onDisappear { isShown = false }
         .onChange(of: model.next) { if isShown { model.showNext() } }
+        .task { await model.hurryRoutes() }
         .buildsRoute($draft)
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
             if case .success(let url) = result { Task { await model.open(url) } }
@@ -91,8 +92,12 @@ struct MyHikesView: View {
         NavigationLink(value: AppModel.Mine.hike(recording)) {
             VStack(alignment: .leading, spacing: 2) {
                 if let pack {
-                    WalkedMap(recording: recording, pack: pack)
-                        .frame(height: height).clipShape(.rect(cornerRadius: corner)).padding(.bottom, 7)
+                    SmallMap(
+                        subject: .walked(recording.id, on: pack.hike(recording.hikeID)) {
+                            await model.lines(of: recording)
+                        }, pack: pack
+                    )
+                    .frame(height: height).clipShape(.rect(cornerRadius: corner)).padding(.bottom, 7)
                 }
                 Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
                 Text(recording.summary).fontWeight(.semibold).foregroundStyle(.ink)
@@ -123,27 +128,6 @@ private struct MineView: View {
         case .opened:
             if let pack, let opened = model.opened { RouteView(plan: opened.plan, pack: pack, opened: opened) }
         }
-    }
-}
-
-/// The small map of a saved hike, once its fixes are read.
-private struct WalkedMap: View {
-    let recording: HikeRecording
-    let pack: OfflinePack
-    @Environment(AppModel.self) private var model
-    @State private var walked: [[Coordinate]]?
-
-    var body: some View {
-        let hike = pack.hikes.first { $0.id == recording.hikeID }
-        Group {
-            if let walked {
-                // Without fixes there is only the trail to show.
-                SmallMap(hike: hike, pack: pack, walked: walked.isEmpty ? nil : walked, id: recording.id.uuidString)
-            } else {
-                Color(uiColor: MapLook.land)
-            }
-        }
-        .task { walked = await model.lines(of: recording) }
     }
 }
 
@@ -182,9 +166,9 @@ private struct WalkedView<Words: View, Buttons: View>: View {
 
     private func map(_ pack: OfflinePack, _ space: GeometryProxy) -> some View {
         Group {
-            if let walked {
+            if let walked = walked ?? model.knownLines(of: recording) {
                 HikeMapView(
-                    hike: pack.hikes.first { $0.id == recording.hikeID }, pack: pack, walked: walked, isOver: true,
+                    hike: pack.hike(recording.hikeID), pack: pack, walked: walked, isOver: true,
                     insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 52, right: 36))
             } else {
                 Color(uiColor: MapLook.land)

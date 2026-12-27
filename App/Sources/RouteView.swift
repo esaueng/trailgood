@@ -219,7 +219,8 @@ struct RouteRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if !textSize.isAccessibilitySize {
-                SmallMap(hike: plan.hike, pack: pack, plan: plan).frame(width: 68, height: 68)
+                SmallMap(subject: .route(plan), pack: pack)
+                    .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
                     .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
