@@ -124,8 +124,7 @@ public struct TrailNetwork: Sendable {
             hike.parking.append(parking)
         }
         if plan.isReady { hike.route = plan.route }
-        hike.privateLand = PrivateLand(
-            near.filter(mayBePrivate).map(\.points), others: near.filter { !mayBePrivate($0) }.map(\.points))
+        hike.privateLand = PrivateLand(near.filter(mayBePrivate).map(\.points))
         hike.mayBePrivate = plan.mayBePrivate.first?.mayBePrivate
         hike.region = main?.region
         hike.heights = TrailHeights(of: owners)

@@ -79,6 +79,42 @@ struct PrivateLandTests {
         }
     }
 
+    /// At a shallow angle the first piece of the other one is still close beside it.
+    @Test func aTrailThatCrossesItAtAShallowAngleIsNotOnThatLand() throws {
+        let cross = TrailNetwork(hikes: [
+            trail("a", [[at(-400, 0), at(0, 0), at(400, 0)]], why),
+            trail("b", [[at(-200, -40), at(0, 0), at(100, 3), at(200, 40)]]),
+        ])
+        let route = try plan([at(-150, -30), at(150, 21.5)], cross)
+        #expect(route.along.map(\.id) == ["b"] && route.hike.mayBePrivate == nil)
+        #expect(route.hike.byLand([route.route.line]).mayBePrivate.isEmpty)
+    }
+
+    /// A trail without the mark has a point where the route ends, in the middle of a straight piece of the one with it.
+    @Test func aRouteThatEndsWhereAnotherTrailCrossesIsFound() throws {
+        let cross = TrailNetwork(hikes: [
+            trail("a", [[at(-400, 0), at(400, 0)]], why), trail("b", [[at(0, -200), at(0, 0), at(0, 200)]]),
+        ])
+        let route = try plan([at(-200, 0), at(0, 0)], cross)
+        #expect(route.along.map(\.id) == ["a"])
+        for line in [route.route.line, [at(-200, 0), at(0, 0)], [at(0, 0), at(-200, 0)]] {
+            let parts = route.hike.byLand([line])
+            #expect(parts.rest.isEmpty && parts.mayBePrivate == [line])
+        }
+    }
+
+    /// What the edges say and what the points say is the same, wherever a route begins and ends.
+    @Test func bothWaysToPartALineAgree() throws {
+        for start in stride(from: 10.0, to: 780, by: 70) {
+            for end in stride(from: 45.0, to: 780, by: 90) where abs(start - end) > 5 {
+                let route = try plan([at(start, 0), at(end, 0)])
+                let parts = route.hike.byLand([route.route.line]).mayBePrivate
+                #expect(parts.count == route.onPrivateLand.count)
+                #expect(abs(Route.length(of: parts.flatMap(\.self)) - Route.length(of: route.onPrivateLand.flatMap(\.self))) < 0.5)
+            }
+        }
+    }
+
     @Test func theRouteThatIsDrawnIsPartedToo() {
         var builder = RouteBuilder(network: network)
         for place in [at(100, 0), at(700, 0), at(300, 0)] { #expect(builder.add(place, within: 5) == nil) }
