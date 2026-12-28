@@ -52,6 +52,7 @@ struct FindView: View {
     @State private var filters: Set<Filter> = []
     @State private var found = Found()
     @State private var scroll = ScrollPosition(edge: .top)
+    @State private var chipsWidth = 0.0
     @FocusState private var isTyping: Bool
 
     private var word: String { text.trimmingCharacters(in: .whitespaces) }
@@ -158,17 +159,20 @@ struct FindView: View {
         !textSize.isAccessibilitySize || !filters.isEmpty || !isTyping && word.isEmpty
     }
 
-    @ViewBuilder private var chips: some View {
-        if textSize.isAccessibilitySize {
-            Flow(spacing: 8) { allChips }
-        } else {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) { allChips }.padding(.horizontal, 18).padding(.vertical, 1)
-                    .accessibilityHidden(!isOpen)
-            }
-                .scrollIndicators(.hidden)
-                .padding(.horizontal, -18)
+    /// In a row, and below each other with the largest text. They stay the same buttons when the size changes: iOS 26 takes
+    /// the words of new ones for cut off.
+    private var chips: some View {
+        let wraps = textSize.isAccessibilitySize
+        let layout = wraps ? AnyLayout(Flow(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return ScrollView(.horizontal) {
+            layout { allChips }
+                .frame(width: wraps && chipsWidth > 36 ? chipsWidth - 36 : nil, alignment: .leading)
+                .padding(.horizontal, 18).padding(.vertical, 1)
+                .accessibilityHidden(!isOpen)
         }
+        .scrollIndicators(.hidden).scrollDisabled(wraps)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
+        .padding(.horizontal, -18)
     }
 
     @ViewBuilder private var allChips: some View {
@@ -305,15 +309,15 @@ private struct FilterChip: ButtonStyle {
             configuration.label.lineLimit(1).fixedSize()
             configuration.label.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         }
-            .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout))
-            .padding(.horizontal, 15).padding(.vertical, textSize.isAccessibilitySize ? 4 : 0).frame(minHeight: 44)
-            .foregroundStyle(isOn ? Color.onLake : .ink)
-            .background(isOn ? Color.lake : .clear, in: .rect(cornerRadius: 30))
-            .overlay {
-                RoundedRectangle(cornerRadius: 30).strokeBorder(isOn ? Color.lake : .soft.opacity(0.55), lineWidth: 1.5)
-            }
-            .contentShape(.rect(cornerRadius: 30))
-            .opacity(configuration.isPressed ? 0.6 : 1)
+        .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout))
+        .padding(.horizontal, 15).padding(.vertical, textSize.isAccessibilitySize ? 4 : 0).frame(minHeight: 44)
+        .foregroundStyle(isOn ? Color.onLake : .ink)
+        .background(isOn ? Color.lake : .clear, in: .rect(cornerRadius: 30))
+        .overlay {
+            RoundedRectangle(cornerRadius: 30).strokeBorder(isOn ? Color.lake : .soft.opacity(0.55), lineWidth: 1.5)
+        }
+        .contentShape(.rect(cornerRadius: 30))
+        .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
