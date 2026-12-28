@@ -348,22 +348,38 @@ struct RouteProgress: Sendable {
 
     /// The part still to come, for a map.
     var ahead: [[Coordinate]] {
-        partsAhead.map { $0 == (0, course.length) ? course.path.points : course.part(from: $0.from, to: $0.to) }
-    }
-
-    /// The same as places along the course, m, each part from where the hiker comes to it.
-    var partsAhead: [(from: Double, to: Double)] {
-        let length = course.length
-        guard let believed else { return [(0, length)] }
+        guard let believed else { return [course.path.points] }
         if isFinished || seemsFinished { return [] }
         let offset = believed.offset
-        if course.isClosed, !hasLeft { return [(0, length)] }
+        let length = course.length
+        if course.isClosed, !hasLeft { return [course.path.points] }
         let end = believed.isForward ? length : 0
-        if short > 0, ends(believed).to >= short { return [(offset, abs(end - short))] }
-        guard home > 0 else { return [(offset, end)] }
+        if short > 0, ends(believed).to >= short { return [course.part(from: offset, to: abs(end - short))] }
+        guard home > 0 else { return [course.part(from: offset, to: end)] }
         // Past the place where the line begins and ends, unless `home` comes first.
-        if believed.isForward == (offset < home) { return [(offset, home)] }
-        return [(offset, end), (length - end, home)]
+        if believed.isForward == (offset < home) { return [course.part(from: offset, to: home)] }
+        return [course.part(from: offset, to: end), course.part(from: length - end, to: home)]
+    }
+
+    /// What `left` is made of, as places along the course, m, each part from where the hiker comes to it. For its climb: the
+    /// map shows all of the course until the hiker has left its start, even what they will not walk.
+    var partsLeft: [(from: Double, to: Double)] {
+        guard let believed, var rest = left else { return [] }
+        let length = course.length
+        // At the end of a loop its beginning is as near, and then they are past it.
+        let (to, from) = ends(believed)
+        let isPast = seemsFinished && course.isClosed && short == 0 && from < to
+        let isForward = believed.isForward != isPast
+        var offset = believed.offset
+        var parts: [(from: Double, to: Double)] = []
+        // Over the place where the line begins and ends once at most, or twice from just before it.
+        for _ in 0..<3 where rest > 0 {
+            let part = min(rest, isForward ? length - offset : offset)
+            if part > 0 { parts.append((offset, isForward ? offset + part : offset - part)) }
+            rest -= part
+            offset = isForward ? 0 : length
+        }
+        return parts
     }
 
     /// Where along the course the hiker is, m, and which way they walk it.

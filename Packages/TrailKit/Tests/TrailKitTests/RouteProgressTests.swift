@@ -801,6 +801,62 @@ struct WalkingPaceTests {
                 && course?.isClimbKnown == true)
     }
 
+    /// Ten miles there and back, joined two miles in: six are left, and only their share of the climb, from the first step.
+    @Test(arguments: [false, true]) func onlyTheClimbOfWhatIsLeftCounts(isProfileKnown: Bool) throws {
+        let mile = 1609.344
+        let out = [at(0, 0), at(5 * mile, 0)]
+        let line = out + [at(0, 0)]
+        var course = try #require(
+            RouteCourse(line, kind: .thereAndBack, walk: .init(kind: .thereAndBack, miles: 10, climbFeet: 2000)))
+        if isProfileKnown {
+            // The same everywhere.
+            course.climbBetween = { Climb(up: ($1 - $0) * 0.03788, down: ($1 - $0) * 0.03788) }
+        }
+        var tracker = HikeTracker(graph: TrailGraph(lines: [out]), startedAt: 0, course: course)
+        for t in 0..<200 {
+            // As fast as the rule says, hills and all, so that today changes nothing.
+            let speed = mile / 0.6 / 3600
+            tracker.ingest(fix(Double(t), 2 * mile + Double(t) * speed, 0, speed: speed))
+            guard case .on(let place) = tracker.onRoute else { continue }
+            let rule = place.left / mile * (0.5 + 0.1) * 3600
+            #expect(near(place.time, rule, within: 0.01 * rule), "\(t) s: \(place.time ?? 0) and not \(rule)")
+        }
+        #expect(tracker.onRoute != nil)
+    }
+
+    /// Wherever and whichever way round a course is walked, the parts still ahead are as long as what is left.
+    @Test(arguments: [RouteCourse.Kind.loop, .thereAndBack, .oneWay], [0.0, 0.2, 0.7])
+    func theWayAheadIsAsLongAsWhatIsLeft(
+        kind: RouteCourse.Kind, start: Double
+    ) throws {
+        let line: [Coordinate] =
+            switch kind {
+            case .loop: [at(0, 0), at(800, 0), at(800, 800), at(0, 800), at(0, 0)]
+            case .thereAndBack: [at(0, 0), at(1600, 0), at(0, 0)]
+            case .oneWay: [at(0, 0), at(3200, 0)]
+            }
+        let course = try #require(RouteCourse(line, kind: kind))
+        for isForward in [true, false] {
+            var progress = RouteProgress(course: course)
+            for t in 0..<2000 {
+                var offset = start * course.length + (isForward ? 1.5 : -1.5) * Double(t)
+                if kind == .oneWay { offset = min(max(offset, 0), course.length) }
+                offset = (offset + course.length).truncatingRemainder(dividingBy: course.length)
+                let place = course.path.point(at: offset)
+                progress.ingest(
+                    GPSFix(
+                        t: Double(t), latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5,
+                        speed: 1.5))
+                guard let left = progress.left else { continue }
+                let ahead = progress.partsLeft
+                let length = ahead.reduce(0) { $0 + abs($1.to - $1.from) }
+                #expect(abs(length - left) < 0.01, "\(isForward) \(t): \(length) of \(left)")
+                let ends = ahead.flatMap { [$0.from, $0.to] }
+                #expect(ends.allSatisfy { $0 > -0.01 && $0 < course.length + 0.01 }, "\(ahead) of \(course.length)")
+            }
+        }
+    }
+
     @Test func moreThanADayGivesNoTime() {
         var walker = Walker([at(0, 0), at(40_000, 0)], kind: .oneWay)
         walker.walk([at(0, 0), at(50, 0)])

@@ -331,8 +331,7 @@ public struct HikeTracker: Sendable {
         }
         guard let left = progress.left else { return nil }
         let course = progress.course
-        // The last steps are no part of it any more, but still a little way.
-        let parts = progress.partsAhead
+        let parts = progress.partsLeft
         let climb = parts.isEmpty && !course.isClimbKnown ? nil : course.climb(along: parts)
         return .on(
             Place(
