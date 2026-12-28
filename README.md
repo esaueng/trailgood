@@ -23,7 +23,7 @@ the [roadmap](ROADMAP.md).
   project and is checked before it is used. When something goes wrong, the last good ones stay.
 - Says when the closures were read, and warns when that is more than 7 days ago.
 - Shows the trails on one map, and in a list of what is on that map or of what you search for, with closures and how long
-  a walk takes. Filters show only short ones, loops, hilly or flat ones. Keeps trails for later on the phone.
+  a walk takes. Filters show only short ones, loops, hilly or flat ones. A star makes a trail a favorite, which comes first in Plan. Only you see that.
 - Says the weather for the hours of a hike, with official alerts in their own words, and whether you would be back before
   dark. A rain map shows what the radar saw last and the next hours. All of it is on the phone for the whole state, so it
   works without a signal, says how old it is, and nobody learns which trail you look at.

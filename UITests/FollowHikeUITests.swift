@@ -96,7 +96,16 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Share GPX"].waitForExistence(timeout: 5))
+        // It says first what is in the file. The times are only in it when the hiker wants that.
+        let share = app.buttons["Share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+        let times = app.switches["With the times"].firstMatch
+        XCTAssertEqual(times.value as? String, "0")
+        keepPicture(of: app, "Share a hike")
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
 
         app.buttons["Delete this hike"].tap()
         app.buttons["Keep it"].tap()
@@ -193,7 +202,7 @@ final class FollowHikeUITests: XCTestCase {
         keepPicture(of: app, "Saved")
         app.buttons["Done"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["Share GPX"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         looksRight()
         XCTAssertFalse(app.staticTexts["Saved"].exists || app.buttons["Done"].exists)
         app.buttons["Delete this hike"].tap()

@@ -51,7 +51,7 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons["Keep drawing"].tap()
             XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
             save.tap()
-            let (rename, share) = (app.buttons["Rename"], app.buttons["Share this route"])
+            let rename = app.buttons["Rename"]
             let delete = app.buttons["Delete this route"]
             XCTAssertTrue(rename.waitForExistence(timeout: 10))
             sleep(1)
@@ -64,19 +64,9 @@ final class AccessibilityUITests: XCTestCase {
             try audit(app, "Name, \(colors), \(textSize)", isSheet: true)
             app.buttons["Save"].tap()
             XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
-            scroll(to: share, in: app)
+            scroll(to: delete, in: app)
             try audit(app, "End of a route, \(colors), \(textSize)")
             // The audit tries larger text, which leaves the page elsewhere.
-            scroll(to: share, in: app)
-            share.tap()
-            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
-            sleep(1)
-            try audit(app, "Share, \(colors), \(textSize)", isSheet: true)
-            for _ in 0..<4 where !app.buttons["Not now"].isHittable {
-                app.scrollViews.allElementsBoundByIndex.last?.swipeUp()
-            }
-            app.buttons["Not now"].tap()
-            XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
             scroll(to: delete, in: app)
             delete.tap()
             sleep(1)
@@ -129,6 +119,26 @@ final class AccessibilityUITests: XCTestCase {
         sleep(1)
         try audit(app, "Saved")
         app.buttons["Done"].tap()
+        // From its page, with the largest text too.
+        for (textSize, colors) in [("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            go(to: "hikes", in: app)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch.tap()
+            let share = app.buttons["Share"]
+            XCTAssertTrue(share.waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Saved hike, \(colors), \(textSize)")
+            try audit(app, "Saved hike, \(colors), \(textSize)")
+            share.tap()
+            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Share a hike, \(colors), \(textSize)")
+            try audit(app, "Share a hike, \(colors), \(textSize)", isSheet: true)
+        }
     }
 
     /// While the app looks for the hiker, on Find and at the start of a hike. Runs before the others, as they leave a

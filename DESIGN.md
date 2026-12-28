@@ -450,12 +450,15 @@ sheet and the camera. The map itself is never a new one.
 - **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
   the notice at the top says so, "Dark before you're back", with how long the walk takes. Once it is dark, this block is
   on Care ground: "It's dark now. It gets light at about 7:40 AM."
-- The bookmark next to the close button keeps the trail for later. It is then in Plan.
+- Next to the close button are the star, which makes the trail a favorite, and the share button. A trail is sent as a link
+  with its name and place, and nothing about closures: the phone that opens it has its own, and may have newer ones.
 
 ### Plan
 
-- "Draw a route" is the main button. Under it "Your routes", "Trails for later" and "Open a route from a file". The map
-  over it shows your routes that can be walked.
+- "Draw a route" is the main button. Under it "Favorites", "Your routes" and "Open a route from a file". The map over it
+  shows your routes that can be walked.
+- **Favorites** are the trails and routes with a star, in one list, the last one first. A route is there or under "Your
+  routes", which then says "Your other routes", and never in both. Only the hiker sees what has a star.
 - A route's row is a trail's: "About 1¾ hours · 3.9 mi"; "Loop, 440 ft up"; "On 3 trails".
 - **Drawing** has the whole map. The first line says what to tap: "Tap a trail to start", then "Now tap where to go".
   From then on the sheet has how long, how far with its shape, and how much up, and they change with every tap. Under
@@ -472,11 +475,13 @@ sheet and the camera. The map itself is never a new one.
   reason, and can't be chosen.
 - Leaving with something drawn asks first: "Leave without saving? The route you drew is gone then."
 - A route starts out with a name, such as "Norway Ridge Pathway, loop". It can be renamed, is found by the search, and
-  is hiked like any other hike. Its page is a trail's page, with "Change the route", "Share this route" and "Delete this
-  route" at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
+  is hiked like any other hike. Its page is a trail's page, with "Change the route", "Rename" and "Delete this route"
+  at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
 - A trail that two hikes draw a little apart is one trail: what closes it for one of them closes it for routes on both.
-- Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker. Of one made of a
-  hike, say also that the line is where you walked, and shows where your home is if it begins there.
+- **Sharing** is one tap on the button next to the name, and then AirDrop, Messages or whatever the phone has. A drawn route
+  goes right away, as its file has only its name and its line, and nothing about the hiker. One made of a hike, and a
+  hike, first say that the line is where you walked, and shows where your home is if it begins there. When you were where
+  is only in the file of a hike if you turn that on, each time anew.
 - **A route made of a hike** looks like any other. "Made from" says which hike. It has no "Change the route" while a part of
   it is your own way, as only trails can be drawn along. Deleting the hike leaves the route, and the question says so.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.

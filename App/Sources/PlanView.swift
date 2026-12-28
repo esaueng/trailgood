@@ -140,7 +140,7 @@ struct PlanView: View {
 
     /// In time, as on the way to a trail there may be no signal.
     @ViewBuilder private func offer(for favorites: [Starred]) -> some View {
-        let missing = Set(model.maps.missing(favorites.reduce(into: []) { $0.formUnion($1.regions) }).map(\.id))
+        let missing = Set(model.maps.missing(Set(favorites.flatMap(\.regions))).map(\.id))
         let count = favorites.count { !$0.regions.isDisjoint(with: missing) }
         if count > 0 {
             Text(

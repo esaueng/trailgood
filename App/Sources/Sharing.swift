@@ -48,7 +48,11 @@ struct ShareRoute: View {
     var body: some View {
         Group {
             if showsWhereSomeoneWalked {
-                Button { asks = true } label: { ShareSign() }
+                Button {
+                    asks = true
+                } label: {
+                    ShareSign()
+                }
             } else {
                 ShareLink(item: file, preview: file.preview) { ShareSign() }
             }
@@ -86,25 +90,29 @@ struct ShareHike: View {
     @State private var hasTimes = false
 
     var body: some View {
-        Button { asks = true } label: { ShareSign() }
-            .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share")
-            .sheet(isPresented: $asks) {
-                hasTimes = false
-            } content: {
-                AskSheet(
-                    title: "Share this hike",
-                    texts: [
-                        "You send a file with where you walked. If that begins at your home, whoever gets it can see where it is.",
-                        "It doesn’t say who you are. TrailGood opens it as a route, and other hiking apps open it too.",
-                    ]
-                ) {
-                    SettingsList {
-                        SwitchLine("With the times", "When you were where, and how fast.", isOn: $hasTimes)
-                    }
-                    ShareLink(item: file, preview: file.preview) { Text("Share the file") }.buttonStyle(.main)
-                    Button("Not now") { asks = false }.buttonStyle(.quiet)
+        Button {
+            asks = true
+        } label: {
+            ShareSign()
+        }
+        .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share")
+        .sheet(isPresented: $asks) {
+            hasTimes = false
+        } content: {
+            AskSheet(
+                title: "Share this hike",
+                texts: [
+                    "You send a file with where you walked. If that begins at your home, whoever gets it can see where it is.",
+                    "It doesn’t say who you are. TrailGood opens it as a route, and other hiking apps open it too.",
+                ]
+            ) {
+                SettingsList {
+                    SwitchLine("With the times", "When you were where, and how fast.", isOn: $hasTimes)
                 }
+                ShareLink(item: file, preview: file.preview) { Text("Share the file") }.buttonStyle(.main)
+                Button("Not now") { asks = false }.buttonStyle(.quiet)
             }
+        }
     }
 
     private var file: SharedFile {

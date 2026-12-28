@@ -66,7 +66,7 @@ final class StartAnywhereUITests: XCTestCase {
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Share GPX"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
@@ -112,6 +112,14 @@ final class StartAnywhereUITests: XCTestCase {
         XCTAssertTrue(notice("Your own way", in: app).exists)
         XCTAssertFalse(app.buttons["Change the route"].exists)
         keepPicture(of: app, "A route from a hike")
+        // Its line can show where someone lives, so it doesn't go right away.
+        app.buttons["Share"].tap()
+        let warning = NSPredicate(format: "label CONTAINS 'where you walked' AND label CONTAINS 'your home'")
+        XCTAssertTrue(app.staticTexts.matching(warning).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share the file"].exists)
+        keepPicture(of: app, "Share a route from a hike")
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
 
         // The map of that region may not be on this iPhone.
         app.buttons["Start hike"].firstMatch.tap()
@@ -143,7 +151,7 @@ final class StartAnywhereUITests: XCTestCase {
 
     private func deleteRoute(_ name: String, in app: XCUIApplication) {
         go(to: "plan", in: app)
-        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Favorites"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
         // A route tells its shape, and a hike its day.
         let row = app.buttons.matching(
