@@ -527,6 +527,8 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
+            // Nor can words be measured of which only the upper edge is in sight, at the bottom of a page without buttons.
+            if issue.auditType == .contrast, element.frame.minY > app.frame.maxY - 20 { return true }
             // What has scrolled out at the top of the sheet, halfway or all of it.
             if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
                 return true
