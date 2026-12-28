@@ -629,6 +629,9 @@ struct PaceStoreTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         #expect(throws: (any Error).self) { try pace.update(from: hikes) }
         #expect(throws: (any Error).self) { try pace.set(byHand: 1.2) }
+        #expect(throws: (any Error).self) { try pace.forget(at: 0) }
+        // Whoever has to know the difference is told that this isn't what was learned.
+        #expect(throws: (any Error).self) { try pace.read() }
         #expect(pace.pace == .rule)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         #expect(try Data(contentsOf: file) == before)

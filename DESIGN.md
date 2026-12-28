@@ -423,7 +423,8 @@ sheet and the camera. The map itself is never a new one.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
 - **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for
-  some walks, and how it works in three sentences. "Forget what it learned" asks first.
+  some walks, and how it works in three sentences. "Forget what it learned" asks first. When it
+  couldn't be done, nothing is forgotten and it says "That didn't work. Try again."
 - **Settings is short, because everything starts out right.** One page, with a line for each thing that says how it is
   now: your pace, units, warnings and safety; colors, maps on this iPhone, turn the map with me, keep the screen on;
   Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.

@@ -65,6 +65,12 @@ public struct PaceStore: Sendable {
     public var learned: PersonalPace { saved.learned }
     /// On level ground, s for each metre. Nil when it is automatic.
     public var setByHand: Double? { saved.byHand }
+    /// The pace to start a hike with, and what was learned. Throws when that can't be read now, such as on a locked phone, while
+    /// `pace` and `learned` are the rule then.
+    public func read() throws -> (pace: PersonalPace, learned: PersonalPace) {
+        let saved = try load()
+        return (saved.pace, saved.learned)
+    }
     /// What is known of each hike, the newest first, to show it.
     public var efforts: [HikeEffort] {
         saved.efforts.sorted { ($0.day, $0.id.uuidString) > ($1.day, $1.id.uuidString) }
