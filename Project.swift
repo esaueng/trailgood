@@ -59,6 +59,8 @@ let project = Project(
             resources: [
                 "App/Resources/Assets.xcassets",
                 "App/Resources/PrivacyInfo.xcprivacy",
+                // From scripts/make-sounds.py.
+                "App/Resources/Sounds/*.caf",
                 "Shared/Resources/Signs.xcassets",
                 "Shared/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),

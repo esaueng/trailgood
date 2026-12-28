@@ -83,6 +83,14 @@ final class HikeSession: Identifiable {
     /// The hiker is back at the start, or at the end of the walk, but goes on.
     private var walksOn = false
     private var warnings = Warnings()
+    private var lookout = Lookout()
+    /// What comes later, for as long as the band says it.
+    private var caution: (what: Caution, since: Double)?
+    /// All that was told of what comes later, the last one last.
+    private(set) var cautions: [Caution] = []
+    /// When something was last told, and when it was last looked at what comes.
+    @ObservationIgnored private var toldAt = -Double.infinity
+    @ObservationIgnored private var lookedOutAt = -Double.infinity
     /// `recording` has changed and could not be saved yet.
     private var isUnsaved = false
     private var updates: Task<Void, Never>?
@@ -212,6 +220,8 @@ final class HikeSession: Identifiable {
 
     func lead(back: Bool) {
         wantsWayBack = back
+        // Whoever turns around has read it.
+        if back { caution = nil }
         guide()
     }
 
@@ -375,6 +385,7 @@ final class HikeSession: Identifiable {
         tell(tracker.tick(at: now))
         reckon(at: now)
         renewWeather(at: now)
+        lookOut(at: now)
         guard now - lastFlush >= Self.flushEvery else { return }
         lastFlush = now
         writer.flush()
@@ -413,7 +424,11 @@ final class HikeSession: Identifiable {
         let climb = back.flatMap { back in
             length.map { abs($0 - back.length) <= Self.sameWayBack } == true ? back.climb : nil
         }
-        return Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn) { _ in climb }
+        var guidance = Guidance(
+            tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn
+        ) { _ in climb }
+        guidance.caution = caution?.what
+        return guidance
     }
 
     /// The climb of the way back is looked up again when that is so much shorter or longer, m, and counts for one that differs by
@@ -465,11 +480,58 @@ final class HikeSession: Identifiable {
     }
 
     private func announce(_ event: HikeTracker.Event) {
+        // The band says it all the same.
+        guard WarningChoices.choice.value.wants(event) else { return }
         // Something else matters more now, such as the way back.
         if event == .offRoute, !guidance.now.isOffRoute { return }
         if event == .endOfRoute, guidance.now != .routeEnd { return }
+        toldAt = Date.now.timeIntervalSince1970
         // Nobody knows which way a hiker faces when they read it.
         Announcer.announce(Warning(event, guidance(facing: nil), estimate, on: hike))
+    }
+
+    // MARK: What comes later
+
+    /// The band says it for so long, s, or until the hiker turns around. It is looked for this often, and nothing is told so
+    /// soon after something else.
+    private static let cautionLasts = 120.0
+    private static let lookOutEvery = 15.0
+    private static let quiet = 10.0
+
+    /// One thing at a time, and never while there is something about the trail to tell: a closed part goes before all of it.
+    private func lookOut(at now: Double) {
+        if let since = caution?.since, now - since >= Self.cautionLasts {
+            caution = nil
+            guide()
+        }
+        guard caution == nil, now - lookedOutAt >= Self.lookOutEvery, now - toldAt >= Self.quiet, mayTellCaution,
+            let place = tracker.lastFix?.coordinate
+        else { return }
+        lookedOutAt = now
+        let isGoingBack = wantsWayBack && guidance.wayBack != nil
+        let isAlong = if case .onRoute(let place) = guidance.now { place.forecast } else { TimeForecast?.none }
+        let way = guidance.wayBack.flatMap { tracker.forecast(for: $0.length, climb: back?.climb) }
+        let next = lookout.look(
+            Lookout.Now(
+                time: Date(timeIntervalSince1970: now), place: place, out: recording.duration(at: now), end: isAlong,
+                back: way, isGoingBack: isGoingBack, forecast: weather?.forecast, alerts: weather?.alerts,
+                battery: ThisDevice.battery), for: WarningChoices.choice.value.kinds)
+        guard let next else { return }
+        caution = (next, now)
+        cautions.append(next)
+        toldAt = now
+        guide()
+        Announcer.announce(Warning(next))
+    }
+
+    private var mayTellCaution: Bool {
+        guard issue == nil, !recording.isPaused, !guidance.isNearClosed, guidance.closedNearby == nil else {
+            return false
+        }
+        return switch guidance.now {
+        case .offTrail, .offRoute: true
+        default: BandText.isCalm(guidance)
+        }
     }
 }
 

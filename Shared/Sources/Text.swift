@@ -365,11 +365,17 @@ struct BandText: Equatable {
     /// - Parameter estimate: How long it still takes, when that is known.
     init(_ guidance: Guidance, _ estimate: Estimate?) {
         let nearby = Self.nearby(guidance)
+        if let caution = guidance.caution, Self.isCalm(guidance) {
+            (tone, title) = (.amber, caution.title)
+            line = caution.line
+            return
+        }
+        let later = Self.later(guidance)
         let noWayBack =
             guidance.hasClosedPart
             ? "We know no way back that avoids the closed part." : "We know no way back along the trail."
         func all(_ parts: String?...) -> String? {
-            let parts = (parts + [nearby]).compactMap(\.self)
+            let parts = (parts + [nearby, later]).compactMap(\.self)
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }
         switch guidance.now {
@@ -453,6 +459,31 @@ struct BandText: Equatable {
                 guidance.wayBack == nil ? noWayBack : nil
             )
         }
+    }
+
+    /// The hiker is on the trail and nothing is wrong there, so the band can say what comes later. Never on a closed one.
+    static func isCalm(_ guidance: Guidance) -> Bool {
+        switch guidance.now {
+        case .onTrail, .onRoute, .wayBack, .wayBackOnMap:
+            !guidance.isAllClosed && !guidance.isNearClosed && guidance.closedNearby == nil
+        default: false
+        }
+    }
+
+    /// What comes later, in short, under something that is more important now. A closed part has the band for itself.
+    static func later(_ guidance: Guidance) -> String? {
+        switch guidance.now {
+        case .offTrail, .offRoute: guidance.closedNearby == nil ? guidance.caution.map { "\($0.title)." } : nil
+        default: nil
+        }
+    }
+
+    /// "Try a warning": as a real one, and it says that it isn't.
+    static var tried: BandText { BandText(tried: "The trail would be \(Units.short(61)) to your left.") }
+
+    private init(tried line: String) {
+        (tone, sign, turn, title) = (.amber, .arrow, -90, "Off the trail")
+        self.line = "This is only a try. \(line)"
     }
 
     /// While the app can't know where the hiker is.

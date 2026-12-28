@@ -4,7 +4,7 @@ import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Hands it the newest trails and
 /// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
-/// usually is, the units they read and what trails the watch has, nothing else goes either way.
+/// usually is, the units they read, the warnings they want and what trails the watch has, nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
@@ -36,6 +36,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
         @Sendable func send(_ units: UnitChoice) { word.change(from: .init()) { $0.units = units } }
         Units.choice.onChange(send)
         send(Units.choice.value)
+        @Sendable func sendWarnings(_ choices: WarningChoices) { word.change(from: .init()) { $0.warnings = choices } }
+        WarningChoices.choice.onChange(sendWarnings)
+        sendWarnings(WarningChoices.choice.value)
         WCSession.default.delegate = self
         WCSession.default.activate()
     }

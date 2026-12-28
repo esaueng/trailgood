@@ -11,7 +11,7 @@ final class RouteUITests: XCTestCase {
         place(Self.onTrail)
         let app = try appWithTrails()
         allowWhatIsAsked()
-        app.launch()
+        launchToHike(app)
         startClean(in: app)
         open("Cedar Run Nature Trail", in: app)
         startBuilding(in: app)
@@ -42,7 +42,7 @@ final class RouteUITests: XCTestCase {
         // Saved, it is found again after the app was closed, in My hikes and in Search.
         XCTAssertTrue(app.staticTexts[route].waitForExistence(timeout: 5))
         app.terminate()
-        app.launch()
+        launchToHike(app)
         app.buttons["Search"].firstMatch.tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -61,7 +61,7 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue((onIt + ["On your route"]).contains(app.staticTexts["status"].label))
         // Killed on the way, the app goes on with the same route.
         app.terminate()
-        app.launch()
+        launchToHike(app)
         stand(at: Self.trail[7], until: "On your route", or: onIt, in: app)
         walk(Array(Self.trail[7...]))
         app.buttons["Pause or end"].tap()
@@ -88,7 +88,7 @@ final class RouteUITests: XCTestCase {
         place(Self.onTrail)
         let app = try appWithTrails()
         allowWhatIsAsked()
-        app.launch()
+        launchToHike(app)
         startClean(in: app)
         open("Cedar Run Nature Trail", in: app)
         startBuilding(in: app)
@@ -122,7 +122,7 @@ final class RouteUITests: XCTestCase {
         // After the app was killed it is as far along as before.
         let left = figure("left", in: app).label
         app.terminate()
-        app.launch()
+        launchToHike(app)
         stand(at: Self.trail[8], until: "On your route", in: app)
         XCTAssertEqual(figure("left", in: app).label, left)
 

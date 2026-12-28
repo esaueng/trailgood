@@ -109,6 +109,24 @@ struct WristTests {
         #expect(times > 5)
     }
 
+    /// What comes later has the face while all is well, and never says it in place of something about the trail.
+    @Test func whatComesLaterIsSaidWhileAllIsWell() async throws {
+        var said = 0
+        try await walk("high-country-pathway") { guidance, facing in
+            var later = guidance
+            later.caution = .battery(0.25, back: 2100)
+            let (face, usual) = (WristText(later, nil, facing: facing), WristText(guidance, nil, facing: facing))
+            if face.title == "Battery low" {
+                said += 1
+                #expect(face.number == "25%" && face.tone == .amber && face.sign == nil && usual.tone == .green)
+                #expect(usual.closed == nil && !guidance.isNearClosed)
+            } else {
+                #expect(face.title == usual.title && face.tone == usual.tone && face.closed == usual.closed)
+            }
+        }
+        #expect(said > 0)
+    }
+
     @Test func theTapsCanBeToldApart() {
         let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
         let patterns = all.map { $0.pattern.map(\.tap) }

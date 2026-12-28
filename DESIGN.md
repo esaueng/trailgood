@@ -194,6 +194,10 @@ below it says otherwise, the rule wins.
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
 | **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
+| **Dark at about 5:40 PM** | Amber | | The way back takes about 1¼ hours. | One long buzz |
+| **Thunder possible at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **Rain at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **iPhone battery is low** | Amber | | 25% left. The way back takes about 35 min. | One long buzz |
 | **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
@@ -214,6 +218,18 @@ below it says otherwise, the rule wins.
   at the map" and "Follow the yellow line." "The way you came" stays, as that is no guess.
 - A warning that comes while we are still finding you waits until we know where you are, and is then given if it still
   holds.
+- **What comes later** is said once, while there is time to turn around, and takes the band only while all is well: over
+  "On the trail", "On your route" and the way back. It stays for two minutes, or until "Way back". Off the trail or off
+  your route it goes in the line under the band: "Rain at about 3 PM." It waits while anything about a closed part is
+  said, while we are finding you, and during a break.
+  - Dark means that one needs a lamp. It is told when the way back takes until then, with a quarter of an hour to spare,
+    unless the walk ends before. When no way back is known, the time you've been out counts instead: "That's in about as
+    long as you've been out." Who starts in the dark isn't told.
+  - Rain, snow, thunder and severe official alerts are told an hour ahead, if you are still out then. They are from the
+    last forecast on the phone, which never gets a new one during a hike, and after a day it says nothing. An alert has
+    its own official name. One that held at the start was on the trail's page and isn't told again.
+  - The battery is told when it would hardly last for the way back, or at 15%, and not while it charges. Each device
+    tells its own. The watch has no weather, so it tells nothing of that.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
@@ -413,8 +429,10 @@ sheet and the camera. The map itself is never a new one.
   Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.
 - **Units** start out as the iPhone has them: miles and feet or kilometers and meters, pace as minutes or as speed, °F
   or °C. An example on top changes with them, and so does the watch.
-- **Warnings** can be turned off one by one, but not the one for a closed part. "Try a warning" shows, buzzes and sounds
-  as a real one, and says that it was only a try.
+- **Warnings** can be turned off one by one: leaving the trail or your route, dark before you're back, rain and storms,
+  low battery. The one for a closed part has no switch, only a line that says so. All are on at first, and the watch does
+  the same. Without the first the band still says "Off the trail", and nothing buzzes. The sound can be off, and it
+  vibrates all the same. "Try a warning" shows, buzzes and sounds as a real one, and says that it was only a try.
 - "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
   notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and don't use its
   icon.

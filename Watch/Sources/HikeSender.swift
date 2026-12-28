@@ -42,12 +42,14 @@ final class HikeSender: NSObject {
     var onTrails: (() -> Void)?
 
     private let units: Setting<UnitChoice>
+    private let warnings: Setting<WarningChoices>
 
     init(
         store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard,
-        units: Setting<UnitChoice> = Units.choice
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
     ) {
         (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
+        self.warnings = warnings
         super.init()
     }
 
@@ -68,6 +70,7 @@ final class HikeSender: NSObject {
     func take(_ word: HikeLink.Word) {
         if let pace = word.pace { take(pace: pace) }
         if let units = word.units, units != self.units.value { self.units.value = units }
+        if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
     }
 
     func hold(_ hike: UUID) { held.insert(hike) }

@@ -21,25 +21,32 @@ enum HikeLink {
     /// notice, and then the watch has its own.
     static let units = "units"
 
+    /// Which warnings the hiker wants, `WarningChoices` as JSON. The same for an older app.
+    static let warnings = "warnings"
+
     /// All that the context of the iPhone app can have in it. Whoever sends one has to send all of it, as each replaces the last.
     /// What isn't in it stays on the watch as it was.
     struct Word: Sendable, Equatable {
         var pace: PersonalPace?
         var units: UnitChoice?
+        var warnings: WarningChoices?
 
-        init(pace: PersonalPace? = nil, units: UnitChoice? = nil) { (self.pace, self.units) = (pace, units) }
+        init(pace: PersonalPace? = nil, units: UnitChoice? = nil, warnings: WarningChoices? = nil) {
+            (self.pace, self.units, self.warnings) = (pace, units, warnings)
+        }
 
         init(_ context: [String: Any]) {
             func read<Value: Decodable>(_ key: String) -> Value? {
                 (context[key] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
             }
-            (pace, units) = (read(HikeLink.pace), read(HikeLink.units))
+            (pace, units, warnings) = (read(HikeLink.pace), read(HikeLink.units), read(HikeLink.warnings))
         }
 
         var context: [String: Any] {
             [
                 HikeLink.pace: pace.flatMap { try? JSONEncoder().encode($0) },
                 HikeLink.units: units.flatMap { try? JSONEncoder().encode($0) },
+                HikeLink.warnings: warnings.flatMap { try? JSONEncoder().encode($0) },
             ].compactMapValues(\.self)
         }
     }

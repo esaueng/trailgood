@@ -106,6 +106,13 @@ extension XCTestCase {
         sleep(2)
     }
 
+    /// Without the warnings of what comes later: it gets dark at another time every day.
+    func launchToHike(_ app: XCUIApplication, warnings: String = #"{"dark":false,"rain":false,"battery":false}"#) {
+        let hex = warnings.utf8.map { String(format: "%02x", $0) }.joined()
+        app.launchArguments += ["-warnings", "<\(hex)>"]
+        app.launch()
+    }
+
     /// From the hike's screen to the one on the trail, while standing at one of its ends.
     func startHike(in app: XCUIApplication, withoutItsMap: Bool = false, withOldClosures: Bool = false) {
         app.buttons["Start hike"].tap()

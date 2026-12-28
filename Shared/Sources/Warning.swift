@@ -3,36 +3,56 @@ import UserNotifications
 
 /// Something to tell a hiker who isn't looking. How, is up to the `Announcer` of each device.
 struct Warning {
-    let event: HikeTracker.Event
-    private let guidance: Guidance
-    private let estimate: Estimate?
-    private let hike: Hike
+    /// What the tracker has noticed. Nil when it is about what comes later.
+    let event: HikeTracker.Event?
+    /// What comes later.
+    let caution: Caution?
+    /// Only to see how one is.
+    let isTry: Bool
+    private let title: String
+    private let text: String
 
     /// - Parameter guidance: Without a way the hiker faces: nobody knows that when they read it.
     init(_ event: HikeTracker.Event, _ guidance: Guidance, _ estimate: Estimate?, on hike: Hike) {
-        (self.event, self.guidance, self.estimate, self.hike) = (event, guidance, estimate, hike)
+        (self.event, caution, isTry) = (event, nil, false)
+        let band = BandText(guidance, estimate)
+        let isAhead = if case .closedAhead = guidance.now { true } else { false }
+        // The band can say something else first. This is about what is new.
+        (title, text) =
+            event == .nearClosed && !isAhead
+            ? ("Closed part nearby", BandText.nearby(guidance) ?? hike.name) : (band.title, band.line ?? hike.name)
     }
 
-    var isGoodNews: Bool { [.reachedTrail, .backOnTrail, .gpsBack, .backAtStart, .endOfRoute].contains(event) }
+    init(_ caution: Caution) {
+        (event, self.caution, isTry) = (nil, caution, false)
+        (title, text) = (caution.title, caution.line)
+    }
+
+    private init(tried band: BandText) {
+        (event, caution, isTry) = (.offTrail, nil, true)
+        (title, text) = (band.title, band.line ?? "")
+    }
+
+    /// For Settings: like the one for being off the trail, and it says that it is only a try.
+    static var tried: Warning { Warning(tried: .tried) }
+
+    var isGoodNews: Bool {
+        event.map([.reachedTrail, .backOnTrail, .gpsBack, .backAtStart, .endOfRoute].contains) ?? false
+    }
     var isClosure: Bool { event == .nearClosed || event == .onClosed }
 
     /// Nil for what isn't worth a notification.
     var notification: UNNotificationRequest? {
-        let band = BandText(guidance, estimate)
+        if [.reachedTrail, .backOnTrail, .gpsBack].contains(event) { return nil }
         let content = UNMutableNotificationContent()
-        switch (event, guidance.now) {
-        case (.reachedTrail, _), (.backOnTrail, _), (.gpsBack, _): return nil
-        case (.nearClosed, .closedAhead), (.offTrail, _), (.onClosed, _), (.driving, _), (.gpsLost, _),
-            (.backAtStart, _),
-            (.offRoute, _), (.endOfRoute, _):
-            content.title = band.title
-            content.body = band.line ?? hike.name
-        case (.nearClosed, _):
-            content.title = "Closed part nearby"
-            content.body = BandText.nearby(guidance) ?? hike.name
-        }
-        content.sound = .default
-        // A new warning replaces the last, but only one about a closed trail replaces another.
-        return UNNotificationRequest(identifier: isClosure ? "closure" : "hike", content: content, trigger: nil)
+        (content.title, content.body) = (title, text)
+        content.sound = Announcer.sound
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    /// A new warning replaces the last of its kind. One about a closed part and one about what comes later are only replaced by
+    /// another such.
+    private var identifier: String {
+        isTry ? "try" : isClosure ? "closure" : caution.map { $0.kind.rawValue } ?? "hike"
     }
 }

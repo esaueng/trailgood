@@ -73,6 +73,8 @@ public struct Guidance: Sendable, Hashable {
     public let hasClosedPart: Bool
     /// The hiker follows a route of their own, and not a hike's walk.
     public let isOwnRoute: Bool
+    /// Something that comes later, for as long as it is to be read. It takes the band only while all is well on the trail.
+    public var caution: Caution?
     /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
     /// be wrong or says no more than the distance does.
     public private(set) var forecast: TimeForecast?
