@@ -141,10 +141,11 @@ import Testing
 
     /// Without the lines it would be whole, but a bad signal is no reason to leave them out.
     @Test func aLostConnectionStillStopsTheWholeMap() async throws {
-        let phone = try Phone(.make { $0.contours = ["east": 1] })
+        let edition = try MadeUpEdition.make { $0.contours = ["east": 1] }
+        let phone = try Phone(edition)
         let library = phone.library()
         _ = try await library.open(isHiking: false)
-        phone.server.set { $0.piecesLeft = 2 }
+        phone.server.set { $0.broken = [edition.name("contours-east")] }
         try await library.getMap(of: "east", onCellular: false)
         let map = try #require(await library.rest()["east"])
         guard case .failed(.noConnection, _) = map.download else { return #expect(Bool(false)) }

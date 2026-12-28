@@ -182,6 +182,8 @@ final class MadeUpServer: AssetSource {
         var missing: Set<String> = []
         /// Files that come damaged, and how often.
         var damaged: [String: Int] = [:]
+        /// Files at which the connection breaks.
+        var broken: Set<String> = []
         /// The connection breaks after this many pieces.
         var piecesLeft = Int.max
         /// Nothing comes until this is false.
@@ -239,7 +241,7 @@ final class MadeUpServer: AssetSource {
         try Task.checkCancellation()
         let data = try state.withLock { state -> Data in
             state.asked.append(piece.name)
-            if state.isOffline || state.piecesLeft <= 0 { throw URLError(.networkConnectionLost) }
+            if state.isOffline || state.piecesLeft <= 0 || state.broken.contains(piece.name) { throw URLError(.networkConnectionLost) }
             state.piecesLeft -= 1
             guard !state.missing.contains(piece.name), var data = state.edition.files[piece.name] else {
                 throw LibraryProblem.missing(piece.name)
