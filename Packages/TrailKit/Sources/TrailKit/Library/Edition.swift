@@ -83,6 +83,36 @@ public final class Edition: Sendable {
         return try await network(of: near)
     }
 
+    /// The same around a place, such as where the hiker looks at the map.
+    public func network(around place: Coordinate, within reach: Double = 32_000) async throws -> TrailNetwork {
+        try await network(of: Self.hikes(hikes, around: place, within: max(reach, 0) + Self.outlineMargin))
+    }
+
+    @concurrent
+    private static func hikes(_ hikes: [Hike], around place: Coordinate, within reach: Double) async -> Set<Hike.ID> {
+        let here = Bounds([place])
+        // A trail across the state is only near where it comes by, and not wherever the area around it reaches.
+        return Set(
+            hikes.filter { hike in
+                here.meets(Bounds(hike.lines.joined() + [hike.mark].compactMap(\.self)), margin: reach)
+                    && hike.lines.contains { place.distance(to: $0) <= reach }
+            }.map(\.id))
+    }
+
+    /// The nearest trail to a place and where on it that is, by the outlines. Nil when none is within `reach`, m. It goes over
+    /// the trails of the whole state, so not in every frame.
+    public func nearestTrail(to place: Coordinate, within reach: Double) -> (hike: Hike.ID, coordinate: Coordinate)? {
+        let here = Bounds([place])
+        var best: (hike: Hike.ID, coordinate: Coordinate, distance: Double)?
+        for hike in hikes {
+            for line in hike.lines where line.count >= 2 && here.meets(Bounds(line), margin: best?.distance ?? reach) {
+                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else { continue }
+                best = (hike.id, near.point, near.distance)
+            }
+        }
+        return best.map { ($0.hike, $0.coordinate) }
+    }
+
     /// The trails along a line anywhere in the state, such as a saved route, to see whether it can be walked. As far to its
     /// sides as `TrailNetwork.plan` looks.
     public func network(along line: [Coordinate]) async throws -> TrailNetwork {
