@@ -27,7 +27,9 @@ the [roadmap](ROADMAP.md).
   that takes at your own pace, and about when you are done. It learns that pace on the phone, from the hikes saved there
   and never from Apple Health. When you have it forget that, it keeps only the time you did. The map shows what is still
   to come. In a trail system without a set walk you get the same for the way back.
-- Warns when you leave the trail and points to it. **Way back** leads you along the trail to where you started.
+- Warns when you leave the trail and points to it. Also tells, while there is time to turn around, that it gets dark, that
+  rain or a storm comes by the last forecast on the phone, or that the battery gets low. Each of these can be turned off,
+  but not the warning for a closed part. **Way back** leads you along the trail to where you started.
 - Builds a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
   join, with its length and time. Go round a loop or back the same way in one tap. It never goes over a closed part. A
   list does the same without the map, for VoiceOver.
@@ -128,8 +130,8 @@ warn once) are the model for the off-trail warning.
 - Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
   route you built it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
   walk around the outside is, but it can't show that walk on the map.
-- The climb of a route you build isn't known, so its time starts out for level ground. Your own pace then counts more the
-  longer you walk, but a hill that is still to come isn't in it.
+- Where the heights of a trail aren't known, the time of a route on it is for level ground. Your own pace then counts more
+  the longer you walk, but a hill that is still to come isn't in it.
 - What the app learns about your pace has only been tried with made-up hikers (`PaceBenchTests`), not with real ones. The
   times on a hike's page still go by the rule for everyone.
 - A file that is opened during a hike shows once the hike has ended.
@@ -144,6 +146,8 @@ warn once) are the model for the off-trail warning.
   closures get from one device to the other still have to be seen on a real watch.
 - When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
   can't. Apple doesn't say whether it may.
+- The warnings for the dark, the weather and the battery have only been tried in tests and the simulator, which has no
+  battery and doesn't vibrate. The watch has no weather, so it doesn't tell of rain or storms.
 - The watch has no routes of your own and no search yet, and its map only has the trails, no roads or water.
 - When the iPhone and the watch both record the same hike, both are kept. My hikes shows two, and so does Apple Health if
   you let both save there.
