@@ -1,0 +1,194 @@
+import Foundation
+import Testing
+import WaterKit
+
+@testable import TrailKit
+
+/// A hike that both devices have, on the disk of each.
+struct SharedHikeStoreTests {
+    private let phone: HikeStore
+    private let watch: HikeStore
+
+    init() throws { (phone, watch) = (HikeStore(root: try temporaryFolder()), HikeStore(root: try temporaryFolder())) }
+
+    private func line(_ t: Double, _ east: Double) -> RawFormat.GPSLine {
+        let place = at(east, 0)
+        return RawFormat.GPSLine(ts: t, lat: place.latitude, lon: place.longitude, alt: nil, hacc: 5, spd: 1)
+    }
+
+    /// `seconds` on foot, begun on the watch.
+    private func copy(_ seconds: Int) -> HikeCopy {
+        var recording = HikeRecording(hike: testHike(), startedAt: 0, pace: .rule)
+        recording.beginStretch(by: .watch, after: 0)
+        return HikeCopy(recording, lines: (1...seconds).map { line(Double($0), Double($0)) })
+    }
+
+    /// The same, and then on by `side` alone.
+    private func went(_ copy: HikeCopy, by side: HikeSide, _ seconds: Int, speed: Double = 1) -> HikeCopy {
+        var copy = copy
+        copy.recording.beginStretch(by: side, after: copy.lines.count)
+        let (last, place) = (copy.lines.last?.ts ?? 0, Double(copy.lines.count))
+        for t in 1...seconds { copy.lines.append(line(last + Double(t), place + speed * Double(t))) }
+        return copy
+    }
+
+    private func ended(_ copy: HikeCopy, at time: Double? = nil) -> HikeCopy {
+        var copy = copy
+        copy.recording.end(
+            .init(at: time ?? copy.lines.last?.ts ?? 0, distance: copy.walked(after: 0)), fixes: copy.lines.count)
+        return copy
+    }
+
+    private func parcel(_ copy: HikeCopy, workout: UUID? = nil) throws -> HikeParcel {
+        var copy = copy
+        copy.recording.healthWorkout = workout
+        try watch.take(copy)
+        return try watch.parcel(of: copy.recording)
+    }
+
+    @Test func takesAHikeWhole() throws {
+        let hike = copy(200)
+        try phone.take(hike)
+        let saved = try #require(phone.saved(hike.recording.id))
+        #expect(saved == hike.recording)
+        #expect(try phone.copy(of: saved).lines.map(\.ts) == hike.lines.map(\.ts))
+        // More is added as to any other.
+        let writer = try phone.writer(for: saved)
+        writer.append(line(201, 201))
+        #expect(writer.flushAndWait())
+        #expect(try phone.fixes(of: saved).count == 201)
+    }
+
+    /// At whatever moment the power goes, it is either the old one or the new one.
+    @Test(arguments: 0..<12) func isNeverHalfOfEach(cutAt: Int) throws {
+        let (old, new) = (went(copy(100), by: .phone, 50), went(copy(100), by: .watch, 300))
+        var hike = new
+        hike.recording.id = old.recording.id
+        var stretches = old.recording.stretches ?? []
+        stretches[1] = new.recording.stretches![1]
+        hike.recording = {
+            var recording = old.recording
+            var outline = old.outline
+            (outline.stretches, outline.fixes) = (stretches, new.lines.count)
+            recording.take(outline)
+            return recording
+        }()
+        try phone.take(old)
+        var cut = phone
+        let left = Counter(cutAt)
+        cut.disk.willChange = { if left.next() { throw CocoaError(.fileWriteUnknown) } }
+        try? cut.take(hike)
+        let there = try #require(phone.saved(hike.recording.id))
+        let copy = try phone.copy(of: there)
+        #expect(copy.lines.count == (there.stretches == stretches ? 400 : 150))
+        #expect(there.stretches == stretches || there.stretches == old.recording.stretches)
+    }
+
+    /// What the iPhone had recorded by itself stays there for as long as the hike goes on.
+    @Test func throwsNothingAwayBeforeItIsSaved() throws {
+        let common = copy(100)
+        let (mine, theirs) = (went(common, by: .phone, 50), went(common, by: .watch, 300))
+        try phone.take(mine)
+        try phone.take(theirs)
+        let folder = phone.folder(of: mine.recording)
+        func asides() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("aside-") }
+        }
+        #expect(try asides().count == 1)
+        let aside = try Data(contentsOf: folder.appending(path: try asides()[0]))
+        #expect(HikeWord.unpack(aside)?.count == 150)
+        try phone.save(ended(theirs).recording)
+        #expect(try asides().isEmpty)
+    }
+
+    @Test func theFileBringsWhatWasMissing() throws {
+        let hike = copy(300)
+        var behind = hike
+        behind.lines = Array(hike.lines.prefix(270))
+        behind.recording.beginStretch(by: .phone, after: 270)
+        try phone.take(ended(behind, at: 300))
+        #expect(try phone.receive(parcel(ended(hike))))
+        let saved = try #require(phone.all().first)
+        #expect(phone.all().count == 1 && saved.stretches?.count == 1)
+        #expect(try phone.fixes(of: saved).count == 300)
+    }
+
+    @Test func theOneThatWalkedFurtherStays() throws {
+        let common = copy(100)
+        let (car, wrist) = (went(common, by: .phone, 900, speed: 0), went(common, by: .watch, 900))
+        try phone.take(ended(car))
+        try phone.receive(parcel(ended(wrist)))
+        #expect(phone.all().count == 1 && (phone.all().first?.distance ?? 0) > 900)
+        // And the other way round.
+        let (short, long) = (went(common, by: .watch, 100), went(common, by: .phone, 900))
+        try phone.take(ended(long))
+        try phone.receive(parcel(ended(short)))
+        #expect((phone.all().first?.distance ?? 0) > 900)
+    }
+
+    @Test func waitsWhileTheHikeGoesOnHere() throws {
+        let common = copy(100)
+        try phone.take(went(common, by: .phone, 900))
+        let parcel = try parcel(ended(common))
+        #expect(try !phone.receive(parcel))
+        #expect(
+            phone.saved(common.recording.id)?.endedAt == nil && phone.waitingParcel(of: common.recording.id) == parcel)
+        var over = went(common, by: .phone, 900)
+        over.recording = phone.saved(common.recording.id)!
+        try phone.save(ended(over).recording)
+        #expect(try phone.receive(parcel) && phone.waitingParcel(of: common.recording.id) == nil)
+        #expect((phone.all().first?.distance ?? 0) > 900)
+    }
+
+    @Test func aDeletedHikeStaysAway() throws {
+        let hike = ended(copy(300))
+        try phone.take(hike)
+        try phone.delete(hike.recording)
+        #expect(try phone.receive(parcel(hike)) && phone.all().isEmpty)
+        guard case .dropped(let outline) = phone.known(hike.recording.id) else { return #expect(Bool(false)) }
+        #expect(outline.over?.isDropped == true)
+    }
+
+    /// Dropped on the iPhone without contact, while the hiker went on with the watch and ended it there.
+    @Test func aHikeThatWentOnComesBack() throws {
+        let start = copy(40)
+        try phone.take(start)
+        try phone.delete(start.recording)
+        var long = start
+        long.lines = copy(2000).lines
+        #expect(try phone.receive(parcel(ended(long))))
+        #expect(phone.all().count == 1)
+    }
+
+    @Test func theWorkoutOfTheWatchStaysTheOnlyOne() throws {
+        let hike = ended(copy(300))
+        var here = hike
+        here.recording.healthWorkout = UUID()
+        try phone.take(here)
+        let workout = UUID()
+        try phone.receive(parcel(hike, workout: workout))
+        let saved = try #require(phone.all().first)
+        #expect(saved.healthWorkout == workout && saved.isWorkoutOfWatch == true)
+        #expect(phone.leftover(of: hike.recording.id) == .others(than: workout))
+    }
+
+    /// Without a workout on the watch the iPhone doesn't wait any longer for one.
+    @Test func thePhoneSavesItWhenTheWatchHasNone() throws {
+        var hike = ended(copy(300))
+        hike.recording.workoutComesUntil = Date.now.timeIntervalSince1970 + 3600
+        try phone.take(hike)
+        hike.recording.workoutComesUntil = nil
+        try phone.receive(parcel(hike))
+        #expect(phone.all().first?.workoutComesUntil == nil && phone.all().count == 1)
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private var left: Int
+        init(_ left: Int) { self.left = left }
+        /// Everything from then on fails.
+        func next() -> Bool {
+            left -= 1
+            return left < 0
+        }
+    }
+}

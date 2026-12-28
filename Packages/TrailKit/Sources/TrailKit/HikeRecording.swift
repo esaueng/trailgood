@@ -38,6 +38,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// The watch has a workout of this hike and will say which. Until then, Unix seconds, the iPhone saves none itself.
     public var workoutComesUntil: Double?
 
+    /// What it was saved as in Apple Health before the other device brought more of it. It has to go from there first.
+    var staleWorkout: UUID?
+
     /// Only on the watch, or for what came from there.
     mutating func take(workoutOfWatch workout: UUID) {
         (healthWorkout, isWorkoutOfWatch, workoutComesUntil) = (workout, true, nil)
@@ -76,6 +79,20 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         (endedAt, distance, movingTime) = (over?.at, over?.distance, over?.movingTime)
         fixes = over == nil ? nil : outline.fixes
         if over != nil { pace = nil }
+    }
+
+    /// Where another copy of it is in Apple Health. The iPhone saves this one anew, and the watch's own workout stays.
+    mutating func keepHealth(of old: HikeRecording) {
+        if let workout = old.healthWorkout, old.isWorkoutOfWatch == true {
+            if healthWorkout == nil { take(workoutOfWatch: workout) }
+        } else if healthWorkout == nil {
+            staleWorkout = old.healthWorkout
+        } else {
+            // `take(workoutOfWatch:)` comes next, and sees to the one there was.
+            (healthWorkout, isWorkoutOfWatch) = (old.healthWorkout, nil)
+        }
+        if healthWorkout == nil { workoutComesUntil = workoutComesUntil ?? old.workoutComesUntil }
+        staleWorkout = staleWorkout ?? old.staleWorkout
     }
 
     /// Only while it is handed from one device to the other.
@@ -147,6 +164,16 @@ public struct HikeStore: Sendable {
     private static let infoFile = "hike.json"
     /// The hikes that came from another device.
     private static let receivedFile = "received.json"
+    /// The hikes that were deleted here, and how much there was of them.
+    private static let goneFile = "gone.json"
+    /// Of a hike under way: what the other device needs to follow it.
+    private static let paperFile = "trail.gz"
+    /// All of a hike as it is to be from now on. Only there while it is being put in place.
+    private static let nextFile = "next.hike"
+    /// The file from the watch of a hike that still goes on here.
+    private static let waitingFile = "watch.hike"
+    /// A way on that isn't the hike, as the other device had recorded more. It stays until the hike is saved.
+    private static let asideName = "aside-"
     /// A hike cut off no longer ago than this, s, goes on by itself. After longer it may have been forgotten.
     private static let goesOnFor = 3600.0
     /// Reading a hike and writing it back changed is one step: a hike can come from the watch while Apple Health answers.
@@ -165,6 +192,102 @@ public struct HikeStore: Sendable {
         let folder = folder(of: recording)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(recording).write(to: folder.appending(path: Self.infoFile), options: .atomic)
+        guard recording.endedAt != nil else { return }
+        // What was only for the time of the hike.
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files
+        where file.lastPathComponent == Self.paperFile || file.lastPathComponent.hasPrefix(Self.asideName) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    // MARK: A hike that two devices have
+
+    public func save(_ paper: HikePaper, of id: HikeRecording.ID) throws {
+        try disk.write(
+            paper.data,
+            to: root.appending(path: id.uuidString, directoryHint: .isDirectory).appending(path: Self.paperFile))
+    }
+
+    /// What the other device needs to follow a hike under way. It is also what this one goes on with after a restart: the
+    /// trails can have changed since.
+    public func paper(of id: HikeRecording.ID) -> HikePaper? {
+        let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
+        return (try? Data(contentsOf: folder.appending(path: Self.paperFile))).map { HikePaper(.hike, data: $0) }
+    }
+
+    /// The hike with all of its fixes, as they were recorded.
+    public func copy(of recording: HikeRecording) throws -> HikeCopy {
+        try repair(recording)
+        return HikeCopy(recording, lines: try gpsLines(of: recording))
+    }
+
+    /// Puts a hike from the other device in place of what there is of it here. What only this device had recorded stays beside it
+    /// until the hike is saved. Cut off at any point it is either the old one or the new one.
+    public func take(_ copy: HikeCopy) throws {
+        try Self.changes.withLock { _ in
+            var recording = copy.recording
+            try? finishReplacing(in: folder(of: recording))
+            if let old = saved(recording.id) {
+                recording.keepHealth(of: old)
+                let common = old.outline().common(with: copy.outline).fixes
+                let lines = try gpsLines(of: old)
+                if lines.count > common {
+                    let aside = folder(of: old).appending(path: "\(Self.asideName)\(old.outline().end).gz")
+                    if !FileManager.default.fileExists(atPath: aside.path) {
+                        try disk.write(HikeWord.pack(lines), to: aside)
+                    }
+                }
+            }
+            try replace(
+                with: HikeParcel(recording: recording, gps: copy.lines.isEmpty ? Data() : HikeWord.pack(copy.lines)))
+        }
+    }
+
+    private func replace(with parcel: HikeParcel) throws {
+        let folder = folder(of: parcel.recording)
+        try disk.makeFolder(folder)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try disk.write(encoder.encode(parcel), to: folder.appending(path: Self.nextFile))
+        try finishReplacing(in: folder)
+    }
+
+    private func finishReplacing(in folder: URL) throws {
+        let next = folder.appending(path: Self.nextFile)
+        guard FileManager.default.fileExists(atPath: next.path) else { return }
+        let parcel = try HikeParcel(contentsOf: next)
+        try disk.write(parcel.gps, to: gpsFile(of: parcel.recording))
+        try disk.write(JSONEncoder().encode(parcel.recording), to: folder.appending(path: Self.infoFile))
+        try disk.remove(next)
+    }
+
+    /// What there is here of a hike that isn't open.
+    public func known(_ id: HikeRecording.ID) -> HikePair.Known? {
+        if let recording = saved(id), let copy = try? copy(of: recording) { return .copy(copy, paper(of: id)) }
+        return gone().first { $0.id == id }.map { .dropped($0) }
+    }
+
+    private func gone() -> [HikeOutline] {
+        (try? Data(contentsOf: root.appending(path: Self.goneFile))).flatMap {
+            try? JSONDecoder().decode([HikeOutline].self, from: $0)
+        } ?? []
+    }
+
+    /// Before it is deleted: the other device can still have it, and must not bring it back.
+    private func remember(_ recording: HikeRecording) throws {
+        guard recording.stretches != nil else { return }
+        var outline = recording.outline(fixes: (try? gpsLines(of: recording).count) ?? recording.fixes)
+        let at = recording.endedAt ?? Date.now.timeIntervalSince1970
+        outline.over = .init(at: at, distance: recording.distance ?? 0, isDropped: true)
+        let list = (gone().filter { $0.id != outline.id } + [outline]).suffix(100)
+        try disk.write(JSONEncoder().encode(Array(list)), to: root.appending(path: Self.goneFile))
+    }
+
+    /// The file from the watch that came while the hike still went on here.
+    public func waitingParcel(of id: HikeRecording.ID) -> HikeParcel? {
+        let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
+        return try? HikeParcel(contentsOf: folder.appending(path: Self.waitingFile))
     }
 
     /// Newest first. Folders that cannot be read are left alone and out of the list.
@@ -184,6 +307,8 @@ public struct HikeStore: Sendable {
     }
 
     private func read(_ folder: URL) -> HikeRecording? {
+        // Cut off while the hike of the other device was put in place. Not while that is just being done.
+        _ = Self.changes.withLockIfAvailable { _ in try? finishReplacing(in: folder) }
         guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
         return try? JSONDecoder().decode(HikeRecording.self, from: data)
     }
@@ -195,7 +320,7 @@ public struct HikeStore: Sendable {
             guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else {
                 return false
             }
-            recording.healthWorkout = healthWorkout
+            (recording.healthWorkout, recording.staleWorkout) = (healthWorkout, nil)
             guard try rewrite(recording) else { return false }
             // Settled in the same step: a workout from the watch that comes next unsettles it again.
             try? settleInHealth(id)
@@ -289,9 +414,16 @@ public struct HikeStore: Sendable {
 
     /// - Parameter alsoFromHealth: It was to go from Apple Health too. When the workout of the watch has come since
     ///   `recording` was read, `HealthSaver` removes that as well, as far as the iPhone may.
-    public func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) throws {
+    /// - Parameter isElsewhere: The other device has it now, so this one only lets go of its copy.
+    public func delete(
+        _ recording: HikeRecording, alsoFromHealth: Bool = false, isElsewhere: Bool = false
+    ) throws {
         try Self.changes.withLock { _ in
-            if alsoFromHealth, let now = saved(recording.id), now.healthWorkout != recording.healthWorkout {
+            // On a full disk it is better to delete it than to remember it.
+            if !isElsewhere { try? remember(saved(recording.id) ?? recording) }
+            if alsoFromHealth, let now = saved(recording.id),
+                now.healthWorkout != recording.healthWorkout || now.staleWorkout != nil
+            {
                 try disk.write(Data(), to: mark(of: recording.id))
             }
             try FileManager.default.removeItem(at: folder(of: recording))
@@ -312,6 +444,7 @@ public struct HikeStore: Sendable {
 
     func deleteFolder(of id: HikeRecording.ID) throws {
         try Self.changes.withLock { _ in
+            if let recording = saved(id) { try? remember(recording) }
             try FileManager.default.removeItem(at: root.appending(path: id.uuidString, directoryHint: .isDirectory))
         }
     }
@@ -338,15 +471,19 @@ public struct HikeStore: Sendable {
         return HikeParcel(recording: recording, gps: hasFixes ? try Data(contentsOf: url) : Data())
     }
 
-    /// Saves a hike from the watch. One that came before stays as it is here, also when it was deleted since: the watch
-    /// sends it again until it knows that it has arrived. Only a workout that it has got since is taken over.
+    /// Saves a hike from the watch. Of one that is here already the better copy stays, as `HikeBranch` says, and never a second
+    /// one. One that was deleted here stays away: the watch sends it again until it knows that it has arrived. Only when the
+    /// hiker has walked on with the watch since does it come back.
     ///
-    /// Only when this returns is all of it on the disk for good, or was deleted here. It throws whenever anything could
+    /// Only when this returns true is all of it on the disk for good, or was deleted here. It throws whenever anything could
     /// not be written, and then the watch has to keep the hike.
     ///
     /// The receipt comes before the hike is on the list, so whatever the hiker can delete has one and doesn't come back.
     /// It alone doesn't say that the hike is here: one that was cut off has its folder, and a deleted one has none.
-    public func receive(_ parcel: HikeParcel) throws {
+    ///
+    /// - Returns: False while the hike still goes on here. The file is kept, to be received again once it is over.
+    @discardableResult
+    public func receive(_ parcel: HikeParcel) throws -> Bool {
         try Self.changes.withLock { _ in
             let recording = parcel.recording
             let received = try received()
@@ -356,18 +493,52 @@ public struct HikeStore: Sendable {
                 try disk.write(
                     JSONEncoder().encode(received + [recording.id]), to: root.appending(path: Self.receivedFile))
             }
-            if saved(recording.id) != nil {
-                if let workout = recording.healthWorkout { _ = try take(workoutOfWatch: workout, of: recording.id) }
-                return try giveReceipt()
-            }
-            if isKnown, !hasFolder(recording.id) { return }
             let folder = folder(of: recording)
+            try? finishReplacing(in: folder)
+            if let here = saved(recording.id) {
+                guard here.endedAt != nil else {
+                    let encoder = PropertyListEncoder()
+                    encoder.outputFormat = .binary
+                    try disk.write(encoder.encode(parcel), to: folder.appending(path: Self.waitingFile))
+                    return false
+                }
+                try compare(here, with: parcel)
+                if let workout = recording.healthWorkout {
+                    _ = try take(workoutOfWatch: workout, of: recording.id)
+                } else if var now = saved(recording.id), now.workoutComesUntil != nil {
+                    // None comes any more, so the iPhone may save its own.
+                    now.workoutComesUntil = nil
+                    _ = try rewrite(now)
+                }
+                try giveReceipt()
+                try? FileManager.default.removeItem(at: folder.appending(path: Self.waitingFile))
+                return true
+            }
+            if isKnown, !hasFolder(recording.id) { return true }
+            if let gone = gone().first(where: { $0.id == recording.id }), !hasFolder(recording.id) {
+                let copy = HikeCopy(recording, lines: Self.gpsLines(in: parcel.gps))
+                if copy.walked(after: gone.common(with: copy.outline).fixes) < HikeBranch.hikesOn {
+                    try giveReceipt()
+                    return true
+                }
+            }
             try disk.makeFolder(folder)
             try disk.write(parcel.gps, to: gpsFile(of: recording))
             try giveReceipt()
             // Last, as only this puts it on the list.
             try disk.write(JSONEncoder().encode(recording), to: folder.appending(path: Self.infoFile))
+            return true
         }
+    }
+
+    /// Two devices can have ended the same hike each by itself.
+    private func compare(_ here: HikeRecording, with parcel: HikeParcel) throws {
+        let mine = HikeCopy(here, lines: try gpsLines(of: here))
+        let theirs = HikeCopy(parcel.recording, lines: Self.gpsLines(in: parcel.gps))
+        guard mine.isReplaced(by: theirs, from: .watch) else { return }
+        var parcel = parcel
+        parcel.recording.keepHealth(of: here)
+        try replace(with: parcel)
     }
 
     /// Throws when there are receipts that can't be read now: the next one would replace them all.
@@ -466,17 +637,22 @@ public struct HikeStore: Sendable {
     }
 
     /// Every fix that was saved, in the order it was recorded, with `t` in Unix seconds.
-    public func fixes(of recording: HikeRecording) throws -> [GPSFix] {
+    public func fixes(of recording: HikeRecording) throws -> [GPSFix] { try gpsLines(of: recording).map(\.fix) }
+
+    private func gpsLines(of recording: HikeRecording) throws -> [RawFormat.GPSLine] {
         let url = gpsFile(of: recording)
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let data = try Data(contentsOf: url)
+        return try Self.readGPS(Data(contentsOf: url))
+    }
+
+    private static func gpsLines(in gps: Data) -> [RawFormat.GPSLine] { (try? readGPS(gps)) ?? [] }
+
+    private static func readGPS(_ data: Data) throws -> [RawFormat.GPSLine] {
         // Empty when the app was killed before its first write finished.
         guard !data.isEmpty else { return [] }
         let text = try Gzip.decompressAvailable(data).data
         let decoder = JSONDecoder()
-        return text.split(separator: 0x0A).compactMap { line in
-            (try? decoder.decode(RawFormat.GPSLine.self, from: Data(line)))?.fix
-        }
+        return text.split(separator: 0x0A).compactMap { try? decoder.decode(RawFormat.GPSLine.self, from: Data($0)) }
     }
 }
 

@@ -75,7 +75,11 @@ public actor HealthSaver {
         guard let since else { return Result() }
         // Oldest first.
         let waiting = Array(
-            store.all().filter { $0.healthWorkout == nil && $0.isForHealth && $0.endedAt ?? 0 >= since }.reversed())
+            store.all().filter {
+                $0.healthWorkout == nil && $0.isForHealth && $0.endedAt ?? 0 >= since
+                    // The one of the watch has the heart rate in it, so that is waited for.
+                    && $0.workoutComesUntil ?? 0 <= Date.now.timeIntervalSince1970
+            }.reversed())
         var result = Result()
         for (index, hike) in waiting.enumerated() {
             guard stops == self.stops else {
@@ -123,8 +127,10 @@ public actor HealthSaver {
     private func save(_ id: HikeRecording.ID, stops: Int) async throws -> Bool {
         // It can have been deleted since the round began, or have come from the watch with its own workout.
         guard let hike = try store.startSavingInHealth(id) else { return false }
+        // Of a copy that the one from the watch has replaced. First, as Health keeps only one with the same name.
+        if let stale = hike.staleWorkout { _ = try await library.remove(stale) }
         // The app can have been closed after saving it there and before noting that here.
-        var workout = try await library.workouts(of: id).first
+        var workout = try await library.workouts(of: id).first { $0 != hike.staleWorkout }
         if workout == nil {
             let new = try await Self.workout(of: hike, in: store)
             // All of that took time.
