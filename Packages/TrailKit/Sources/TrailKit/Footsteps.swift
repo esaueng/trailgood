@@ -4,10 +4,13 @@ import Foundation
 /// earlier part of it, the way back leaves out what they walked in between.
 ///
 /// Close to a closed part GPS is too rough to say whether the hiker was on it, or on an open trail that crosses it, runs next to
-/// it or goes round it. So there the way back follows the open trails on the map, and ends where they do.
+/// it or goes round it. So there the way back follows the open trails on the map that the hiker can have been on, and ends
+/// where they do.
 struct Footsteps: Sendable {
     /// Two places this close, m, are on the same way: GPS can't tell them apart.
     private static let same = TrailGraph.snap
+    /// Further than this, m, from the straight line between two steps an open trail is another way than the hiker's.
+    private static let astray = 10.0
     /// Over a longer gap, m, nobody knows how the hiker got from one side to the other: there can be a lake or a drive in it.
     private static let bridge = 200.0
 
@@ -40,7 +43,8 @@ struct Footsteps: Sendable {
         var trails = TrailGraph(lines: [])
         /// Somebody this close to a closed part, m, is on it when no open trail is close to them.
         var width = 25.0
-        /// The pieces of the path that begin after a drive. Nobody walks the way of a car, however short it was.
+        /// The pieces of the path that begin after a drive. Nobody walks the way of a car, however short it was, and however
+        /// close to an earlier place it ended: that can be on the other side of a river.
         var afterDrives: Set<Int> = []
     }
 
@@ -73,10 +77,7 @@ struct Footsteps: Sendable {
         if let last = steps.last {
             var others: [Int] = []
             // Where they were just before, unless nobody knows how they came from there.
-            let isAfterDrive = (last.piece + 1..<piece + 1).contains(where: setting.afterDrives.contains)
-            if last.piece == piece || !isAfterDrive && place.distance(to: last.place) <= Self.bridge {
-                others.append(steps.count - 1)
-            }
+            if last.piece == piece || place.distance(to: last.place) <= Self.bridge { others.append(steps.count - 1) }
             let here = cell(of: place)
             for north in -1...1 {
                 for east in -1...1 {
@@ -85,9 +86,12 @@ struct Footsteps: Sendable {
                     }
                 }
             }
-            step.spots = spots(at: place, from: others, in: setting)
+            let isAfterDrive = setting.afterDrives.contains { $0 <= piece }
+            if !isAfterDrive { step.spots = spots(at: place, from: others, in: setting) }
         } else {
-            step.spots = [Spot(toStart: 0)]
+            let trails = setting.trails
+            let near = trails.isNearClosed(place, place) ? trails.openPlaces(near: place) : []
+            step.spots = near.isEmpty ? [Spot(toStart: 0)] : near.map { Spot(trail: $0, toStart: 0) }
         }
         steps.append(step)
         cells[cell(of: place), default: []].append(steps.count - 1)
@@ -113,11 +117,14 @@ struct Footsteps: Sendable {
             }
             let here = near ?? trails.openPlaces(near: place)
             near = here
-            let limit = 3 * place.distance(to: from.place) + 50
+            let (line, limit) = (TrailGraph.Edge([place, from.place]), 3 * place.distance(to: from.place) + 50)
             for (index, spot) in from.spots.enumerated() {
                 for end in spot.trail.map({ [$0] }) ?? trails.openPlaces(near: from.place) {
                     for begin in here {
-                        guard let way = trails.openWay(from: begin, to: end, within: limit) else { continue }
+                        // A way that leads somewhere else is not the one they came.
+                        guard let way = trails.openWay(from: begin, to: end, within: limit),
+                            way.line.allSatisfy({ line.nearest(to: $0, within: Self.astray) != nil })
+                        else { continue }
                         let new = Spot(
                             trail: begin, toStart: spot.toStart + way.length, next: (other, index), way: way.line)
                         if let same = onTrails.firstIndex(where: { $0.trail?.edge == begin.edge }) {
@@ -146,10 +153,14 @@ struct Footsteps: Sendable {
 
     /// Back to the start from `place`, which is where the hiker is now. Nil when a part of the way is missing.
     func wayBack(from place: Coordinate, in setting: Setting = Setting()) -> TrailGraph.Way? {
-        guard let start,
-            let here = spots(at: place, from: [steps.count - 1], in: setting).min(by: { $0.toStart < $1.toStart })
+        guard !steps.isEmpty,
+            // The nearest trail with a way back, so that nobody on one side of a closed bridge is taken for being on the other.
+            let here = spots(at: place, from: [steps.count - 1], in: setting).min(by: {
+                ($0.trail?.distance ?? 0, $0.toStart) < ($1.trail?.distance ?? 0, $1.toStart)
+            })
         else { return nil }
-        var line = [place]
+        // Next to a closed part it begins on the open trail there, and not where GPS says, which can be on the closed one.
+        var line = [here.trail?.coordinate ?? place]
         func add(_ place: Coordinate) { if line.last != place { line.append(place) } }
         var spot = here
         while let next = spot.next {
@@ -157,7 +168,6 @@ struct Footsteps: Sendable {
             spot = steps[next.step].spots[next.spot]
             add(spot.trail?.coordinate ?? steps[next.step].place)
         }
-        add(start)
         return TrailGraph.Way(length: here.toStart, line: line)
     }
 }

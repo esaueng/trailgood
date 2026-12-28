@@ -135,11 +135,14 @@ struct OwnWayTests {
             Issue.record("Doesn’t say where the start is")
             return
         }
-        // Back where they walked before it, the way is known again: from there on they walked it.
-        for fix in Self.fixes([(1300, 0), (1300, -50), (400, -50), (400, 0), (380, 0)], from: 1300) {
+        // Not even close to where they walked before it: a car can have set them down on the other side of a canal.
+        for fix in Self.fixes([(1300, 0), (1300, -50), (400, -50), (400, -6), (380, -6)], from: 1300) {
             tracker.ingest(fix)
+            #expect(tracker.wayBack == nil)
         }
-        #expect(abs(try #require(tracker.wayBack).length - 380) < 12)
+        // At the start the hike is over all the same.
+        for fix in Self.fixes([(380, -6), (0, -6), (0, 0), (0, 10)], from: 2900) { tracker.ingest(fix) }
+        #expect(tracker.isBackAtStart)
     }
 
     @Test func waitsForTheFirstFixAndAfterAPause() {
@@ -258,6 +261,44 @@ struct OwnWayTests {
             let way = try #require(Self.walk([(Double(first), 0), (600, 0)], on: trails).wayBack)
             #expect(round[1].distance(to: way.line) < 0.1 && at(303.5, 0).distance(to: way.line) > 2)
             #expect(abs(way.length - 605 + Double(first)) < 5)
+        }
+    }
+
+    /// Somebody a few steps onto a closed footbridge is led off it by nothing that is drawn along it.
+    @Test func drawsNothingAlongAClosedFootbridge() throws {
+        let trails = TrailGraph(
+            lines: [[at(0, 0), at(300, 0)], [at(300, 0), at(307, 0)], [at(307, 0), at(700, 0)]],
+            closed: [[at(300, 0), at(307, 0)]])
+        for end in 301...306 {
+            let way = try #require(Self.walk([(0, 0), (Double(end), 0)], on: trails).wayBack)
+            #expect(at(302, 0).distance(to: way.line) > 1.9, "\(end)")
+            #expect(way.line.last == at(0, 0))
+        }
+        // Nor at the other end, where the hike began on it.
+        for start in 301...303 {
+            guard let way = Self.walk([(Double(start), 0), (0, 0)], on: trails).wayBack else { continue }
+            #expect(at(Double(start), 0).distance(to: way.line) > 0.9, "\(start)")
+        }
+    }
+
+    /// An open way round a closed part that leads away from where the hiker walked is not the way they came.
+    @Test func leadsNobodyAlongAnotherWayRoundAClosedFootbridge() {
+        let round = [at(300, 0), at(300, -25), at(307, -25), at(307, 0)]
+        let trails = TrailGraph(
+            lines: [[at(0, 0), at(300, 0)], [at(300, 0), at(307, 0)], [at(307, 0), at(700, 0)], round],
+            closed: [[at(300, 0), at(307, 0)]])
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.lookOut(on: trails)
+        for fix in Self.fixes([(0, 0), (295, 0)]) + Self.fixes([(312, 0), (500, 0)], from: 307) { tracker.ingest(fix) }
+        #expect(tracker.wayBack == nil)
+        for first in 0..<8 {
+            #expect(Self.walk([(Double(first), 0), (600, 0)], on: trails).wayBack == nil, "from \(first)")
+        }
+        // Whoever walked it is led back along it, also from right behind the bridge.
+        for end in [307.0, 312, 330, 600] {
+            let places: [Place] = [(0, 0), (300, 0), (300, -25), (307, -25), (307, 0), (end, 0)]
+            let way = Self.walk(places, on: trails).wayBack
+            #expect(way.map { $0.length > end + 18 && at(303.5, 0).distance(to: $0.line) > 3 } == true, "\(end)")
         }
     }
 
