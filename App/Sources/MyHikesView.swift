@@ -9,6 +9,7 @@ struct HikesView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.sheetRoom) private var room
+    @Environment(\.isOpen) private var isOpen
 
     var body: some View {
         let hikes = model.recordings
@@ -36,6 +37,7 @@ struct HikesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
+            .accessibilityHidden(!isOpen)
         }
         .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
         .onMap(MapScene())

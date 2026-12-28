@@ -187,14 +187,24 @@ struct Figure: View {
     let name: String
     /// "Not known" is smaller than a number, so that three of them fit.
     var isKnown = true
+    @Environment(\.isFigureWhole) private var isWhole
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(isKnown ? .figure : .heading).foregroundStyle(.ink)
-            Text(name).font(.subheadline).foregroundStyle(.soft)
+                .fixedSize(horizontal: isWhole, vertical: false)
+            // Its words go on several lines, and take no more room than the number.
+            if isWhole { words.frame(idealWidth: 0, alignment: .leading) } else { words }
         }
         .accessibilityElement(children: .combine)
     }
+
+    private var words: some View { Text(name).font(.subheadline).foregroundStyle(.soft) }
+}
+
+extension EnvironmentValues {
+    /// The number stays on one line, and the row has to be wide enough for it.
+    @Entry var isFigureWhole = false
 }
 
 /// Numbers next to each other, or below each other where they don't fit.

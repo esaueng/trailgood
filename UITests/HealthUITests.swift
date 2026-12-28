@@ -50,6 +50,7 @@ final class HealthUITests: XCTestCase {
         app.buttons["Keep it"].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForNonExistence(timeout: 5))
 
+        closePages(in: app)
         openSettings(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         turn(health)

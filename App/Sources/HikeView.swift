@@ -168,12 +168,20 @@ struct ThreeFigures<Content: View>: View {
         if textSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 10) { figures }.frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Group(subviews: figures) { all in
-                    ForEach(all) { figure in
-                        figure
-                        if figure.id != all.last?.id { Spacer(minLength: 0) }
-                    }
+            // No number is broken in two while there is a way around it.
+            ViewThatFits(in: .horizontal) {
+                row.environment(\.isFigureWhole, true)
+                row
+            }
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Group(subviews: figures) { all in
+                ForEach(all) { figure in
+                    figure
+                    if figure.id != all.last?.id { Spacer(minLength: 0) }
                 }
             }
         }

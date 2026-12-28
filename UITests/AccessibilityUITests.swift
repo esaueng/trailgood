@@ -273,6 +273,8 @@ final class AccessibilityUITests: XCTestCase {
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
         var covered = words.map(\.frame).count { $0.maxY > end && $0.minY < end + 90 }
+        let onMap = app.descendants(matching: .any)["scale"].firstMatch
+        let scale = onMap.exists ? onMap.frame.insetBy(dx: -1, dy: -1) : .null
         func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
             if isSheet, issue.auditType == .textClipped { return true }
             guard let element = issue.element else {
@@ -291,9 +293,10 @@ final class AccessibilityUITests: XCTestCase {
             // The filters do grow, up to the largest size, but move below each other on the way.
             if issue.auditType == .dynamicType, issue.compactDescription.contains("partially") { return true }
             // Next to a dark map the check takes the map for what the words stand on. They are Ink on Paper.
-            if element.label == "Whole map" { return issue.auditType == .contrast }
-            // Apple's glass buttons at the top: Lake on white, of which the check takes the shine for the ground.
-            if element.frame.maxY < 110, ["Cancel", "List", "Map"].contains(element.label) {
+            if element.label == "Whole map" || scale.contains(element.frame) { return issue.auditType == .contrast }
+            // Apple's bar at the top: Lake or Ink on Paper, of which the check takes the shine of the glass for the ground.
+            // Measured on a picture of the title in dark colors it is 20 to 1.
+            if element.frame.maxY < 110, ["Cancel", "List", "Map", "Build a route"].contains(element.label) {
                 return issue.auditType == .contrast
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")

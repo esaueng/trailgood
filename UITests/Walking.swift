@@ -134,6 +134,13 @@ extension XCTestCase {
     func open(_ hike: String, in app: XCUIApplication) {
         search(for: hike, in: app)
         let row = app.scrollViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
+        // With the largest text it can be further down, and the list doesn't know it yet.
+        if !row.waitForExistence(timeout: 10) {
+            for _ in 0..<8 where !row.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                    forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+            }
+        }
         XCTAssertTrue(row.waitForTheTrails())
         row.tap()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))

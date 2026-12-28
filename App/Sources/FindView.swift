@@ -51,44 +51,45 @@ struct FindView: View {
     @State private var text = ""
     @State private var filters: Set<Filter> = []
     @State private var found = Found()
+    @State private var scroll = ScrollPosition(edge: .top)
     @FocusState private var isTyping: Bool
 
     private var word: String { text.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         let routes = word.isEmpty ? [] : model.routes.filter { $0.route.name.localizedStandardContains(word) }
-        ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    SearchField(text: $text, isTyping: $isTyping).id("top")
-                    chips.padding(.top, 12)
-                    if model.frame.asksForLocation, let issue = model.whereabouts.issue {
-                        IssueText(issue: issue).padding(.top, 12)
-                    }
-                    heading.padding(.top, 18)
-                    WeatherLine(sight: model.frame.map.sight)
-                    ClosuresRead(edition: edition)
-                    ForEach(routes) { plan in
-                        Button { model.show(plan.id) } label: { RouteRow(plan: plan, edition: edition) }
-                            .buttonStyle(.plain)
-                        Rectangle().fill(.rule).frame(height: 1)
-                    }
-                    if found.isReady, found.hikes.isEmpty, routes.isEmpty {
-                        // One of the hiker's own routes can still be it.
-                        if word.isEmpty || model.hasReadRoutes { nothing } else { ProgressView().padding(.top, 16) }
-                    }
-                    HikeRows(hikes: found.hikes, edition: edition)
-                    if !found.hikes.isEmpty { SmallMapsCredit() }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                SearchField(text: $text, isTyping: $isTyping)
+                // With the largest text they would leave no room above the keyboard for what is found.
+                if !isTyping || !textSize.isAccessibilitySize { chips.padding(.top, 12) }
+                if model.frame.asksForLocation, let issue = model.whereabouts.issue {
+                    IssueText(issue: issue).padding(.top, 12)
                 }
-                .padding(.horizontal, 18)
-                .accessibilityHidden(!isOpen)
+                heading.padding(.top, 18)
+                WeatherLine(sight: model.frame.map.sight)
+                ClosuresRead(edition: edition)
+                ForEach(routes) { plan in
+                    Button { model.show(plan.id) } label: { RouteRow(plan: plan, edition: edition) }
+                        .buttonStyle(.plain)
+                    Rectangle().fill(.rule).frame(height: 1)
+                }
+                if found.isReady, found.hikes.isEmpty, routes.isEmpty {
+                    // One of the hiker's own routes can still be it.
+                    if word.isEmpty || model.hasReadRoutes { nothing } else { ProgressView().padding(.top, 16) }
+                }
+                HikeRows(hikes: found.hikes, edition: edition)
+                if !found.hikes.isEmpty { SmallMapsCredit() }
             }
-            .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
-            .scrollDismissesKeyboard(.immediately)
-            // Another word is another list, which begins at its top. The same list stays where it is.
-            .onChange(of: word) { scroll.scrollTo("top", anchor: .bottom) }
-            .onChange(of: model.frame.wantsToType) { scroll.scrollTo("top", anchor: .bottom) }
+            .padding(.horizontal, 18)
+            .accessibilityHidden(!isOpen)
         }
+        .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
+        .scrollPosition($scroll)
+        .scrollDismissesKeyboard(.immediately)
+        // Another word is another list, which begins at its top. The same list stays where it is.
+        .onChange(of: word) { scroll.scrollTo(edge: .top) }
+        .onChange(of: model.frame.wantsToType) { scroll.scrollTo(edge: .top) }
         .onMap(MapScene(trails: .init(only: found.dots)))
         .task(id: isOpen ? wish : nil) { await find() }
         .task { await model.hurryRoutes() }
@@ -255,10 +256,17 @@ private struct SearchField: View {
     var body: some View {
         HStack(spacing: 10) {
             Image("find").resizable().frame(width: 22, height: 22).foregroundStyle(.soft).accessibilityHidden(true)
-            TextField("Name or place", text: $text, prompt: Text("Name or place").foregroundStyle(.soft))
+            TextField("Name or place", text: $text, prompt: Text(verbatim: ""))
+                .background(alignment: .leading) {
+                    // The prompt of a field is cut short with large text, and this one gets smaller.
+                    if text.isEmpty {
+                        Text("Name or place").foregroundStyle(.soft).lineLimit(1).minimumScaleFactor(0.4)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .font(.custom("NationalPark-Bold", size: 18, relativeTo: .body)).foregroundStyle(.ink)
                 .focused($isTyping).submitLabel(.search).autocorrectionDisabled()
-                .accessibilityIdentifier("search")
+                .accessibilityLabel("Name or place").accessibilityIdentifier("search")
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -392,7 +400,7 @@ private struct HikeRow: View {
                 Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 2)
                 Text(hike.lengthLine(for: model.paces.pace)).fontWeight(.semibold).foregroundStyle(.ink)
                 if let kind = hike.kindLine { Text(kind).foregroundStyle(.soft) }
-                Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 1)
+                Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 2)
                 NoticeFlag(notice: NoticeText(hike))
             }
             .font(.callout).multilineTextAlignment(.leading)

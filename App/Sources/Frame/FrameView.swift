@@ -192,7 +192,6 @@ private struct Corner<Things: View>: View {
         ZStack(alignment: .topTrailing) {
             if !frame.isPutAway {
                 things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen))
-                    .accessibilityHidden(frame.sheet.stop == .tall)
                     .transition(.opacity)
             }
         }
@@ -214,7 +213,6 @@ private struct Under: View {
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             .offset(y: -max(isAway ? 0 : frame.sheet.height, floor) - 10)
             .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))
-            .accessibilityHidden(!isAway && frame.sheet.stop == .tall)
     }
 }
 
@@ -224,7 +222,9 @@ private struct FadesUnder: ViewModifier {
     let screen: Double
 
     func body(content: Content) -> some View {
-        content.opacity(min(max((0.8 - (sheet?.height ?? 0) / screen) / 0.08, 0), 1))
+        let share = (0.8 - (sheet?.height ?? 0) / screen) / 0.08
+        // Not there at all when nobody can see it.
+        if share > 0 { content.opacity(min(share, 1)) }
     }
 }
 

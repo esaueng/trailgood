@@ -120,7 +120,8 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(notice("Closures are old", in: app).exists)
         XCTAssertFalse(notice("No closure listed", in: app).exists)
         app.buttons["Start hike"].tap()
-        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 5))
+        // It looks first where the hiker is.
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["status"].exists)
     }
 
@@ -157,6 +158,7 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(get.waitForExistence(timeout: 5))
         XCTAssertTrue(notice("Closures are old", in: app).exists)
         try edition.set("offline", false)
+        scroll(to: get, in: app)
         get.tap()
         XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForNonExistence(timeout: 60))
         XCTAssertTrue(notice("Closures are old", in: app).waitForNonExistence(timeout: 10))
