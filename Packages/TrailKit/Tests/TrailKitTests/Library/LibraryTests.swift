@@ -555,6 +555,52 @@ struct CatalogTests {
         #expect(phone.store.index(.next) == nil && phone.store.index(.fetching) == nil)
     }
 
+    /// The map was asked for by the hiker, a newer edition wasn't.
+    @Test func nothingLooksForANewerEditionDuringAHike() async throws {
+        let first = try MadeUpEdition.make()
+        let phone = try Phone(first)
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        try await library.getMap(of: "east", onCellular: false)
+        guard case .failed(.missing, _) = await library.rest()["east"]?.download else { return #expect(Bool(false)) }
+        #expect(phone.server.state.withLock { $0.looks } == 0)
+        #expect(Set(phone.server.asked()).isSubset(of: [first.name("basemap-east"), first.name("terrain-east")]))
+        // After it, it does, and the map comes.
+        await library.hikeEnded()
+        await library.goOn()
+        #expect(await library.rest()["east"]?.files != nil)
+        #expect(await library.edition?.number == 2)
+    }
+
+    @Test func anUpdateStopsWhenAHikeBegins() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set {
+            $0.edition = try! .make {
+                $0.number = 2
+                $0.closed = ["b"]
+            }
+            $0.isStuck = true
+        }
+        let updating = Task { try await library.update() }
+        while phone.store.index(.fetching) == nil { try await Task.sleep(for: .milliseconds(1)) }
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { $0.isStuck = false }
+        guard case .notNow = try await updating.value else { return #expect(Bool(false)) }
+        #expect(phone.server.asked().isEmpty)
+        #expect(await library.edition?.number == 1)
+        await library.hikeEnded()
+        guard case .new = try await library.update() else { return #expect(Bool(false)) }
+    }
+
     /// Cut off in the middle of an update that came in the middle of a hike, the hike is replayed over the same trails.
     @Test func aHikeIsReplayedOverTheTrailsItBeganOn() async throws {
         let phone = try Phone(.make())

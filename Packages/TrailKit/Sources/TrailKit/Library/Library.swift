@@ -184,7 +184,11 @@ public actor Library {
             updating = task
         }
         defer { if updating == task { updating = nil } }
-        do { return try await task.value } catch { throw LibraryProblem(error) }
+        do { return try await task.value } catch {
+            // A hike has begun.
+            if task.isCancelled { return .notNow }
+            throw LibraryProblem(error)
+        }
     }
 
     private func getUpdate() async throws -> Update {
@@ -250,9 +254,11 @@ public actor Library {
 
     // MARK: Hikes
 
-    /// From now on neither the edition nor a map changes. `regions` are those whose map shows the hike.
+    /// From now on neither the edition nor a map changes, and nothing is fetched but the maps the hiker has asked for.
+    /// `regions` are those whose map shows the hike.
     public func hikeBegan(in regions: Set<Region.ID>) {
         hold = .maps(regions)
+        updating?.cancel()
         forgetOldEdition()
         keepEdition()
     }
@@ -461,8 +467,8 @@ public actor Library {
                 finished[region] = LibraryStore.Map(basemap: fetches[0].file, terrain: fetches[1].file)
                 return
             } catch LibraryProblem.missing(let name) {
-                // The server may have a newer one instead.
-                guard !isLast, (try? await update()) != nil, self.fetches(of: region) != fetches else {
+                // The server may have a newer one instead. During a hike nobody looks for that: it is tried again after it.
+                guard !isLast, hold == nil, (try? await update()) != nil, self.fetches(of: region) != fetches else {
                     throw LibraryProblem.missing(name)
                 }
             }
