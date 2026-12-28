@@ -381,7 +381,7 @@ final class AppModel {
             try store.close(recording)
             return true
         } catch {
-            problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
             return false
         }
     }

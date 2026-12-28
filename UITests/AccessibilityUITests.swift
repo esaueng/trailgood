@@ -172,12 +172,6 @@ final class AccessibilityUITests: XCTestCase {
         }
     }
 
-    private func keepPicture(of app: XCUIApplication, _ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        (picture.name, picture.lifetime) = (name, .keepAlways)
-        add(picture)
-    }
-
     /// Everything about the maps of the regions and the age of the closures.
     func testScreensOfTheMaps() throws { try auditMaps("L", "light") }
 
@@ -362,6 +356,40 @@ final class AccessibilityUITests: XCTestCase {
             keepPicture(of: app, "Delete all hikes, \(colors), \(textSize)")
             try audit(app, "Delete all hikes, \(colors), \(textSize)", isSheet: true)
         }
+        app.terminate()
+    }
+
+    /// A hike without a trail, from the question before it to the way back.
+    func testScreensWithoutATrail() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        launchToHike(app)
+        endAnyHike(in: app)
+        go(to: "hikes", in: app)
+        startAnywhere(in: app, at: Self.onTrail)
+        stand(at: Self.onTrail, until: "Hiking", in: app)
+        walk(Array(Self.trail.dropLast(2)))
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            stand(at: Self.trail[9], until: "Hiking", in: app)
+            XCTAssertTrue(app.buttons["Way back"].waitForExistence(timeout: 10))
+            sleep(1)
+            keepPicture(of: app, "Hiking without a trail, \(colors), \(textSize)")
+            try audit(app, "Hiking without a trail, \(colors), \(textSize)")
+            app.buttons["Way back"].tap()
+            sleep(1)
+            keepPicture(of: app, "Way back without a trail, \(colors), \(textSize)")
+            try audit(app, "Way back without a trail, \(colors), \(textSize)")
+            app.buttons["Keep hiking"].tap()
+        }
+        app.buttons["Pause"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
         app.terminate()
     }
 

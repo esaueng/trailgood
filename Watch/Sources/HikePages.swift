@@ -62,8 +62,8 @@ struct HikePages: View {
         }
         .onDisappear { session.watch(false) }
         // Without a trail the map is of what is around the hiker.
-        .onChange(of: session.around?.middle, initial: true) {
-            if let around = session.around { ground = MapGround(session.shown(withTrails: true), from: around.middle) }
+        .onChange(of: session.hike.hasNoTrail ? session.around?.middle ?? session.tracker.start : nil, initial: true) {
+            if let place = $1 { ground = MapGround(session.shown(withTrails: true), from: place) }
         }
         .sheet(item: $question) { ask($0) }
         .sheet(
@@ -202,7 +202,7 @@ struct HikePages: View {
         .accessibilityLabel(
             session.hike.hasNoTrail
                 ? "Map of where you have walked and where you are"
-                : "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+                :            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
         )
         .accessibilityIdentifier("map")
         .overlay(alignment: .bottom) {

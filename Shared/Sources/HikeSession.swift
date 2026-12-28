@@ -242,7 +242,7 @@ final class HikeSession: Identifiable {
     /// Without a trail to follow: finds the trails around the hiker, and again once they have come half as far as it looked.
     private func lookAround() {
         guard hike.hasNoTrail, !isEnded, !isLookingAround, let findTrails, let place = tracker.lastFix?.coordinate,
-            around.map({ $0.middle.distance(to: place) > Surroundings.reach / 2 }) ?? true
+            around.map({ $0.middle.distance(to: place) > $0.reach / 2 }) ?? true
         else { return }
         isLookingAround = true
         Task { [weak self] in

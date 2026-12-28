@@ -106,9 +106,7 @@ public final class Edition: Sendable {
         var best: (hike: Hike.ID, coordinate: Coordinate, distance: Double)?
         for hike in hikes {
             for line in hike.lines where line.count >= 2 && here.meets(Bounds(line), margin: best?.distance ?? reach) {
-                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else {
-                    continue
-                }
+                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else { continue }
                 best = (hike.id, near.point, near.distance)
             }
         }

@@ -60,6 +60,13 @@ extension XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", ", \(name)")).firstMatch
     }
 
+    /// The screen as it is, in the results of the test.
+    func keepPicture(of app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
+
     // MARK: The bar and the sheet
 
     /// Closes the pages on top of a tab, for which there is the bar.
@@ -286,6 +293,39 @@ extension XCTestCase {
         // The second prompt can come a little after the hike has begun.
         for second in 0..<30 where quietSeconds < 3 {
             place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
+            quietSeconds = status.exists ? quietSeconds + 1 : 0
+            for name in ["Allow While Using App", "Allow"] where prompts[name].exists {
+                prompts[name].tap()
+                quietSeconds = 0
+            }
+            sleep(1)
+        }
+        XCTAssertTrue(status.exists)
+    }
+
+    /// From Hikes, without a trail.
+    func startAnywhere(in app: XCUIApplication, at place: Place) {
+        let start = app.buttons["start-anywhere"].firstMatch
+        XCTAssertTrue(start.waitForTheTrails())
+        XCTAssertTrue(start.label.contains("Start a hike"), start.label)
+        start.tap()
+        answerBeforeAHike(in: app, at: place)
+    }
+
+    /// Only the first time there is something to ask.
+    func answerBeforeAHike(in app: XCUIApplication, at place: Place) {
+        let (allow, status) = (app.buttons["Allow and start"], app.staticTexts["status"])
+        for _ in 0..<20 where !allow.exists && !status.exists { usleep(500_000) }
+        if allow.exists {
+            XCTAssertTrue(app.staticTexts["TrailGood needs your location"].exists)
+            keepPicture(of: app, "Before the first hike without a trail")
+            allow.tap()
+        }
+        let prompts = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+        var quietSeconds = 0
+        // The second prompt can come a little after the hike has begun.
+        for second in 0..<30 where quietSeconds < 3 {
+            self.place((place.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), place.longitude))
             quietSeconds = status.exists ? quietSeconds + 1 : 0
             for name in ["Allow While Using App", "Allow"] where prompts[name].exists {
                 prompts[name].tap()

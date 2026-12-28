@@ -49,7 +49,8 @@ final class WatchModel {
             guard let session, session !== oldValue else { return }
             session.findTrails = { [weak self] place in
                 guard let self, case .ready(let edition) = state else { return nil }
-                return try? await edition.surroundings(of: place)
+                // Less than on the phone, as the watch works slower and shows less at once.
+                return try? await edition.surroundings(of: place, within: 3000)
             }
         }
     }
@@ -248,7 +249,7 @@ final class WatchModel {
             try store.close(recording)
             return true
         } catch {
-            problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
             return false
         }
     }

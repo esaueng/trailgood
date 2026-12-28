@@ -145,6 +145,73 @@ struct HikeFiguresTests {
         #expect(hike.hasUnplacedClosure && near == nil)
     }
 
+    // MARK: Without a trail
+
+    /// So many metres north at 1 m/s, and then, after a gap in which nobody knows where they went, 1 km further.
+    private func roamed(_ metres: Double, withGap: Bool = false, closed: [[Coordinate]] = []) -> HikeTracker {
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.lookOut(on: TrailGraph(lines: closed, closed: closed))
+        func go(from begin: Double, at time: Double, for metres: Double) {
+            for second in stride(from: 0, through: metres, by: 2) {
+                tracker.ingest(
+                    GPSFix(
+                        t: time + second, latitude: 45 + (begin + second) / 111_195, longitude: -83.5,
+                        horizontalAccuracy: 5, speed: 1, course: 0))
+            }
+        }
+        go(from: 0, at: 0, for: metres)
+        if withGap { go(from: metres + 1000, at: metres + 900, for: 40) }
+        return tracker
+    }
+
+    private static let free = Hike.withoutTrail(named: "Hike")
+
+    @Test func withoutATrailItSavesAndLeadsBack() throws {
+        let tracker = roamed(1600)
+        let small = try #require(sign(tracker, on: Self.free))
+        #expect(small.title == "Hiking" && small.text == nil && small.tone == .ink)
+        #expect(sign(roamed(0), on: Self.free)?.text == "You’re at the start")
+        let back = try #require(sign(tracker, on: Self.free, wantsWayBack: true))
+        #expect(back.title == "Turn around" && back.leads && back.tone == .green)
+        #expect(figures(tracker, at: 1600).map(\.name) == ["hiked", "time", "back"])
+        #expect(figures(tracker, at: 1600).map { plain($0.value) } == ["1.0 mi", "0:26", "1.0 mi"])
+        let line = band(tracker).line.map(plain)
+        #expect(line?.hasPrefix("1.0 mi back, the way you came.") == true, "\(line ?? "")")
+    }
+
+    private func band(_ tracker: HikeTracker) -> BandText {
+        let guidance = Guidance(tracker, on: Self.free, facing: 0, wantsWayBack: false, walksOn: false)
+        return Units.$inTest.withValue(UnitsTests.miles) { BandText(guidance, nil) }
+    }
+
+    @Test func withoutAWayBackItSaysWhereTheStartIs() throws {
+        let tracker = roamed(600, withGap: true)
+        #expect(tracker.wayBack == nil)
+        let start = "The start is 1.0 mi behind you, in a straight line."
+        let small = try #require(sign(tracker, on: Self.free))
+        #expect(small.text.map(plain) == start && small.isHigh && !small.leads)
+        #expect(band(tracker).line.map(plain) == "We can’t lead you back the way you came. \(start)")
+        #expect(figures(tracker, at: 1600).last?.spoken == "Not known, back")
+    }
+
+    @Test func aClosedPartNearAHikerWithoutATrailIsNeverSmall() {
+        let part = [Coordinate(latitude: 45.006, longitude: -83.5), Coordinate(latitude: 45.02, longitude: -83.5)]
+        let near = roamed(630, closed: [part])
+        #expect(sign(near, on: Self.free) == nil)
+        #expect(band(near).title == "Closed part nearby" && band(near).tone == .amber)
+        #expect(
+            band(near).line.map(plain)
+                == "Stay off it, and follow posted signs. Closed part 120 ft straight ahead.")
+        let on = roamed(900, closed: [part])
+        #expect(sign(on, on: Self.free) == nil)
+        #expect(band(on).title == "This part is closed" && band(on).tone == .red)
+    }
+
+    @Test func aHikeWithoutATrailHasNoNameInASentence() {
+        #expect(HikeRecording(hike: Self.free, startedAt: 0).yourHike == "your hike")
+        #expect(HikeRecording(hike: Self.hike, startedAt: 0).yourHike == "your hike on Test")
+    }
+
     // MARK: The time
 
     @Test func theTimeSaysHowSureItIs() throws {

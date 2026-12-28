@@ -70,7 +70,7 @@ On the trail, the band at the top and the watch face have one of four colors, th
 | Green | `#0F5233` | `#FFFFFF` | You are right |
 | Amber | `#FFC12E` | `#0F2226` | Look: you left the trail |
 | Red | `#941210` | `#FFFFFF` | Closed |
-| Ink | `#0F2226` | `#FFFFFF` | The app isn't guiding you now |
+| Ink | `#0F2226` | `#FFFFFF` | The app isn't guiding you now, or there is no trail to follow |
 
 **Contrast.** Words have at least 7 to 1 on everything they stand on. The lowest is 7.0, Soft on Stop ground in light
 mode. Stop never stands on Care ground, where it would have 6.8 in dark mode. Work it out again when a color changes.
@@ -223,6 +223,8 @@ below it says otherwise, the rule wins.
 | **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
+| **Closed part nearby**, without a trail | Amber | `closed` | Stay off it, and follow posted signs. Closed part 120 ft to your left. | One long buzz, three taps |
+| **Hiking**, without a trail | Ink | | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
 
 - **A closure is never dropped while we know where you are,** except during a break. When something else wins, the line under it still says so:
   "Closed part 240 ft northeast."
@@ -282,6 +284,12 @@ below it says otherwise, the rule wins.
 - Coming by the start in the middle of a walk is not "You're back", unless you are on the way back.
 - Someone who leaves their route is not led along another one. The band says how far back they left it, and the arrow
   points there only when no closed part is near, by the rule for the way back.
+- **Without a trail** there is no "On the trail" and no "Off the trail", as the app can't know where you want to go. The
+  way back is the way you came, without the loops in it, and "You're back" is where you began. Closed trails around you
+  count as everywhere: a warning near one and on it, and no way back along one. Across it only on an open trail, as a
+  line from GPS is too rough to tell crossing from walking along. Where a part of the way is missing, say so and where
+  the start is: "We can't lead you back the way you came. The start is 1.2 mi northeast, in a straight line." That is no
+  way to walk, so it has no arrow and no line on the map.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 - When the phone gives no place at all, the band is Ink with `gps-lost`. It says "Location is off", "No location" or
@@ -450,10 +458,11 @@ sheet and the camera. The map itself is never a new one.
 ### On the trail
 
 - **Small while all is well, large when it matters.** While the band is green and has nothing to do for the hiker, it is
-  a small sign on the map: the tick, "On the trail" and "0.6 of 2.1 mi". Everything amber, red or ink is the large band
-  across the top, over the status bar, and so is anything about a closure. A warning comes at once, and only goes when
-  it is over. "Keep going" and "Turn around" are the small sign, with "Follow the yellow line", as long as nothing is
-  wrong. "You're back" and "End of the walk" are large, as they ask for something.
+  a small sign on the map: the tick, "On the trail" and "0.6 of 2.1 mi". So is "Hiking", in ink, on a hike without a
+  trail. Everything else that is amber, red or ink is the large band across the top, over the status bar, and so is
+  anything about a closure. A warning comes at once, and only goes when it is over. "Keep going" and "Turn around" are
+  the small sign, with "Follow the yellow line", as long as nothing is wrong. "You're back" and "End of the walk" are
+  large, as they ask for something.
 - **The sheet at its lowest has three numbers:** what is left, when you are done, and your pace: "1.5 mi left", "12:15
   PM finish, about", "25:45 your pace, a mile". On the way back they are "0.7 mi back", "11:55 AM there, about" and your
   pace. Then the two buttons. A tap on the bare map leaves only the numbers, and the small sign while that leads back.
@@ -490,6 +499,10 @@ sheet and the camera. The map itself is never a new one.
   own from a tenth of a mile on. The climb comes from the heights of the trails, or from GPS where that was good all along.
   Otherwise it is "Not known". "Your pace is now 2.5 mph, from this hike and 8 others." When the hike taught nothing, say
   why. A year has the number of its hikes and their distance, and their climb only when it is known for every one.
+- **"Start a hike" is on top of Hikes,** in Lake as "Draw a route" is on Plan, with "No trail needed. It saves where you
+  walk and leads you back." under it. It asks only what isn't clear yet: for the map of where you are, and for the
+  location. Find has the same as "Start a hike without a trail" where it found no trail. It isn't on the map, which stays
+  clear. Such a hike is called "Hike near Alpena", after the park or town of the nearest trail.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
 - **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for
@@ -573,7 +586,7 @@ sheet and the camera. The map itself is never a new one.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Corners: 18 points on buttons, 28 on the sheet, 22 on smaller maps, 16 on the maps in a list. Shadows only on what
   lies on the map.
-- Ask for the location only after a tap on "Near me", "Start hike" or the button to go to where you are.
+- Ask for the location only after a tap on "Near me", "Start hike", "Start a hike" or the button to go to where you are.
 - On the map a trail is a dot with its name. Its line shows from the scale on at which it can be told from others.
 
 ### Motion
@@ -606,7 +619,7 @@ color of what is happening: Go, `#FFC12E` or Stop.
 
 | On the watch | |
 |---|---|
-| Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
+| Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Before the list comes "Start a hike, no trail needed". Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |

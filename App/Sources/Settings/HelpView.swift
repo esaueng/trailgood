@@ -49,7 +49,11 @@ struct HelpView: View {
                 ),
                 (
                     "Why can’t I start a hike?",
-                    "A hike starts at the trail, so the app says when you are too far away. On a closed trail it can’t be started either."
+                    "On a trail’s page a hike starts at that trail, so the app says when you are too far away. On a closed trail it can’t be started either. Without a trail you can start anywhere."
+                ),
+                (
+                    "Can I hike without a trail?",
+                    "Yes. Tap Hikes and then “Start a hike”. TrailGood saves where you walk, leads you back the way you came, and warns you near the closed parts it knows of. It can’t tell you when you leave a trail then."
                 ),
                 (
                     "Does “No closure listed” mean the trail is open?",
@@ -70,7 +74,7 @@ struct HelpView: View {
                 ),
                 (
                     "Why is there no way back?",
-                    "The app shows a way back only when it knows one along the trails that stays clear of every closed part. If it knows none, the map still shows where you walked."
+                    "The app shows a way back only when it knows one along the trails that stays clear of every closed part. On a hike without a trail it is the way you came, and there is none if a part of that is missing or was closed. The map still shows where you walked."
                 ),
                 (
                     "My iPhone turned off during a hike",

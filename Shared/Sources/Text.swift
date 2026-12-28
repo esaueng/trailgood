@@ -180,8 +180,7 @@ extension Hike {
     func lengthLine(for pace: PersonalPace) -> String {
         if let walk {
             let length = Units.long(miles: walk.miles)
-            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" }
-                ?? length
+            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" } ?? length
         }
         return shape == .oneWay
             ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
@@ -501,7 +500,7 @@ struct BandText: Equatable {
                 (tone, sign, title) = (.amber, .closed, "Closed part nearby")
                 line = all("Stay off it, and follow posted signs.")
             } else {
-                (tone, title) = (.ink, "Your own way")
+                (tone, title) = (.ink, "Hiking")
                 line = all(
                     guidance.isAtStart ? "You’re at the start." : Self.back(guidance),
                     toStart.map { "We can’t lead you back the way you came. \(Self.start($0))" },
@@ -644,4 +643,9 @@ extension HikeRecording {
     var endedOnOtherTrails: String {
         "TrailGood’s trails were updated during your hike on \(hikeName), so the hike was ended and saved."
     }
+}
+
+extension HikeRecording {
+    /// In a sentence: "your hike on Bell Falls Trail". One without a trail has no name that fits there.
+    var yourHike: String { hasNoTrail ? "your hike" : "your hike on \(hikeName)" }
 }

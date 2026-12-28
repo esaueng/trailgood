@@ -362,6 +362,8 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [ ] Send the plan and expected return time to someone.
 - [x] Phone: see how far along a plan you are, how far is left, and about when you are done, at your own pace. The same
       on the hikes with only one way to walk them.
+- [x] Phone and watch: start a hike without a trail or a route. It saves where you walk, leads back the way you came and
+      warns near what is closed around you. Tried with simulated walks only.
 - [ ] Follow a plan, with the next turn, on the phone and the watch. The phone says when you are off your route, but not
       yet where to turn.
 

@@ -154,6 +154,20 @@ struct OwnWayTests {
         #expect(Self.guide(tracker, wantsWayBack: true).now == .onClosed)
     }
 
+    /// On an open trail that crosses a closed one, or runs next to it, nobody is on the closed one.
+    @Test func anOpenTrailNextToAClosedOneIsOpen() {
+        let closed = [at(300, -500), at(300, 15), at(600, 15), at(600, 500)]
+        let trails = TrailGraph(lines: [closed, [at(0, 0), at(300, 0), at(1000, 0)]], closed: [closed])
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.lookOut(on: trails)
+        var events: [HikeTracker.Event] = []
+        for fix in Self.fixes([(0, 0), (900, 0)]) { events += tracker.ingest(fix) }
+        #expect(events == [.nearClosed] && tracker.status == .onOwnWay)
+        #expect(abs((tracker.wayBack?.length ?? 0) - 899) < 5)
+        // Away from that trail it is the closed one that counts.
+        #expect(Self.walk([(0, 0), (0, -300), (900, -300)], on: trails).wayBack == nil)
+    }
+
     /// Also when the closures come only after the hiker has crossed one.
     @Test func leadsNobodyBackOverAClosedPart() {
         let places: [Place] = [(0, 0), (300, 0), (300, 300), (700, 300)]
@@ -264,5 +278,7 @@ struct OwnWayTests {
         }
         #expect(try await edition.surroundings(of: at(0, 0)).hike(named: "", withTrails: true).lines.count == 1)
         #expect(try await edition.surroundings(of: at(3000, 0)).hike(named: "", withTrails: true).lines.count == 2)
+        let closer = try await edition.surroundings(of: at(3000, 0), within: 3000)
+        #expect(closer.reach == 3000 && closer.hike(named: "", withTrails: true).lines.count == 1)
     }
 }

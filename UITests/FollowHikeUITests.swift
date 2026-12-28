@@ -474,12 +474,6 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Automatic"].isSelected)
     }
 
-    private func keepPicture(of app: XCUIApplication, _ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        (picture.name, picture.lifetime) = (name, .keepAlways)
-        add(picture)
-    }
-
     /// Of the whole screen, from 0 to 1.
     private func brightness() -> Double {
         var pixel: UInt8 = 0

@@ -449,8 +449,7 @@ public struct TrailGraph: Sendable {
         var isCopy = [Bool](repeating: false, count: edges.count)
         for i in edges.indices {
             let others = nearby.near(bounds[i]).filter {
-                $0 < i && !isCopy[$0] && edges[$0].owners != edges[i].owners
-                    && bounds[$0].meets(bounds[i], margin: sameLine)
+                $0 < i && !isCopy[$0] && edges[$0].owners != edges[i].owners && bounds[$0].meets(bounds[i], margin: sameLine)
                     && (edges[$0].isClosed || !edges[i].isClosed)
             }
             guard !others.isEmpty, edges[i].runs(along: others.map { edges[$0] }) else { continue }
