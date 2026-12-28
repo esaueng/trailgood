@@ -84,8 +84,9 @@ struct WristTests {
     }
 
     /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.
-    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) throws {
-        let hike = try #require(Self.pack?.hikes.first { $0.id == "high-country-pathway" })
+    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) async throws
+    {
+        let hike = try await hikeInTheApp("high-country-pathway")
         let line = try #require(hike.lines.max { $0.count < $1.count })
         var tracker = HikeTracker(graph: TrailGraph(lines: [line]), startedAt: 0)
         var times = 0

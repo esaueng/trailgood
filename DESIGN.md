@@ -126,7 +126,8 @@ letter: "Start hike". No exclamation marks.
   as what is usual. Rests don't slow it down, but the breaks you usually take on such a walk are in it. It is always
   "about", and changes only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock
   time of the end, "2:35 PM", is as rough.
-- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
+- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the hiker has
+  chosen them. VoiceOver says the units in full.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
 
@@ -270,6 +271,7 @@ sheet and the camera. The map itself is never a new one.
 - **Scale:** in the lower left corner, just over the sheet or the bar: a line with a mark in the middle, and over it
   what it is and how long that takes: "¼ mile, about 5 min". The time is by the hiker's own pace, from ¼ mile to 2
   miles. It takes round lengths only: 100, 200 and 500 ft, ¼, ½, 1, 2, 5, 10, 25 and 50 miles.
+  In meters 50, 100, 200 and 500 m, and 1, 2, 5, 10, 20, 50 and 100 km, with a time from 500 m to 2 km.
 - **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
   the map.
 - A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.

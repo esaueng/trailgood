@@ -17,6 +17,16 @@ public final class LastWord<Value: Sendable>: Sendable {
         }
     }
 
+    /// Changes a part of what was last set, or of `start` when nothing was, and hands that on.
+    public func change(from start: Value, _ change: (inout Value) -> Void) {
+        value.withLock {
+            var new = $0 ?? start
+            change(&new)
+            $0 = new
+            publish(new)
+        }
+    }
+
     /// Hands on the same once more, such as when nobody was there before. Nothing before one is set.
     public func again() {
         value.withLock { if let value = $0 { publish(value) } }

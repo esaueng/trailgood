@@ -2,14 +2,17 @@ import Foundation
 import SwiftUI
 import TrailKit
 
-/// Numbers and dates as DESIGN.md writes them. A number and its unit never end up on two lines.
+/// Numbers and dates as DESIGN.md writes them, in the units the hiker has chosen. A number and its unit never end up on two
+/// lines.
 enum Units {
-    private static var isMetric: Bool { Locale.current.measurementSystem == .metric }
-    private static let mile = 1609.344
+    static var isMetric: Bool { chosen.length == .kilometers }
+    static let mile = 1609.344
+    /// A mile or a kilometer, m.
+    static var longUnit: Double { isMetric ? 1000 : mile }
 
     /// A distance walked or along the trail, such as "1.3 mi".
     static func long(_ metres: Double) -> String {
-        let value = metres / (isMetric ? 1000 : mile)
+        let value = metres / longUnit
         return "\(value.formatted(.number.precision(.fractionLength(1))))\u{00A0}\(isMetric ? "km" : "mi")"
     }
 
@@ -17,7 +20,7 @@ enum Units {
 
     /// How far to drive, such as "4.2 mi" or "17 mi".
     static func far(_ metres: Double) -> String {
-        let value = metres / (isMetric ? 1000 : mile)
+        let value = metres / longUnit
         return value < 10 ? long(metres) : "\(Int(value.rounded()).formatted())\u{00A0}\(isMetric ? "km" : "mi")"
     }
 
@@ -30,8 +33,7 @@ enum Units {
 
     /// "1.2 of 3.6 mi", of a way with this much still left. It fits what is shown as left.
     static func share(left: Double, of total: Double) -> String {
-        let unit = isMetric ? 1000 : mile
-        func tenths(_ metres: Double) -> Double { (metres / unit * 10).rounded() / 10 }
+        func tenths(_ metres: Double) -> Double { (metres / longUnit * 10).rounded() / 10 }
         let done = max(0, tenths(total) - tenths(left))
         return "\(done.formatted(.number.precision(.fractionLength(1)))) of \(long(total))"
     }
@@ -39,6 +41,14 @@ enum Units {
     /// The time of day, such as "2:35 PM".
     static func clock(_ time: Double) -> String {
         Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened)
+    }
+
+    /// A full hour, such as "3 PM", and anything else as `clock` has it.
+    static func hour(_ time: Date) -> String {
+        let hasMinutes = Calendar.current.component(.minute, from: time) != 0
+        let hour = time.formatted(.dateTime.hour())
+        // Where the clock has 24 hours, "15" alone would be no time.
+        return hasMinutes || hour.allSatisfy(\.isNumber) ? clock(time.timeIntervalSince1970) : hour
     }
 
     /// What a map takes, such as "46 MB".
@@ -49,8 +59,13 @@ enum Units {
             : "\((megabytes / 1000).formatted(.number.precision(.fractionLength(1))))\u{00A0}GB"
     }
 
-    static func height(feet: Double) -> String {
-        isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
+    static func height(feet: Double) -> String { height(feet * 0.3048) }
+
+    /// How high a place is or how much a way climbs, such as "310 ft": to 10 ft or 5 m, as no height is surer than that.
+    static func height(_ metres: Double) -> String {
+        isMetric
+            ? "\((Int((metres / 5).rounded()) * 5).formatted())\u{00A0}m"
+            : "\((Int((metres / 0.3048 / 10).rounded()) * 10).formatted())\u{00A0}ft"
     }
 
     static func direction(_ degrees: Double) -> String {
@@ -64,10 +79,32 @@ enum Units {
         return "\(minutes / 60):\(String(format: "%02d", minutes % 60))"
     }
 
+    /// How long somebody was walking, to the minute: "20 min" or "1 h 2 min".
+    static func span(_ seconds: Double) -> String {
+        let minutes = Int((max(0, seconds) / 60).rounded())
+        let rest = minutes < 60 || minutes % 60 > 0 ? "\(minutes % 60)\u{00A0}min" : nil
+        return [minutes < 60 ? nil : "\(minutes / 60)\u{00A0}h", rest].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// Between two times, s: "35 to 45 min", or "45 min to 1¼ hours". Rounded away from each other, so that it doesn't promise
+    /// more than is known.
+    static func duration(from least: Double, to most: Double) -> String {
+        // Reckoning with halves of a second must not make it a step more.
+        let from = duration(hours: (least + 1) / 3600, rounded: .down)
+        let to = duration(hours: (most - 1) / 3600, rounded: .up)
+        if from == to { return to }
+        let (a, b) = (from.split(separator: "\u{00A0}"), to.split(separator: "\u{00A0}"))
+        let isSameUnit = a.last == b.last || a.last == "hour" && b.last == "hours"
+        return "\(isSameUnit ? String(a[0]) : from) to \(to)"
+    }
+
     /// How long a walk takes: "35 min", or "2½ hours" to the nearest quarter. Brief is "2½ h", for the map.
-    static func duration(hours: Double, brief: Bool = false) -> String {
-        if hours < 0.875 { return "\(max(5, Int((hours * 12).rounded()) * 5))\u{00A0}min" }
-        let quarters = Int((hours * 4).rounded())
+    static func duration(
+        hours: Double, brief: Bool = false, rounded rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero
+    ) -> String {
+        // 53 minutes are no hour yet for whoever says "at least".
+        if hours < (rule == .down ? 1 : 0.875) { return "\(max(5, Int((hours * 12).rounded(rule)) * 5))\u{00A0}min" }
+        let quarters = Int((hours * 4).rounded(rule))
         let whole = quarters / 4
         let number = "\(whole > 0 ? "\(whole)" : "")\(["", "¼", "½", "¾"][quarters % 4])"
         return "\(number)\u{00A0}\(brief ? "h" : quarters > 4 ? "hours" : "hour")"

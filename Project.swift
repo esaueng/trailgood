@@ -132,6 +132,19 @@ let project = Project(
             deploymentTargets: .watchOS("26.0"),
             sources: ["WatchUITests/**", "UITests/Walking.swift", "UITests/TestEdition.swift"],
             dependencies: [.target(name: "TrailGoodWatch")]),
+        // What the iPhone app says and works out, without the app itself: that would ask for newer trails. So only the files in
+        // it that show nothing.
+        .target(
+            name: "TrailGoodTests",
+            destinations: [.iPhone],
+            product: .unitTests,
+            bundleId: "$(BUNDLE_ID_PREFIX).tests",
+            deploymentTargets: .iOS("26.0"),
+            sources: [
+                "AppTests/**", "UITests/TestEdition.swift", "Shared/Sources/**", "App/Sources/Announcer.swift",
+                "App/Sources/MapScale.swift",
+            ],
+            dependencies: [.external(name: "TrailKit")]),
         .target(
             name: "TrailGoodUITests",
             destinations: [.iPhone],

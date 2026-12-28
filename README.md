@@ -82,6 +82,8 @@ xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGood -destination 
 xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGoodWatch -destination 'name=Apple Watch Series 11 (46mm)'
 ```
 
+Add `-only-testing:TrailGoodTests` to the second for only what the app says and works out, in seconds.
+
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
 only a debug build accepts (`UITests/TestEdition.swift`).
 
@@ -101,6 +103,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | Path | What's there |
 |---|---|
 | `App/` | The iPhone app (SwiftUI, MapLibre) |
+| `AppTests/` | Tests of what the iPhone app says and works out, without its screens |
 | `Watch/` | The watch app (SwiftUI, HealthKit) |
 | `Shared/` | What both apps use: a hike being followed, its words and warnings, colors, signs and fonts |
 | `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording, weather and daylight. No UI. |
