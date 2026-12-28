@@ -112,6 +112,12 @@ public struct TrailNetwork: Sendable {
             hike.parking.append(parking)
         }
         if plan.isReady { hike.route = plan.route }
+        // Where one of the others is on the same trail, the data has no such doubt about it.
+        hike.privateLand = PrivateLand(
+            near.filter { $0.owners.allSatisfy { hikes[$0].mayBePrivate != nil } }.map(\.points))
+        if !hike.byLand(plan.known).mayBePrivate.isEmpty {
+            hike.mayBePrivate = plan.along.lazy.compactMap(\.mayBePrivate).first
+        }
         hike.region = main?.region
         hike.heights = TrailHeights(of: owners)
         return hike

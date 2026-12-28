@@ -42,6 +42,7 @@ private struct HikePage: View {
             TrailNumbers(hike: hike, pace: model.paces.pace).padding(.top, 12).padding(.bottom, 14)
         } content: {
             NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 10)
+            if let land = LandText(hike) { LandBlock(land: land).padding(.bottom, 10) }
             if !hike.isOutline { HikeCautions(hike: hike, time: time) }
             Spacer(minLength: 4)
             MissingMaps(regions: regions)

@@ -40,7 +40,7 @@ struct MapLayers {
 /// Every trail of the state: a dot with its name, and its lines from close up.
 final class TrailsPart: MapPart {
     static let tappable: Set<String> = ["trail-dots", "trail-dots-closed", "trail-names", "trail-closed"]
-    static let lines: Set<String> = ["trails-line", "trails-edge"]
+    static let lines: Set<String> = ["trails-line", "trails-dots-line", "trails-edge"]
 
     private var edition: Edition
     private var textSize: UIContentSizeCategory
@@ -84,10 +84,20 @@ final class TrailsPart: MapPart {
         (self.trails, self.pins) = (trails, pins)
 
         let other = MapLook.Line.other
-        for line in MapLook.layers("trails", trails, other, dark: isDark) {
+        let dots = MapLook.Line.otherDots
+        // The edge is the same for all.
+        let dotted = MapLook.layers("trails-dots", trails, dots, dark: isDark).suffix(1)
+        rules["trails-line"] = NSPredicate(format: "private == NO")
+        rules["trails-dots-line"] = NSPredicate(format: "private == YES")
+        for line in MapLook.layers("trails", trails, other, dark: isDark) + dotted {
             // From farther out they can't be told apart, and there are only dots.
             line.minimumZoomLevel = 9.5
-            let width = line.identifier == "trails-edge" ? other.edge : other.width
+            let width =
+                switch line.identifier {
+                case "trails-edge": other.edge
+                case "trails-line": other.width
+                default: dots.width
+                }
             line.lineWidth = Self.growing([10: width * 0.6, 13: width])
             style.addUnderNames(line)
             layers.append(line)
@@ -239,6 +249,8 @@ final class WalkPart: MapPart {
     /// Draws the walk of a hike that was just opened from its beginning to its end.
     private var pen: Pen?
     private var opened: Hike.ID?
+    /// Where the walk is on land that may be private.
+    private var dots: [[Coordinate]] = []
     private var sources: [String: MLNShapeSource] = [:]
     /// Closed parts once more, over the names. Only there during a hike.
     private var closedOnTop: [MLNLineStyleLayer] = []
@@ -256,9 +268,9 @@ final class WalkPart: MapPart {
 
         // Under the names, so they stay readable. On the trail no name may hide the way back or a closed part.
         let looks: [(String, MapLook.Line)] = [
-            ("other", .other), ("unknown", .unknown), ("walk", .walk), ("walked", .walked),
+            ("other", .other), ("other-dots", .otherDots), ("unknown", .unknown), ("walk", .walk), ("walked", .walked),
             // Above it: there and back, the same ground is both.
-            ("ahead", .walk), ("closed", .closed),
+            ("ahead", .walk), ("walk-dots", .walkDots), ("closed", .closed),
         ]
         for (id, look) in looks {
             for layer in MapLook.layers(id, source(id), look, dark: isDark) { style.addUnderNames(layer) }
@@ -308,7 +320,13 @@ final class WalkPart: MapPart {
             opened = new.hike?.id
         }
         if old.back != new.back { sources["back"]?.shape = MapLook.shape([new.back]) }
-        if old.ahead != new.ahead { sources["ahead"]?.shape = MapLook.shape(new.ahead ?? []) }
+        if old.ahead != new.ahead {
+            sources["ahead"]?.shape = MapLook.shape(new.ahead ?? [])
+            if let ahead = new.ahead {
+                dots = new.hike?.byLand(ahead).mayBePrivate ?? []
+                drawDots()
+            }
+        }
         // While the hiker walks it only gets longer, so its length tells.
         func points(_ walk: MapScene.Walk) -> Int { walk.walked.reduce(0) { $0 + $1.count } }
         if points(old) != points(new) || new.isOver { sources["walked"]?.shape = MapLook.shape(new.walked) }
@@ -316,24 +334,38 @@ final class WalkPart: MapPart {
 
     private func drawTrails(_ walk: MapScene.Walk, isNew: Bool) {
         let (hike, plan) = (walk.hike, walk.plan)
-        var lines = walk.isOver ? Hike.Drawn(other: hike?.lines ?? []) : plan?.drawn ?? hike?.drawn ?? .init()
+        var lines = plan?.drawn ?? hike?.drawn ?? .init()
+        if walk.isOver { lines = hike.map { .init($0, other: $0.lines) } ?? .init() }
         // Only what is still to come is loud.
-        if walk.ahead != nil {
+        if let ahead = walk.ahead, let hike {
             // A route is on trails that are there already.
-            if hike?.route == nil { lines.other += lines.walk }
+            if hike.route == nil {
+                let quiet = hike.byLand(lines.walk)
+                lines.other += quiet.rest
+                lines.otherDots += quiet.mayBePrivate
+            }
             lines.walk = []
+            lines.walkDots = hike.byLand(ahead).mayBePrivate
         }
-        for (id, lines) in [("other", lines.other), ("unknown", lines.unknown), ("closed", lines.closed)] {
+        dots = lines.walkDots
+        for (id, lines) in [
+            ("other", lines.other), ("other-dots", lines.otherDots), ("unknown", lines.unknown), ("closed", lines.closed),
+        ] {
             sources[id]?.shape = MapLook.shape(lines)
         }
         if isNew { pen?.stop() }
         if isNew, !isOnTrail, !walk.isOver, !UIAccessibility.isReduceMotionEnabled {
-            pen = Pen(lines.walk) { [weak self] in self?.sources["walk"]?.shape = MapLook.shape($0) }
+            // They would be on the bare map until the line is there.
+            sources["walk-dots"]?.shape = nil
+            pen = Pen(lines.walk, done: { [weak self] in self?.drawDots() }) { [weak self] in
+                self?.sources["walk"]?.shape = MapLook.shape($0)
+            }
         } else if let pen, pen.isDrawing {
             // All of the hike has come after its outline.
             pen.lines = lines.walk
         } else {
             sources["walk"]?.shape = MapLook.shape(lines.walk)
+            drawDots()
         }
         func show(_ id: String, _ places: [Coordinate?]) {
             sources[id]?.shape = MapLook.points(places.compactMap(\.self))
@@ -346,6 +378,8 @@ final class WalkPart: MapPart {
         show("start", [route?.line.first])
         show("end", [route?.shape == .oneWay ? route?.line.last : nil])
     }
+
+    private func drawDots() { sources["walk-dots"]?.shape = MapLook.shape(dots) }
 }
 
 /// Draws lines once, in as long as the camera needs to get there.
@@ -356,13 +390,17 @@ final class Pen {
     var lines: [[Coordinate]]
     private(set) var isDrawing = true
     private let draw: ([[Coordinate]]) -> Void
+    private let done: () -> Void
     /// So much of them is there already, from 0 to 1.
     private let first: Double
     private var link: CADisplayLink?
     private var began: CFTimeInterval?
 
-    init(_ lines: [[Coordinate]], from first: Double = 0, draw: @escaping ([[Coordinate]]) -> Void) {
-        (self.lines, self.first, self.draw) = (lines, first, draw)
+    init(
+        _ lines: [[Coordinate]], from first: Double = 0, done: @escaping () -> Void = {},
+        draw: @escaping ([[Coordinate]]) -> Void
+    ) {
+        (self.lines, self.first, self.done, self.draw) = (lines, first, done, draw)
         if first == 0 { draw([]) }
         let link = CADisplayLink(target: self, selector: #selector(step))
         link.add(to: .main, forMode: .common)
@@ -376,7 +414,9 @@ final class Pen {
         // Each line from its own beginning. By points, as nobody sees a difference in so short a time.
         let shown = first + (1 - first) * share
         draw(lines.map { Array($0.prefix(share == 1 ? $0.count : max(Int(Double($0.count) * shown), 2))) })
-        if share == 1 { stop() }
+        guard share == 1 else { return }
+        stop()
+        done()
     }
 
     func stop() {

@@ -30,6 +30,7 @@ struct RouteView: View {
             .padding(.top, 12).padding(.bottom, 14)
         } content: {
             NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
+            if let land = LandText(plan) { LandBlock(land: land).padding(.bottom, 10) }
             if plan.isReady { HikeCautions(hike: plan.hike, time: time) }
             Spacer(minLength: 4)
             MissingMaps(regions: plan.regions)
@@ -238,6 +239,7 @@ struct RouteRow: View {
                 Text(plan.kindLine).foregroundStyle(.soft)
                 if let trails = plan.trailsLine { Text(trails).foregroundStyle(.soft) }
                 NoticeFlag(notice: NoticeText(plan))
+                if plan.hike.mayBePrivate != nil { LandFlag() }
             }
             .font(.callout).multilineTextAlignment(.leading)
             Spacer(minLength: 0)

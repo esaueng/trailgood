@@ -90,6 +90,7 @@ struct Trailhead: View {
     /// Nothing about its closures has to be read first.
     private var starts: Bool {
         here.count == 1 && here[0].notice(on: .now) == .noClosureListed && !here[0].access.age(at: .now).isOld
+            && here[0].mayBePrivate == nil
     }
 
     private func go() {

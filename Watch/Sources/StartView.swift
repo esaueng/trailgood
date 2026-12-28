@@ -251,6 +251,7 @@ private struct HikeRow: View {
             Text(hike.summary).foregroundStyle(.ink)
             if let whereText { Text(whereText).foregroundStyle(.soft) }
             NoticeFlag(notice: NoticeText(hike))
+            if hike.mayBePrivate != nil { LandTitle(font: .words) }
         }
         .font(.words)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,6 +271,18 @@ private struct NoticeFlag: View {
                 NoticeSign(notice: notice)
                 Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
             }
+        }
+    }
+}
+
+/// For a trail on land that may be private, in a list and on its page.
+private struct LandTitle: View {
+    let font: Font
+
+    var body: some View {
+        HStack(spacing: 5) {
+            MarkSign(mark: "?", color: .care)
+            Text(LandText.title).font(font).fontWeight(.bold).foregroundStyle(.care)
         }
     }
 }
@@ -383,6 +396,17 @@ private struct HikePage: View {
                 .background(notice.ground, in: .rect(cornerRadius: 14))
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("notice")
+                if let land = LandText(hike) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        LandTitle(font: .heading)
+                        Text(land.text).foregroundStyle(.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.careGround, in: .rect(cornerRadius: 14))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("land")
+                }
                 Text(hike.summary).foregroundStyle(.ink)
                 buttons(near)
                 DrawnMap(ground: MapGround(hike))

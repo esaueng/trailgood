@@ -24,14 +24,16 @@ enum MapLook {
             return layer
         }
         let top = layer("line", line.color, line.width)
-        if !line.dash.isEmpty {
+        if let dots = line.dots {
+            top.lineDashPattern = NSExpression(forConstantValue: [0, dots / line.width])
+        } else if !line.dash.isEmpty {
             // In widths of the line. The round ends make each dash a width longer.
             top.lineDashPattern = NSExpression(
                 forConstantValue: [
                     (line.dash[0] - line.width / 2) / line.width, (line.dash[1] + line.width / 2) / line.width,
                 ])
         }
-        return [layer("edge", line.edgeColor, line.edge), top]
+        return line.edge > 0 ? [layer("edge", line.edgeColor, line.edge), top] : [top]
     }
 
     static func shape(_ lines: [[Coordinate]]) -> MLNShape {
@@ -198,7 +200,7 @@ extension RoutePlan {
     var drawn: Hike.Drawn {
         if isReady { return hike.drawn }
         return Hike.Drawn(
-            walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
+            hike, walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
             closed: hike.lines(.closed) + (unplaced.isEmpty ? closed : []),
             unknown: unknown + (unplaced.isEmpty ? [] : closed))
     }

@@ -168,11 +168,27 @@ again right before the hike it is laid on the newest trails and closures on the 
 |---|---|---|---|
 | A closed part on it | Closed part | **Closed part on this route.** The reason. The map shows where. Change the route to go around it. | `closed`, Stop |
 | A closure we can't place, where it runs | Partly closed | **Partly closed.** We can't show where on the map. So we lead nobody along this route. | `closed`, Stop |
-| A part that isn't on a trail we know | Not all on our trails | **Not all on our trails.** How much. The map shows where, in dots. We can't lead you along that. | !, Care |
+| A part that isn't on a trail we know | Not all on our trails | **Not all on our trails.** How much. The map shows where, in gray dots. We can't lead you along that. | !, Care |
 | A closed part beside it, or on the rest of those trails | Closed part nearby, or elsewhere | The same, and: A part of this pathway is closed, but not on this route. | `closed`, Stop |
 
 - The first three can't be started. The main button is then "Change the route".
 - Never put a trail in place of one that isn't there anymore. The hiker changes the route, nobody else does.
+
+### Land that may be private
+
+The data has trails on land that no record shows as public. The app shows them too, and says so in three places:
+
+- **On the map** the line has dots. The dots of the chosen trail are in its line, which stays unbroken: only what is closed
+  has gaps. Other trails like that are a row of dots, where the rest are dashes. Closed comes first: a closed part is red,
+  whoever owns the land.
+- **In a list** "May be private" is in the row, with ? in Care, under what is closed.
+- **On the page** a second block under the closures: **May be private.** Why, in the words of the data. Follow the signs
+  there. On the map its line has dots.
+
+A route says it only when it goes over such land, with the names of those trails, and only that part of its line has dots.
+Such a trail can be started like any other. At a trailhead the button says "Look".
+
+Of all other trails nothing is said about the land. Never write "public": that the data has no doubt isn't the same.
 
 ![The list of hikes, a hike with no closure listed, and a closed hike in dark mode.](Design/before-the-hike.png)
 
@@ -343,8 +359,8 @@ sheet and the camera. The map itself is never a new one.
 - **Settings isn't in the bar.** It is a button with its name on Hikes.
 - **At a trailhead,** on Find with the sheet low, a second row over the bar says "Sleeping Bear Point Trail" and "You're
   at the start", with "Start". It is only there with an exact place, within 330 ft of where a trail starts, when nothing
-  there is closed and its map is on the iPhone. When closures are unknown or old, the button says "Look", and opens the
-  trail. When several start there, it says how many, and opens the list.
+  there is closed and its map is on the iPhone. When closures are unknown or old, or the land may be private, the button
+  says "Look", and opens the trail. When several start there, it says how many, and opens the list.
 
 ### Find
 
@@ -356,7 +372,7 @@ sheet and the camera. The map itself is never a new one.
 - Without the location it works the same. "Near me" asks for the location, and nothing else on Find does.
 - **A row** has the small map, the name in up to two lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
   and back, 700 ft up"; the place. A trail system has "11.6 mi of trails" and no time. Something closed, rerouted or out
-  of season has its sign and word in the row. "Closures unknown" isn't in the row but on the trail's page: nearly every
+  of season has its sign and word in the row, and so has land that may be private. "Closures unknown" isn't in the row but on the trail's page: nearly every
   trail would have it, and then nobody reads it.
 - When nothing fits, say so and what to do: "No trail by that name. Try only a part of the name, or the place.", "None
   on this map. The nearest:".
@@ -627,11 +643,13 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | You, the logo's shape upright, the way you face | `#0A47A9`, right half `#062F73` | the same | White | 47 high with its edge. A dot of `#0A47A9` when the phone doesn't know. |
 | Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
+| Where the walk is on land that may be private, over it | `#FFFFFF` | `#0C1210` | None | Dots of 2.6, one every 9 |
 | What is still to come of a walk to follow | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9. As the walk, but over where you walked: there and back, the same path is both. |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
 | The walk | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9 |
 | A part of a route that isn't on a trail we know | `#3C5155` | `#BACACC` | White | 3 in dots with gaps of 7, edge 6 |
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
+| Others on land that may be private | `#24563B` | `#6FAE8A` | White | Dots of 3.4, one every 7, edge 5 |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |

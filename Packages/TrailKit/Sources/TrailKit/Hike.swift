@@ -82,6 +82,10 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var sections: [Section] = []
     /// In the data's words. Nil when no source says.
     public var dogs: String?
+    /// Why the land may be private, in the data's words. Nil doesn't say that it is public.
+    public var mayBePrivate: String?
+    /// Which of the trails around a route that is about. Without it, it is about all of the hike. Never in the data.
+    var privateLand: PrivateLand?
     /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
     public var route: Route?
     /// Whose map shows it.
@@ -213,6 +217,8 @@ struct HikeCollection: Decodable {
             var access: Access?
             var parking: [Parking]
             var dogs: String?
+            /// Files from before December 29, 2026 have none.
+            var may_be_private: String?
             var sources: [String]
             var confidence: String
             var issues: [String]
@@ -230,7 +236,8 @@ struct HikeCollection: Decodable {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))
                 },
                 sources: p.sources, confidence: Hike.Confidence(rawValue: p.confidence) ?? .needsReview,
-                issues: p.issues, lines: geometry.lines, dogs: p.dogs == "unknown" ? nil : p.dogs)
+                issues: p.issues, lines: geometry.lines, dogs: p.dogs == "unknown" ? nil : p.dogs,
+                mayBePrivate: p.may_be_private)
         }
     }
 }

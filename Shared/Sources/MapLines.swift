@@ -7,6 +7,8 @@ struct MapLine {
     var edge: Double
     /// Dash and gap, points. Empty for an unbroken line.
     var dash: [Double] = []
+    /// Instead of a line, round dots of its width, each so far from the last, points.
+    var dots: Double?
     var edgeColor = Shade.mapEdge
 
     static let walk = MapLine(color: .go, width: 5.5, edge: 9)
@@ -17,6 +19,9 @@ struct MapLine {
     /// A part of a route that is on no trail we know.
     static let unknown = MapLine(color: .soft, width: 3, edge: 6, dash: [3, 7])
     static let other = MapLine(color: .otherTrail, width: 2.4, edge: 5, dash: [7, 5])
+    /// On land that may be private. The walk goes on without a gap under its dots, as what has gaps is closed.
+    static let walkDots = MapLine(color: .mapEdge, width: 2.6, edge: 0, dots: 9)
+    static let otherDots = MapLine(color: .otherTrail, width: 3.4, edge: 5, dots: 7)
 }
 
 extension Hike {
@@ -27,13 +32,28 @@ extension Hike {
         var closed: [[Coordinate]] = []
         /// On no trail we know.
         var unknown: [[Coordinate]] = []
+        /// On land that may be private: the part of `walk`, and those that would else be in `other`.
+        var walkDots: [[Coordinate]] = []
+        var otherDots: [[Coordinate]] = []
+
+        init() {}
+
+        /// The lines are on the trails of `hike`.
+        init(
+            _ hike: Hike, walk: [[Coordinate]] = [], other: [[Coordinate]] = [], closed: [[Coordinate]] = [],
+            unknown: [[Coordinate]] = []
+        ) {
+            (self.walk, self.closed, self.unknown) = (walk, closed, unknown)
+            walkDots = hike.byLand(walk).mayBePrivate
+            (self.other, otherDots) = hike.byLand(other)
+        }
     }
 
     /// Where something is closed that can't be shown, no line looks like one to follow.
     var drawn: Drawn {
-        if let route { return Drawn(walk: [route.line], other: lines, closed: lines(.closed)) }
-        if access.status == .closed { return Drawn(closed: lines) }
+        if let route { return Drawn(self, walk: [route.line], other: lines, closed: lines(.closed)) }
+        if access.status == .closed { return Drawn(self, closed: lines) }
         return hasUnplacedClosure
-            ? Drawn(other: lines, closed: lines(.closed)) : Drawn(walk: lines, closed: lines(.closed))
+            ? Drawn(self, other: lines, closed: lines(.closed)) : Drawn(self, walk: lines, closed: lines(.closed))
     }
 }

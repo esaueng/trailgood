@@ -18,6 +18,7 @@ struct Catalog: Decodable {
         var climb_back_ft: Double?
         var surface: String?
         var confidence: String
+        var may_be_private: String?
         var point: [Double]
         var line: OutlineLine
 
@@ -28,7 +29,7 @@ struct Catalog: Decodable {
                 climbFeet: climb_ft, climbBackFeet: climb_back_ft, surface: surface, access: .unknown, parking: [],
                 sources: [],
                 confidence: Hike.Confidence(rawValue: confidence) ?? .needsReview, issues: [], lines: line.lines,
-                region: region, isOutline: true,
+                mayBePrivate: may_be_private, region: region, isOutline: true,
                 mark: point.count >= 2 ? Coordinate(latitude: point[1], longitude: point[0]) : nil)
         }
     }

@@ -51,3 +51,45 @@ struct RouteWordsTests {
         #expect(!RefusalText(.notATrail).isClosed && !RefusalText(.noWay(isClosed: false)).isClosed)
     }
 }
+
+struct LandWordsTests {
+    private static let why = "No record that we use shows all of this land as public"
+    private static let trail = (0...20).map { Coordinate(latitude: 45 + Double($0) * 0.002, longitude: -83.5) }
+
+    private func hike(_ name: String, _ line: ArraySlice<Coordinate>, _ why: String?) -> Hike {
+        var hike = Hike(
+            id: name, name: name, place: "Presque Isle", shape: .oneWay, trailMiles: 1,
+            access: .init(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
+            confidence: .unverified, issues: [], lines: [Array(line)])
+        hike.mayBePrivate = why
+        return hike
+    }
+
+    @Test func aTrailSaysWhyInTheWordsOfTheData() {
+        #expect(
+            LandText(hike("Test", Self.trail[...], Self.why))?.text
+                == "\(Self.why). Follow the signs there. On the map its line has dots.")
+        // What ends with a quote gets no second period.
+        let quoted = LandText(hike("Test", Self.trail[...], "It says \u{22}for members\u{22}"))?.text
+        #expect(quoted?.hasPrefix("It says \u{22}for members\u{22} Follow") == true)
+    }
+
+    /// Nobody may read it as public either.
+    @Test func withoutADoubtNothingIsSaidAboutTheLand() {
+        #expect(LandText(hike("Test", Self.trail[...], nil)) == nil)
+    }
+
+    @Test func aRouteNamesTheTrailsAndSaysADoubtOnce() {
+        let hikes = [
+            hike("Road Walk", Self.trail[0...4], nil), hike("Paths near Test", Self.trail[4...12], Self.why),
+            hike("Paths at Test", Self.trail[12...20], Self.why),
+        ]
+        let network = TrailNetwork(hikes: hikes)
+        let all = network.plan(Route(name: "Mine", savedAt: 0, line: Self.trail))
+        #expect(all.isReady)
+        let text = LandText(all)?.text ?? ""
+        #expect(text.components(separatedBy: Self.why).count == 2)
+        #expect(text.contains("Paths near Test") && text.contains("Paths at Test") && !text.contains("Road Walk"))
+        #expect(LandText(network.plan(Route(name: "Mine", savedAt: 0, line: Array(Self.trail[0...4])))) == nil)
+    }
+}
