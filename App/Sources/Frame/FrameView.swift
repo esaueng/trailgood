@@ -27,7 +27,10 @@ struct FrameView: View {
                 corner(tops)
                 Under(frame: frame, tops: tops) { showsCredit = true }
                 TheSheet(frame: frame, tops: tops, bar: bar + Bar.height) { screens }
-                if frame.tab == .find, !isPage { Trailhead(edition: edition, bottom: tops.bar + 8) }
+                if frame.tab == .find, !isPage {
+                    MapOffer(bottom: tops.bar + 8)
+                    Trailhead(edition: edition, bottom: tops.bar + 8)
+                }
                 Bottom(frame: frame, edge: bar, go: go)
             }
             .frame(height: screen)
@@ -177,7 +180,16 @@ struct PageView: View {
                 RouteView(plan: opened.plan, edition: edition, opened: opened)
             }
         case .settings: if let edition { SettingsView(edition: edition) }
-        case .maps: if let edition { MapsView(edition: edition) }
+        case .maps(let region): if let edition { MapsView(edition: edition, picked: region) }
+        case .pace: PaceView()
+        case .units: UnitsView()
+        case .warnings: WarningsView()
+        case .health: HealthView()
+        case .watch: if let edition { WatchView(edition: edition) }
+        case .data: DataView()
+        case .help: HelpView()
+        case .about: if let edition { AboutView(edition: edition) }
+        case .licenses: LicensesView()
         }
     }
 }
@@ -209,7 +221,7 @@ private struct Under: View {
 
     var body: some View {
         let isAway = frame.isPutAway
-        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
+        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             .offset(y: -max(isAway ? 0 : frame.sheet.height, floor) - 10)
             .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))

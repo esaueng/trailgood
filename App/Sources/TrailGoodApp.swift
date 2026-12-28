@@ -29,6 +29,7 @@ struct TrailGoodApp: App {
         WindowGroup {
             RootView().environment(delegate.model).modifier(InTheChosenColors())
                 .modifier(SavesToHealth(model: delegate.model))
+                .modifier(ScreenStaysOn(model: delegate.model))
                 .onOpenURL { url in Task { await delegate.model.open(url) } }
         }
         // A map has come while the app was closed.

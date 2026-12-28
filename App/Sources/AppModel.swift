@@ -206,6 +206,7 @@ final class AppModel {
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
+        if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
     /// Lets iOS go on with the maps.

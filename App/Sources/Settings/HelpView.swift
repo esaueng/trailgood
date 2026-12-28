@@ -1,0 +1,107 @@
+import SwiftUI
+import TrailKit
+
+/// The answers people need on a trail, so all of them are here with no signal. The website has more.
+struct HelpView: View {
+    @State private var open: String?
+
+    var body: some View {
+        SheetPage {
+            SettingsTitle(title: "Help")
+            CareNotice("In an emergency, call 911. TrailGood can’t call for help.")
+        } content: {
+            ForEach(Self.answers, id: \.group) { group in
+                GroupName(group.group)
+                SettingsList {
+                    ForEach(group.answers, id: \.question) { question, answer in
+                        Answer(question: question, answer: answer, isOpen: question == open) {
+                            open = open == question ? nil : question
+                        }
+                    }
+                }
+            }
+            GroupName("More")
+            SettingsList {
+                AwayLine("More answers", "Opens on trailgood.app.", to: "https://trailgood.app/support")
+                AwayLine(
+                    "Write to us", "A new email to support@trailgood.app. We see your email address when you send it.",
+                    to: "mailto:support@trailgood.app")
+            }
+        }
+        .onMap(MapScene())
+    }
+
+    private static let answers: [(group: String, answers: [(question: String, answer: String)])] = [
+        (
+            "Before the hike",
+            [
+                (
+                    "Does it work with no signal?",
+                    "Yes. The trails and closures of all Michigan are inside the app, and GPS works without a connection. Get the map of the region while you still have a signal. After that you need none."
+                ),
+                (
+                    "Can I hike without the map?",
+                    "Yes. You then see the trail and where you are, but no paths, small roads or streams around it. A map that is still on its way waits during the hike, and goes on by itself after it."
+                ),
+                (
+                    "Why can’t I start a hike?",
+                    "A hike starts at the trail, so the app says when you are too far away. On a closed trail it can’t be started either."
+                ),
+                (
+                    "Does “No closure listed” mean the trail is open?",
+                    "No. It means that our source listed no closure on the date shown. For some trails no source reports closures at all, and the app then says “Closures unknown”. Posted signs always come first."
+                ),
+            ]
+        ),
+        (
+            "On the trail",
+            [
+                (
+                    "It says “Finding you” or “GPS signal lost”",
+                    "Stay in the open, away from steep slopes and thick trees if you can. Finding you can take a few minutes. After the signal is lost, the map shows where you last were."
+                ),
+                (
+                    "Why is there no way back?",
+                    "The app shows a way back only when it knows one along the trails that stays clear of every closed part. If it knows none, the map still shows where you walked."
+                ),
+                (
+                    "My iPhone turned off during a hike",
+                    "Charge it and open TrailGood. What was recorded until shortly before then is still there. After a short time the hike goes on by itself. After more than an hour the app asks if you are still hiking."
+                ),
+            ]
+        ),
+        (
+            "Something is wrong",
+            [
+                (
+                    "A closure or a trail is wrong",
+                    "Follow the signs there. Then write to us with the name of the trail, what is wrong, and how you know."
+                )
+            ]
+        ),
+    ]
+}
+
+private struct Answer: View {
+    let question: String
+    let answer: String
+    let isOpen: Bool
+    let tap: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: tap) {
+                HStack(spacing: 10) {
+                    Text(question).fontWeight(.semibold).foregroundStyle(.ink).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.lake).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 56)
+            }
+            .buttonStyle(WordsButton())
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+            if isOpen { Text(answer).foregroundStyle(.ink).padding(.horizontal, 16).padding(.bottom, 14) }
+        }
+    }
+}

@@ -28,6 +28,8 @@ final class Maps {
         case none
         /// Bytes so far.
         case running(Int), waitsForWiFi(Int), waitsForConnection(Int), paused(Int)
+        /// Another map comes first.
+        case waitsForOthers(Int)
         case failed(String)
         /// It goes on by itself once the hike has ended.
         case waitsForHike
@@ -86,6 +88,12 @@ final class Maps {
         return missing.isEmpty ? [] : self.regions.filter { missing.contains($0.id) }
     }
 
+    /// How much room this iPhone has left, bytes. Nil when it doesn't say.
+    static var bytesFree: Int? {
+        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage.map(Int.init)
+    }
+
     var bytesOnPhone: Int { regions.reduce(0) { $0 + $1.bytesOnPhone } }
 
     func state(of map: RegionMap) -> State {
@@ -97,6 +105,7 @@ final class Maps {
             case .cellular where !map.usesCellular: .waitsForWiFi(bytes)
             default: .running(bytes)
             }
+        case .waitsForOthers(let bytes): return .waitsForOthers(bytes)
         case .paused(let bytes): return .paused(bytes)
         case .failed(let problem, _): return .failed(problem.localizedDescription)
         case .waitsForHike: return .waitsForHike
@@ -106,12 +115,40 @@ final class Maps {
 
     // MARK: What the hiker does
 
+    /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map.
+    static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
+    /// "Keep them up to date".
+    static let keepsNew = Setting<Bool>("keepsMapsNew") { true }
+
     /// Also goes on with one that was paused, and tries again one that failed.
     func get(_ map: RegionMap, onCellular: Bool = false) {
         let id = map.id
-        act(on: id) { library throws(LibraryProblem) in
-            try await library.getMap(of: id, onCellular: onCellular || map.usesCellular)
+        let onCellular = onCellular || map.usesCellular || !Self.onlyOnWiFi.value
+        act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
+    }
+
+    /// Every map that isn't here or on its way, one after the other.
+    func getAll() { for map in regions where map.files == nil && map.download == nil { get(map) } }
+
+    /// Also for the maps on their way. One that is paused goes on with it later.
+    func set(onlyOnWiFi: Bool) {
+        Self.onlyOnWiFi.value = onlyOnWiFi
+        for map in regions {
+            switch map.download {
+            case .running, .waitsForOthers, .waitsForHike:
+                let id = map.id
+                act(on: id) { library throws(LibraryProblem) in
+                    try await library.getMap(of: id, onCellular: !onlyOnWiFi)
+                }
+            case .paused, .failed, nil: break
+            }
         }
+    }
+
+    /// Gets the newer maps of the regions whose map is here, if the hiker lets it. Never during a hike.
+    func renew() async {
+        guard Self.keepsNew.value else { return }
+        for map in await library.regions() where map.hasNewer && map.download == nil { get(map) }
     }
 
     func pause(_ map: RegionMap) {

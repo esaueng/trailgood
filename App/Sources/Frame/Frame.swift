@@ -12,7 +12,10 @@ final class Frame {
         case route(Route.ID)
         /// A route from a file, not saved yet.
         case opened
-        case settings, maps
+        /// Settings, and what is under it.
+        case settings, pace, units, warnings, health, watch, data, help, about, licenses
+        /// The maps of the regions, with one picked. Nil for the one the hiker is in.
+        case maps(Region.ID?)
     }
 
     private(set) var tab = Tab.find
@@ -25,6 +28,8 @@ final class Frame {
     var found = ""
     /// The row "You're at the start" is over the bar.
     var hasTrailhead = false
+    /// The offer of a missing map is there instead.
+    var hasOffer = false
     /// Goes up when the cursor belongs into the search field.
     var wantsToType = 0
     /// The hiker wants to be on the map, but iOS doesn't tell where they are.

@@ -106,7 +106,7 @@ enum MapStyle {
     }
 
     /// The coarse map is as good from farther out than this.
-    private static let near = 9.0
+    static let near = 9.0
 
     /// On the map of the state the one of a region only counts close up, so that there is never more to draw than one map.
     private static func near(_ layers: [[String: Any]]) -> [[String: Any]] {

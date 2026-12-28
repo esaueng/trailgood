@@ -2,7 +2,7 @@ import SwiftUI
 import TrailKit
 import UniformTypeIdentifiers
 
-/// The hikes on this phone, each with its map, and the way to Settings.
+/// What this year came to, how fast the hiker is, and every hike on this phone with its map. And the way to Settings.
 struct HikesView: View {
     /// Nil when the trails could not be opened. The hikes don't need them.
     let edition: Edition?
@@ -14,7 +14,7 @@ struct HikesView: View {
     var body: some View {
         let hikes = model.recordings
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
                 let isLarge = textSize.isAccessibilitySize
                 let header = isLarge
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -25,18 +25,14 @@ struct HikesView: View {
                     if edition != nil { settings }
                 }
                 .padding(.top, 2)
+                if !hikes.isEmpty { thisYear.padding(.top, 14) }
+                if edition != nil { pace.padding(.top, 16) }
                 if hikes.isEmpty {
                     Text("No hikes yet. A hike shows up here when you finish it.").foregroundStyle(.ink)
+                        .padding(.top, 18)
                 } else {
-                    Figures {
-                        Figure(value: "\(hikes.count)", name: hikes.count == 1 ? "hike" : "hikes")
-                        Figure(value: Units.long(hikes.reduce(0) { $0 + ($1.distance ?? 0) }), name: "in all")
-                    }
-                    card(hikes[0], height: 214, corner: 26)
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-                        ForEach(hikes.dropFirst()) { card($0, height: 146, corner: 22) }
-                    }
-                    if edition != nil { SmallMapsCredit() }
+                    list(hikes).padding(.top, 8)
+                    if edition != nil { SmallMapsCredit().padding(.top, 14) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,6 +41,16 @@ struct HikesView: View {
         }
         .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
         .onMap(MapScene())
+        // Again when a hike has come or the trails are newer, as the heights are theirs.
+        .task(id: Known(isOpen: isOpen, hikes: hikes.count, edition: edition?.number)) {
+            if isOpen { await model.countClimbs() }
+        }
+    }
+
+    private struct Known: Equatable {
+        var isOpen: Bool
+        var hikes: Int
+        var edition: Int?
     }
 
     private var title: some View {
@@ -64,32 +70,92 @@ struct HikesView: View {
         .buttonStyle(WordsButton())
     }
 
-    private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: 14, alignment: .topLeading),
-            count: textSize.isAccessibilitySize ? 1 : 2)
+    /// The climb is only there when it is known for every hike.
+    private var thisYear: some View {
+        let now = Calendar.current.component(.year, from: .now)
+        let year = model.years.first { $0.year == now }
+        return Figures {
+            Figure(value: "\(year?.hikes ?? 0)", name: year?.hikes == 1 ? "hike this year" : "hikes this year")
+            if let year {
+                Figure(value: Units.far(year.distance), name: "walked")
+                if let climb = year.climb { Figure(value: Units.height(climb), name: "up") }
+            }
+        }
     }
 
-    private func card(_ recording: HikeRecording, height: Double, corner: Double) -> some View {
+    private var pace: some View {
+        let pace = model.paces.pace
+        return Button { model.frame.open(.pace, at: .tall) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your pace: \(Units.speed(pace.level))").font(.heading).foregroundStyle(.ink)
+                    Text(pace.source).font(.callout).foregroundStyle(.soft)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").fontWeight(.bold).foregroundStyle(.lake).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(.mist, in: .rect(cornerRadius: 20))
+        }
+        .buttonStyle(WordsButton())
+        .accessibilityLabel(Units.spoken("Your pace: \(Units.speed(pace.level)). \(pace.source)"))
+    }
+
+    /// The newest first. Each year before this one has a line with what it came to.
+    private func list(_ hikes: [HikeRecording]) -> some View {
+        let calendar = Calendar.current
+        let now = calendar.component(.year, from: .now)
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(model.years) { year in
+                if year.year != now {
+                    Text(year.summary).font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                        .padding(.top, 22).padding(.bottom, 4)
+                }
+                ForEach(
+                    hikes.filter {
+                        calendar.component(.year, from: Date(timeIntervalSince1970: $0.startedAt)) == year.year
+                    }
+                ) { recording in
+                    row(recording)
+                    Rectangle().fill(.rule).frame(height: 1)
+                }
+            }
+        }
+    }
+
+    private func row(_ recording: HikeRecording) -> some View {
         Button { model.frame.open(.walked(recording)) } label: {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 14) {
                 if let edition {
                     SmallMap(
                         subject: .walked(recording.id, on: edition.outline(recording.hikeID)) {
                             await model.lines(of: recording)
                         }, edition: edition
                     )
-                    .frame(height: height).clipShape(.rect(cornerRadius: corner)).padding(.bottom, 7)
+                    .frame(width: SmallMaps.row.width, height: SmallMaps.row.height).clipShape(.rect(cornerRadius: 16))
                 }
-                Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
-                Text(recording.summary).fontWeight(.semibold).foregroundStyle(.ink)
-                Text(Units.day(Date(timeIntervalSince1970: recording.startedAt))).foregroundStyle(.soft)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
+                    Text("\(Units.long(recording.distance ?? 0)) in \(Units.span(recording.time))")
+                        .fontWeight(.semibold).foregroundStyle(.ink)
+                    Text(Units.day(Date(timeIntervalSince1970: recording.startedAt))).foregroundStyle(.soft)
+                }
+                .font(.callout).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.callout).multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WordsButton())
+    }
+}
+
+extension HikeYear {
+    /// "2025: 14 hikes, 52 mi, 6,200 ft up".
+    var summary: String {
+        let all = [hikes == 1 ? "1 hike" : "\(hikes) hikes", Units.far(distance), climb.map { "\(Units.height($0)) up" }]
+        return "\(year): \(all.compactMap(\.self).joined(separator: ", "))"
     }
 }
 
@@ -240,7 +306,6 @@ struct SavedHikeView: View {
 extension HikeRecording {
     /// From start to end without the breaks, s.
     fileprivate var time: Double { duration(at: startedAt) }
-    fileprivate var summary: String { "\(Units.long(distance ?? 0)) in \(Units.time(time))" }
 
     /// Such as "December 26, 9:41 AM".
     fileprivate var began: String {

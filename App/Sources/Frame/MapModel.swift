@@ -43,6 +43,8 @@ struct MapScene: Equatable {
     var walk: Walk?
     /// A place on the walk, such as the one under the finger on the elevation.
     var spot: Coordinate?
+    /// The regions, while a screen is about their maps.
+    var regions: RegionLooks?
     /// For VoiceOver, which gets the same from the screen.
     var label = "Map of the trails. They are all in the list below."
 }
@@ -147,6 +149,9 @@ struct MapSight: Equatable {
 /// open is heard.
 @MainActor @Observable
 final class MapModel {
+    /// During a hike the map turns with the hiker, or north stays up. Kept for the next one.
+    static let turnsWithMe = Setting<Bool>("turnsWithMe") { true }
+
     private(set) var scene = MapScene()
     private(set) var camera = MapCamera.free
     /// Where the hiker is. Every screen shows it.
@@ -164,6 +169,8 @@ final class MapModel {
     /// Tells what was tapped: a trail, or else the bare map and where.
     @ObservationIgnored var onTrail: (Hike.ID) -> Void = { _ in }
     @ObservationIgnored var onBareMap: (Coordinate) -> Void = { _ in }
+    /// The screen that is open takes the taps on the bare map. Else one puts everything but the map away.
+    @ObservationIgnored var onPick: ((Coordinate) -> Void)?
     /// Moves the map. Set by the map itself.
     @ObservationIgnored weak var host: MapHost?
 

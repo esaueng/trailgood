@@ -131,7 +131,8 @@ struct HikeMapView: UIViewRepresentable {
             case .other: map.setUserTrackingMode(.none, animated: false, completionHandler: nil)
             case .me:
                 if map.zoomLevel < 14 { map.setZoomLevel(15, animated: false) }
-                map.setUserTrackingMode(.followWithCourse, animated: glides, completionHandler: nil)
+                map.setUserTrackingMode(
+                    MapModel.turnsWithMe.value ? .followWithCourse : .follow, animated: glides, completionHandler: nil)
             case .whole:
                 map.setUserTrackingMode(.none, animated: false, completionHandler: nil)
                 let places = parent.whole.joined() + [me.place]
