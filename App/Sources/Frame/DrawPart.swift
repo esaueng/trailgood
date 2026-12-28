@@ -87,7 +87,8 @@ final class DrawPart: MapPart {
     }
 
     private func drawLine(from old: [Coordinate], to new: [Coordinate], dots: [[Coordinate]]) {
-        let drawDots: () -> Void = { [source = sources["dots"]] in source?.shape = MapLook.shape(dots) }
+        // Not with the source as it is now: once the pen is done, the map can have a new style with another one.
+        let drawDots: () -> Void = { [weak self] in self?.sources["dots"]?.shape = MapLook.shape(dots) }
         pen?.stop()
         pen = nil
         // The last point of the old one can lie in the middle of a line now.
