@@ -431,13 +431,20 @@ sheet and the camera. The map itself is never a new one.
 - **Settings is short, because everything starts out right.** One page, with a line for each thing that says how it is
   now: your pace, units, warnings and safety; colors, maps on this iPhone, turn the map with me, keep the screen on;
   Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.
+- **Each line opens a page of its own,** and only a switch or the colors are chosen on the first page. Lines lie on Mist,
+  with a rule between each two. A line that says "Always" has no switch. A line with an arrow up and to the right leaves
+  TrailGood, and says where to.
+- **Help** has the answers people need on a trail in the app, so that they are there with no signal. "About and sources"
+  has how new the trails, closures and weather are, "Look for new ones", where all of it comes from, and the licenses in
+  full.
 - **Units** start out as the iPhone has them: miles and feet or kilometers and meters, pace as minutes or as speed, °F
   or °C. An example on top changes with them, and so does the watch.
 - **Warnings** can be turned off one by one: leaving the trail or your route, dark before you're back, rain and storms,
   low battery. The one for a closed part has no switch, only a line that says so. All are on at first, and the watch does
   the same. Without the first the band still says "Off the trail", and nothing buzzes. The sound can be off, and it
   vibrates all the same. "Try a warning" shows, buzzes and sounds as a real one, and says that it was only a try.
-- "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
+- **Apple Health** is a page of its own, with the switch, what it does and "Add 3 finished hikes" for those from before.
+  "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
   notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and don't use its
   icon.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
@@ -446,7 +453,7 @@ sheet and the camera. The map itself is never a new one.
   rest.
 - **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
   delete.
-  - "Save all hikes" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
+  - "Save all hikes as files" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
     times, and hands over all of them in one go. It says how many, and which couldn't be saved.
   - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
     way stays, and so do the routes. It says how many are deleted, and what is still there and why.
@@ -467,7 +474,9 @@ sheet and the camera. The map itself is never a new one.
 - **Maps on this iPhone,** in Settings, starts on the map itself: the whole state with its regions. A filled region with
   a tick is on the phone, an outlined one says its size. A tap picks one, and a card says its name, how many trails it
   has and "Get the map, 61 MB". It starts with the region the hiker is in, so nobody has to know what a region is
-  called. Names aren't written on this map: 13 of them have no room.
+  called. Names aren't written on this map: 13 of them have no room. The size has its number over its unit, as the
+  regions in the south are narrow. The page opens with the sheet low, so that the map and the card are in sight, and a tap
+  on a region in the list brings both back.
 - Under it is the list of all regions, those on the phone first, and nothing changes its place while the page is open.
   "Get all of Michigan" is at its end, with what is still missing. Several maps come one after the other, and the rest
   say "Waiting". The top line says how many are here, how large they are and how much room is free. Deleting asks first,
@@ -476,6 +485,9 @@ sheet and the camera. The map itself is never a new one.
 - **Where the map is missing,** the offer comes to the hiker: over the bar in Find, once one looks closer than the rough
   map goes ("Rough map only", the region, "Get, 61 MB"), on the page of the trail, and in Plan over the trails kept for
   later. In time, while there is a signal, and never as a prompt.
+- The offer in Find is a row over the bar, like the one at a trailhead, which goes before it. It is only there with the
+  sheet low. "Get" starts the map without leaving Find, and a ring then shows how much has come. A tap on the name opens
+  all maps with this region picked. Once the map is there, the row goes.
 - **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
 - A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
   and one sentence says so. On the watch too.
@@ -603,6 +615,8 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - On the trail, up is the way you are walking. At home, up is north.
 - Every phone screen with a map says "© OpenStreetMap contributors", in the corner of the large map or once under the
   small ones.
+- On the map of the regions the outlines are Lake. A region on the phone is filled with Lake, with a tick, and the one
+  that is picked has a thicker outline. While a map comes, its region says how many percent have come.
 - The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
 
 ## Website
