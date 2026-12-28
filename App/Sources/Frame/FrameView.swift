@@ -89,9 +89,10 @@ struct FrameView: View {
     // MARK: On the map
 
     private func map(_ tops: Tops) -> some View {
-        TheMap(
+        let covered = tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
+        return TheMap(
             map: frame.map, sheet: frame.sheet, edition: edition, ground: model.maps.ground(of: edition),
-            covered: UIEdgeInsets(top: tops.status, left: 0, bottom: tops.bar, right: 0), scene: frame.map.scene,
+            covered: UIEdgeInsets(top: tops.status, left: 0, bottom: covered, right: 0), scene: frame.map.scene,
             place: frame.map.place
         )
         .accessibilityElement(children: .ignore)

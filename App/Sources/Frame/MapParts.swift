@@ -304,3 +304,29 @@ final class SpotPart: MapPart {
         source?.shape = drawn.map { MapLook.points([$0]) }
     }
 }
+
+/// Nothing to see: it takes the room of the scale and of the credit, so that no name lies under them.
+final class QuietPart: MapPart {
+    private var source: MLNShapeSource?
+    private var places: [Coordinate] = []
+
+    func add(to style: MapLayers) {
+        let source = style.source("quiet")
+        let blank = UIGraphicsImageRenderer(size: CGSize(width: 126, height: 24)).image { _ in }
+        style.style.setImage(blank, forName: "quiet")
+        let layer = MapLook.symbols("quiet", source, image: "quiet")
+        layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        // On top, as the map gives the room to the upper layers first.
+        style.add(layer)
+        source.shape = MapLook.points(places)
+        self.source = source
+    }
+
+    func draw(_ scene: MapScene) {}
+
+    func move(to new: [Coordinate]) {
+        guard new != places else { return }
+        places = new
+        source?.shape = MapLook.points(new)
+    }
+}

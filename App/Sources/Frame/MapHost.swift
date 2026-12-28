@@ -53,9 +53,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private var isDark = false
     private var ground: Ground?
     var isCalm = false
-    var covered = UIEdgeInsets.zero
+    var covered = UIEdgeInsets.zero { didSet { if covered != oldValue { rest() } } }
 
     let trails: TrailsPart
+    private let quiet = QuietPart()
     /// From the bottom to the top.
     private let parts: [any MapPart]
     private var me: MLNShapeSource?
@@ -75,7 +76,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         (self.map, self.sheet) = (map, sheet)
         self.edition = edition
         trails = TrailsPart(edition, textSize: textSize)
-        parts = [trails, WalkPart(), SpotPart()]
+        parts = [trails, WalkPart(), SpotPart(), quiet]
         super.init()
         map.host = self
         sheet.onSettle = { [weak self] in self?.sheetSettled() }
@@ -279,12 +280,24 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         Task { [weak self] in
             guard let self, let pose else { return }
             tellScale()
+            keepQuiet()
             let sight = MapSight(view: pose.moved(by: shift), size: seen.size)
             let isOut = map.place.map { !sight.shows($0) } ?? false
             if isOut != map.isPlaceOutOfSight { map.isPlaceOutOfSight = isOut }
             guard map.camera == .free, !isReturning, map.sight.map({ !$0.isAsGoodAs(sight) }) ?? true else { return }
             map.sight = sight
         }
+    }
+
+    /// Where the scale and the credit stand now.
+    private func keepQuiet() {
+        guard let view else { return }
+        let y = seen.maxY - 20
+        quiet.move(
+            to: [79, view.bounds.maxX - 79].map { x in
+                let place = view.convert(CGPoint(x: x, y: y), toCoordinateFrom: view)
+                return Coordinate(latitude: place.latitude, longitude: place.longitude)
+            })
     }
 
     @objc private func tap(_ tap: UITapGestureRecognizer) {
