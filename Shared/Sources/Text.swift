@@ -51,6 +51,20 @@ enum Units {
         return hasMinutes || hour.allSatisfy(\.isNumber) ? clock(time.timeIntervalSince1970) : hour
     }
 
+    /// A full hour of these days: "10 AM", "10 PM yesterday", "10 AM tomorrow" or "December 24, 10 AM".
+    static func hour(_ time: Date, seenAt now: Date) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: time)
+        ).day
+        return switch days {
+        case 0: hour(time)
+        case -1: "\(hour(time)) yesterday"
+        case 1: "\(hour(time)) tomorrow"
+        default: "\(time.formatted(.dateTime.month(.wide).day())), \(hour(time))"
+        }
+    }
+
     /// What a map takes, such as "46 MB".
     static func size(_ bytes: Int) -> String {
         let megabytes = Double(bytes) / 1_000_000

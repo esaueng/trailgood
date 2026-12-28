@@ -20,6 +20,10 @@ struct TestEdition {
     var maps: [String] = [northeast]
     /// Before each piece of a file, ms.
     var pause = 0
+    /// Where the app looks for weather. There is none until `set(_:)` puts some there.
+    private var weather: URL {
+        root.deletingLastPathComponent().appending(path: "Weather", directoryHint: .isDirectory)
+    }
 
     private static let pack = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Pack", directoryHint: .isDirectory)
@@ -50,7 +54,7 @@ struct TestEdition {
     func use(in app: XCUIApplication) {
         app.launchEnvironment = [
             "TRAILS_FROM": folder.path, "TRAILS_IN_APP": inApp.path, "TRAILS_ROOT": root.path,
-            "TRAILS_KEY": publicKey,
+            "TRAILS_KEY": publicKey, "WEATHER_FROM": weather.path,
             "TRAILS_MAPS": maps.joined(separator: " "), "TRAILS_PAUSE": "\(pause)",
         ]
     }
@@ -60,6 +64,9 @@ struct TestEdition {
         let mark = folder.appending(path: connection)
         if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
     }
+
+    /// What the weather is from now on. The app gets it when it comes to the front, but not twice in ten minutes.
+    func set(_ weather: TestWeather) throws { try weather.write(to: self.weather, key: key) }
 
     func remove() { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
 

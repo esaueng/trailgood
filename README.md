@@ -85,7 +85,8 @@ xcodebuild test -workspace TrailGood.xcworkspace -scheme TrailGoodWatch -destina
 Add `-only-testing:TrailGoodTests` to the second for only what the app says and works out, in seconds.
 
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
-only a debug build accepts (`UITests/TestEdition.swift`).
+only a debug build accepts (`UITests/TestEdition.swift`), and their own weather with the same key
+(`UITests/TestWeather.swift`): `edition.set(TestWeather())` before the app starts.
 
 The watch tests answer what watchOS asks. Its question about the location only comes up on a watch simulator that is
 paired with an iPhone. On another one, first run

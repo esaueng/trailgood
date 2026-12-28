@@ -272,6 +272,10 @@ sheet and the camera. The map itself is never a new one.
   what it is and how long that takes: "¼ mile, about 5 min". The time is by the hiker's own pace, from ¼ mile to 2
   miles. It takes round lengths only: 100, 200 and 500 ft, ¼, ½, 1, 2, 5, 10, 25 and 50 miles.
   In meters 50, 100, 200 and 500 m, and 1, 2, 5, 10, 20, 50 and 100 km, with a time from 500 m to 2 km.
+- **What the rain map says** is "Heavy rain where you are" or "Dry where you are" for the time that is chosen, and of the
+  radar also when it saw that: "Dry where you are, seen at 2:10 PM". Where no radar reaches it says "Not known where you
+  are" and has a gray veil. Violet is rain, pink is rain with snow or ice, and blue is snow. More is darker on a light map
+  and brighter on a dark one. "Made from NOAA data" stands with it.
 - **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
   the map.
 - A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
@@ -334,6 +338,9 @@ sheet and the camera. The map itself is never a new one.
 - **Weather** is for the time the hike would take from now: "41°, rain from about 3 PM, while you're out." Then hour by
   hour. It always says from when it is: "Forecast from 10 AM", and when that is old. An official alert stands over it,
   in its own words, with who said it.
+- The line says "rain from about 3 PM" when rain is at least as likely as not, and "rain possible around 3 PM" from a
+  chance of 20% on. Thunder is "possible" from 30% on. Below that it is about the sky: "41°, partly cloudy". It never says
+  that it stays dry, nor that there are no alerts, as there can always be newer ones than the phone has.
 - **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
   it is a notice on Care ground.
 - The bookmark next to the close button keeps the trail for later. It is then in Plan.

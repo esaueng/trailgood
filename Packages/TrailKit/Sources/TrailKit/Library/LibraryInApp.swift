@@ -80,6 +80,7 @@ extension SigningKey {
         struct FolderSource: AssetSource {
             var folder: URL
             var parts: URL
+            var index = AppIndex.name
             var pause = Duration.zero
 
             private func has(_ name: String) -> Bool {
@@ -88,8 +89,8 @@ extension SigningKey {
 
             func index() async throws -> Data {
                 if has("offline") { throw URLError(.notConnectedToInternet) }
-                guard let data = try? Data(contentsOf: folder.appending(path: AppIndex.name)) else {
-                    throw LibraryProblem.missing(AppIndex.name)
+                guard let data = try? Data(contentsOf: folder.appending(path: index)) else {
+                    throw LibraryProblem.missing(index)
                 }
                 return data
             }

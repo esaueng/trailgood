@@ -1,4 +1,5 @@
 import Foundation
+import WaterKit
 
 /// Pictures for a map of rain and snow: what the radar saw last, and what is expected for each of the next hours.
 ///
@@ -96,6 +97,20 @@ public struct RainMap: Sendable {
         let pixels = try file.part(frame.place)
         guard pixels.count == frame.width * frame.height else { throw .damaged("rain") }
         return pixels
+    }
+
+    /// What a picture has for a place: `unseen` outside of it, or where a byte means nothing to this app.
+    ///
+    /// - Parameter pixels: Those of the same frame.
+    public func step(at place: Coordinate, in frame: Frame, pixels: Data) -> Step {
+        func height(_ latitude: Double) -> Double { log(tan((45 + latitude / 2) * .pi / 180)) }
+        let x = (place.longitude - area.west) / (area.east - area.west)
+        let y = (height(area.north) - height(place.latitude)) / (height(area.north) - height(area.south))
+        guard (0..<1).contains(x), (0..<1).contains(y), pixels.count == frame.width * frame.height else {
+            return .unseen
+        }
+        let index = Int(y * Double(frame.height)) * frame.width + Int(x * Double(frame.width))
+        return Step(rawValue: pixels[pixels.startIndex + index]) ?? .unseen
     }
 
     public func age(at now: Date) -> WeatherAge { WeatherAge(made: made, limit: Self.limit, now: now) }

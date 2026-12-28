@@ -77,6 +77,8 @@ final class AppModel {
     private static let lookEvery = 3600.0
 
     let maps: Maps
+    /// The weather for all of Michigan, as it is on this iPhone.
+    let forecasts: Forecasts
     private let library: Library
     /// What iOS has downloaded while the app was closed. Nil in a UI test.
     private let events: LibraryEvents?
@@ -99,7 +101,7 @@ final class AppModel {
         paces = Paces(hikes: store)
         #if DEBUG
             if let test = TestLibrary() {
-                (library, events) = (test.library, nil)
+                (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
                 maps = Maps(library, connection: Connection(from: test.folder))
                 (self.test, waiting) = (test, test.route)
                 health.onSaved = { [weak self] in self?.readHikes() }
@@ -111,6 +113,9 @@ final class AppModel {
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil))
         maps = Maps(library, connection: Connection())
+        forecasts = Forecasts(
+            .inApp(
+                root: URL.applicationSupportDirectory.appending(path: "Weather", directoryHint: .isDirectory)))
         health.onSaved = { [weak self] in self?.readHikes() }
     }
 
@@ -128,6 +133,7 @@ final class AppModel {
             // Before anything for the screens, so that no fix is lost, and before the list shows, so that a tap on another
             // hike cannot get in the way.
             await resume(unfinished, in: edition)
+            await forecasts.open(isHiking: session != nil || forgotten != nil)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             await takeOverOldMap()
             #if DEBUG
@@ -144,6 +150,7 @@ final class AppModel {
         } catch {
             // Saved hikes do not need the trails.
             reload()
+            await forecasts.open(isHiking: false)
             state = .failed(error.localizedDescription)
         }
     }
@@ -180,6 +187,8 @@ final class AppModel {
     func cameToFront() async {
         await open()
         await library.appIsInFront(true)
+        // It waits for nothing, and nothing for it.
+        Task { await forecasts.look() }
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
     }
 
@@ -260,6 +269,7 @@ final class AppModel {
         guard session == nil, case .ready(let edition) = state else { return }
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
+        await forecasts.hikeBegan()
         await begin(hike)
         if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
     }
@@ -305,6 +315,7 @@ final class AppModel {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
             await library.hikeBegan(in: hike.regions)
+            await forecasts.hikeBegan()
         } catch {
             problem = "Couldn’t go on with your hike. \(error.localizedDescription)"
         }
@@ -313,6 +324,7 @@ final class AppModel {
     /// What has waited for the end of the hike is used now.
     private func release() async {
         sessionRegions = []
+        await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
     }
 

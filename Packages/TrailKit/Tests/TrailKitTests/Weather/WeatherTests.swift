@@ -304,4 +304,19 @@ struct RainMapTests {
         #expect(try map.pixels(of: map.frames[3]) == Data([0, 9, 0, 255, 0, 0]))
         #expect(map.age(at: MadeUpWeather.hour(7)).isOld)
     }
+
+    @Test func aPlaceIsFoundInThePicture() async throws {
+        let map = try #require(try await MadeUpWeather.weather().rain)
+        let radar = map.frames[0]
+        let pixels = try map.pixels(of: radar)
+        func step(_ latitude: Double, _ longitude: Double) -> RainMap.Step {
+            map.step(at: Coordinate(latitude: latitude, longitude: longitude), in: radar, pixels: pixels)
+        }
+        #expect(step(47, -87) == .heavyRain && step(47, -92) == .none && step(42, -87) == .none)
+        // The middle of the picture is north of the middle in degrees, as on every map of this kind.
+        #expect(step(45.05, -87) == .none && step(45.4, -87) == .heavyRain)
+        // Where the radar sees nothing, and outside.
+        #expect(step(42, -92) == .unseen && step(40, -87) == .unseen && step(47, -80) == .unseen)
+        #expect(map.step(at: MadeUpWeather.place, in: radar, pixels: Data()) == .unseen)
+    }
 }
