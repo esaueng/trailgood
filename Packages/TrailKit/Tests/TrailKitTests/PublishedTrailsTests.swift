@@ -233,13 +233,16 @@ struct PublishedTrailsTests {
                 guard builder.isRoute, builder.length < 60_000 else { continue }
                 built += 1
                 let edge = TrailGraph.Edge(builder.line)
-                // Crossing a closed trail, or starting where one crosses, is not walking on it: that takes two places in a row.
-                let onClosed = stride(from: 0, through: edge.length, by: 5).map {
-                    let place = edge.point(at: $0)
-                    guard let near = closed.nearest(to: place), near.distance < 0.5 else { return false }
-                    return near.offset > 1 && near.offset < closed.edges[near.edge].length - 1
+                func isOnClosed(_ offset: Double) -> Bool {
+                    guard offset >= 0, offset <= edge.length else { return false }
+                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
                 }
-                #expect(!zip(onClosed, onClosed.dropFirst()).contains { $0 && $1 }, "\(hike.id)")
+                // Passing the end of a closed trail or crossing one is not walking on it. Two places in a row are.
+                for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
+                    let before = (1...10).prefix { isOnClosed(place - Double($0)) }.count
+                    let after = (1...10).prefix { isOnClosed(place + Double($0)) }.count
+                    #expect(before + after == 0, "\(hike.id): \(before + after) m on a closed trail")
+                }
                 let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
                 #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
                 #expect(abs(plan.route.length - builder.length) < 10 + builder.length * 0.01, "\(hike.id)")
