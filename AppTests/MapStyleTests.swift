@@ -3,6 +3,48 @@ import Testing
 
 @testable import TrailKit
 
+/// Hills along the border of two regions, which both have.
+@MainActor
+struct SharedHillsTests {
+    /// The terrain of the two regions whose maps the tests have, which meet, and a copy of the first.
+    private func terrain(in folder: URL) throws -> [URL] {
+        let maps = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Pack/Maps", directoryHint: .isDirectory)
+        let files = try FileManager.default.contentsOfDirectory(at: maps, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("terrain-") }.sorted { $0.path < $1.path }
+        try #require(files.count == 2)
+        let third = folder.appending(path: "terrain-third.pmtiles")
+        try FileManager.default.copyItem(at: files[0], to: third)
+        return files + [third]
+    }
+
+    @Test func eachTileIsOnTheMapOnceAndEachListIsReadOnce() throws {
+        let folder = URL.temporaryDirectory.appending(path: "Hills-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try terrain(in: folder)
+        var read: [URL] = []
+        let hills = SharedHills(in: folder.appending(path: "Copies", directoryHint: .isDirectory)) { url in
+            read.append(url)
+            return try TileArchive.tiles(of: url)
+        }
+        func ids(_ files: [URL]) throws -> [UInt64] { try files.flatMap(TileArchive.tiles).map(\.id) }
+
+        let all = hills.files(of: files)
+        #expect(read.count == 3 && Set(read) == Set(files))
+        #expect(try ids(all).count == Set(ids(files)).count && Set(ids(all)) == Set(ids(files)))
+        #expect(all[0] == files[0] && all[1] != files[1])
+        #expect(try TileArchive.tiles(of: all[2]).isEmpty)
+        // They are there now.
+        read = []
+        #expect(hills.files(of: files) == all && read.isEmpty)
+        // Without the last one, its copy goes, and the others stay as they are.
+        #expect(hills.files(of: Array(files[..<2])) == Array(all[..<2]) && read.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: all[2].path))
+        #expect(hills.files(of: files) == all && read.count == 3 && Set(read) == Set(files))
+    }
+}
+
 /// Both looks of the map are in one style, so that it doesn't jump from one to the other.
 @MainActor @Suite(.serialized)
 struct MapStyleTests {

@@ -6,16 +6,12 @@ import WaterKit
 /// The elevation of two regions that meet has the same tiles along their border. On one map each would be drawn twice there,
 /// and its hills would be twice as dark.
 public enum TileArchive {
-    /// Copies `archive` to `copy` without the tiles that any of `others` has. What is in the tiles isn't touched: where the
-    /// disk can share the files, the copy takes no room.
+    /// Copies `archive`, whose list is `tiles`, to `copy` without the tiles in `known`. What is in the tiles isn't touched:
+    /// where the disk can share the files, the copy takes no room.
     ///
     /// - Returns: How many tiles were left out. With none there is no copy.
     @discardableResult
-    public static func copy(_ archive: URL, to copy: URL, without others: [URL]) throws -> Int {
-        let tiles = try Self.tiles(of: archive)
-        let known = try others.reduce(into: Set<UInt64>()) { known, url in
-            for tile in try Self.tiles(of: url) { known.insert(tile.id) }
-        }
+    public static func copy(_ archive: URL, _ tiles: [Tile], to copy: URL, without known: Set<UInt64>) throws -> Int {
         let kept = tiles.filter { !known.contains($0.id) }
         guard kept.count < tiles.count else { return 0 }
         try? FileManager.default.removeItem(at: copy)
@@ -37,9 +33,9 @@ public enum TileArchive {
     }
 
     /// Where a tile is, counted from the first.
-    struct Tile: Equatable {
+    public struct Tile: Sendable, Equatable {
         /// Counts through all zooms, along a curve in each.
-        var id: UInt64
+        public var id: UInt64
         var offset: UInt64
         var length: UInt64
     }
@@ -65,7 +61,7 @@ public enum TileArchive {
         }
     }
 
-    static func tiles(of archive: URL) throws -> [Tile] {
+    public static func tiles(of archive: URL) throws -> [Tile] {
         let file = try FileHandle(forReadingFrom: archive)
         defer { try? file.close() }
         let head = try Header(file)
