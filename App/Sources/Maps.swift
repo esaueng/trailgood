@@ -48,8 +48,15 @@ final class Maps {
     let connection: Connection
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var following: Task<Void, Never>?
+    /// "Only on Wi-Fi" on its way to the library. What the hiker does after it waits for that: a map would otherwise go on
+    /// with what was allowed before.
+    @ObservationIgnored private var switching: Task<Void, Never>?
+    /// Where a test can hold the switch on its way to the library.
+    @ObservationIgnored private let beforeSwitching: @Sendable () async -> Void
 
-    init(_ library: Library, connection: Connection) { (self.library, self.connection) = (library, connection) }
+    init(
+        _ library: Library, connection: Connection, beforeSwitching: @escaping @Sendable () async -> Void = {}
+    ) { (self.library, self.connection, self.beforeSwitching) = (library, connection, beforeSwitching) }
 
     /// Reads what there is, and then follows it.
     func follow() async {
@@ -142,9 +149,16 @@ final class Maps {
     /// Also for the maps on their way. One that is paused or has failed goes on with it later.
     func set(onlyOnWiFi: Bool) {
         Self.onlyOnWiFi.value = onlyOnWiFi
-        for map in regions where map.download != nil {
+        let tasks = regions.filter { $0.download != nil }.map { map in
             let id = map.id
-            act(on: id) { library throws(LibraryProblem) in try await library.setCellular(!onlyOnWiFi, for: id) }
+            return act(on: id) { [beforeSwitching] library throws(LibraryProblem) in
+                await beforeSwitching()
+                try await library.setCellular(!onlyOnWiFi, for: id)
+            }
+        }
+        switching = Task { [switching] in
+            await switching?.value
+            for task in tasks { await task.value }
         }
     }
 
@@ -169,11 +183,13 @@ final class Maps {
         act(on: id) { library throws(LibraryProblem) in try await library.deleteMap(of: id) }
     }
 
+    @discardableResult
     private func act(
         on region: Region.ID, _ act: @escaping @Sendable (Library) async throws(LibraryProblem) -> Void
-    ) {
+    ) -> Task<Void, Never> {
         problems[region] = nil
-        Task { [library] in
+        return Task { [library, switching] in
+            await switching?.value
             do throws(LibraryProblem) { try await act(library) } catch { problems[region] = error }
         }
     }

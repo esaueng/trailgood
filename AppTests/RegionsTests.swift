@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import TrailKit
@@ -71,6 +72,71 @@ struct MapSwitchTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         return false
+    }
+
+    /// Remembers of every request whether it may come over cellular.
+    private final class NotingSource: AssetSource {
+        private let source: FolderSource
+        private let notes = Mutex<[Bool]>([])
+        init(_ source: FolderSource) { self.source = source }
+
+        /// Those since the last time.
+        func onCellular() -> [Bool] {
+            notes.withLock { notes in
+                defer { notes = [] }
+                return notes
+            }
+        }
+
+        func index() async throws -> Data { try await source.index() }
+        func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
+            notes.withLock { $0.append(piece.onCellular) }
+            try await source.get(piece, received: received)
+        }
+        func stop(except keys: Set<String>) async { await source.stop(except: keys) }
+    }
+
+    /// Both taps right after each other, also when the switch takes a moment to get to the library.
+    @Test(arguments: [0, 50]) func aMapNeverGoesOnAsBeforeTheSwitch(delay: Int) async throws {
+        let edition = try TestEdition()
+        defer {
+            edition.remove()
+            reset()
+        }
+        let root = edition.folder.deletingLastPathComponent().appending(path: "Library", directoryHint: .isDirectory)
+        let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
+        let store = LibraryStore(root: root, bundle: edition.folder, keys: [key])
+        let source = NotingSource(FolderSource(folder: edition.folder, parts: store.parts, pause: .seconds(60)))
+        let library = Library(store: store, quick: source, slow: source)
+        _ = try await library.open(isHiking: false)
+        let maps = Maps(library, connection: Connection(from: edition.folder)) {
+            try? await Task.sleep(for: .milliseconds(delay))
+        }
+        await maps.follow()
+        func row() -> RegionMap? { maps.regions.first { $0.id == TestEdition.straits } }
+        for _ in 0..<5 {
+            Maps.onlyOnWiFi.value = false
+            maps.get(try #require(row()))
+            #expect(try await wait { row()?.download == .running(received: 0) && row()?.usesCellular == true })
+            maps.pause(try #require(row()))
+            #expect(try await wait { row()?.download == .paused(received: 0) })
+            #expect(source.onCellular().contains(true))
+
+            let old = try #require(row())
+            maps.set(onlyOnWiFi: true)
+            maps.get(old)
+            var sent: [Bool] = []
+            #expect(
+                try await wait {
+                    sent += source.onCellular()
+                    return !sent.isEmpty && row()?.download == .running(received: 0) && row()?.usesCellular == false
+                })
+            #expect(!sent.contains(true))
+            maps.pause(try #require(row()))
+            #expect(try await wait { row()?.download == .paused(received: 0) })
+            _ = source.onCellular()
+        }
+        try await library.cancelMap(of: TestEdition.straits)
     }
 
     private func reset() { (Maps.onlyOnWiFi.value, Maps.keepsNew.value) = (true, true) }

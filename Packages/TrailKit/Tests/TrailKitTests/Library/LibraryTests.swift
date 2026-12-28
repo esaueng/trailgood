@@ -1280,7 +1280,8 @@ struct CatalogTests {
         try await library.getMap(of: "east", onCellular: nil)
         #expect(await library.map(of: "east")?.download == .running(received: 0))
         #expect(await usesCellular() == false)
-        // And right after it goes on.
+        // Told after it has gone on, it stops and goes on without. Until then it can have asked for something: whoever
+        // calls this has to keep the order.
         try await library.getMap(of: "east", onCellular: true)
         try await library.pauseMap(of: "east")
         try await library.getMap(of: "east", onCellular: nil)
