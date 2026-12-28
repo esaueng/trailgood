@@ -23,6 +23,8 @@ struct TestWeather {
     /// What the pictures of the rain have west and east of the middle of Michigan, in the steps of the file: 0 is dry, 1 to 3
     /// rain, 4 to 6 rain or snow, 7 to 9 snow and 255 not known. The radar is hour 0.
     var rain: (_ hour: Int, _ isWest: Bool) -> UInt8 = { _, _ in 0 }
+    /// The same for each place, by the hour, the latitude and the longitude, when west and east aren't enough.
+    var rainAt: ((_ hour: Int, _ latitude: Double, _ longitude: Double) -> UInt8)?
     var edition = 1
 
     /// The hour that the test is in.
@@ -115,10 +117,15 @@ struct TestWeather {
         var parts = Data()
         var frames: [[String: Any]] = []
         for number in 0...12 {
-            let row = (0..<width).map { column in
-                rain(number, west + (Double(column) + 0.5) / Double(width) * (east - west) < Self.middle)
+            let pixels = (0..<height).flatMap { row in
+                (0..<width).map { column in
+                    let longitude = west + (Double(column) + 0.5) / Double(width) * (east - west)
+                    // As good as in Web Mercator for so few of them.
+                    let latitude = 49 - (Double(row) + 0.5) / Double(height) * 8
+                    return rainAt?(number, latitude, longitude) ?? rain(number, longitude < Self.middle)
+                }
             }
-            let part = try Self.zipped(Data((0..<height).flatMap { _ in row }))
+            let part = try Self.zipped(Data(pixels))
             frames.append([
                 "kind": number == 0 ? "radar" : "forecast", "at": Int(hour.timeIntervalSince1970) + number * 3600,
                 "width": width, "height": height, "part": [parts.count, part.count],
@@ -193,5 +200,38 @@ struct TestWeather {
             last = next
         }
         return text
+    }
+}
+
+extension TestWeather {
+    /// A front from the west, with rain in the south, snow in the north and both between them, and an alert for it.
+    static var front: TestWeather {
+        var weather = TestWeather()
+        weather.temperature = { 4 - Double($0) / 3 }
+        weather.clouds = { $0 < 2 ? 40 : 90 }
+        weather.chance = { $0 < 2 ? 5 : min(Double($0) * 20, 90) }
+        weather.alerts = [
+            (
+                "Winter Weather Advisory",
+                """
+                * WHAT...Mixed precipitation expected. Total snow accumulations up to 3 inches and ice accumulations \
+                around a light glaze.
+
+                * WHERE...Portions of northern Michigan.
+
+                * WHEN...Until midnight tonight.
+
+                * IMPACTS...Plan on slippery road conditions. Trails and boardwalks can be icy.
+                """, 0, 9
+            )
+        ]
+        weather.rainAt = { hour, latitude, longitude in
+            // How far behind the front it is, degrees.
+            let behind = -90.5 + Double(hour) * 0.8 + sin(latitude * 3) * 0.5 - longitude
+            guard 0..<4 ~= behind else { return longitude < -91.3 ? 255 : 0 }
+            let strength = behind < 0.8 || behind > 3 ? 0 : behind < 1.5 || behind > 2.3 ? 1 : 2
+            return UInt8((latitude > 46 ? 7 : latitude > 44.9 ? 4 : 1) + strength)
+        }
+        return weather
     }
 }

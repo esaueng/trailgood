@@ -225,6 +225,47 @@ final class AccessibilityUITests: XCTestCase {
         app.terminate()
     }
 
+    func testScreensOfTheWeather() throws { try auditWeather("L", "light") }
+
+    func testScreensOfTheWeatherInDarkColors() throws { try auditWeather("L", "dark") }
+
+    func testScreensOfTheWeatherWithTheLargestText() throws { try auditWeather("AccessibilityXXXL", "light") }
+
+    private func auditWeather(_ textSize: String, _ colors: String) throws {
+        let edition = try TestEdition()
+        addTeardownBlock { @MainActor in edition.remove() }
+        try edition.set(.front)
+        let app = edition.app([
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+        ])
+        func check(_ screen: String) throws {
+            sleep(1)
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)")
+        }
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        showTheList(in: app)
+        XCTAssertTrue(app.buttons["weather-line"].waitForExistence(timeout: 20))
+        try check("Find with the weather")
+        open("Norway Ridge Pathway", in: app)
+        XCTAssertTrue(app.staticTexts["caution"].firstMatch.waitForExistence(timeout: 10))
+        if sheet(in: app).value as? String != "Tall" { sheet(in: app).tap() }
+        try check("Trail with an alert")
+        let map = app.buttons["Rain map"].firstMatch
+        scroll(to: app.staticTexts["trail-weather-line"], in: app)
+        try check("Weather of a trail")
+        scroll(to: map, in: app)
+        try check("Weather of a trail, further down")
+        map.tap()
+        let time = app.sliders["rain-time"]
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        time.adjust(toNormalizedSliderPosition: 0.75)
+        try check("Rain map")
+        sheet(in: app).tap()
+        try check("Rain map, pulled up")
+    }
+
     /// With the largest text the buttons of a sheet are below its words. The page behind it can have the same button.
     private func pressInSheet(_ name: String, in app: XCUIApplication) {
         let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name))
@@ -277,7 +318,7 @@ final class AccessibilityUITests: XCTestCase {
         let scale = onMap.exists ? onMap.frame.insetBy(dx: -1, dy: -1) : .null
         let strip = app.descendants(matching: .any)["trailhead"].firstMatch
         let onStrip = strip.exists ? strip.frame : .null
-        // Words that have scrolled halfway out at the top of the sheet.
+        // Words that have scrolled out at the top, halfway or all of it, of the sheet.
         let handle = sheet(in: app)
         let top = handle.exists ? handle.frame.maxY - 1 : 0
         func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
@@ -293,11 +334,7 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
-            if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top,
-                element.frame.maxY > top
-            {
-                return true
-            }
+            if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top { return true }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.

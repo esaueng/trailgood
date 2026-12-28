@@ -214,7 +214,7 @@ final class SheetUITests: XCTestCase {
 
     func testStartsAtATrailhead() throws {
         let app = try launched(at: Self.parking)
-        letItKnowWhere(app)
+        letItKnowWhere(app, at: Self.parking)
         let start = app.buttons["Start Cedar Run Nature Trail"].firstMatch
         XCTAssertTrue(start.waitForTheTrails())
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You’re at the start'")).firstMatch.exists)
@@ -235,7 +235,7 @@ final class SheetUITests: XCTestCase {
     /// Someone who has to read something first gets no "Start".
     func testAtATrailheadOldClosuresAreReadFirst() throws {
         let app = try launched(at: Self.parking, daysOld: 10)
-        letItKnowWhere(app)
+        letItKnowWhere(app, at: Self.parking)
         let look = app.buttons["Look at Cedar Run Nature Trail"].firstMatch
         XCTAssertTrue(look.waitForTheTrails())
         XCTAssertFalse(app.buttons["Start Cedar Run Nature Trail"].exists)
@@ -249,24 +249,14 @@ final class SheetUITests: XCTestCase {
         let app = try launched()
         let things = [
             app.descendants(matching: .any)["bar"].firstMatch, app.descendants(matching: .any)["scale"].firstMatch,
-            app.buttons["Compass"].firstMatch, app.buttons["Go to where you are"].firstMatch,
         ].filter(\.exists)
-        XCTAssertGreaterThanOrEqual(things.count, 3)
-        let covered = things.map { $0.frame.width * $0.frame.height }.reduce(0, +)
+        XCTAssertEqual(things.count, 2)
+        // A circle of 40 points can be seen of each button. The rest of its frame is only for the finger.
+        let circles = ["Compass", "Rain map", "Go to where you are"].map { app.buttons[$0].firstMatch }.filter(\.exists)
+        XCTAssertGreaterThanOrEqual(circles.count, 2)
+        let covered =
+            things.map { $0.frame.width * $0.frame.height }.reduce(0, +) + Double(circles.count) * 20 * 20 * .pi
         XCTAssertLessThan(covered / (app.frame.width * app.frame.height), 0.1)
-    }
-
-    /// The simulator can have taken the permission away in another test.
-    private func letItKnowWhere(_ app: XCUIApplication) {
-        let locate = app.buttons["Go to where you are"]
-        guard locate.waitForExistence(timeout: 3) else { return }
-        locate.tap()
-        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
-        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
-        for second in 0..<10 where locate.exists {
-            place((Self.parking.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.parking.longitude))
-            sleep(1)
-        }
     }
 }
 
