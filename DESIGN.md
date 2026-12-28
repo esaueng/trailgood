@@ -414,7 +414,8 @@ sheet and the camera. The map itself is never a new one.
   warning or a direction and never covers the map. It doesn't move, buzz or come back, and VoiceOver reads it after the
   numbers without announcing it. Where no source reports closures, nothing is said. The watch has the same line under
   its two numbers, on the page of the buttons. On its face every line takes room from a direction or a warning.
-- With the largest text sizes the numbers scroll away under the band's words, and the buttons stay.
+- With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
+  map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
 - After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
   pace mile by mile, and what the app has learned from it. Under 330 ft and ten minutes it asks first, "You've hardly
   left", as that was most likely started by accident. Then nothing is saved.

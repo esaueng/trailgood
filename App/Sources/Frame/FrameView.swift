@@ -222,10 +222,15 @@ private struct Corner<Things: View>: View {
     let tops: FrameView.Tops
     @ViewBuilder let things: Things
 
+    /// The compass, and the credit under it.
+    private var hikeRoom: Double? {
+        frame.isHiking ? (frame.band.isWide ? frame.band.bottom : tops.status) + 84 : nil
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if !frame.isPutAway {
-                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen))
+                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen, room: hikeRoom))
                     .transition(.opacity)
             }
         }
@@ -247,7 +252,10 @@ private struct Under: View {
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             // During a hike the numbers are still there.
             .offset(y: -max(isAway && !frame.isHiking ? 0 : frame.sheet.height, floor) - 10)
-            .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))
+            .modifier(
+                FadesUnder(
+                    sheet: isAway ? nil : frame.sheet, screen: tops.screen,
+                    room: frame.isHiking ? frame.band.bottom + 48 : nil))
     }
 }
 
@@ -255,9 +263,13 @@ private struct Under: View {
 private struct FadesUnder: ViewModifier {
     let sheet: SheetModel?
     let screen: Double
+    /// How far down it goes with the sheet at its highest, points from the top. During a hike the band is there too, and
+    /// with the largest text there can be hardly any map between the two.
+    var room: Double?
 
     func body(content: Content) -> some View {
-        let share = (0.8 - (sheet?.height ?? 0) / screen) / 0.08
+        let height = sheet?.height ?? 0
+        let share = min((0.8 - height / screen) / 0.08, room.map { (screen - height - $0) / 12 + 1 } ?? 1)
         // Not there at all when nobody can see it.
         if share > 0 { content.opacity(min(share, 1)) }
     }

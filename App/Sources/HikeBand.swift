@@ -120,7 +120,6 @@ private struct SmallBand: View {
         .shadow(color: .black.opacity(0.27), radius: 2.5, y: 1)
         // The compass is next to it.
         .padding(.trailing, textSize.isAccessibilitySize ? 0 : 60)
-        .allowsHitTesting(false)
     }
 }
 

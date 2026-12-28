@@ -155,13 +155,14 @@ private struct SavedTitle: View {
                     .stroke(Color(uiColor: .onGo), style: .init(lineWidth: size / 9, lineCap: .round, lineJoin: .round))
             }
             .frame(width: min(size, 72), height: min(size, 72))
-            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Saved").font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Text("Saved").font(.figure).foregroundStyle(.ink)
                 Text(name).foregroundStyle(.soft)
             }
         }
         .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Saved").accessibilityValue(name).accessibilityAddTraits([.isHeader, .isStaticText])
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { isClosed = true } }
     }
 
