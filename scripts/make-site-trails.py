@@ -2,7 +2,7 @@
 """Makes what the website shows of the trails, from one edition of trailgood-data:
 
 - site/public/data/trails.json: every trail of the catalog with a simplified line, for the map and the search on the
-  front page. The page loads all of it, whatever someone looks for, so nobody learns what that was.
+  front page and the page of a shared trail. They load all of it, whatever someone looks for, so nobody learns what that was.
 - site/public/data/walk.json: one trail with its heights, for the walk on the front page.
 - site/public/michigan.svg and walk.svg: the same two as pictures, for browsers without scripts and until they have run.
 - site/public/trails.html: the names of all trails by region and place, for browsers without scripts and for everyone who
@@ -28,6 +28,7 @@ import math
 from pathlib import Path
 import re
 import sys
+import unicodedata
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,6 +207,12 @@ def edition(folder: Path) -> tuple[dict, dict]:
     return body, {"catalog": read("catalog")["hikes"], "closures": read("closures")["hikes"], "read": read}
 
 
+def usual_id(name: str) -> str:
+    """The id that most trails with this name have, as `usual` in site/public/trail.js makes it."""
+    plain = re.sub("[\u0300-\u036f'’.]", "", unicodedata.normalize("NFD", name)).lower()
+    return re.sub("[^a-z0-9]+", "-", plain).strip("-")
+
+
 def outlines() -> dict[str, list]:
     out = {}
     for feature in json.loads(OUTLINES.read_text())["features"]:
@@ -235,6 +242,8 @@ def trails(body: dict, data: dict, day: str) -> tuple[dict, str]:
         known = {"unknown": 0, "no_closure_listed": 1}.get(access["status"], 2)
         place = places.setdefault(hike["place"], len(places))
         rows.append([hike["name"], place, regions[hike["region"]], known, length(hike, access["status"]), finer, packed(fine)])
+        # Only an id that doesn't follow from the name, as all of them would make the file 6% larger.
+        rows[-1].append("" if hike["id"] == usual_id(hike["name"]) else hike["id"])
     site = {
         "edition": body["edition"],
         "day": day,
