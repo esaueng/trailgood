@@ -623,24 +623,39 @@ public actor Library {
             // The pieces of one file are put together while the other still comes.
             try space.check(
                 for: missing + (missing > 0 ? store.pieceSize : 0), keeping: FreeSpace.kept, at: store.root)
+            /// The server may have a newer one instead of what is missing.
+            func isReplaced() async -> Bool {
+                guard !isLast, hold == nil, (try? await update()) != nil else { return false }
+                return self.fetches(of: region) != fetches
+            }
             do {
-                try await withThrowingTaskGroup { [store, slow] group in
+                let problem = try await withThrowingTaskGroup(of: LibraryProblem?.self) { [store, slow] group in
                     for fetch in fetches {
+                        // The map is good without its height lines, so they don't stop the rest.
+                        let isExtra = fetches.count > 1 && fetch.file == wanted.contours
                         group.addTask {
-                            try await fetch.run(in: store, from: slow) { received.set($0, for: fetch.file) }
+                            do {
+                                try await fetch.run(in: store, from: slow) { received.set($0, for: fetch.file) }
+                                return nil
+                            } catch let problem as LibraryProblem where isExtra && problem.isOfTheFile {
+                                return problem
+                            }
                         }
                     }
-                    try await group.waitForAll()
+                    return try await group.reduce(nil) { $0 ?? $1 }
+                }
+                var map = wanted
+                if let problem {
+                    if case .missing = problem, await isReplaced() { continue }
+                    // They are still to get then. Those of the older map stay so long.
+                    map.contours = maps[region]?.contours
                 }
                 // A newer map can have come out meanwhile. This one was asked for, and is whole.
                 try Task.checkCancellation()
-                finished[region] = wanted
+                finished[region] = map
                 return
             } catch LibraryProblem.missing(let name) {
-                // The server may have a newer one instead.
-                guard !isLast, hold == nil, (try? await update()) != nil, self.fetches(of: region) != fetches else {
-                    throw LibraryProblem.missing(name)
-                }
+                guard await isReplaced() else { throw LibraryProblem.missing(name) }
             }
         }
     }

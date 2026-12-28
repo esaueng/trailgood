@@ -53,15 +53,102 @@ import Testing
         #expect(!(index.stateFiles + index.trailFiles).contains { $0.name.hasPrefix("contours") })
     }
 
-    @Test func aNameOfHeightLinesThatLeadsElsewhereIsRefused() throws {
-        let edition = try MadeUpEdition.make({ $0.contours = ["east": 1] }) { payload in
-            var regions = payload["regions"] as! [[String: Any]]
-            regions[0]["contours"] = ["name": "../x", "bytes": 3, "sha256": String(repeating: "a", count: 64)]
-            payload["regions"] = regions
+    /// A map is good without them, so what is wrong with them is no reason to refuse all new trails and closures.
+    @Test func heightLinesThatCannotBeReadAreLeftOut() async throws {
+        let (name, hash) = ("contours-east.pmtiles", String(repeating: "a", count: 64))
+        let entries: [Any] = [
+            ["name": "../x", "bytes": 3, "sha256": hash], ["name": name, "bytes": 3],
+            ["name": name, "bytes": "3", "sha256": hash], ["name": name, "bytes": 3, "sha256": "../../x"],
+            ["name": name, "bytes": AppIndex.largestFile + 1, "sha256": hash], name, 7, [], NSNull(),
+        ]
+        for entry in entries {
+            func change(_ kind: String) throws -> MadeUpEdition {
+                try .make({ $0.contours = ["east": 1, "west": 1] }) { payload in
+                    var regions = payload["regions"] as! [[String: Any]]
+                    regions[0][kind] = entry
+                    payload["regions"] = regions
+                }
+            }
+            let edition = try change("contours")
+            let index = try AppIndex(signed: edition.index, keys: [MadeUpEdition.key])
+            #expect(index.regions.map { $0.contours != nil } == [false, true], "\(entry)")
+            // Every other file has to be right.
+            #expect(throws: LibraryProblem.damaged(AppIndex.name), "\(entry)") {
+                try AppIndex(signed: change("terrain").index, keys: [MadeUpEdition.key])
+            }
+            // Its map comes whole, and nobody asks for the lines.
+            let phone = try Phone(edition)
+            let library = phone.library()
+            _ = try await library.open(isHiking: false)
+            try await library.getMap(of: "east", onCellular: false)
+            let map = try #require(await library.rest()["east"])
+            #expect(map.files != nil && map.contoursToGet == nil && !map.hasNewer, "\(entry)")
+            #expect(phone.server.asked() == [edition.name("basemap-east"), edition.name("terrain-east")], "\(entry)")
         }
-        #expect(throws: LibraryProblem.damaged(AppIndex.name)) {
-            try AppIndex(signed: edition.index, keys: [MadeUpEdition.key])
-        }
+    }
+
+    enum Loss: CaseIterable { case missing, damaged }
+
+    @Test(arguments: Loss.allCases) func aMapComesWithoutHeightLinesThatFail(_ loss: Loss) async throws {
+        let edition = try MadeUpEdition.make { $0.contours = ["east": 1] }
+        let lines = edition.name("contours-east")
+        let phone = try Phone(edition)
+        phone.server.set { if loss == .missing { $0.missing = [lines] } else { $0.damaged = [lines: .max] } }
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        try await library.getMap(of: "east", onCellular: false)
+        let map = try #require(await library.rest()["east"])
+        #expect(map.files != nil && map.files?.contours == nil && map.download == nil)
+        // They are still to get, and nothing of them is left.
+        #expect(map.hasNewer && map.contoursToGet == 15 && map.bytesToGet == 15)
+        #expect(phone.files("parts").isEmpty)
+        // Alone they fail, as nothing else would come of it.
+        try await library.getContours(of: "east", onCellular: false)
+        let after = try #require(await library.rest()["east"])
+        #expect(after.download == .failed(loss == .missing ? .missing(lines) : .damaged(lines), received: 0))
+        #expect(after.files == map.files)
+        phone.server.set { ($0.missing, $0.damaged) = ([], [:]) }
+        await library.goOn()
+        #expect(await library.rest()["east"]?.files?.contours != nil)
+    }
+
+    /// Those that are here stay until others take their place.
+    @Test func aNewerMapKeepsTheHeightLinesWhenTheNewOnesFail() async throws {
+        let phone = try Phone(.make { $0.contours = ["east": 1] })
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        try await library.getMap(of: "east", onCellular: false)
+        let before = try #require(await library.rest()["east"]?.files)
+        let next = try MadeUpEdition.make { ($0.number, $0.maps["east"], $0.contours) = (2, 2, ["east": 2]) }
+        phone.server.set { ($0.edition, $0.missing) = (next, [next.name("contours-east")]) }
+        _ = try await library.update()
+        try await library.getMap(of: "east", onCellular: false)
+        let after = try #require(await library.rest()["east"])
+        #expect(after.files?.contours == before.contours && after.files?.basemap != before.basemap)
+        #expect(after.download == nil && after.hasNewer && after.bytesToGet == 15)
+    }
+
+    /// The server has replaced them since the phone last looked.
+    @Test func heightLinesThatAreGoneAreLookedForInANewerEdition() async throws {
+        let phone = try Phone(.make { $0.contours = ["east": 1] })
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.edition = try! .make { ($0.number, $0.contours) = (2, ["east": 2]) } }
+        try await library.getMap(of: "east", onCellular: false)
+        let map = try #require(await library.rest()["east"])
+        #expect(try Data(contentsOf: #require(map.files?.contours)) == Data("contours east 2".utf8) && !map.hasNewer)
+    }
+
+    /// Without the lines it would be whole, but a bad signal is no reason to leave them out.
+    @Test func aLostConnectionStillStopsTheWholeMap() async throws {
+        let phone = try Phone(.make { $0.contours = ["east": 1] })
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.piecesLeft = 2 }
+        try await library.getMap(of: "east", onCellular: false)
+        let map = try #require(await library.rest()["east"])
+        guard case .failed(.noConnection, _) = map.download else { return #expect(Bool(false)) }
+        #expect(map.files == nil)
     }
 
     @Test func aNewMapComesWithItsHeightLines() async throws {
