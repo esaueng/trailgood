@@ -95,7 +95,9 @@ struct PublishedTrailsTests {
         for region in phone.regions {
             let hikes = try await phone.hikes(in: region.id)
             // The first, the last and one in between, as each takes a while.
-            for hike in [hikes[0], hikes[hikes.count / 2], hikes[hikes.count - 1]] {
+            for var hike in [hikes[0], hikes[hikes.count / 2], hikes[hikes.count - 1]] {
+                // The watch draws no profile. The climb of the walk is with the walk, so it has that.
+                hike.heights = nil
                 #expect(try await watch.hike(hike.id) == hike, "\(hike.id)")
             }
         }
@@ -231,13 +233,13 @@ struct PublishedTrailsTests {
                 guard builder.isRoute, builder.length < 60_000 else { continue }
                 built += 1
                 let edge = TrailGraph.Edge(builder.line)
-                let onClosed = stride(from: 0, through: edge.length, by: 20).filter {
-                    // A junction with a closed trail is not walking on it.
+                // Crossing a closed trail, or starting where one crosses, is not walking on it: that takes two places in a row.
+                let onClosed = stride(from: 0, through: edge.length, by: 5).map {
                     let place = edge.point(at: $0)
                     guard let near = closed.nearest(to: place), near.distance < 0.5 else { return false }
                     return near.offset > 1 && near.offset < closed.edges[near.edge].length - 1
                 }
-                #expect(onClosed.isEmpty, "\(hike.id)")
+                #expect(!zip(onClosed, onClosed.dropFirst()).contains { $0 && $1 }, "\(hike.id)")
                 let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
                 #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
                 #expect(abs(plan.route.length - builder.length) < 10 + builder.length * 0.01, "\(hike.id)")
