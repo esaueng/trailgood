@@ -143,12 +143,10 @@ public actor Library {
         let fetching = store.index(.fetching)
         // The files of the edition in the app are there, and needn't be here too, but for a hike that goes on.
         let isBundled = hold == nil && store.bundledIndex?.edition == current.number
-        if hold == nil, let old = store.index(.edition), old.edition < current.number || isBundled {
-            try? store.remove(.edition)
-        }
+        if hold == nil { forgetOldEdition() }
         if let fetching, fetching.edition <= newest?.number ?? 0 { try? store.remove(.fetching) }
         let used =
-            [isBundled ? nil : current.index, next?.index, fetching].compactMap(\.self).flatMap(\.stateFiles)
+            [isBundled ? nil : current.index, store.index(.next), fetching].compactMap(\.self).flatMap(\.stateFiles)
             + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
         try? store.removeFiles(except: used)
         try? store.removeParts(except: mapFetches + (fetching?.stateFiles.map(stateFetch) ?? []))
@@ -186,7 +184,11 @@ public actor Library {
             updating = task
         }
         defer { if updating == task { updating = nil } }
-        do { return try await task.value } catch { throw LibraryProblem(error) }
+        do { return try await task.value } catch {
+            // A hike has begun.
+            if task.isCancelled { return .notNow }
+            throw LibraryProblem(error)
+        }
     }
 
     private func getUpdate() async throws -> Update {
@@ -208,7 +210,12 @@ public actor Library {
             try await group.waitForAll()
         }
         let edition = try await Self.read(index, in: store)
-        // The hike can have ended meanwhile, and the edition that waited is in use. From here on nothing comes between.
+        // The hike can have ended meanwhile, and the edition that waited is in use, or a newer one that came with the app.
+        // From here on nothing comes between.
+        guard let held = newest, edition.number > held.number else {
+            try? store.remove(.fetching)
+            return .upToDate
+        }
         try store.set(.next, to: index)
         next = edition
         try? store.remove(.fetching)
@@ -224,32 +231,47 @@ public actor Library {
         return edition
     }
 
-    /// Nil when there is no newer edition on the phone.
+    /// Nil when there is no newer edition on the phone. Where the disk is too full to change to it, the one in use stays
+    /// that for everything, the maps too. The newer one is still on the disk, for the next update or when the app opens.
     private func useNext() throws -> Update? {
         guard let edition = next else { return nil }
         guard hold == nil else { return .waitsForHike }
+        defer { publish() }
+        next = nil
         try store.useNext()
-        (current, next) = (edition, nil)
-        publish()
+        current = edition
         return .new(edition)
+    }
+
+    /// Removes what says that an edition from before is in use. Else a hike that finds no room to keep its own would go on
+    /// with that one. A full disk still allows it.
+    private func forgetOldEdition() {
+        guard let current, let old = store.index(.edition) else { return }
+        // The one in the app needs it only during a hike.
+        let isBundled = hold == nil && store.bundledIndex?.edition == current.number
+        if old.edition != current.number || isBundled { try? store.remove(.edition) }
     }
 
     // MARK: Hikes
 
-    /// From now on neither the edition nor a map changes. `regions` are those whose map shows the hike.
+    /// From now on neither the edition nor a map changes, and nothing is fetched but the maps the hiker has asked for.
+    /// `regions` are those whose map shows the hike.
     public func hikeBegan(in regions: Set<Region.ID>) {
         hold = .maps(regions)
+        updating?.cancel()
+        forgetOldEdition()
         keepEdition()
     }
 
     /// Until the hike has ended there can be a new version of the app, with another edition in it. The hike goes on with
-    /// this one, so it can't be only in the app. `cleanUp` removes it when the app opens without a hike.
+    /// this one, so it can't be only in the app. `cleanUp` removes the files when the app opens without a hike.
     private func keepEdition() {
         guard let index = current?.index else { return }
         // Where there is no room for it, the hike goes on all the same.
         do {
             try space.check(
-                for: index.stateFiles.reduce(0) { $0 + $1.bytes }, keeping: FreeSpace.keptForTrails, at: store.root)
+                for: store.notCopied(of: index).reduce(0) { $0 + $1.bytes }, keeping: FreeSpace.keptForTrails,
+                at: store.root)
             try store.prepare()
             try store.keepCopies(of: index)
             if store.index(.edition)?.edition != index.edition { try store.set(.edition, to: index) }
@@ -260,12 +282,18 @@ public actor Library {
     @discardableResult
     public func hikeEnded() -> Edition? {
         hold = nil
-        // Without room for it the old one stays. It is tried again the next time.
-        _ = try? useNext()
         // A new version of the app can have brought a newer one.
-        if let index = store.bundledIndex, let current, index.edition > current.number {
-            self.current = (try? Edition(index, in: store)) ?? current
+        let bundled = store.bundledIndex.flatMap { index in
+            index.edition > current?.number ?? 0 ? try? Edition(index, in: store) : nil
         }
+        if let bundled, let waiting = next, bundled.number >= waiting.number {
+            next = nil
+            try? store.remove(.next)
+        }
+        // Without room for it another one is used, and it is tried again the next time.
+        _ = try? useNext()
+        if let bundled, bundled.number > current?.number ?? 0 { current = bundled }
+        forgetOldEdition()
         for id in ready { finish(id) }
         publish()
         return current
@@ -439,8 +467,8 @@ public actor Library {
                 finished[region] = LibraryStore.Map(basemap: fetches[0].file, terrain: fetches[1].file)
                 return
             } catch LibraryProblem.missing(let name) {
-                // The server may have a newer one instead.
-                guard !isLast, (try? await update()) != nil, self.fetches(of: region) != fetches else {
+                // The server may have a newer one instead. During a hike nobody looks for that: it is tried again after it.
+                guard !isLast, hold == nil, (try? await update()) != nil, self.fetches(of: region) != fetches else {
                     throw LibraryProblem.missing(name)
                 }
             }
