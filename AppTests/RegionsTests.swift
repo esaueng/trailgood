@@ -119,4 +119,58 @@ struct MapSwitchTests {
         maps.set(onlyOnWiFi: true)
         #expect(try await wait { await library.map(of: map.id)?.usesCellular == false })
     }
+
+    @Test func aFailedMapAlsoKeepsToTheSwitch() async throws {
+        let (edition, _, maps) = try await here()
+        defer {
+            edition.remove()
+            reset()
+        }
+        func isFailed(onCellular: Bool) async throws -> Bool {
+            try await wait {
+                maps.regions.contains { map in
+                    guard case .failed = map.download else { return false }
+                    return map.id == TestEdition.straits && map.usesCellular == onCellular
+                }
+            }
+        }
+        // The server doesn't have it.
+        for file in try FileManager.default.contentsOfDirectory(at: edition.folder, includingPropertiesForKeys: nil)
+        where file.lastPathComponent.hasPrefix("terrain-\(TestEdition.straits)") {
+            try FileManager.default.removeItem(at: file)
+        }
+        Maps.onlyOnWiFi.value = false
+        maps.get(try #require(maps.regions.first { $0.id == TestEdition.straits }))
+        #expect(try await isFailed(onCellular: true))
+        maps.set(onlyOnWiFi: true)
+        #expect(try await isFailed(onCellular: false))
+    }
+
+    /// Or it would go on over cellular although the switch says otherwise.
+    @Test func aPausedMapAlsoKeepsToTheSwitch() async throws {
+        let (edition, library, maps) = try await here { $0.pause = 60_000 }
+        defer {
+            edition.remove()
+            reset()
+        }
+        func isOnScreen(_ isSo: (RegionMap) -> Bool) async throws -> Bool {
+            try await wait { maps.regions.contains { $0.id == TestEdition.straits && isSo($0) } }
+        }
+        let map = try #require(await library.map(of: TestEdition.straits))
+        Maps.onlyOnWiFi.value = false
+        maps.get(map)
+        #expect(try await isOnScreen { $0.download != nil && $0.usesCellular })
+        maps.pause(map)
+        #expect(try await isOnScreen { $0.download == .paused(received: 0) })
+        maps.set(onlyOnWiFi: true)
+        #expect(try await isOnScreen { !$0.usesCellular && $0.download == .paused(received: 0) })
+        // "Use cellular now" is kept over a pause while nobody touches the switch.
+        maps.get(map, onCellular: true)
+        #expect(try await isOnScreen { $0.usesCellular && $0.download == .running(received: 0) })
+        maps.pause(map)
+        #expect(try await isOnScreen { $0.download == .paused(received: 0) })
+        maps.get(try #require(maps.regions.first { $0.id == map.id }))
+        #expect(try await isOnScreen { $0.usesCellular && $0.download == .running(received: 0) })
+        try await library.cancelMap(of: map.id)
+    }
 }

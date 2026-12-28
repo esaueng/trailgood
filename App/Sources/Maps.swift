@@ -138,18 +138,12 @@ final class Maps {
     /// Every map that isn't here or on its way, one after the other.
     func getAll() { for map in regions where map.files == nil && map.download == nil { get(map) } }
 
-    /// Also for the maps on their way. One that is paused goes on with it later.
+    /// Also for the maps on their way. One that is paused or has failed goes on with it later.
     func set(onlyOnWiFi: Bool) {
         Self.onlyOnWiFi.value = onlyOnWiFi
-        for map in regions {
-            switch map.download {
-            case .running, .waitsForOthers, .waitsForHike:
-                let id = map.id
-                act(on: id) { library throws(LibraryProblem) in
-                    try await library.getMap(of: id, onCellular: !onlyOnWiFi)
-                }
-            case .paused, .failed, nil: break
-            }
+        for map in regions where map.download != nil {
+            let id = map.id
+            act(on: id) { library throws(LibraryProblem) in try await library.setCellular(!onlyOnWiFi, for: id) }
         }
     }
 

@@ -457,6 +457,18 @@ public actor Library {
         publish()
     }
 
+    /// Whether a map that was asked for may come over cellular. One that is paused or has failed only does so once it goes
+    /// on.
+    public func setCellular(_ onCellular: Bool, for region: Region.ID) async throws(LibraryProblem) {
+        guard var download = downloads[region] else { return }
+        guard download.isPaused || (jobs[region] == nil && problems[region] != nil) else {
+            return try await getMap(of: region, onCellular: onCellular)
+        }
+        download.onCellular = onCellular
+        try set(download, for: region)
+        publish()
+    }
+
     /// Keeps what has come so far.
     public func pauseMap(of region: Region.ID) async throws(LibraryProblem) {
         guard var download = downloads[region] else { return }
