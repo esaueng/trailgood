@@ -53,10 +53,12 @@ struct WeatherTests {
         #expect(await names(forecasts, since: next).count == 2)
         #expect(await names(forecasts, since: next, known: true) == ["Tornado Warning"])
         #expect(await names(forecasts, since: start, known: true) == [])
-        // The app was closed, and the hike goes on.
+        // The app was closed, and the hike goes on. What had come during it is still news.
+        let after = Date.now
         let later = Forecasts(phone.library())
         await later.open(isHiking: true)
-        #expect(await names(later, since: start, known: true).count == 2)
+        #expect(await names(later, since: next, known: true) == [])
+        #expect(await names(later, since: after, known: true).count == 2)
     }
 
     /// The page has the alerts where the trail starts. Whoever begins somewhere else hasn't seen those that hold only there.

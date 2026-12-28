@@ -90,7 +90,9 @@ public actor WeatherLibrary {
             // can't be read. All of it is less than 1 MB, so reading it takes no time.
             let damaged = parts.filter { index.parts[$0].map { !store.isIntact($0.file) } ?? false }
             if damaged.isEmpty || damaged.count < files(of: index).count {
-                current = try? Weather(index, parts: parts.subtracting(damaged), in: store)
+                // It is written only when newer weather has come. If nobody knows when that was, it is new.
+                let cameAt = try? pointer.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                current = try? Weather(index, parts: parts.subtracting(damaged), in: store, cameAt: cameAt ?? .now)
             }
             if current != nil { self.damaged = damaged }
         }

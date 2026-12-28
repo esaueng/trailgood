@@ -21,8 +21,8 @@ final class Forecasts {
     private(set) var weather: Weather? {
         didSet { onChange() }
     }
-    /// The last ones and when they came, for what a hiker could know at the start. What the app opened with was always there.
-    @ObservationIgnored private var came: [(weather: Weather, at: Date)] = []
+    /// The last ones, for what a hiker could know at the start.
+    @ObservationIgnored private var last: [Weather] = []
     /// Newer weather is in use, for the hike under way.
     @ObservationIgnored var onChange: () -> Void = {}
     private(set) var look = Look.idle
@@ -41,7 +41,7 @@ final class Forecasts {
     /// Opens what is here, however old. Asks nobody.
     func open(isHiking: Bool) async {
         let opened = await library.open(isHiking: isHiking)
-        if came.isEmpty, let opened { came = [(opened, .distantPast)] }
+        if last.isEmpty, let opened { last = [opened] }
         weather = opened
         hasOpened = true
     }
@@ -56,7 +56,7 @@ final class Forecasts {
         do {
             switch try await library.update(asked: asked) {
             case .new(let new):
-                came = came.suffix(2) + [(new, .now)]
+                last = last.suffix(2) + [new]
                 (weather, look) = (new, .isNewest)
             case .upToDate:
                 weather = await library.weather
@@ -114,7 +114,7 @@ final class Forecasts {
         at place: Coordinate, during time: DateInterval, since start: Date, from page: Coordinate?
     ) async -> HikeWeather? {
         guard hasOpened || weather != nil else { return nil }
-        let seen = came.last { $0.at <= start }?.weather
+        let seen = last.last { $0.cameAt <= start }
         return await Self.look(weather, at: place, during: time, seen: seen, on: page) ?? HikeWeather()
     }
 

@@ -15,6 +15,8 @@ public final class Weather: Sendable {
     let number: Int
     /// When it was put on the server. What is in it is older: each part has a time of its own.
     public let published: Date
+    /// When it came onto this device, also after the app was closed.
+    public let cameAt: Date
     /// Nil when there is none. Reading it takes little memory: a look at a place unpacks only what is around it.
     public let rain: RainMap?
     public let alerts: WeatherAlerts?
@@ -22,13 +24,15 @@ public final class Weather: Sendable {
     let index: WeatherIndex
 
     /// - Parameter parts: Those that this device wants.
-    init(_ index: WeatherIndex, parts: Set<Part>, in store: LibraryStore) throws(LibraryProblem) {
+    init(
+        _ index: WeatherIndex, parts: Set<Part>, in store: LibraryStore, cameAt: Date = .now
+    ) throws(LibraryProblem) {
         func url(_ part: Part) throws(LibraryProblem) -> URL? {
             guard parts.contains(part), let file = index.parts[part]?.file else { return nil }
             guard let url = store.url(of: file) else { throw .damaged(file.name) }
             return url
         }
-        (number, published, self.index) = (index.edition, index.published, index)
+        (number, published, self.index, self.cameAt) = (index.edition, index.published, index, cameAt)
         if let url = try url(.forecast) { grid = try ForecastGrid(url) } else { grid = nil }
         if let url = try url(.rain) { rain = try RainMap(url) } else { rain = nil }
         if parts.contains(.alerts), let file = index.parts[.alerts]?.file {

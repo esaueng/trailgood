@@ -29,6 +29,19 @@ import WaterKit
         #expect(try phone.root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 
+    @Test func whenItCameIsKnownAfterTheAppWasClosed() async throws {
+        let phone = try WeatherPhone(MadeUpWeather())
+        let before = Date.now
+        let cameAt = try new(await phone.library().update()).cameAt
+        #expect(before <= cameAt && cameAt <= .now)
+        let opened = try #require(await phone.library().open()?.cameAt)
+        #expect(abs(opened.timeIntervalSince(cameAt)) < 5)
+        let earlier = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: earlier], ofItemAtPath: phone.root.appending(path: "weather.json").path)
+        #expect(await phone.library().open()?.cameAt == earlier)
+    }
+
     @Test func onlyWhatHasChangedIsFetched() async throws {
         let phone = try WeatherPhone(MadeUpWeather())
         _ = try await phone.library().update()

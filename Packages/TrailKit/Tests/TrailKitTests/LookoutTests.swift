@@ -130,6 +130,10 @@ struct LookoutTests {
         }
         #expect(told.id == "storm")
         #expect(lookout.look(now(4, alerts), for: all) == nil)
+        // It began while the app was closed.
+        lookout = Lookout()
+        lookout.begin(with: alerts, at: MadeUpWeather.hour(2))
+        #expect(lookout.look(now(6, alerts), for: all) == .alert(told))
     }
 
     /// The first weather this phone ever got came during the hike, so nobody has seen its alerts.
