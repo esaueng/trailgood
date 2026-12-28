@@ -47,13 +47,16 @@ struct MapScene: Equatable {
         var network: TrailNetwork?
         var reading = 0
         var line: [Coordinate] = []
+        /// Its parts on land that may be private.
+        var dots: [[Coordinate]] = []
         /// The start, the places that were tapped since, and where it has got to.
         var stops: [Coordinate] = []
         /// Tapped, while the trails there are still read.
         var waiting: Coordinate?
 
         static func == (a: Drawing, b: Drawing) -> Bool {
-            a.reading == b.reading && a.line == b.line && a.stops == b.stops && a.waiting == b.waiting
+            a.reading == b.reading && a.line == b.line && a.dots == b.dots && a.stops == b.stops
+                && a.waiting == b.waiting
         }
     }
 
@@ -67,6 +70,8 @@ struct MapScene: Equatable {
     var trails: Trails? = Trails()
     /// Routes that can be walked, all alike.
     var routes: [[Coordinate]] = []
+    /// Their parts on land that may be private.
+    var routeDots: [[Coordinate]] = []
     var walk: Walk?
     var drawing: Drawing?
     var you: You?

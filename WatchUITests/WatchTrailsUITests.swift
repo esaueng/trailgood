@@ -42,6 +42,32 @@ final class WatchTrailsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'away'")).firstMatch.exists)
     }
 
+    /// The list and the page say it, and the map has dots.
+    func testATrailThatMayBePrivate() throws {
+        endAnyHike(launch())
+        let why = "No record that we use shows all of this land as public"
+        let edition = try TestEdition(doubted: ["canada-creek-nature-trail": why])
+        addTeardownBlock { @MainActor in edition.remove() }
+        let app = launch(["-withoutLocation", "YES"], with: edition)
+        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20), app.debugDescription)
+        for step in ["Northeast Michigan", "Clear Lake State Park"] {
+            reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", step)), in: app).tap()
+            sleep(1)
+        }
+        let trail = reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'May be private'")), in: app)
+        picture("may-be-private-list")
+        trail.tap()
+        let land = app.descendants(matching: .any)["land"].firstMatch
+        XCTAssertTrue(land.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(land.label, "May be private, \(why). Follow the signs there. On the map its line has dots.")
+        app.swipeUp(velocity: .slow)
+        sleep(1)
+        picture("may-be-private")
+        app.swipeUp()
+        sleep(1)
+        picture("may-be-private-map")
+    }
+
     /// Before the start as a question, and on the trail as one quiet line.
     func testOldClosuresOnTheTrail() throws {
         endAnyHike(launch())

@@ -38,16 +38,18 @@ struct TestEdition {
     ///   - daysOldInApp: The same for those that come with the app, when they are to be older.
     ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
     ///   - hilly: Trails of Northeast Michigan that get heights, made up. The published ones can still be without any.
+    ///   - doubted: Trails of Northeast Michigan on land that may be private, and why.
     ///   - lines: Whether there are height lines for Northeast Michigan. No other region has any.
     init(
         daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
-        lines: Bool = true
+        doubted: [String: String] = [:], lines: Bool = true
     ) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
-        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, lines: lines)
+        try write(
+            to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines)
         if let daysOldInApp {
             try write(
                 to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines)
@@ -98,7 +100,7 @@ struct TestEdition {
 
     private func write(
         to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
-        hilly: Set<String> = [], lines: Bool
+        hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -140,13 +142,20 @@ struct TestEdition {
             region["contours"] = region["id"] as? String == Self.northeast ? contours : nil
             return region
         }
-        if !hilly.isEmpty {
+        if !doubted.isEmpty {
+            let name = try XCTUnwrap((payload["catalog"] as? [String: Any])?["name"] as? String)
+            var all = try Self.object(Self.unzipped(Data(contentsOf: folder.appending(path: name))))
+            all["hikes"] = (all["hikes"] as? [[String: Any]])?.map { Self.doubt($0, doubted) }
+            payload["catalog"] = try Self.add(
+                JSONSerialization.data(withJSONObject: all), named: "catalog", to: folder)
+        }
+        if !hilly.isEmpty || !doubted.isEmpty {
             payload["regions"] = try (payload["regions"] as? [[String: Any]])?.map { region in
                 guard region["id"] as? String == Self.northeast, let trails = region["trails"] as? [String: Any],
                     let name = trails["name"] as? String
                 else { return region }
                 let data = try Self.trails(
-                    from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), hilly: hilly)
+                    from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), hilly: hilly, doubted: doubted)
                 return region.merging(["trails": try Self.add(data, named: "trails", to: folder)]) { $1 }
             }
         }
@@ -170,8 +179,12 @@ struct TestEdition {
 
     /// With heights every 20 m along the lines of these trails, in the short form of the data. They hang on the place alone,
     /// so lines that meet have the same height there.
-    private static func trails(from data: Data, hilly: Set<String>) throws -> Data {
+    private static func trails(from data: Data, hilly: Set<String>, doubted: [String: String]) throws -> Data {
         var all = try object(data)
+        all["features"] = (all["features"] as? [[String: Any]])?.map { trail in
+            trail.merging(["properties": doubt(trail["properties"] as? [String: Any] ?? [:], doubted)]) { $1 }
+        }
+        guard !hilly.isEmpty else { return try JSONSerialization.data(withJSONObject: all) }
         var heights: [String: String] = [:]
         for trail in try XCTUnwrap(all["features"] as? [[String: Any]]) {
             guard let id = trail["id"] as? String, hilly.contains(id) else { continue }
@@ -182,6 +195,11 @@ struct TestEdition {
         XCTAssertEqual(heights.count, hilly.count)
         all["heights"] = heights
         return try JSONSerialization.data(withJSONObject: all)
+    }
+
+    private static func doubt(_ trail: [String: Any], _ doubted: [String: String]) -> [String: Any] {
+        guard let id = trail["id"] as? String, let why = doubted[id] else { return trail }
+        return trail.merging(["may_be_private": why]) { $1 }
     }
 
     /// Hills of about 60 ft, half a mile from one to the next. In half metres.

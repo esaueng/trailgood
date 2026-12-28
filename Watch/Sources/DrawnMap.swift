@@ -30,19 +30,29 @@ struct DrawnMap: View {
             func stroke(_ lines: MapGround.Lines, _ line: MapLine) {
                 let path = lines.path(in: view, size: size)
                 guard !path.isEmpty else { return }
-                let style = StrokeStyle(lineWidth: line.edge * Self.wide, lineCap: .round, lineJoin: .round)
-                context.stroke(path, with: .color(Color(hex: line.edgeColor.dark)), style: style)
+                if line.edge > 0 {
+                    let style = StrokeStyle(lineWidth: line.edge * Self.wide, lineCap: .round, lineJoin: .round)
+                    context.stroke(path, with: .color(Color(hex: line.edgeColor.dark)), style: style)
+                }
+                let dash = line.dots.map { [0, $0] } ?? line.dash
                 context.stroke(
                     path, with: .color(Color(hex: line.color.dark)),
                     style: StrokeStyle(
                         lineWidth: line.width * Self.wide, lineCap: .round, lineJoin: .round,
-                        dash: line.dash.map { $0 * Self.wide }))
+                        dash: dash.map { $0 * Self.wide }))
             }
             stroke(ground.other, .other)
+            stroke(ground.otherDots, .otherDots)
             // On a walk to follow only what is still to come looks like it.
-            stroke(ground.walk, ahead == nil && walked.isEmpty ? .walk : ahead == nil ? .walk : .other)
+            if ahead == nil {
+                stroke(ground.walk, .walk)
+            } else {
+                stroke(ground.quietWalk.rest, .other)
+                stroke(ground.quietWalk.dots, .otherDots)
+            }
             stroke(ground.lines(walked, thinned: true), .walked)
             if let ahead { stroke(ground.lines(ahead), .walk) }
+            stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
             stroke(ground.lines([back]), .back)
             stroke(ground.closed, .closed)
             drawSigns(in: context, view, size)
@@ -155,9 +165,15 @@ final class MapGround {
     }
 
     let walk: Lines
+    /// The same as other trails.
+    let quietWalk: (rest: Lines, dots: Lines)
+    /// On land that may be private.
+    let walkDots: Lines
     let other: Lines
+    let otherDots: Lines
     let closed: Lines
     let box: CGRect
+    private let hike: Hike?
     private let middle: Coordinate
     private let narrow: Double
     private var thin: (counts: [Int], lines: [[CGPoint]]) = ([], [])
@@ -169,9 +185,11 @@ final class MapGround {
         func lines(_ lines: [[Coordinate]]) -> Lines {
             Lines(lines.map { $0.map { Self.point($0, from: middle, narrow) } })
         }
-        (self.middle, self.narrow) = (middle, narrow)
+        (self.hike, self.middle, self.narrow) = (hike, middle, narrow)
         (walk, other, closed) = (lines(drawn.walk), lines(drawn.other), lines(drawn.closed))
-        box = walk.box.union(other.box).union(closed.box)
+        (walkDots, otherDots) = (lines(drawn.walkDots), lines(drawn.otherDots))
+        quietWalk = (lines(hike?.byLand(drawn.walk).rest ?? []), walkDots)
+        box = walk.box.union(other.box).union(otherDots.box).union(closed.box)
     }
 
     private static let metre = 180 / (.pi * 6_371_000.0)
@@ -185,6 +203,9 @@ final class MapGround {
     func point(_ place: Coordinate) -> CGPoint { Self.point(place, from: middle, narrow) }
 
     func lines(_ lines: [[Coordinate]]) -> Lines { Lines(lines.map { $0.map(point) }) }
+
+    /// Where these lines, which are on the trails of the hike, are on land that may be private.
+    func dots(_ lines: [[Coordinate]]) -> Lines { self.lines(hike?.byLand(lines).mayBePrivate ?? []) }
 
     /// Where the hiker walked grows by a place a second, so only what is new is worked out, and only every few meters.
     func lines(_ walked: [[Coordinate]], thinned: Bool) -> Lines {

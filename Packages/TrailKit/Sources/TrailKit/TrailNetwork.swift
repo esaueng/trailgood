@@ -58,6 +58,17 @@ public struct TrailNetwork: Sendable {
         return lengths.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { hikes[$0.key] }
     }
 
+    /// Whether the data says of every hike on an edge that the land may be private. Where it doesn't of one of them, it has
+    /// no such doubt about the trail.
+    private func mayBePrivate(_ edge: TrailGraph.Edge) -> Bool {
+        edge.owners.allSatisfy { hikes[$0].mayBePrivate != nil }
+    }
+
+    /// The parts of a way on land that may be private.
+    func onPrivateLand(_ way: [TrailGraph.Span]) -> [[TrailGraph.Span]] {
+        way.split { !mayBePrivate(graph.edges[$0.edge]) }.map(Array.init)
+    }
+
     /// Fits a route to the trails and closures of this pack. `plan.route` then follows today's trails.
     public func plan(_ route: Route) -> RoutePlan {
         let fit = fit(route.line)
@@ -67,6 +78,9 @@ public struct TrailNetwork: Sendable {
         plan.ends = fit.ends
         plan.known = fit.pieces.map(graph.line)
         plan.along = hikes(along: fit.pieces.flatMap(\.self) + fit.blocked)
+        let land = fit.pieces.flatMap(onPrivateLand)
+        plan.onPrivateLand = land.map(graph.line)
+        plan.mayBePrivate = hikes(along: land.flatMap(\.self))
         for block in fit.blocked.compactMap({ block(of: $0.edge) }) + fit.crossed.compactMap(block) {
             switch block {
             case .closed(let reasons): plan.reasons += reasons.filter { !plan.reasons.contains($0) }
@@ -112,6 +126,9 @@ public struct TrailNetwork: Sendable {
             hike.parking.append(parking)
         }
         if plan.isReady { hike.route = plan.route }
+        hike.privateLand = PrivateLand(
+            near.filter(mayBePrivate).map(\.points), others: near.filter { !mayBePrivate($0) }.map(\.points))
+        hike.mayBePrivate = plan.mayBePrivate.first?.mayBePrivate
         hike.region = main?.region
         hike.heights = TrailHeights(of: owners)
         return hike
@@ -135,6 +152,9 @@ public struct RoutePlan: Sendable, Identifiable {
     public internal(set) var reasons: [String] = []
     /// The hikes whose trails it uses, the one it uses most first.
     public internal(set) var along: [Hike] = []
+    /// Its parts on land that may be private, and the hikes there, the one with the longest part first.
+    public internal(set) var onPrivateLand: [[Coordinate]] = []
+    public internal(set) var mayBePrivate: [Hike] = []
     /// The trails around it.
     public internal(set) var hike: Hike
     /// What goes up and down along it. Nil when that isn't known for all of it, or it can't be walked.

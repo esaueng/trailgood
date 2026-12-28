@@ -55,6 +55,10 @@ struct HelpView: View {
                     "Does “No closure listed” mean the trail is open?",
                     "No. It means that our source listed no closure on the date shown. For some trails no source reports closures at all, and the app then says “Closures unknown”. Posted signs always come first."
                 ),
+                (
+                    "What does “May be private” mean?",
+                    "We found nothing that says that everyone may walk on all of this trail. Its line on the map has dots, and its page says what we know. Follow the signs there. A trail without these words isn’t always on public land."
+                ),
             ]
         ),
         (

@@ -29,6 +29,9 @@ struct MadeUpEdition {
     var outlines: [String: [Coordinate]] = [:]
     /// By hike. Without any, the files are as they were before there were heights.
     var heights: [String: String] = [:]
+    /// By hike, why the land may be private. An empty text is one that the data has as `null`. Without any, the files are as
+    /// they were before it said so.
+    var land: [String: String] = [:]
     /// They are written in some other way than today.
     var hasOtherHeights = false
     var files: [String: Data] = [:]
@@ -63,11 +66,14 @@ struct MadeUpEdition {
             try JSONSerialization.data(withJSONObject: value, options: .sortedKeys)
         }
         func zipped(_ value: Any) throws -> Data { try Gzip.compress(json(value)) }
+        let land = land
         let common: (String) -> [String: Any] = { id in
-            [
+            var common: [String: Any] = [
                 "id": id, "name": "Hike \(id)", "place": "Somewhere", "shape": "one_way", "trail_miles": 0.7,
                 "walk_miles": 0.7, "climb_ft": 100, "climb_back_ft": 40, "confidence": "unverified",
             ]
+            if let why = land[id] { common["may_be_private"] = why.isEmpty ? NSNull() : why }
+            return common
         }
         var payload: [String: Any] = ["format": format, "edition": number, "published": published]
         var catalog: [[String: Any]] = []

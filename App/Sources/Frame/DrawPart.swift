@@ -4,20 +4,27 @@ import UIKit
 
 /// The hiker's own routes, under their list.
 final class RoutesPart: MapPart {
-    private var source: MLNShapeSource?
-    private var drawn: [[Coordinate]] = []
+    private var sources: (lines: MLNShapeSource, dots: MLNShapeSource)?
+    private var drawn: (lines: [[Coordinate]], dots: [[Coordinate]]) = ([], [])
 
     func add(to style: MapLayers) {
-        let source = style.source("routes")
-        for layer in MapLook.layers("routes", source, .walk, dark: style.isDark) { style.addUnderNames(layer) }
-        source.shape = MapLook.shape(drawn)
-        self.source = source
+        let sources = (lines: style.source("routes"), dots: style.source("routes-dots"))
+        for layer in MapLook.layers("routes", sources.lines, .walk, dark: style.isDark)
+            + MapLook.layers("routes-dots", sources.dots, .walkDots, dark: style.isDark)
+        { style.addUnderNames(layer) }
+        self.sources = sources
+        draw()
     }
 
     func draw(_ scene: MapScene) {
-        guard drawn != scene.routes else { return }
-        drawn = scene.routes
-        source?.shape = MapLook.shape(drawn)
+        guard drawn != (scene.routes, scene.routeDots) else { return }
+        drawn = (scene.routes, scene.routeDots)
+        draw()
+    }
+
+    private func draw() {
+        sources?.lines.shape = MapLook.shape(drawn.lines)
+        sources?.dots.shape = MapLook.shape(drawn.dots)
     }
 }
 
@@ -37,7 +44,7 @@ final class DrawPart: MapPart {
             sources[id] = source
             return source
         }
-        for (id, look) in [("line", MapLook.Line.walk), ("closed", .closed)] {
+        for (id, look) in [("line", MapLook.Line.walk), ("dots", .walkDots), ("closed", .closed)] {
             for layer in MapLook.layers("draw-\(id)", source(id), look, dark: isDark) { style.addUnderNames(layer) }
         }
         style.style.setImage(MapLook.closedSign(dark: isDark), forName: "closed-sign")
@@ -70,7 +77,7 @@ final class DrawPart: MapPart {
             sources["middles"]?.shape = MapLook.points(closed.filter { !$0.isEmpty }.map { $0[$0.count / 2] })
             sources["parking"]?.shape = MapLook.points(new.network?.hikes.flatMap(\.parking).map(\.coordinate) ?? [])
         }
-        if old.line != new.line { drawLine(from: old.line, to: new.line) }
+        if old.line != new.line || old.dots != new.dots { drawLine(from: old.line, to: new.line, dots: new.dots) }
         let stops = new.stops
         sources["start"]?.shape = MapLook.points(Array(stops.prefix(1)))
         // Back at the start there is no other end.
@@ -79,16 +86,18 @@ final class DrawPart: MapPart {
         sources["tapped"]?.shape = MapLook.points(stops.dropFirst().dropLast() + [new.waiting].compactMap(\.self))
     }
 
-    private func drawLine(from old: [Coordinate], to new: [Coordinate]) {
+    private func drawLine(from old: [Coordinate], to new: [Coordinate], dots: [[Coordinate]]) {
+        let drawDots: () -> Void = { [source = sources["dots"]] in source?.shape = MapLook.shape(dots) }
         pen?.stop()
         pen = nil
         // The last point of the old one can lie in the middle of a line now.
         let same = max(old.count - 1, 0)
         guard new.count > old.count, new.prefix(same) == old.prefix(same), !UIAccessibility.isReduceMotionEnabled else {
             sources["line"]?.shape = MapLook.shape([new])
-            return
+            return drawDots()
         }
-        pen = Pen([new], from: Double(old.count) / Double(new.count)) { [weak self] in
+        // The dots there already stay. New ones come once their line is there.
+        pen = Pen([new], from: Double(old.count) / Double(new.count), done: drawDots) { [weak self] in
             self?.sources["line"]?.shape = MapLook.shape($0)
         }
     }

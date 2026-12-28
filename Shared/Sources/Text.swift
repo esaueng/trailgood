@@ -322,7 +322,7 @@ struct NoticeText {
             text =
                 plan.known.isEmpty
                 ? "None of this route is on a trail we know, so we can’t lead you along it."
-                : "\(Units.short(max(plan.unknownLength, 3))) of it isn’t on a trail we know, or the trails don’t join there. The map shows where, in dots. We can’t lead you along that."
+                : "\(Units.short(max(plan.unknownLength, 3))) of it isn’t on a trail we know, or the trails don’t join there. The map shows where, in gray dots. We can’t lead you along that."
         } else if let hike = closed.first {
             let isNear = !plan.hike.lines(.closed).isEmpty
             title = isNear ? "Closed part nearby" : "Closed part elsewhere"
@@ -365,6 +365,42 @@ struct NoticeText {
         let isTitle = words.allSatisfy { $0.first?.isUppercase == true && $0.dropFirst().allSatisfy(\.isLowercase) }
         let text = isTitle ? reason.prefix(1) + reason.dropFirst().lowercased() : reason[...]
         return text.last?.isPunctuation == true ? String(text) : "\(text)."
+    }
+}
+
+/// That the land may be private. Nil when the data doesn't say so, and then nothing is said about the land: that isn't the
+/// same as public.
+struct LandText {
+    static let title = "May be private"
+
+    let text: String
+
+    init?(_ hike: Hike) {
+        guard let why = hike.mayBePrivate else { return nil }
+        text = Self.text([NoticeText.sentence(why)], "its line")
+    }
+
+    /// Of a route, only of the trails that it follows over such land. The same doubt about several is said once.
+    init?(_ plan: RoutePlan) {
+        guard !plan.mayBePrivate.isEmpty else { return nil }
+        var said: [(why: String, names: [String])] = []
+        for hike in plan.mayBePrivate {
+            guard let why = hike.mayBePrivate else { continue }
+            if let i = said.firstIndex(where: { $0.why == why }) {
+                said[i].names.append(hike.name)
+            } else {
+                said.append((why, [hike.name]))
+            }
+        }
+        let isOne = plan.along.count < 2
+        text = Self.text(
+            said.map { why, names in
+                (isOne ? "" : "\(names.formatted(.list(type: .and))): ") + NoticeText.sentence(why)
+            }, "that part of the line")
+    }
+
+    private static func text(_ why: [String], _ line: String) -> String {
+        "\(why.joined(separator: " ")) Follow the signs there. On the map \(line) has dots."
     }
 }
 

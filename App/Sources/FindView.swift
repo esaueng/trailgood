@@ -423,6 +423,7 @@ private struct HikeRow: View {
                 if let kind = hike.kindLine { Text(kind).foregroundStyle(.soft) }
                 Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 2)
                 NoticeFlag(notice: NoticeText(hike))
+                if hike.mayBePrivate != nil { LandFlag() }
             }
             .font(.callout).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
@@ -466,6 +467,37 @@ struct NoticeBlock: View {
         .background(notice.ground, in: .rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("notice")
+    }
+}
+
+/// In a list, for a trail on land that may be private.
+struct LandFlag: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            MarkSign(mark: "?", color: .care)
+            Text(LandText.title).fontWeight(.bold).foregroundStyle(.care)
+        }
+    }
+}
+
+/// The same on the page of a trail or route, under what is closed.
+struct LandBlock: View {
+    let land: LandText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                MarkSign(mark: "?", color: .care)
+                Text(LandText.title).font(.heading).foregroundStyle(.care)
+            }
+            Text(land.text).foregroundStyle(.ink)
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(.careGround, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("land")
     }
 }
 

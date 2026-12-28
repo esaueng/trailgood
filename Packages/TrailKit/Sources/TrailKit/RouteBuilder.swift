@@ -66,6 +66,8 @@ public struct RouteBuilder: Sendable {
     /// There is something to save.
     public var isRoute: Bool { Self.length(spans) > 1 }
     public var hikes: [Hike] { network.hikes(along: spans) }
+    /// The parts of the line on land that may be private.
+    public var onPrivateLand: [[Coordinate]] { network.onPrivateLand(TrailGraph.joined(spans)).map(graph.line) }
 
     private static func length(_ spans: [TrailGraph.Span]) -> Double { spans.reduce(0) { $0 + $1.length } }
 

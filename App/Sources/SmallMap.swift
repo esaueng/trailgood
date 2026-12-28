@@ -238,6 +238,7 @@ final class SmallMaps {
         add(ground)
         add(hike.access.status.rawValue)
         add(hike.hasUnplacedClosure ? 1 : 0)
+        add(hike.mayBePrivate == nil ? 0 : 1)
         add(hike.lines)
         for section in hike.sections {
             add(section.kind.rawValue)
@@ -377,7 +378,8 @@ final class SmallMaps {
             thin: short < 90 ? 0.6 : short < 200 ? 0.8 : 1)
         func draw(_ drawn: Hike.Drawn) {
             sketch.lines = [
-                (drawn.other, .other), (drawn.unknown, .unknown), (drawn.walk, .walk), (drawn.closed, .closed),
+                (drawn.other, .other), (drawn.otherDots, .otherDots), (drawn.unknown, .unknown), (drawn.walk, .walk),
+                (drawn.walkDots, .walkDots), (drawn.closed, .closed),
             ]
         }
         func show(_ hike: Hike) {
@@ -397,7 +399,8 @@ final class SmallMaps {
                 if let hike { show(hike) }
             } else {
                 sketch.shown = walked
-                sketch.lines = [(short < 90 ? [] : hike?.lines ?? [], .other), (walked, .walked)]
+                let around = short < 90 ? .init() : hike.map { Hike.Drawn($0, other: $0.lines) } ?? .init()
+                sketch.lines = [(around.other, .other), (around.otherDots, .otherDots), (walked, .walked)]
             }
         }
         return sketch
@@ -473,10 +476,13 @@ private struct Sketch: Sendable {
                 }
             }
             (path.lineCapStyle, path.lineJoinStyle) = (.round, .round)
-            path.lineWidth = look.edge * thin
-            MapLook.edge.side(dark: dark).setStroke()
-            path.stroke()
+            if look.edge > 0 {
+                path.lineWidth = look.edge * thin
+                MapLook.edge.side(dark: dark).setStroke()
+                path.stroke()
+            }
             path.lineWidth = look.width * thin
+            if let dots = look.dots { path.setLineDash([0, dots * thin], count: 2, phase: 0) }
             if !look.dash.isEmpty { path.setLineDash(look.dash.map { $0 * thin }, count: look.dash.count, phase: 0) }
             look.color.side(dark: dark).setStroke()
             path.stroke()

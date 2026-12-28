@@ -113,7 +113,8 @@ struct PublishedTrailsTests {
             #expect(!places.contains { $0.name.isEmpty || $0.hikes.isEmpty } && places.count <= 100, "\(region)")
             for place in places {
                 #expect(place.hikes.allSatisfy { $0.region == region && $0.place == place.name })
-                #expect(place.hikes.count <= 150, "\(place.name)")
+                // Oakland County has the most, 162.
+                #expect(place.hikes.count <= 200, "\(place.name)")
             }
         }
     }
@@ -222,20 +223,23 @@ struct PublishedTrailsTests {
         let open = hikes.enumerated().filter { $0 % 6 == part && $1.access.status != .closed && !$1.hasUnplacedClosure }
         for hike in open.map(\.element) {
             for _ in 0..<3 {
-                var builder = RouteBuilder(network: network)
-                for _ in 0..<4 {
-                    guard let place = hike.lines.randomElement(using: &dice)?.randomElement(using: &dice) else {
-                        continue
+                // From one end of a closed part to the other, where the way over it would be the shortest, else anywhere.
+                let places =
+                    hike.lines(.closed).randomElement(using: &dice).map { [$0[0], $0[$0.count - 1]] }
+                    ?? (0..<4).compactMap { _ in
+                        hike.lines.randomElement(using: &dice)?.randomElement(using: &dice)
                     }
-                    _ = builder.add(place, within: 60)
-                }
+                var builder = RouteBuilder(network: network)
+                for place in places { _ = builder.add(place, within: 60) }
                 if Bool.random(using: &dice) { builder.closeLoop() } else { builder.goBack() }
                 guard builder.isRoute, builder.length < 60_000 else { continue }
                 built += 1
                 let edge = TrailGraph.Edge(builder.line)
                 func isOnClosed(_ offset: Double) -> Bool {
                     guard offset >= 0, offset <= edge.length else { return false }
-                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
+                    // The closed parts are this close to their trail. With more, a trail that crosses one at a shallow angle
+                    // would be on it for some metres.
+                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.1 } ?? false
                 }
                 // Passing the end of a closed trail or crossing one is not walking on it. Two places in a row are.
                 for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
