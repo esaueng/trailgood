@@ -2,6 +2,9 @@ import Foundation
 
 /// The way a hiker has walked, to lead them back along it where there is no trail to follow. Where they have come by an
 /// earlier part of it, the way back leaves out what they walked in between.
+///
+/// Close to a closed part GPS is too rough to say whether the hiker was on it, or on an open trail that crosses it, runs next to
+/// it or goes round it. So there the way back follows the open trails on the map, and ends where they do.
 struct Footsteps: Sendable {
     /// Two places this close, m, are on the same way: GPS can't tell them apart.
     private static let same = TrailGraph.snap
@@ -13,9 +16,18 @@ struct Footsteps: Sendable {
         /// Where in the path it is.
         var piece: Int
         var index: Int
-        /// Along the way back, m, and the step that comes next on it. Nil when no way back is known from here.
-        var toStart: Double?
-        var next: Int?
+        /// Where the hiker can have been then. Empty when no way back is known from here.
+        var spots: [Spot] = []
+    }
+
+    /// The place itself, or one on an open trail next to it.
+    private struct Spot {
+        var trail: TrailGraph.Position?
+        /// Along the way back, m, and the spot that comes next on it.
+        var toStart: Double
+        var next: (step: Int, spot: Int)?
+        /// The open trail that leads there. Empty when it is a straight line.
+        var way: [Coordinate] = []
     }
 
     private struct Cell: Hashable {
@@ -23,21 +35,21 @@ struct Footsteps: Sendable {
         var east: Int
     }
 
+    /// What there is to know about the land and the hike besides the path.
+    struct Setting {
+        var trails = TrailGraph(lines: [])
+        /// Somebody this close to a closed part, m, is on it when no open trail is close to them.
+        var width = 25.0
+        /// The pieces of the path that begin after a drive. Nobody walks the way of a car, however short it was.
+        var afterDrives: Set<Int> = []
+    }
+
     private var steps: [Step] = []
     /// The steps in each square of `same`, in the order in which they came.
     private var cells: [Cell: [Int]] = [:]
 
-    /// What no way back may lead over.
-    struct Limits {
-        /// The pieces of the path that begin after a drive. Nobody walks the way of a car, however short it was.
-        var afterDrives: Set<Int> = []
-        /// Whether a place is on a part that is listed as closed, and whether the way from one place to the next leads over one.
-        var isShut: (Coordinate) -> Bool = { _ in false }
-        var isCutOff: (Coordinate, Coordinate) -> Bool = { _, _ in false }
-    }
-
     /// Takes over what is new in `path`. What isn't there any more, such as a drive, goes.
-    mutating func follow(_ path: [[Coordinate]], limits: Limits = Limits()) {
+    mutating func follow(_ path: [[Coordinate]], in setting: Setting = Setting()) {
         while let last = steps.last, !Self.has(path, last) {
             cells[cell(of: last.place)]?.removeLast()
             steps.removeLast()
@@ -45,7 +57,7 @@ struct Footsteps: Sendable {
         var (piece, index) = steps.last.map { ($0.piece, $0.index + 1) } ?? (0, 0)
         while piece < path.count {
             while index < path[piece].count {
-                add(path[piece][index], piece, index, limits)
+                add(path[piece][index], piece, index, in: setting)
                 index += 1
             }
             (piece, index) = (piece + 1, 0)
@@ -56,37 +68,68 @@ struct Footsteps: Sendable {
         step.piece < path.count && step.index < path[step.piece].count && path[step.piece][step.index] == step.place
     }
 
-    private mutating func add(_ place: Coordinate, _ piece: Int, _ index: Int, _ limits: Limits) {
+    private mutating func add(_ place: Coordinate, _ piece: Int, _ index: Int, in setting: Setting) {
         var step = Step(place: place, piece: piece, index: index)
-        if steps.isEmpty {
-            step.toStart = 0
-        } else if !limits.isShut(place) {
-            func look(at other: Int, within limit: Double) {
-                guard let toStart = steps[other].toStart else { return }
-                let distance = place.distance(to: steps[other].place)
-                if distance <= limit, toStart + distance < step.toStart ?? .infinity,
-                    !limits.isCutOff(place, steps[other].place)
-                {
-                    (step.toStart, step.next) = (toStart + distance, other)
-                }
-            }
-            let before = steps[steps.count - 1].piece
-            if before == piece {
-                look(at: steps.count - 1, within: .infinity)
-            } else if !(before + 1...piece).contains(where: limits.afterDrives.contains) {
-                look(at: steps.count - 1, within: Self.bridge)
+        if let last = steps.last {
+            var others: [Int] = []
+            // Where they were just before, unless nobody knows how they came from there.
+            let isAfterDrive = (last.piece + 1..<piece + 1).contains(where: setting.afterDrives.contains)
+            if last.piece == piece || !isAfterDrive && place.distance(to: last.place) <= Self.bridge {
+                others.append(steps.count - 1)
             }
             let here = cell(of: place)
             for north in -1...1 {
                 for east in -1...1 {
-                    for other in cells[Cell(north: here.north + north, east: here.east + east)] ?? [] {
-                        look(at: other, within: Self.same)
+                    others += (cells[Cell(north: here.north + north, east: here.east + east)] ?? []).filter {
+                        $0 != others.first && place.distance(to: steps[$0].place) <= Self.same
+                    }
+                }
+            }
+            step.spots = spots(at: place, from: others, in: setting)
+        } else {
+            step.spots = [Spot(toStart: 0)]
+        }
+        steps.append(step)
+        cells[cell(of: place), default: []].append(steps.count - 1)
+    }
+
+    /// Where the hiker can be at `place`, each with the shortest way back by one of the steps `others`.
+    private func spots(at place: Coordinate, from others: [Int], in setting: Setting) -> [Spot] {
+        let trails = setting.trails
+        guard !trails.isShut(at: place, within: setting.width) else { return [] }
+        var straight: Spot?
+        var onTrails: [Spot] = []
+        var near: [TrailGraph.Position]?
+        for other in others where !steps[other].spots.isEmpty {
+            let from = steps[other]
+            guard trails.isNearClosed(place, from.place) else {
+                for (index, spot) in from.spots.enumerated() {
+                    let toStart = spot.toStart + place.distance(to: spot.trail?.coordinate ?? from.place)
+                    if toStart < straight?.toStart ?? .infinity {
+                        straight = Spot(toStart: toStart, next: (other, index))
+                    }
+                }
+                continue
+            }
+            let here = near ?? trails.openPlaces(near: place)
+            near = here
+            let limit = 3 * place.distance(to: from.place) + 50
+            for (index, spot) in from.spots.enumerated() {
+                for end in spot.trail.map({ [$0] }) ?? trails.openPlaces(near: from.place) {
+                    for begin in here {
+                        guard let way = trails.openWay(from: begin, to: end, within: limit) else { continue }
+                        let new = Spot(
+                            trail: begin, toStart: spot.toStart + way.length, next: (other, index), way: way.line)
+                        if let same = onTrails.firstIndex(where: { $0.trail?.edge == begin.edge }) {
+                            if new.toStart < onTrails[same].toStart { onTrails[same] = new }
+                        } else {
+                            onTrails.append(new)
+                        }
                     }
                 }
             }
         }
-        steps.append(step)
-        cells[cell(of: place), default: []].append(steps.count - 1)
+        return [straight].compactMap(\.self) + onTrails
     }
 
     /// All squares are as wide as those where the hike began, which is near enough for a hike.
@@ -98,19 +141,23 @@ struct Footsteps: Sendable {
             east: Int((place.longitude * east / Self.same).rounded(.down)))
     }
 
-    /// Where the hike began, and the last place on the path.
+    /// Where the hike began.
     var start: Coordinate? { steps.first?.place }
-    var last: Coordinate? { steps.last?.place }
 
     /// Back to the start from `place`, which is where the hiker is now. Nil when a part of the way is missing.
-    func wayBack(from place: Coordinate) -> TrailGraph.Way? {
-        guard let last = steps.last, let toStart = last.toStart else { return nil }
+    func wayBack(from place: Coordinate, in setting: Setting = Setting()) -> TrailGraph.Way? {
+        guard let start,
+            let here = spots(at: place, from: [steps.count - 1], in: setting).min(by: { $0.toStart < $1.toStart })
+        else { return nil }
         var line = [place]
-        var next: Int? = steps.count - 1
-        while let step = next {
-            line.append(steps[step].place)
-            next = steps[step].next
+        func add(_ place: Coordinate) { if line.last != place { line.append(place) } }
+        var spot = here
+        while let next = spot.next {
+            spot.way.forEach(add)
+            spot = steps[next.step].spots[next.spot]
+            add(spot.trail?.coordinate ?? steps[next.step].place)
         }
-        return TrailGraph.Way(length: toStart + place.distance(to: last.place), line: line)
+        add(start)
+        return TrailGraph.Way(length: here.toStart, line: line)
     }
 }

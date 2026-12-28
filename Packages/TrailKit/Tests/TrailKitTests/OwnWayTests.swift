@@ -135,7 +135,7 @@ struct OwnWayTests {
             Issue.record("Doesn’t say where the start is")
             return
         }
-        // Back where they walked before it, the way is known again.
+        // Back where they walked before it, the way is known again: from there on they walked it.
         for fix in Self.fixes([(1300, 0), (1300, -50), (400, -50), (400, 0), (380, 0)], from: 1300) {
             tracker.ingest(fix)
         }
@@ -233,6 +233,47 @@ struct OwnWayTests {
         #expect(walk([(0, 0), (290, 0), (100, 0)]).wayBack != nil)
     }
 
+    /// However the steps of GPS fall on it, and also a few metres beside it.
+    @Test(arguments: [0.0, 3, 6, 9], [5.0, 8, 12]) func leadsNobodyOverAFootbridgeInAnyWay(beside: Double, long: Double)
+    {
+        let end = 300 + long
+        let bridge = TrailGraph(
+            lines: [
+                [at(0, 0), at(300, 0)], [at(300, 0), at(end, 0)], [at(end, 0), at(700, 0)],
+                [at(300, 0), at(280, -100), at(330, -100), at(end, 0)],
+            ], closed: [[at(300, 0), at(end, 0)]])
+        for first in 0..<8 {
+            let tracker = Self.walk([(Double(first), beside), (600, beside)], on: bridge)
+            #expect(tracker.wayBack == nil, "from \(first)")
+        }
+    }
+
+    /// Round a short bridge by an open way that GPS can hardly tell from it, it leads along that way.
+    @Test func leadsRoundAClosedFootbridge() throws {
+        let round = [at(300, 0), at(303.5, -5.5), at(307, 0)]
+        let trails = TrailGraph(
+            lines: [[at(0, 0), at(300, 0)], [at(300, 0), at(307, 0)], [at(307, 0), at(700, 0)], round],
+            closed: [[at(300, 0), at(307, 0)]])
+        for first in 0..<8 {
+            let way = try #require(Self.walk([(Double(first), 0), (600, 0)], on: trails).wayBack)
+            #expect(round[1].distance(to: way.line) < 0.1 && at(303.5, 0).distance(to: way.line) > 2)
+            #expect(abs(way.length - 605 + Double(first)) < 5)
+        }
+    }
+
+    /// Where an open trail crosses a closed one, the way back stays on it, whatever other trail GPS takes the hiker for.
+    @Test func leadsBackAcrossAClosedTrailOnAnOpenOne() throws {
+        let closed = [at(300, -200), at(300, 200)]
+        // Not joined to the open trail: that is 11 m away.
+        let trails = TrailGraph(
+            lines: [closed, [at(0, 0), at(700, 0)], [at(303, 11), at(303, 80)]], closed: [closed])
+        for (from, to) in [(296.0, 304.0), (300, 308), (290, 310), (304, 312)] {
+            let places: [Place] = [(0, 0), (from, 0), (from, 7), (to, 7), (to, 0), (600, 0)]
+            let way = try #require(Self.walk(places, on: trails).wayBack)
+            #expect(abs(way.length - 600) < 20)
+        }
+    }
+
     /// Nobody knows what is in a short gap, but what is closed there is known.
     @Test func leadsNobodyOverAClosedPartInAShortGap() {
         let closed = [at(350, -500), at(350, 500)]
@@ -260,6 +301,13 @@ struct OwnWayTests {
         #expect(tracker.lookOut(on: Self.trails) == [] && tracker.status == .onClosed)
         #expect(tracker.tick(at: 20) == [])
         #expect(tracker.lookOut(on: TrailGraph(lines: [])) == [] && tracker.status == .onOwnWay)
+
+        // Nor without GPS, as the hiker can be somewhere else by now.
+        tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.ingest(fix(0, 500, 300, speed: 0))
+        #expect(tracker.tick(at: 30) == [.gpsLost])
+        #expect(tracker.lookOut(on: Self.trails) == [] && tracker.tick(at: 60) == [])
+        #expect(tracker.ingest(fix(61, 500, 300, speed: 0)) == [.gpsBack, .nearClosed])
 
         // During a break nothing is told, but it is afterwards.
         tracker = HikeTracker(withoutTrailFrom: 0)

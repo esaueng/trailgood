@@ -43,6 +43,11 @@ final class StartAnywhereUITests: XCTestCase {
         app.terminate()
         launchToHike(app)
         stand(at: Self.trail[7], until: "Hiking", in: app)
+        // Only who was away for a while can come back.
+        for second in 0..<12 {
+            place((Self.trail[7].latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.trail[7].longitude))
+            sleep(1)
+        }
         XCTAssertTrue(app.buttons["Way back"].waitForExistence(timeout: 10))
         app.buttons["Way back"].tap()
         XCTAssertTrue(app.buttons["Keep hiking"].waitForExistence(timeout: 5))

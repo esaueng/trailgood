@@ -314,9 +314,11 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// - Parameter closer: So close that the trail around them can be followed. Otherwise as close as it is.
     private func goToMe(closer: Bool) {
         guard let view, case .following(let turns) = map.camera, let you = map.scene.you else { return }
+        // Still on its way, the map isn't as close yet as it is going to be.
+        let now = target?.zoom ?? view.zoomLevel
         letGo()
         if location.me != you { location.me = you }
-        let zoom = closer && view.zoomLevel < 14 ? 15.4 : view.zoomLevel
+        let zoom = closer && now < 14 ? 15.4 : now
         let new = MapPose(middle: you.place, zoom: zoom, direction: turns ? you.facing ?? view.direction : 0)
         let track = tracks
         move(to: new.moved(by: CGPoint(x: view.bounds.midX - anchor.x, y: view.bounds.midY - anchor.y))) {

@@ -149,8 +149,6 @@ public struct HikeTracker: Sendable {
     private var footsteps = Footsteps()
     /// The pieces of `path` that begin after a drive.
     private var drives: Set<Int> = []
-    /// Something closed is between the hiker and the last place on `path`.
-    private var isCutOff = false
     private let config: Config
     private var filter: GPSFilter
     private var isOff = false
@@ -270,7 +268,7 @@ public struct HikeTracker: Sendable {
         guard let lastFix else { return [] }
         let told = (hasWarnedOfClosed, hasToldOnClosed, onClosedSince)
         let events = noticeClosures(at: lastFix, gap: 0)
-        guard pausedAt == nil, resumedAt == nil else {
+        guard pausedAt == nil, resumedAt == nil, !isLost else {
             // The hiker can be somewhere else by now.
             (hasWarnedOfClosed, hasToldOnClosed, onClosedSince) = told
             return []
@@ -278,14 +276,8 @@ public struct HikeTracker: Sendable {
         return events
     }
 
-    private mutating func followSteps() {
-        let (graph, width) = (graph, config.trailWidth)
-        footsteps.follow(
-            path,
-            limits: .init(
-                afterDrives: drives, isShut: { graph.isShut(at: $0, within: width) },
-                isCutOff: { graph.leadsOverClosed(from: $0, to: $1) }))
-    }
+    private mutating func followSteps() { footsteps.follow(path, in: setting) }
+    private var setting: Footsteps.Setting { .init(trails: graph, width: config.trailWidth, afterDrives: drives) }
 
     private static func filter(_ config: Config) -> GPSFilter {
         // MadeGood's filter, but a phone under trees is less accurate than one on a boat.
@@ -330,8 +322,8 @@ public struct HikeTracker: Sendable {
     /// way the hiker came, and nil where a part of that is missing.
     public var wayBack: TrailGraph.Way? {
         if hasNoTrail {
-            guard resumedAt == nil, !isOnClosed, !isDriving, !isCutOff, let lastFix else { return nil }
-            return footsteps.wayBack(from: lastFix.coordinate)
+            guard resumedAt == nil, !isOnClosed, !isDriving, let lastFix else { return nil }
+            return footsteps.wayBack(from: lastFix.coordinate, in: setting)
         }
         guard resumedAt == nil, let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin)
         else { return nil }
@@ -571,7 +563,6 @@ public struct HikeTracker: Sendable {
 
     /// What is closed around a hiker without a trail.
     private mutating func noticeClosures(at fix: GPSFix, gap: Double) -> [Event] {
-        isCutOff = footsteps.last.map { graph.leadsOverClosed(from: fix.coordinate, to: $0) } ?? false
         guard graph.hasClosed else { return [] }
         var events: [Event] = []
         let accuracy = min(max(fix.horizontalAccuracy ?? 0, 5), 40)
@@ -759,7 +750,8 @@ public struct HikeTracker: Sendable {
     /// Call about once a second: notices when fixes stop coming.
     public mutating func tick(at now: Double) -> [Event] {
         // Somebody who stands still where a trail turned out to be closed sends no other fix.
-        if hasNoTrail, pausedAt == nil, resumedAt == nil, isOnClosed, !hasToldOnClosed, let since = onClosedSince,
+        if hasNoTrail, pausedAt == nil, resumedAt == nil, !isLost, isOnClosed, !hasToldOnClosed,
+            let since = onClosedSince,
             now - since >= config.closedAfter
         {
             hasToldOnClosed = true

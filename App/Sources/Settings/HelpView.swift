@@ -74,7 +74,7 @@ struct HelpView: View {
                 ),
                 (
                     "Why is there no way back?",
-                    "The app shows a way back only when it knows one along the trails that stays clear of every closed part. On a hike without a trail it is the way you came, and there is none if a part of that is missing or was closed. The map still shows where you walked."
+                    "The app shows a way back only when it knows one along the trails that stays clear of every closed part. On a hike without a trail it is the way you came, or next to a closed part the open trails there. There is none if a part of that is missing or was closed. The map still shows where you walked."
                 ),
                 (
                     "My iPhone turned off during a hike",
