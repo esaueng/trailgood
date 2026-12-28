@@ -675,10 +675,14 @@ The idea is one long look closer: all of Michigan, drawn by nothing but its trai
 - **The ribbon** is a trail with its real heights, folded like the logo: Dune on one side and Lake on the other. Say how many
   times as tall the heights are drawn. Lines and signs on it have the colors of [the map](#map). You are a dot there, as the
   logo never points the way.
+- **A trail that was picked fills the map**, whatever its size, so a bar in the corner says how long a part of the map is.
+  From that close there is no shore, as ours is too simple for it: only ground and trails, with the picked one in white.
+- **The search field** is one white piece with its list. Each result has the line of the trail as a small picture, its
+  place and its miles. What was typed is underlined.
 - Three things can be tried, and each explains one thing about the app: the search with its map (is my trail in it?), the
   walk (what happens out there?), and airplane mode (does it work with no signal?). Another one has to replace one of these.
-- Who only scrolls gets everything, and so does who has no scripts. Nothing moves by itself: the map glides for 0.7 seconds to
-  what was picked, and the walk goes only as far as one scrolls. With Reduce Motion the map jumps, and the walk goes from
+- Who only scrolls gets everything, and so does who has no scripts. Nothing moves by itself: the map glides to what was
+  picked, in about a second, and the walk goes only as far as one scrolls. With Reduce Motion the map jumps, and the walk goes from
   step to step.
 - What is made up says so, and trails have the date of their data. The site never says what is closed today.
 - No store badge before the app is in the store.

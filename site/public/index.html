@@ -49,7 +49,9 @@
           <div class="finder" id="find">
               <label for="trail">Is your trail in it?</label>
               <div class="field">
+                <span class="glass" aria-hidden="true"></span>
                 <input id="trail" type="text" placeholder="A trail, park or county" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list">
+                <button class="clear" type="button" aria-label="Clear" hidden></button>
                 <ul id="found" role="listbox" aria-label="Trails" hidden></ul>
               </div>
               <p class="tries">Try <button type="button">Empire Bluff</button> <button type="button">Isle Royale</button> <button type="button">Pinckney</button></p>
@@ -62,6 +64,7 @@
               <img src="/michigan.svg" alt="Michigan, drawn by its trails: thin lines and dots all over both peninsulas and Isle Royale." width="2652" height="3113" fetchpriority="high">
               <canvas aria-hidden="true"></canvas>
               <button class="whole" type="button" hidden>All of Michigan</button>
+              <p class="bar" aria-hidden="true" hidden></p>
             </div>
             <figcaption><strong class="now">More than <!-- count -->3,000<!-- /count --> trails and trail systems</strong><span class="how hint">. Tap a region to look closer.</span><br>As of <!-- day -->December 28, 2026<!-- /day -->. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></figcaption>
           </figure>

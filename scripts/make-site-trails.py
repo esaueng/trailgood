@@ -37,8 +37,9 @@ WALK = "penosha-trail"
 # The map is in Web Mercator, in steps of about 6 m on the ground, from this corner in the northwest.
 WEST, NORTH = -90.5, 48.4
 STEPS = 13000  # for each degree east
-# How far a line may be off, in steps: a long trail is only seen from far away.
-LEAST_OFF, MOST_OFF = 3.0, 16.0
+# How far a line may be off: this part of the size of its trail, as the map goes so close that a trail fills it. In steps
+# no less than the GPS is off, and no more than looks right next to a short trail.
+PART_OFF, LEAST_OFF, MOST_OFF = 1 / 150, 0.4, 4.0
 # One step of the picture is this many of the map.
 PICTURE = 40
 # How the walk is looked at, as in site/public/walk.js: turned and tilted, in radians, and its heights this many times as tall.
@@ -75,15 +76,6 @@ def written(values) -> str:
             value >>= 5
         out.append(chr(value + 63))
     return "".join(out)
-
-
-def polyline(text: str) -> list[tuple[float, float]]:
-    lat = lon = 0
-    line, values = [], numbers(text)
-    for a, b in zip(values[::2], values[1::2]):
-        lat, lon = lat + a, lon + b
-        line.append((lon / 1e5, lat / 1e5))
-    return line
 
 
 def away(p, a, b) -> float:
@@ -225,24 +217,30 @@ def outlines() -> dict[str, list]:
 def trails(body: dict, data: dict, day: str) -> tuple[dict, str]:
     regions = {region["id"]: i for i, region in enumerate(body["regions"])}
     shapes, places, rows, drawn = outlines(), {}, [], []
+    # The catalog has lines too, but only for a look from far away.
+    whole = {f["properties"]["id"]: f["geometry"]["coordinates"] for region in regions for f in data["read"](region)["features"]}
     for hike in sorted(data["catalog"], key=lambda hike: (hike["name"].casefold(), hike["id"])):
-        lines = joined([[mercator(*p) for p in polyline(text)] for text in hike["line"]])
+        lines = joined([[mercator(*p) for p in line] for line in whole[hike["id"]]])
         xs, ys = [x for line in lines for x, _ in line], [y for line in lines for _, y in line]
         size = max(max(xs) - min(xs), max(ys) - min(ys))
-        off = max(LEAST_OFF, min(MOST_OFF, size / 50))
-        fine = [line for line in (rounded(simple(line, off)) for line in lines) if len(line) > 1]
+        off = max(LEAST_OFF, min(MOST_OFF, size * PART_OFF))
+        # The numbers of a line count halves, quarters and so on of a step, just fine enough for how far it may be off.
+        finer = -math.floor(math.log2(off / 1.4))
+        fine = [line for line in (rounded(simple(line, off), 2**-finer) for line in lines) if len(line) > 1]
         # Stubs that would only be a speck beside the rest.
-        fine = [line for line in fine if extent(line) > 1.5 * off] or fine
+        fine = [line for line in fine if extent(line) > 1.5 * off * 2**finer] or fine
         drawn += [rounded(simple(line, PICTURE * 1.1), PICTURE) for line in lines if len(line) > 1]
         access = data["closures"].get(hike["id"], {"access": {"status": "unknown"}})["access"]
         # 0: no source reports closures. 1: the agency does, and listed none that day. 2: one was listed.
         known = {"unknown": 0, "no_closure_listed": 1}.get(access["status"], 2)
         place = places.setdefault(hike["place"], len(places))
-        rows.append([hike["name"], place, regions[hike["region"]], known, length(hike, access["status"]), packed(fine)])
+        rows.append([hike["name"], place, regions[hike["region"]], known, length(hike, access["status"]), finer, packed(fine)])
     site = {
         "edition": body["edition"],
         "day": day,
         "steps": PICTURE,
+        "north": NORTH,
+        "degree": STEPS,
         "regions": [
             [r["name"], r["hikes"], round((r["basemap"]["bytes"] + r["terrain"]["bytes"]) / 1e6), packed(shapes[r["id"]])]
             for r in body["regions"]

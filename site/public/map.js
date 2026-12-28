@@ -6,8 +6,10 @@ const figure = $('map');
 const sheet = figure.querySelector('.sheet');
 const canvas = sheet.querySelector('canvas');
 const whole = sheet.querySelector('.whole');
+const bar = sheet.querySelector('.bar');
 const [input, list, card, state] = ['trail', 'found', 'card', 'state'].map($);
-const field = input.parentElement;
+const field = input.closest('.field');
+const clear = field.querySelector('.clear');
 const pen = canvas.getContext('2d');
 const [now, hint] = ['.now', '.hint'].map((name) => figure.querySelector(name));
 const atFirst = [now.textContent, hint.textContent];
@@ -19,14 +21,23 @@ const BORDER = '#2b7f86';
 const DUNE = '#ffdcae';
 const WATER = '#073c45';
 const MOST = 60;
-// The least of the map to show, in its steps of about 6 m. The lines and shores are too simple for a closer look.
-const NEAREST = 1800;
+// Everything on the map is in steps of about 6 m. The shortest trails are drawn as if they were this long.
+const LEAST = 45;
+// The shores are simple, for all of Michigan at once. While this much is to see they go, and then there is only ground.
+const [SHORES, GROUND] = [12000, 5000];
+// While more than so much is to see, every line does with a point each so many steps.
+const COARSE = [[40000, 90], [6000, 12]];
+// What the bar may stand for, in feet.
+const LENGTHS = [
+  [100, '100 ft'], [200, '200 ft'], [500, '500 ft'], [1000, '1,000 ft'], [2640, '½ mile'],
+  ...[1, 2, 5, 10, 20, 50].map((miles) => [miles * 5280, miles === 1 ? '1 mile' : `${miles} miles`]),
+];
 
 let data; // Once it is here: regions, trails, the size of the whole map
 let regions = [];
 let trails = [];
-let all; // The lines of all trails in one path
-let full; // The part of the map to see: middle and width, in steps of the map
+let coarse = []; // The lines of all trails, one path for each of COARSE
+let full; // The part of the map to see: middle and width
 let view;
 let flight = 0;
 let region = null;
@@ -63,6 +74,16 @@ function unpack(text, step = 1) {
 function trace(path, line) {
   path.moveTo(line[0], line[1]);
   for (let i = 2; i < line.length; i += 2) path.lineTo(line[i], line[i + 1]);
+}
+
+/** Only the points that are this far from the one before, and the last. */
+function sketch(path, line, apart) {
+  let [x, y] = line;
+  path.moveTo(x, y);
+  for (let i = 2; i < line.length; i += 2) {
+    if (i < line.length - 2 && Math.abs(line[i] - x) < apart && Math.abs(line[i + 1] - y) < apart) continue;
+    path.lineTo((x = line[i]), (y = line[i + 1]));
+  }
 }
 
 function boxOf(lines) {
@@ -107,10 +128,10 @@ function ready(file) {
     }
     return { i, name, count, megabytes, path, box: boxOf(lines) };
   });
-  all = new Path2D();
-  trails = file.trails.map(([name, place, i, known, length, text]) => {
-    const lines = unpack(text);
-    for (const line of lines) trace(all, line);
+  coarse = COARSE.map(([, apart]) => [new Path2D(), apart]);
+  trails = file.trails.map(([name, place, i, known, length, finer, text]) => {
+    const lines = unpack(text, 2 ** -finer);
+    for (const [path, apart] of coarse) for (const line of lines) sketch(path, line, apart);
     const at = file.places[place];
     const words = plain(name);
     return { name, place: at, region: regions[i], known, length, lines, box: boxOf(lines), words, more: `${words} ${plain(at)} ${plain(regions[i].name)}` };
@@ -135,10 +156,25 @@ function fit() {
   if (data) draw();
 }
 
+/** How far the width of the view is on its way between two others: 0 to 1, evenly to the eye. */
+const part = (from, to) => Math.min(1, Math.max(0, Math.log(from / view.width) / Math.log(from / to)));
+
+/** The lines of the trails, as fine as they can be seen. */
+function lines() {
+  const i = COARSE.findIndex(([width]) => view.width > width);
+  if (i >= 0) return coarse[i][0];
+  const path = new Path2D();
+  const [x, y] = [view.width / 2, (view.width * canvas.clientHeight) / canvas.clientWidth / 2];
+  for (const { box: [west, north, east, south], lines } of trails)
+    if (east > view.x - x && west < view.x + x && south > view.y - y && north < view.y + y)
+      for (const line of lines) trace(path, line);
+  return path;
+}
+
 function draw() {
   const dots = canvas.width / canvas.clientWidth;
   const k = scale();
-  const closeness = Math.min(1, Math.log(full.width / view.width) / Math.log(8));
+  const closeness = part(full.width, full.width / 8);
   pen.setTransform(1, 0, 0, 1, 0, 0);
   pen.clearRect(0, 0, canvas.width, canvas.height);
   const map = [k * dots, 0, 0, k * dots, canvas.width / 2 - view.x * k * dots, canvas.height / 2 - view.y * k * dots];
@@ -151,29 +187,60 @@ function draw() {
     pen.strokeStyle = BORDER;
     pen.stroke(one.path);
   }
+  pen.globalAlpha = part(SHORES, GROUND);
+  if (pen.globalAlpha > 0) {
+    pen.fillStyle = LAND_NEAR;
+    pen.fillRect(view.x - view.width, view.y - view.width * 2, view.width * 2, view.width * 4);
+  }
   pen.strokeStyle = DUNE;
   pen.globalAlpha = trail ? 0.45 : 1;
   pen.lineWidth = (1 + closeness * 0.9) / k;
-  pen.stroke(all);
+  pen.stroke(lines());
   pen.globalAlpha = 1;
   const loud = trail ?? (region && pointed?.lines ? pointed : null);
   if (loud) {
     const path = new Path2D();
     for (const line of loud.lines) trace(path, line);
-    for (const [color, width] of [[WATER, 9], ['#ffffff', 4.5]]) {
+    for (const [color, width] of [[WATER, 10], ['#ffffff', 5]]) {
       pen.strokeStyle = color;
       pen.lineWidth = width / k;
       pen.stroke(path);
     }
   }
-  if (view.width < full.width * 0.7) small(dots);
+  const isNear = view.width < full.width * 0.7;
+  if (isNear) {
+    soften();
+    small(dots);
+  }
+  bar.hidden = !isNear;
+  if (isNear) measure();
 }
 
-/** All of Michigan in the corner, with where we are in it. */
+/** Lets the map end softly on all sides, the more the closer it is. */
+function soften() {
+  const away = 1 - part(full.width * 0.7, full.width * 0.35);
+  pen.setTransform(1, 0, 0, 1, 0, 0);
+  pen.globalCompositeOperation = 'destination-in';
+  for (const [x, y] of [[canvas.width, 0], [0, canvas.height]]) {
+    const edge = pen.createLinearGradient(0, 0, x, y);
+    for (const [at, alpha] of [[0, away], [0.08, 1], [0.92, 1], [1, away]]) edge.addColorStop(at, `rgb(0 0 0 / ${alpha})`);
+    pen.fillStyle = edge;
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  pen.globalCompositeOperation = 'source-over';
+}
+
+/** How large the small map is on the screen. */
+function smallSize() {
+  const width = Math.min(100, canvas.clientWidth * 0.22);
+  return [width, (width * full.y * 2) / full.width];
+}
+
+/** All of Michigan in a corner, with where we are in it. */
 function small(dots) {
-  const size = Math.min(110, canvas.clientWidth * 0.24) * dots;
-  const k = size / full.width;
-  const [left, top] = [0, canvas.height - (full.y * 2 * k) - 2];
+  const [width, height] = smallSize().map((size) => size * dots);
+  const k = width / full.width;
+  const [left, top] = [view.isRight ? canvas.width - width - 4 * dots : 0, canvas.height - height - 2];
   pen.setTransform(k, 0, 0, k, left, top);
   pen.fillStyle = '#8fc9c9';
   for (const one of regions) pen.fill(one.path);
@@ -187,32 +254,72 @@ function small(dots) {
   pen.stroke();
 }
 
-/** Glides to a part of the map. */
+/** The bar in the other corner says how long a part of the map is. */
+function measure() {
+  // From the map back to a latitude: a step is shorter in the north.
+  const down = (degrees) => Math.log(Math.tan(Math.PI / 4 + (degrees * Math.PI) / 360));
+  const latitude = 2 * Math.atan(Math.exp(down(data.north) - (view.y / data.degree) * (Math.PI / 180))) - Math.PI / 2;
+  const feet = ((111320 * Math.cos(latitude)) / data.degree / 0.3048) * (1 / scale());
+  const [long, name] = LENGTHS.findLast(([one]) => one / feet < canvas.clientWidth * 0.3) ?? LENGTHS[0];
+  bar.style.width = `${long / feet}px`;
+  if (bar.textContent !== name) bar.textContent = name;
+  bar.classList.toggle('left', Boolean(view.isRight));
+}
+
+/** Glides to a part of the map, longer when it is a long way. */
 function go(to) {
   cancelAnimationFrame(flight);
-  sheet.classList.toggle('near', to !== full);
   whole.hidden = to === full;
+  view.isRight = to.isRight;
   const from = { ...view };
+  const long = 600 + 100 * Math.abs(Math.log(from.width / to.width));
   const start = performance.now();
   const frame = (now) => {
-    const t = calm.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 700));
+    const t = calm.matches ? 1 : Math.min(1, Math.max(0, (now - start) / long));
     const soft = 1 - (1 - t) ** 3;
     // The width changes evenly to the eye, and the middle along with it.
     view.width = from.width * (to.width / from.width) ** soft;
-    const part = Math.abs(from.width - to.width) < 1 ? soft : (from.width - view.width) / (from.width - to.width);
-    view.x = from.x + (to.x - from.x) * part;
-    view.y = from.y + (to.y - from.y) * part;
+    const way = Math.abs(from.width / to.width - 1) < 0.01 ? soft : (from.width - view.width) / (from.width - to.width);
+    view.x = from.x + (to.x - from.x) * way;
+    view.y = from.y + (to.y - from.y) * way;
     draw();
     if (t < 1) flight = requestAnimationFrame(frame);
   };
   frame(start);
 }
 
-/** A box with room around it. Never so close that the simplified lines look wrong. */
+/** A box with room around it. */
 function around([west, north, east, south], room, least = 0) {
   const shape = canvas.clientWidth / canvas.clientHeight;
   const width = Math.max(east - west, (south - north) * shape, least) * room;
   return { x: (west + east) / 2, y: (north + south) / 2, width: Math.min(width, full.width) };
+}
+
+/** So close that the trail fills the map, with a corner at the bottom left free for the small map of Michigan. */
+function closeUp(one) {
+  let to;
+  for (const room of [1.25, 1.45, 1.75]) {
+    to = around(one.box, room, LEAST);
+    const k = canvas.clientWidth / to.width;
+    const [width, height] = smallSize().map((size) => (size + 8) / k);
+    const [left, bottom] = [to.x - to.width / 2, to.y + canvas.clientHeight / k / 2];
+    for (const isRight of [false, true]) {
+      const x = isRight ? left + to.width - width : left;
+      const isIn = (px, py) => px > x && px < x + width && py > bottom - height && py < bottom;
+      if (!one.lines.some((line) => passes(line, width / 4, isIn))) return { ...to, isRight };
+    }
+  }
+  return to;
+}
+
+/** Whether a line has a place like this, looked at every so often. */
+function passes(line, often, isIn) {
+  for (let i = 0; i < line.length; i += 2) {
+    const [ax, ay] = [line[Math.max(0, i - 2)], line[Math.max(1, i - 1)]];
+    const count = Math.ceil(Math.hypot(line[i] - ax, line[i + 1] - ay) / often) || 1;
+    for (let n = 1; n <= count; n++) if (isIn(ax + ((line[i] - ax) * n) / count, ay + ((line[i + 1] - ay) * n) / count)) return true;
+  }
+  return false;
 }
 
 // Picking
@@ -235,9 +342,15 @@ function caption(name, more) {
   hint.textContent = more;
 }
 
+function write(text) {
+  input.value = text;
+  clear.hidden = !text;
+}
+
 function pickTrail(one) {
   [trail, region, pointed] = [one, one.region, null];
-  input.value = one.name;
+  write(one.name);
+  isFresh = true; // The field can still have the focus
   close();
   card.replaceChildren();
   add('h2', one.name);
@@ -249,12 +362,12 @@ function pickTrail(one) {
     `On ${data.day}, a closure or a reroute was listed here. The app says what is known about it.`,
   ][one.known]);
   caption(one.name, `. ${one.length}.`);
-  go(around(one.box, 1.7, NEAREST));
+  go(closeUp(one));
 }
 
 function pickRegion(one) {
   [trail, region, pointed] = [null, one, null];
-  input.value = '';
+  write('');
   close();
   card.replaceChildren();
   add('h2', one.name);
@@ -272,11 +385,19 @@ function pickNone() {
   go(full);
 }
 
-whole.addEventListener('click', () => {
-  input.value = '';
-  pickNone();
-  input.focus({ preventScroll: true });
-});
+/** Back to where it all began. */
+function restart() {
+  write('');
+  close();
+  if (view && data) pickNone();
+  else card.replaceChildren();
+}
+
+for (const button of [whole, clear])
+  button.addEventListener('click', () => {
+    restart();
+    input.focus({ preventScroll: true });
+  });
 
 /** What is at a place of the canvas: a trail once a region is picked, else a region. */
 function under(event) {
@@ -338,8 +459,47 @@ canvas.addEventListener('pointerleave', () => {
 
 // Searching
 
+/** What a row says of the length: only the miles, and of a trail system that it is all of its trails. */
+const miles = (length) => (length.startsWith('All') ? `${length.match(/[\d.,]+ mi\b/)[0]} of trails` : length.match(/[\d.,]+ mi\b[^,]*/)[0]);
+
+/** The name, with what was typed in bold. */
+function marked(name, words) {
+  const parts = name.split(/([\s\-/()]+)/).map((part) => {
+    const start = plain(part);
+    const word = start && words.find((one) => start.startsWith(one));
+    // A name with signs in it can be longer than what was typed for it, so the whole word is marked then.
+    const count = !word ? 0 : start.length === part.length ? word.length : part.length;
+    const mark = document.createElement('b');
+    mark.textContent = part.slice(0, count);
+    return count ? [mark, part.slice(count)] : [part];
+  });
+  const whole = document.createElement('span');
+  whole.className = 'name';
+  whole.append(...parts.flat());
+  return whole;
+}
+
+/** The trail by itself, as small as a stamp. */
+function stamp({ lines, box: [west, north, east, south] }) {
+  const tile = document.createElement('canvas');
+  const [size, edge] = [88, 16];
+  tile.width = tile.height = size;
+  const brush = tile.getContext('2d');
+  const k = (size - 2 * edge) / Math.max(east - west, south - north, 1);
+  brush.setTransform(k, 0, 0, k, size / 2 - ((west + east) / 2) * k, size / 2 - ((north + south) / 2) * k);
+  brush.lineWidth = 4.5 / k;
+  brush.lineJoin = brush.lineCap = 'round';
+  brush.strokeStyle = LAND;
+  const path = new Path2D();
+  for (const line of lines) sketch(path, line, 1.5 / k);
+  brush.stroke(path);
+  return tile;
+}
+
 function search() {
   const words = plain(input.value).split(' ').filter(Boolean);
+  isFresh = false;
+  clear.hidden = !input.value;
   active = -1;
   if (!words.length) return close();
   if (!data) return load();
@@ -354,14 +514,15 @@ function search() {
       const row = document.createElement('li');
       row.id = `found-${i}`;
       row.setAttribute('role', 'option');
-      const name = document.createElement('b');
-      name.textContent = one.name;
-      row.append(name, one.place);
+      const more = document.createElement('span');
+      more.textContent = `${one.place} · ${miles(one.length)}`;
+      row.append(stamp(one), marked(one.name, words), more);
       return row;
     }),
   );
   const isOpen = found.length > 0;
   list.hidden = !isOpen;
+  field.classList.toggle('full', isOpen);
   list.scrollTop = 0;
   makeRoom();
   input.setAttribute('aria-expanded', isOpen);
@@ -380,8 +541,16 @@ function makeRoom() {
 }
 visualViewport?.addEventListener('resize', makeRoom);
 
+/** After a pick in the list: on a phone the map is below the screen, and it is what one wants to see. */
+function showMap() {
+  const { top, bottom, height } = canvas.getBoundingClientRect();
+  if (innerHeight - top > height * 0.8) return;
+  scrollBy({ top: Math.max(0, Math.min(field.getBoundingClientRect().top - 16, bottom - innerHeight + 16)) });
+}
+
 function close() {
   list.hidden = true;
+  field.classList.remove('full');
   active = -1;
   input.setAttribute('aria-expanded', 'false');
   input.removeAttribute('aria-activedescendant');
@@ -396,7 +565,17 @@ function move(to) {
   input.setAttribute('aria-activedescendant', rows[active].id);
 }
 
-input.addEventListener('focus', load);
+// The next word typed takes the place of the trail that was picked: the first press on its name selects all of it, as the Tab
+// key does by itself. Not with the focus already, as Safari then puts the cursor back into the name.
+let isFresh = false;
+input.addEventListener('focus', () => {
+  load();
+  isFresh = Boolean(trail);
+});
+input.addEventListener('click', () => {
+  if (isFresh) input.select();
+  isFresh = false;
+});
 input.addEventListener('input', search);
 input.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -406,12 +585,10 @@ input.addEventListener('keydown', (event) => {
     move(event.key === 'ArrowDown' ? active + 1 : active < 0 ? -1 : active - 1);
   } else if (event.key === 'Enter' && !list.hidden) {
     pickTrail(found[Math.max(0, active)]);
+    showMap();
   } else if (event.key === 'Escape') {
     if (!list.hidden) close();
-    else if (region) {
-      input.value = '';
-      pickNone();
-    }
+    else restart();
   }
 });
 
@@ -433,10 +610,11 @@ list.addEventListener('click', (event) => {
   pickTrail(found[[...list.children].indexOf(row)]);
   // Takes the keyboard of the phone away, which would hide the trail.
   if (finger) input.blur();
+  showMap();
 });
 for (const button of document.querySelectorAll('.tries button'))
   button.addEventListener('click', async () => {
-    input.value = button.textContent;
+    write(button.textContent);
     input.focus();
     await load();
     search();

@@ -42,6 +42,10 @@ other code and inline scripts by name. The words count in comments too,
 so write those without them. That stops mistakes. What it can't see is stopped by the security policy, or has to be
 seen in review.
 
+The lines are as fine as they need to be when their trail fills the map: off by no more than a 150th of its size, and by no
+more than about 24 m next to other trails. That makes most of the size of `trails.json`, about 470 KB on its way. Finer ones,
+or one file per region, are not worth it: the second would tell the server where someone looks.
+
 The data and both pictures are from edition 1798466811 of trailgood-data, December 28, 2026, which is also in the files. To
 make them from a newer one:
 
