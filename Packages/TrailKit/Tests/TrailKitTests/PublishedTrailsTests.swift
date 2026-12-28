@@ -11,7 +11,7 @@ private let folder = URL(filePath: #filePath).deletingLastPathComponent()
 
 /// Where the data has heights, every walk has a profile that climbs what the list and the page say, there and back as well.
 /// They round to 10 ft for each way, and the app takes its heights at other places along the walk, so a rise of about 2 m can
-/// count in one and not in the other. No walk has a climb without a profile. Returns how many walks there are.
+/// count in one and not in the other. No walk has a climb where a height is missing. Returns how many walks have a profile.
 func walksWithTheirClimb(in edition: Edition) async throws -> Int {
     var (known, near) = (0, 0)
     for region in edition.regions {
@@ -19,7 +19,12 @@ func walksWithTheirClimb(in edition: Edition) async throws -> Int {
         // Editions from before 2027 have none at all.
         guard hikes.contains(where: { $0.heights != nil }) else { continue }
         for hike in hikes {
-            guard let profile = hike.elevation else {
+            guard let course = hike.course else {
+                // The app can't draw some walks as one line. Their climb is right as long as all heights are known.
+                #expect(hike.walk?.climbFeet == nil || hike.relief != nil, "\(hike.id): heights are missing")
+                continue
+            }
+            guard let profile = hike.elevation(along: course) else {
                 #expect(hike.walk?.climbFeet == nil, "\(hike.id) has a climb and no profile")
                 continue
             }
