@@ -164,6 +164,33 @@ struct WeatherTests {
         #expect(short.alerts == [])
     }
 
+    @Test func alertsSayWhenTheyHold() async throws {
+        let forecasts = try await forecasts {
+            $0.alerts = [("Wind Advisory", "* WHAT...West winds.", -1, 6), ("Flood Watch", "* WHAT...Flooding.", 2, 26)]
+        }
+        let report = await forecasts.report(at: Self.place, now: Self.now)
+        let when = Dictionary(uniqueKeysWithValues: (report.alerts ?? []).map { ($0.event, $0.when(at: Self.now)) })
+        #expect(when["Wind Advisory"] == "Until \(clock(6))")
+        #expect(when["Flood Watch"] == "From \(clock(2)) until \(clock(26)) tomorrow")
+    }
+
+    // MARK: The dark
+
+    @Test func itSaysWhenAWalkWouldEndInTheDark() throws {
+        let light = try #require(Daylight(on: Self.now, at: Self.place)).lastLight
+        func text(_ hoursBefore: Double, walk: Double?) -> DaylightText? {
+            DaylightText(
+                at: Self.place, now: light.addingTimeInterval(-hoursBefore * 3600),
+                time: walk.map { $0 * 3600 })
+        }
+        let late = try #require(text(2, walk: 3))
+        #expect(late.warning == "The walk takes about 3\u{00A0}hours, so it would end in the dark." && !late.isDark)
+        #expect(late.text.hasPrefix("Dark at about ") && late.text.hasSuffix(" That leaves 2\u{00A0}hours."))
+        #expect(text(4, walk: 3)?.warning == nil && text(2, walk: nil)?.warning == nil)
+        let night = try #require(text(-1, walk: 3))
+        #expect(night.isDark && night.warning == nil && night.text.hasPrefix("It’s dark now. It gets light at about "))
+    }
+
     // MARK: The rain map
 
     @Test func theRainMap() async throws {
@@ -185,6 +212,7 @@ struct WeatherTests {
             light.words(at: Self.place) == "Light rain where you are" && light.words(at: west) == "Dry where you are")
         let heavy = try #require(await forecasts.picture(of: steps[2], isDark: true))
         #expect(heavy.words(at: Self.place) == "Heavy rain where you are")
+        #expect(heavy.words(at: Self.place, "at Cedar Run") == "Heavy rain at Cedar Run")
         #expect(heavy.words(at: Coordinate(latitude: 30, longitude: -88)) == "Not known where you are")
         // It lies where the file says, with nothing in the west and the color of heavy rain in the east.
         #expect(

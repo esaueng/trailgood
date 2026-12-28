@@ -19,6 +19,9 @@ the [roadmap](ROADMAP.md).
 - Says when the closures were read, and warns when that is more than 7 days ago.
 - Shows the trails on one map, and in a list of what is on that map or of what you search for, with closures and how long
   a walk takes. Filters show only short ones, loops, hilly or flat ones. Keeps trails for later on the phone.
+- Says the weather for the hours of a hike, with official alerts in their own words, and whether you would be back before
+  dark. A rain map shows what the radar saw last and the next hours. All of it is on the phone for the whole state, so it
+  works without a signal, says how old it is, and nobody learns which trail you look at.
 - Offers to start right away when it finds you at the start of a trail.
 - Says whether something is closed before anything else about a hike, who said so and when. A closed hike can't be
   started.

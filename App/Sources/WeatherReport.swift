@@ -196,6 +196,14 @@ struct WeatherReport: Sendable, Hashable {
 }
 
 extension WeatherAlert {
+    /// "From 7 PM until 10 AM tomorrow", as far as it is given.
+    func when(at now: Date) -> String {
+        let start = from > now ? "From \(Units.hour(from, seenAt: now))" : nil
+        let end = to.map { "\(start == nil ? "Until" : "until") \(Units.hour($0, seenAt: now))" }
+        let words = [start, end].compactMap(\.self)
+        return words.isEmpty ? "Out now" : words.joined(separator: " ")
+    }
+
     /// "From NWS Gaylord MI, sent December 26 at 2:17 PM". Their text goes with it word for word: `event`, `text` and `advice`.
     var said: String {
         "From \(source), sent \(sent.formatted(.dateTime.month(.wide).day())) at "

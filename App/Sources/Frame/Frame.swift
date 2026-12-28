@@ -15,6 +15,8 @@ final class Frame {
         /// A route on its way, on the map.
         case draw(RouteDrawing)
         case settings, maps
+        /// The rain map, for a place or for where the hiker is.
+        case rain(RainSpot?)
     }
 
     private(set) var tab = Tab.find

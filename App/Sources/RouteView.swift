@@ -29,12 +29,14 @@ struct RouteView: View {
             )
             .padding(.top, 12).padding(.bottom, 14)
         } content: {
-            NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 14)
+            NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
+            if plan.isReady { HikeCautions(hike: plan.hike, time: time) }
+            Spacer(minLength: 4)
             MissingMaps(regions: plan.regions)
             if plan.isReady {
                 ElevationBlock(hike: plan.hike, spot: $spot)
                 TrailWeather(hike: plan.hike, time: time?.time)
-                DaylightBlock(hike: plan.hike, time: time)
+                DaylightBlock(hike: plan.hike, time: time, isToldAbove: plan.hike.access.status != .closed)
             }
             facts
             if isSaved { changes }

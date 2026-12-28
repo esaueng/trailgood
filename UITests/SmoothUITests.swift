@@ -11,12 +11,14 @@ final class SmoothUITests: XCTestCase {
         // The map stays where the hiker has moved it.
         drag(in: app, from: CGVector(dx: 0.4, dy: 0.25), to: CGVector(dx: 0.6, dy: 0.33))
         sleep(2)
-        let same = try rowInTheMiddle(of: app)
-        waitForTheMap(of: same)
+        // At half the height the list begins just over the bar: of its first row the name can be seen.
+        let same = app.buttons[rows(in: app).firstMatch.label].firstMatch
+        let bar = app.buttons["tab-find"].firstMatch.frame.minY
+        XCTAssertLessThan(same.frame.minY + 24, bar)
         sleep(1)
         let (frame, before) = (same.frame, app.screenshot().image)
 
-        same.tap()
+        same.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 130, dy: 20)).tap()
         XCTAssertTrue(app.staticTexts["Good to know"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["tab-find"].exists)
         app.buttons["Close"].firstMatch.tap()

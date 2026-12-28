@@ -37,12 +37,14 @@ private struct HikePage: View {
             PageTitle(title: hike.name, text: whereText) { bookmark }
             TrailNumbers(hike: hike, pace: model.paces.pace).padding(.top, 12).padding(.bottom, 14)
         } content: {
-            NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 14)
+            NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 10)
+            if !hike.isOutline { HikeCautions(hike: hike, time: time) }
+            Spacer(minLength: 4)
             MissingMaps(regions: regions)
             if !hike.isOutline {
                 ElevationBlock(hike: hike, spot: $spot)
                 TrailWeather(hike: hike, time: time?.time)
-                DaylightBlock(hike: hike, time: time)
+                DaylightBlock(hike: hike, time: time, isToldAbove: hike.access.status != .closed)
                 facts
                 notes
                 PageBlock("Sources") { Text(hike.sources.formatted(.list(type: .and))).foregroundStyle(.ink) }

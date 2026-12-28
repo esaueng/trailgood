@@ -64,6 +64,8 @@ struct MapScene: Equatable {
     var drawing: Drawing?
     /// A place on the walk, such as the one under the finger on the elevation.
     var spot: Coordinate?
+    /// One step of the rain map, under the trails.
+    var rain: RainPicture?
     /// For VoiceOver, which gets the same from the screen.
     var label = "Map of the trails. They are all in the list below."
 }

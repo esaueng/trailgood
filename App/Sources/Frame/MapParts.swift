@@ -198,6 +198,41 @@ final class TrailsPart: MapPart {
     }
 }
 
+/// The rain map. The trails stay over it, so that one sees what gets wet.
+final class RainPart: MapPart {
+    private var style: MLNStyle?
+    private var drawn: RainPicture?
+    /// Takes it off once it has faded out.
+    private var leaving: Task<Void, Never>?
+
+    func add(to style: MapLayers) {
+        leaving?.cancel()
+        self.style = style.style
+        // The other parts add their layers after this one, and the rain goes under the first of them.
+        if let drawn { Task { [weak self] in if self?.drawn == drawn { self?.show(drawn) } } }
+    }
+
+    func draw(_ scene: MapScene) {
+        guard drawn != scene.rain else { return }
+        drawn = scene.rain
+        show(drawn)
+    }
+
+    private func show(_ picture: RainPicture?) {
+        leaving?.cancel()
+        guard let style else { return }
+        if picture != nil || UIAccessibility.isReduceMotionEnabled {
+            RainLayer.show(picture, in: style, below: style.layer(withIdentifier: "trails-edge"))
+        } else {
+            RainLayer.fadeOut(in: style)
+            leaving = Task {
+                try? await Task.sleep(for: .seconds(RainLayer.fade + 0.05))
+                if !Task.isCancelled { RainLayer.show(nil, in: style) }
+            }
+        }
+    }
+}
+
 /// One hike or route: the walk, what is closed on it, its parking, and where the hiker walked. Loud where the others are
 /// quiet.
 final class WalkPart: MapPart {

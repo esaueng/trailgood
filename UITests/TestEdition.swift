@@ -68,6 +68,12 @@ struct TestEdition {
     /// What the weather is from now on. The app gets it when it comes to the front, but not twice in ten minutes.
     func set(_ weather: TestWeather) throws { try weather.write(to: self.weather, key: key) }
 
+    /// Whether there is a connection for the weather, from now on.
+    func setWeather(offline: Bool) throws {
+        let mark = weather.appending(path: "offline")
+        if offline { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
     /// The next version of `app` comes with the published trails, and those from before are gone.
     func updateWithoutTheOldTrails(_ app: XCUIApplication) throws {
         try FileManager.default.removeItem(at: root)

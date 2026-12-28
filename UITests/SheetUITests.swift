@@ -249,10 +249,13 @@ final class SheetUITests: XCTestCase {
         let app = try launched()
         let things = [
             app.descendants(matching: .any)["bar"].firstMatch, app.descendants(matching: .any)["scale"].firstMatch,
-            app.buttons["Compass"].firstMatch, app.buttons["Go to where you are"].firstMatch,
         ].filter(\.exists)
-        XCTAssertGreaterThanOrEqual(things.count, 3)
-        let covered = things.map { $0.frame.width * $0.frame.height }.reduce(0, +)
+        XCTAssertEqual(things.count, 2)
+        // A circle of 40 points can be seen of each button. The rest of its frame is only for the finger.
+        let circles = ["Compass", "Rain map", "Go to where you are"].map { app.buttons[$0].firstMatch }.filter(\.exists)
+        XCTAssertGreaterThanOrEqual(circles.count, 2)
+        let covered =
+            things.map { $0.frame.width * $0.frame.height }.reduce(0, +) + Double(circles.count) * 20 * 20 * .pi
         XCTAssertLessThan(covered / (app.frame.width * app.frame.height), 0.1)
     }
 }
