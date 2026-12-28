@@ -90,6 +90,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     /// Where to mark an outline on a map: on the trail, nearest to where one parks if that is known. It isn't the start,
     /// and nobody is sent there.
     public var mark: Coordinate?
+    /// Of `lines`, or of the trails that `route` follows. Nil when they are not known. Ask `elevation` and `relief`.
+    public var heights: TrailHeights?
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {

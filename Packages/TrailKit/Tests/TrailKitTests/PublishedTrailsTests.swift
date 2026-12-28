@@ -110,6 +110,25 @@ struct PublishedTrailsTests {
         #expect(back < most, "\(back) of \(graph.length) m")
     }
 
+    /// Where the data has heights, every walk has a profile, and once around climbs what the data says.
+    @Test func walksClimbAsMuchAsTheDataSays() async throws {
+        let edition = try await Self.edition.value
+        var (known, near) = (0, 0)
+        for region in edition.regions {
+            let hikes = try await edition.hikes(in: region.id)
+            guard hikes.contains(where: { $0.heights != nil }) else { continue }
+            for hike in hikes {
+                guard let course = hike.course, hike.heights != nil else { continue }
+                let profile = try #require(hike.elevation(along: course), "\(hike.id)")
+                #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
+                guard let walk = hike.walk, walk.isLoop, let feet = walk.climbFeet else { continue }
+                known += 1
+                if abs(profile.climb * 3.28084 - feet) <= max(15, feet * 0.06) { near += 1 }
+            }
+        }
+        #expect(Double(near) >= Double(known) * 0.95, "\(near) of \(known)")
+    }
+
     // MARK: Routes
 
     /// Once for all of these tests, as it takes seconds without optimization.

@@ -114,8 +114,8 @@ public final class Edition: Sendable {
         guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
             throw .damaged(region.trails.name)
         }
-        return trails.features.map { feature in
-            var hike = closures.applied(to: feature.hike)
+        return trails.hikes.map { hike in
+            var hike = closures.applied(to: hike)
             hike.region = region.id
             return hike
         }

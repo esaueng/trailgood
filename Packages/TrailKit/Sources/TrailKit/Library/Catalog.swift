@@ -105,4 +105,24 @@ struct ClosureList: Decodable {
 /// `trails-<region>-*.json`: every hike of a region in full, without its closures.
 struct RegionTrails: Decodable {
     var features: [HikeCollection.Feature]
+    /// By hike, as `TrailHeights` reads them. Files from before 2027 have none.
+    var heights: [Hike.ID: String]
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        features = try values.decode([HikeCollection.Feature].self, forKey: .features)
+        // The trails are good without them.
+        heights = (try? values.decodeIfPresent([Hike.ID: String].self, forKey: .heights)) ?? [:]
+    }
+
+    private enum CodingKeys: String, CodingKey { case features, heights }
+
+    /// In full, still without closures.
+    var hikes: [Hike] {
+        features.map { feature in
+            var hike = feature.hike
+            hike.heights = heights[hike.id].map { TrailHeights(lines: hike.lines, text: $0) }
+            return hike
+        }
+    }
 }
