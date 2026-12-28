@@ -50,6 +50,7 @@ struct DrawView: View {
         .onChange(of: frame.map.sight, initial: true) {
             if isOpen, let view = frame.map.sight?.view { drawing.look(at: view.middle, metres: view.metres) }
         }
+        .onChange(of: isList) { drawing.forgetRefusal() }
         .onChange(of: drawing.changes) { tell() }
         .onChange(of: drawing.refusal) { if drawing.refusal != nil { tell() } }
         .sheet(isPresented: $drawing.asksToLeave) {

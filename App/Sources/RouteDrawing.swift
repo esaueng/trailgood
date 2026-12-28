@@ -93,7 +93,8 @@ final class RouteDrawing {
 
     /// The hiker looks at this part of the map now.
     func look(at place: Coordinate, metres: Double) {
-        guard plan == nil, isEmpty, metres <= Self.closeEnough, !isNear(place) else { return }
+        // On its way to a trail from the list the map still shows another place.
+        guard plan == nil, listed == nil, isEmpty, metres <= Self.closeEnough, !isNear(place) else { return }
         readAround(place)
     }
 
@@ -166,6 +167,9 @@ final class RouteDrawing {
             return builder.add(tap.place, within: tap.reach).map { RefusalText($0) }
         }
     }
+
+    /// What was wrong with a tap says nothing about the list, and the other way round.
+    func forgetRefusal() { refusal = nil }
 
     func undo() { step { $0.undo() } }
     func closeLoop() { step { $0.closeLoop() } }

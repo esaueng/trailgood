@@ -47,7 +47,7 @@ final class RouteUITests: XCTestCase {
         search(for: "evening", in: app)
         let found = button(route, in: app)
         XCTAssertTrue(found.waitForTheTrails())
-        XCTAssertTrue(found.label.contains("there and back"), found.label)
+        XCTAssertTrue(found.label.contains("There and back"), found.label)
         found.tap()
 
         startHike(in: app)
@@ -145,7 +145,6 @@ final class RouteUITests: XCTestCase {
         deleteRoutes(in: app)
     }
 
-    /// The same without the map, for someone who can't see it. Then renamed, shared and deleted.
     func testSaysThatThereAreNoRoutesOnlyOnceTheyAreRead() throws {
         place(Self.onTrail)
         let app = try appWithTrails()
@@ -179,7 +178,10 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(noRoutes.waitForExistence(timeout: 5))
     }
 
+    /// The same without the map, for someone who can't see it. Then renamed, shared, changed and deleted.
     func testDrawsARouteFromTheList() throws {
+        // The map opens there, far from the trail that is chosen then.
+        place(Self.onTrail)
         let app = try appWithTrails()
         app.launch()
         startClean(in: app)
@@ -379,7 +381,8 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
         // They come once the trails are joined.
         XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
-        for name in [route, "Morning walk"] {
+        // The last ones are of a test that failed before it gave them a name.
+        for name in [route, "Morning walk", "Cedar Run Nature Trail, ", "Norway Ridge Pathway, "] {
             // A route tells its shape, and a hike its day.
             let row = app.buttons.matching(
                 NSPredicate(format: "label BEGINSWITH %@ AND NOT label CONTAINS ' in '", name)
