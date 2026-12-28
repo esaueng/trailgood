@@ -121,9 +121,13 @@ private struct HikePage: View {
     }
 
     @ViewBuilder private var notes: some View {
-        let agency = hike.notes
-        if !agency.isEmpty {
-            PageBlock("What the DNR says") { ForEach(agency, id: \.self) { Text($0).foregroundStyle(.ink) } }
+        ForEach(Hike.Access.Agency.allCases, id: \.self) { agency in
+            let notes = hike.access.notes(of: agency)
+            if !notes.isEmpty {
+                PageBlock("What the \(agency == .dnr ? "DNR" : agency.rawValue) says") {
+                    ForEach(notes, id: \.self) { Text($0).foregroundStyle(.ink) }
+                }
+            }
         }
         if !hike.issues.isEmpty {
             PageBlock("What doesn’t fit") { ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) } }

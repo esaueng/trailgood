@@ -43,6 +43,37 @@ public struct Hike: Sendable, Hashable, Identifiable {
 
         /// Of a hike that the data says nothing about.
         static let unknown = Access(status: .unknown, closedMiles: 0, notes: [], season: [])
+
+        /// Who tells of closures. A note of anyone but the DNR begins with their name.
+        public enum Agency: String, Sendable, CaseIterable {
+            case dnr = "Michigan DNR", parks = "National Park Service", wildlife = "U.S. Fish and Wildlife Service"
+
+            var prefix: String { "\(rawValue): " }
+        }
+
+        /// What `agency` says, in its own words, without a note that is only a part of another.
+        public func notes(of agency: Agency) -> [String] {
+            let own = notes.filter { Self.author(of: $0) == agency }
+            return own.enumerated().filter { i, note in
+                !own.enumerated().contains { j, other in i != j && other.contains(note) && (other != note || j < i) }
+            }
+            .map { $1.hasPrefix(agency.prefix) ? String($1.dropFirst(agency.prefix.count)) : $1 }
+        }
+
+        private static func author(of note: String) -> Agency {
+            Agency.allCases.first { note.hasPrefix($0.prefix) } ?? .dnr
+        }
+
+        /// Whose closures `asOf` is about. Both when the data leaves open which of them it was.
+        public var readFrom: [Agency] {
+            guard asOf != nil else { return [] }
+            guard !notes(of: .parks).isEmpty else { return [.dnr] }
+            // In a park only the park's own word makes it closed, and without that nothing is known. The DNR gives longer reasons.
+            let isOfPark =
+                notes(of: .dnr).isEmpty && status != .noClosureListed
+                && reasons.allSatisfy { ["Park Closure", "Closed"].contains($0) }
+            return isOfPark ? [.parks] : [.dnr, .parks]
+        }
     }
 
     /// A stretch of trail the agency lists as closed, or as the signed way around one.

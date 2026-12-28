@@ -146,10 +146,14 @@ Never stronger than the data, and always with who said it and when. It is the fi
 | Rerouted | Rerouted | **Rerouted.** Follow the signs there. | !, Care |
 | Outside its season | Out of season | **Out of season.** The listed season is April 1 to November 30. | !, Care |
 | No source reports closures | | **Closures unknown.** None of our sources reports closures for this trail. Look at the sign at the start. | ?, Care |
+| Only a note, such as one on a road that the trail touches | | **Closures unknown.** None of our sources says whether this trail is closed, but the National Park Service has a note on closures here. Look at the sign at the start. | ?, Care |
 | Nothing listed | | **No closure listed.** Read from the Michigan DNR on December 26. That doesn't mean it is open: posted signs come first. | None |
 | Nothing listed, read more than 7 days ago | | **Closures are old.** Last read from the Michigan DNR on December 16. None was listed then, but something may have closed since. Connect to the internet to get new ones. | !, Care |
 
 - If two are true, the one higher up is the title, and the other is still said.
+- Name the agency whose word it is: the Michigan DNR, the National Park Service or the U.S. Fish and Wildlife Service.
+  Their notes stand under "What the National Park Service says", in their own words. Where the data leaves open whose
+  closure it is, name both.
 - If we can't show a closure or a reroute on the map, say "We can't show where on the map", and show no walk and no
   directions, on the phone or the watch.
 - **Always say when the closures were read:** on Find, on each hike and in Settings. After 7 days they are old. The data

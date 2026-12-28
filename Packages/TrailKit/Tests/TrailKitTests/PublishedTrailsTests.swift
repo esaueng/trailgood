@@ -123,7 +123,9 @@ struct PublishedTrailsTests {
     @Test func everyHikeMatchesTheDataProject() async throws {
         let hikes = try await Self.hikes()
         for hike in hikes {
-            #expect((hike.access.asOf == nil) == (hike.access.status == .unknown), "\(hike.id)")
+            // Something can be read about a trail without telling whether it is closed: a park's note.
+            let isKnown = hike.access.status != .unknown || !hike.access.notes(of: .parks).isEmpty
+            #expect((hike.access.asOf != nil) == isKnown, "\(hike.id)")
             let graph = TrailGraph(lines: hike.lines)
             let miles = graph.length / 1609.344
             #expect(abs(miles - hike.trailMiles) <= max(0.02, hike.trailMiles * 0.005), "\(hike.id): \(miles)")
