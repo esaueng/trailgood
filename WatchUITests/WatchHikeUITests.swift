@@ -76,6 +76,8 @@ final class WatchHikeUITests: XCTestCase {
         sleep(1)
         picture("saved")
         tap("Done", in: app)
+        // Until the list is there in place of the hike.
+        sleep(1)
         let waits = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'your iPhone once that is near'"))
         reach(waits, in: app)
         picture("waits-for-the-iphone")
