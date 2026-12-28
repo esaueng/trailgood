@@ -54,7 +54,9 @@ struct PrivateLandTests {
 
     /// None of its points is one of the trail.
     @Test func aRouteWithinOneStraightPieceIsFound() throws {
-        let long = TrailNetwork(hikes: [trail("a", [[at(0, 0), at(400, 0)]], why), trail("c", [[at(0, 50), at(400, 50)]])])
+        let long = TrailNetwork(hikes: [
+            trail("a", [[at(0, 0), at(400, 0)]], why), trail("c", [[at(0, 50), at(400, 50)]]),
+        ])
         for places in [[at(100, 0), at(300, 0)], [at(100, 0), at(300, 0), at(200, 0)]] {
             let route = try plan(places, long)
             #expect(route.hike.mayBePrivate == why)
@@ -103,6 +105,31 @@ struct PrivateLandTests {
         }
     }
 
+    /// It is so close that the rounding of a file could make it the same.
+    @Test func theTrailThatIsCloserCounts() {
+        let marked = [at(0, 0), at(300, 0)]
+        let beside = [at(100, 30), at(100, 0.05), at(200, 0.05), at(200, 30)]
+        let land = PrivateLand([marked], others: [beside])
+        #expect(land.split(beside).mayBePrivate.isEmpty)
+        for line in [marked, [at(100, 0), at(200, 0)], [at(120, 0.01), at(180, 0.01)]] {
+            #expect(land.split(line).mayBePrivate == [line])
+        }
+        // With no such trail beside it, it is the rounding.
+        #expect(PrivateLand([marked], others: []).split([at(100, 0.05), at(200, 0.05)]).rest.isEmpty)
+    }
+
+    /// The squares of the map begin at whole two thousandths of a degree.
+    @Test func aLineInTheNextSquareIsFound() {
+        let piece = [
+            Coordinate(latitude: 45, longitude: -84.0000011), Coordinate(latitude: 45.004, longitude: -84.0000011),
+        ]
+        let line = [
+            Coordinate(latitude: 45.001, longitude: -83.99999995),
+            Coordinate(latitude: 45.003, longitude: -83.99999995),
+        ]
+        #expect(PrivateLand([piece], others: []).split(line).mayBePrivate == [line])
+    }
+
     /// What the edges say and what the points say is the same, wherever a route begins and ends.
     @Test func bothWaysToPartALineAgree() throws {
         for start in stride(from: 10.0, to: 780, by: 70) {
@@ -110,7 +137,9 @@ struct PrivateLandTests {
                 let route = try plan([at(start, 0), at(end, 0)])
                 let parts = route.hike.byLand([route.route.line]).mayBePrivate
                 #expect(parts.count == route.onPrivateLand.count)
-                #expect(abs(Route.length(of: parts.flatMap(\.self)) - Route.length(of: route.onPrivateLand.flatMap(\.self))) < 0.5)
+                #expect(
+                    abs(Route.length(of: parts.flatMap(\.self)) - Route.length(of: route.onPrivateLand.flatMap(\.self)))
+                        < 0.5)
             }
         }
     }

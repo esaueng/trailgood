@@ -3,8 +3,11 @@ import Foundation
 /// Where the trails around a route are on land that may be private. They belong to several hikes, and the data says it of
 /// some of them only.
 struct PrivateLand: Sendable, Hashable {
-    /// A straight piece of such a trail, between two of its points.
-    private struct Piece: Hashable { var from, to: Coordinate }
+    /// A straight piece of a trail, between two of its points.
+    private struct Piece: Hashable {
+        var from, to: Coordinate
+        var isPrivate: Bool
+    }
     private struct Cell: Hashable { var x, y: Int }
 
     /// The pieces in each square of the map, so that only a few are looked at.
@@ -13,13 +16,24 @@ struct PrivateLand: Sendable, Hashable {
     private static let size = 0.002
     /// How far a point may be beside a piece, m. It is the rounding of a file.
     private static let slack = 0.1
+    /// The same in degrees, and more than that at any place where someone hikes.
+    private static let margin = 5e-6
 
-    init(_ trails: [[Coordinate]]) {
+    /// - Parameter trails: The trails on such land, and the others around the route.
+    init(_ trails: [[Coordinate]], others: [[Coordinate]]) {
+        guard !trails.isEmpty else { return }
+        add(trails, isPrivate: true)
+        add(others, isPrivate: false)
+    }
+
+    private mutating func add(_ trails: [[Coordinate]], isPrivate: Bool) {
         for (a, b) in trails.lazy.flatMap({ zip($0, $0.dropFirst()) }) where a != b {
-            let first = Self.cell(min(a.latitude, b.latitude) - 1e-6, min(a.longitude, b.longitude) - 1e-6)
-            let last = Self.cell(max(a.latitude, b.latitude) + 1e-6, max(a.longitude, b.longitude) + 1e-6)
+            let piece = Piece(from: a, to: b, isPrivate: isPrivate)
+            let first = Self.cell(
+                min(a.latitude, b.latitude) - Self.margin, min(a.longitude, b.longitude) - Self.margin)
+            let last = Self.cell(max(a.latitude, b.latitude) + Self.margin, max(a.longitude, b.longitude) + Self.margin)
             for x in first.x...last.x {
-                for y in first.y...last.y { pieces[Cell(x: x, y: y), default: []].append(Piece(from: a, to: b)) }
+                for y in first.y...last.y { pieces[Cell(x: x, y: y), default: []].append(piece) }
             }
         }
     }
@@ -28,14 +42,24 @@ struct PrivateLand: Sendable, Hashable {
         Cell(x: Int((longitude / size).rounded(.down)), y: Int((latitude / size).rounded(.down)))
     }
 
-    /// Whether all of the straight line from `a` to `b` is on one piece. A trail that only crosses it has one point there.
+    /// Whether the straight line from `a` to `b` is on such a trail. All of it is on one piece then: a trail that only
+    /// crosses it has one point there. Where another trail is just beside it, the one that is closer counts.
     private func has(_ a: Coordinate, _ b: Coordinate) -> Bool {
         let middle = Self.cell((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2)
-        return pieces[middle]?.contains { Self.isOn($0, a) && Self.isOn($0, b) } ?? false
+        var (inDoubt, other) = (Double.infinity, Double.infinity)
+        for piece in pieces[middle] ?? [] {
+            guard let first = Self.distance(from: piece, to: a), let second = Self.distance(from: piece, to: b) else {
+                continue
+            }
+            let distance = max(first, second)
+            if piece.isPrivate { inDoubt = min(inDoubt, distance) } else { other = min(other, distance) }
+        }
+        return inDoubt < other
     }
 
-    /// On a flat map, which is exact enough for a piece of a trail.
-    private static func isOn(_ piece: Piece, _ place: Coordinate) -> Bool {
+    /// How far `place` is beside a piece, m, or nil when it isn't on it. On a flat map, which is exact enough for a piece
+    /// of a trail.
+    private static func distance(from piece: Piece, to place: Coordinate) -> Double? {
         let metres = 111_195.0
         let across = metres * cos(piece.from.latitude * .pi / 180)
         func flat(_ c: Coordinate) -> (x: Double, y: Double) {
@@ -44,7 +68,8 @@ struct PrivateLand: Sendable, Hashable {
         let (end, point) = (flat(piece.to), flat(place))
         let length = (end.x * end.x + end.y * end.y).squareRoot()
         let along = (point.x * end.x + point.y * end.y) / length
-        return along > -slack && along < length + slack && abs(point.x * end.y - point.y * end.x) / length < slack
+        let beside = abs(point.x * end.y - point.y * end.x) / length
+        return along > -slack && along < length + slack && beside < slack ? beside : nil
     }
 
     /// `line` has the points of the trails, but for its ends, which can be anywhere on them.

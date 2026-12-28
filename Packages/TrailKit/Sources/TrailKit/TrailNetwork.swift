@@ -60,7 +60,9 @@ public struct TrailNetwork: Sendable {
 
     /// Whether the data says of every hike on an edge that the land may be private. Where it doesn't of one of them, it has
     /// no such doubt about the trail.
-    private func mayBePrivate(_ edge: TrailGraph.Edge) -> Bool { edge.owners.allSatisfy { hikes[$0].mayBePrivate != nil } }
+    private func mayBePrivate(_ edge: TrailGraph.Edge) -> Bool {
+        edge.owners.allSatisfy { hikes[$0].mayBePrivate != nil }
+    }
 
     /// The parts of a way on land that may be private.
     func onPrivateLand(_ way: [TrailGraph.Span]) -> [[TrailGraph.Span]] {
@@ -124,7 +126,8 @@ public struct TrailNetwork: Sendable {
             hike.parking.append(parking)
         }
         if plan.isReady { hike.route = plan.route }
-        hike.privateLand = PrivateLand(near.filter(mayBePrivate).map(\.points))
+        hike.privateLand = PrivateLand(
+            near.filter(mayBePrivate).map(\.points), others: near.filter { !mayBePrivate($0) }.map(\.points))
         hike.mayBePrivate = plan.mayBePrivate.first?.mayBePrivate
         hike.region = main?.region
         hike.heights = TrailHeights(of: owners)
