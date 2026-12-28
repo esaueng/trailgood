@@ -66,10 +66,20 @@ extension TrailNetwork {
             let fit = fit(line, isWalked: true)
             return fit.pieces.flatMap(\.self) + fit.blocked
         }
-        let trailsThere = Set(trails(there).map(\.edge))
-        guard !trailsThere.isEmpty else { return false }
-        let others = trails(back).filter { !trailsThere.contains($0.edge) }
-        return others.reduce(0) { $0 + $1.length } > Self.hardlyAny
+        /// From where to where the way there is on each. What GPS missed in between was walked too.
+        let walked = Dictionary(trails(there).map { ($0.edge, min($0.from, $0.to)...max($0.from, $0.to)) }) {
+            min($0.lowerBound, $1.lowerBound)...max($0.upperBound, $1.upperBound)
+        }
+        guard !walked.isEmpty else { return false }
+        let others = trails(back).map { span in
+            // A few steps onto a trail that branches off are only GPS that was out.
+            guard let same = walked[span.edge] else { return span.length > Self.trailWidth ? span.length : 0 }
+            // A narrow loop can be one line, whose two sides are different parts of it.
+            let beyond = max(same.lowerBound - min(span.from, span.to), max(span.from, span.to) - same.upperBound)
+            let rest = min(beyond, span.length)
+            return rest > Self.hardlyAny ? rest : 0
+        }
+        return others.reduce(0, +) > Self.hardlyAny
     }
 
     /// What lies between two parts of a hike. Nil when nobody knows.

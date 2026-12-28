@@ -614,13 +614,12 @@ final class AppModel {
     /// Only with the trails along the route: joining those of the whole state would take many seconds.
     @concurrent
     private static func plan(_ route: Route, in edition: Edition) async -> RoutePlan {
-        guard let network = try? await edition.network(along: route.line) else { return RoutePlan(unread: route) }
-        return plan(route, on: network, in: edition)
+        placed(await edition.plan(route), in: edition)
     }
 
-    private nonisolated static func plan(_ route: Route, on network: TrailNetwork, in edition: Edition) -> RoutePlan {
-        var plan = network.plan(route)
-        if plan.along.isEmpty { plan.region = region(near: route.line.first, in: edition) }
+    private nonisolated static func placed(_ plan: RoutePlan, in edition: Edition) -> RoutePlan {
+        var plan = plan
+        if plan.along.isEmpty { plan.region = region(near: plan.route.line.first, in: edition) }
         return plan
     }
 
@@ -739,7 +738,7 @@ final class AppModel {
         guard let walked = network.line(walked: walks) else { return nil }
         let route = Route(
             name: "", savedAt: Date.now.timeIntervalSince1970, line: walked.line, walkedOn: recording.id)
-        return Walked(plan: plan(route, on: network, in: edition), left: walked.left)
+        return Walked(plan: placed(network.plan(route), in: edition), left: walked.left)
     }
 
     /// The route that was made of a hike.

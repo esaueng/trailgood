@@ -191,6 +191,29 @@ struct CatalogTests {
         }
     }
 
+    /// The hiker's own way may go where there is no trail, but not where the trails can't be read.
+    @Test func aRouteIsNotReadyWithoutTheTrailsAroundIt() async throws {
+        let phone = try Phone(
+            try .make {
+                $0.lines = ["a": [at(0, 0), at(2000, 0)]]; $0.closed = ["a"]
+            })
+        let edition = try await phone.library().open(isHiking: false)
+        let route = Route(name: "", savedAt: 0, line: [at(100, 0), at(1500, 0)], walkedOn: UUID())
+        for region in edition.regions {
+            if let file = phone.store.url(of: region.trails) { try FileManager.default.removeItem(at: file) }
+        }
+        try? FileManager.default.removeItem(at: phone.bundle)
+        let plan = await edition.plan(route)
+        #expect(plan.isUnread && !plan.isReady && plan.own.isEmpty)
+        let read = try await Phone(
+            try .make {
+                $0.lines = ["a": [at(0, 0), at(2000, 0)]]; $0.closed = ["a"]
+            }
+        )
+        .library().open(isHiking: false).plan(route)
+        #expect(!read.isUnread && !read.isReady && !read.closed.isEmpty)
+    }
+
     /// Some agencies draw a closure as one line and not as many.
     @Test func aPlainLineIsALineToo() throws {
         let text =
