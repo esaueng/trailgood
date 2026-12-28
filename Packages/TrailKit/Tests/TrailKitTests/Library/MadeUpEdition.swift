@@ -26,7 +26,7 @@ struct MadeUpEdition {
     var lines: [String: [Coordinate]] = [:]
     var outlines: [String: [Coordinate]] = [:]
     var files: [String: Data] = [:]
-    private(set) var index = Data()
+    var index = Data()
 
     /// `change` can damage what is signed.
     static func make(
