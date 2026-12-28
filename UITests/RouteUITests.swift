@@ -110,7 +110,8 @@ final class RouteUITests: XCTestCase {
         let line = app.staticTexts["status-line"]
         XCTAssertEqual(app.staticTexts["status"].label, "On your route")
         XCTAssertTrue(line.label.hasSuffix("along it."), line.label)
-        for name in ["left", "finish, about, on level ground"] {
+        // Not "on level ground": the heights along this trail are known.
+        for name in ["left", "finish, about"] {
             let shown = figure(name, in: app)
             XCTAssertTrue(shown.exists, name)
             XCTAssertFalse(shown.label.contains("Not known"), shown.label)
