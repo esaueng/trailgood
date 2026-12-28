@@ -813,10 +813,10 @@ struct CatalogTests {
     @Test(arguments: [true, false]) func aMapAskedForWhileItIsDeletedIsThere(endsFirst: Bool) async throws {
         let phone = try Phone(.make())
         let (isWaiting, isHeld) = (Flag(), Flag(true))
-        let library = Library(store: phone.store, quick: phone.server, slow: phone.server) {
+        let library = Library(store: phone.store, quick: phone.server, slow: phone.server, beforeDeleting: {
             isWaiting.set(true)
             while isHeld.isSet { try? await Task.sleep(for: .milliseconds(1)) }
-        }
+        })
         _ = try await library.open(isHiking: false)
         try await library.getMap(of: "east", onCellular: false)
         #expect(await library.rest()["east"]?.files != nil)

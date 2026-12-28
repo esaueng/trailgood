@@ -188,6 +188,8 @@ final class MadeUpServer: AssetSource {
         var missing: Set<String> = []
         /// Files that come damaged, and how often.
         var damaged: [String: Int] = [:]
+        /// Files at which the connection breaks.
+        var broken: Set<String> = []
         /// The connection breaks after this many pieces.
         var piecesLeft = Int.max
         /// Nothing comes until this is false.
@@ -199,6 +201,15 @@ final class MadeUpServer: AssetSource {
         /// iOS doesn't say yet what it still downloads.
         var isSlowToStop = false
         var asked: [String] = []
+        /// The switch of the phone, and how often it was turned.
+        var onlyOnWiFi = true
+        var turns = 0
+        /// By piece, whether the request under way may use cellular.
+        var underWay: [String: Bool] = [:]
+        /// How many requests were made.
+        var requests = 0
+        /// What was asked for over cellular although the switch was on all the while.
+        var despiteTheSwitch: [String] = []
         /// How often it was asked for the index.
         var looks = 0
         /// The files iOS was last told to go on with. It stops all others.
@@ -231,6 +242,14 @@ final class MadeUpServer: AssetSource {
     }
 
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
+        let before = state.withLock { ($0.onlyOnWiFi, $0.turns) }
+        let onCellular = piece.mayUseCellular()
+        state.withLock { state in
+            state.requests += 1
+            state.underWay[piece.key] = onCellular
+            if onCellular, before == (true, state.turns) { state.despiteTheSwitch.append(piece.name) }
+        }
+        defer { state.withLock { $0.underWay[piece.key] = nil } }
         while state.withLock({ state in
             if state.isStuck || state.piecesUntilStuck <= 0 { return true }
             state.piecesUntilStuck -= 1
@@ -245,7 +264,7 @@ final class MadeUpServer: AssetSource {
         try Task.checkCancellation()
         let data = try state.withLock { state -> Data in
             state.asked.append(piece.name)
-            if state.isOffline || state.piecesLeft <= 0 { throw URLError(.networkConnectionLost) }
+            if state.isOffline || state.piecesLeft <= 0 || state.broken.contains(piece.name) { throw URLError(.networkConnectionLost) }
             state.piecesLeft -= 1
             guard !state.missing.contains(piece.name), var data = state.edition.files[piece.name] else {
                 throw LibraryProblem.missing(piece.name)
@@ -292,7 +311,8 @@ struct Phone {
     func library(disk: Disk = Disk()) -> Library {
         var store = store
         store.disk = disk
-        return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free })
+        return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free },
+            onlyOnWiFi: { [server] in server.state.withLock(\.onlyOnWiFi) })
     }
 
     /// A disk that can be changed so many times, and is full then.

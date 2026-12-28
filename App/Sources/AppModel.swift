@@ -129,7 +129,8 @@ final class AppModel {
         // Right away, as iOS can start the app only to hand over what it has downloaded.
         (library, events) = Library.inApp(
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
-            bundle: Bundle.main.url(forResource: "Trails", withExtension: nil))
+            bundle: Bundle.main.url(forResource: "Trails", withExtension: nil),
+            onlyOnWiFi: { Maps.onlyOnWiFi.value })
         maps = Maps(library, connection: Connection())
         forecasts = Forecasts(
             .inApp(

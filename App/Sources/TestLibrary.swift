@@ -34,7 +34,8 @@
             library = Library.forTests(
                 root: URL(filePath: root, directoryHint: .isDirectory),
                 bundle: URL(filePath: given["TRAILS_IN_APP"] ?? folder, directoryHint: .isDirectory), from: self.folder,
-                key: key, pause: .milliseconds(given["TRAILS_PAUSE"].flatMap(Int.init) ?? 0))
+                key: key, pause: .milliseconds(given["TRAILS_PAUSE"].flatMap(Int.init) ?? 0),
+                onlyOnWiFi: { Maps.onlyOnWiFi.value })
         }
 
         func putMaps() async {

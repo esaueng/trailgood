@@ -26,7 +26,8 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     let trails: AppFile
     let basemap: AppFile
     let terrain: AppFile
-    /// The height lines. Nil in an edition from before there were any, or when they could not be made.
+    /// The height lines. Nil in an edition from before there were any, when they could not be made, or when what it says
+    /// about them can't be used.
     let contours: AppFile?
 
     /// What its map takes to download, and on the phone.
@@ -56,6 +57,21 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     private enum CodingKeys: String, CodingKey {
         case id, name, counties, hikes, trails, basemap, terrain, contours
         case area = "bbox"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        counties = try values.decode([String].self, forKey: .counties)
+        hikes = try values.decode(Int.self, forKey: .hikes)
+        area = try values.decode(Area.self, forKey: .area)
+        trails = try values.decode(AppFile.self, forKey: .trails)
+        basemap = try values.decode(AppFile.self, forKey: .basemap)
+        terrain = try values.decode(AppFile.self, forKey: .terrain)
+        // The map is good without them, so what is wrong here doesn't cost anyone the new trails and closures.
+        let contours = try? values.decode(AppFile.self, forKey: .contours)
+        self.contours = contours?.isSafe == true ? contours : nil
     }
 }
 
@@ -182,6 +198,14 @@ public enum LibraryProblem: LocalizedError, Hashable {
         case .noRegion: "This region isn’t there any more."
         case .nothing: "TrailGood can’t read its trails. Look for an update of the app. Your hikes are still saved."
         case .other: "That didn’t work. Try again."
+        }
+    }
+
+    /// It is wrong on the server, so trying again right away doesn't help.
+    var isOfTheFile: Bool {
+        switch self {
+        case .missing, .damaged: true
+        default: false
         }
     }
 

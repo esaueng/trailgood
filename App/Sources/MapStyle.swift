@@ -178,15 +178,30 @@ enum MapStyle {
 /// The elevation of several regions, each tile only once: where two meet, both have it, and hills drawn twice would be
 /// twice as dark.
 @MainActor
-private final class SharedHills {
+final class SharedHills {
     /// Made again when iOS has cleared it away.
-    private let folder = URL.cachesDirectory.appending(path: "Hills", directoryHint: .isDirectory)
+    private let folder: URL
+    private let read: (URL) throws -> [TileArchive.Tile]
+
+    /// Only tests give anything.
+    init(
+        in folder: URL = .cachesDirectory.appending(path: "Hills", directoryHint: .isDirectory),
+        read: @escaping (URL) throws -> [TileArchive.Tile] = TileArchive.tiles
+    ) { (self.folder, self.read) = (folder, read) }
 
     /// One for each of `files`, in the same order. Each lacks what those before it have. The copies take no room, as the
     /// disk keeps what is in both only once. Those that aren't needed any more go, or a deleted map would still take its.
     func files(of files: [URL]) -> [URL] {
         let disk = FileManager.default
         try? disk.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Of the files read so far. Each is read once, and none when all copies are there: this holds up the map.
+        var lists: [URL: [TileArchive.Tile]] = [:]
+        func list(_ file: URL) throws -> [TileArchive.Tile] {
+            if let list = lists[file] { return list }
+            let list = try read(file)
+            lists[file] = list
+            return list
+        }
         let all = files.enumerated().map { number, file in
             guard number > 0 else { return file }
             // A file with another content has another name.
@@ -196,7 +211,8 @@ private final class SharedHills {
             if disk.fileExists(atPath: copy.path) { return copy }
             let new = folder.appending(path: "\(hash).new")
             do {
-                guard try TileArchive.copy(file, to: new, without: Array(files[..<number])) > 0 else { return file }
+                let known = Set(try files[..<number].flatMap(list).map(\.id))
+                guard try TileArchive.copy(file, list(file), to: new, without: known) > 0 else { return file }
                 try disk.moveItem(at: new, to: copy)
                 return copy
             } catch {

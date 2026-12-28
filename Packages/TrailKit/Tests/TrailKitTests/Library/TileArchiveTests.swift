@@ -64,13 +64,15 @@ struct TileArchiveTests {
         let other = try archive(root: list([(3, 1, 0, 2), (8, 1, 2, 3)]), tiles: tiles, in: folder, "other")
         let third = try archive(root: list([(1, 1, 0, 2)]), tiles: tiles, in: folder, "third")
         let copy = folder.appending(path: "copy")
-        #expect(try TileArchive.copy(first, to: copy, without: [other, third]) == 3)
+        let all = try TileArchive.tiles(of: first)
+        func ids(_ urls: URL...) throws -> Set<UInt64> { Set(try urls.flatMap(TileArchive.tiles).map(\.id)) }
+        #expect(try TileArchive.copy(first, all, to: copy, without: ids(other, third)) == 3)
         #expect(try contents(copy) == [6: "cc", 7: "dddd", 9: "dddd"])
         #expect(try contents(first).count == 6)
         // Again over the one that is there, and none when nothing is shared.
-        #expect(try TileArchive.copy(first, to: copy, without: [third]) == 1)
+        #expect(try TileArchive.copy(first, all, to: copy, without: ids(third)) == 1)
         #expect(try contents(copy).count == 5)
-        #expect(try TileArchive.copy(first, to: folder.appending(path: "none"), without: []) == 0)
+        #expect(try TileArchive.copy(first, all, to: folder.appending(path: "none"), without: []) == 0)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "none").path))
     }
 

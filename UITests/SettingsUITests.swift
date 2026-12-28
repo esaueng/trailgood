@@ -258,6 +258,12 @@ extension XCTestCase {
 
     /// The words of a switch don't turn it.
     func turn(_ toggle: XCUIElement) {
+        // At the very bottom of the screen iOS keeps the taps for itself.
+        let app = XCUIApplication()
+        for _ in 0..<3 where toggle.frame.maxY > app.frame.maxY - 34 {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            sleep(1)
+        }
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
     }
 }
