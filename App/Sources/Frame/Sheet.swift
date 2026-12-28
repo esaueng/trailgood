@@ -1,0 +1,242 @@
+import SwiftUI
+import UIKit
+
+/// How high the sheet is. Only what moves with it reads `height`, as that changes with every frame of a drag.
+///
+/// It is our own sheet and not Apple's with detents. Ours has to come up from behind the bar, twice as fast as the finger
+/// until it has caught up, and the bar, the scale and the credit have to move with it. It is always there, so it may not
+/// cover the bar or take VoiceOver away from the map, and questions and the screen of a hike open over it. Apple's sheet is
+/// a presentation: the bar would be under it, nothing outside can follow it frame by frame, and it changes its corners and
+/// margins with its height. What Apple's gives for free is done here: the handle is adjustable with VoiceOver, the content
+/// gets only the room in sight while VoiceOver is on, the keyboard moves nothing, and large text opens it tall.
+@MainActor @Observable
+final class SheetModel {
+    enum Stop: Int, CaseIterable, Comparable {
+        case low, half, tall
+        static func < (a: Stop, b: Stop) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// Points from the bottom of the screen. At a `low` of 0 only the bar is in sight.
+    struct Heights: Equatable {
+        var low = 0.0
+        var half = 0.0
+        var tall = 0.0
+
+        subscript(stop: Stop) -> Double {
+            switch stop {
+            case .low: low
+            case .half: half
+            case .tall: tall
+            }
+        }
+    }
+
+    private(set) var stop = Stop.low
+    private(set) var height = 0.0
+    private(set) var heights = Heights()
+    private(set) var isDragged = false
+    /// Where it is on screen, also in the middle of a movement, so that a finger can catch it there.
+    @ObservationIgnored var onScreen = 0.0
+    @ObservationIgnored var isCalm = false
+    /// With the largest text half a sheet has room for a few words only.
+    @ObservationIgnored var opensTall = false
+    var opening: Stop { opensTall ? .tall : .half }
+    @ObservationIgnored private var draggedAt = Date.distantPast
+    /// The finger that is lifted now has moved the sheet, and has tapped nothing.
+    var wasJustDragged: Bool { isDragged || draggedAt.timeIntervalSinceNow > -0.15 }
+    /// It has a new height to come to rest at, after a drag too.
+    @ObservationIgnored var onSettle: () -> Void = {}
+    @ObservationIgnored private var start = 0.0
+
+    /// With less than this, points a second, a finger only lets go.
+    private static let flick = 350.0
+
+    func use(_ heights: Heights) {
+        guard heights != self.heights else { return }
+        let isFirst = self.heights.tall == 0
+        self.heights = heights
+        guard !isDragged else { return }
+        if isFirst { height = heights[stop] } else { settle(at: stop) }
+    }
+
+    func settle(at stop: Stop, speed: Double = 0) {
+        self.stop = stop
+        isDragged = false
+        let way = heights[stop] - onScreen
+        withAnimation(Self.motion(isCalm: isCalm, speed: abs(way) > 1 ? speed / way : 0)) { height = heights[stop] }
+        onSettle()
+    }
+
+    /// Soft at its end, without a bounce.
+    static func motion(isCalm: Bool, speed: Double = 0) -> Animation? {
+        isCalm ? nil : .interpolatingSpring(duration: 0.36, bounce: 0, initialVelocity: min(max(speed, 0), 12))
+    }
+
+    // MARK: Under a finger
+
+    func beginDrag() {
+        (isDragged, start) = (true, onScreen)
+        height = onScreen
+    }
+
+    /// - Parameter up: How far the finger has gone up, points.
+    func drag(by up: Double, fromBar: Bool) {
+        // From behind the bar it comes twice as fast, until its edge is under the finger.
+        let new = start + (fromBar && start == 0 ? min(up * 2, up + Bar.reach) : up)
+        height = new > heights.tall ? heights.tall + (new - heights.tall) * 0.2 : max(new, 0)
+    }
+
+    /// - Parameter speed: Up, points a second.
+    func endDrag(speed: Double) {
+        draggedAt = .now
+        let stops = Stop.allCases
+        let next: Stop
+        if speed > Self.flick {
+            next = stops.first { heights[$0] > height } ?? .tall
+        } else if speed < -Self.flick {
+            next = stops.last { heights[$0] < height } ?? .low
+        } else {
+            next = stops.min { abs(heights[$0] - height) < abs(heights[$1] - height) } ?? .low
+        }
+        settle(at: next, speed: speed)
+    }
+}
+
+/// Moves something with the sheet: only its place changes, so nothing is laid out again.
+struct Rides: ViewModifier, @MainActor Animatable {
+    var height: Double
+    let place: (Double) -> Double
+    var onScreen: ((Double) -> Void)?
+
+    var animatableData: Double {
+        get { height }
+        set {
+            height = newValue
+            onScreen?(newValue)
+        }
+    }
+
+    func body(content: Content) -> some View { content.offset(y: place(height)) }
+}
+
+/// The finger on the sheet or on the bar. While the sheet isn't at its tallest it takes every drag up or down, and at its
+/// tallest it leaves them to the content until that is back at its top. In UIKit, as SwiftUI can't hand one drag over from
+/// one to the other.
+struct SheetDrag: UIGestureRecognizerRepresentable {
+    let sheet: SheetModel
+    var fromBar = false
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(sheet) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.moved(pan, fromBar: fromBar)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private let sheet: SheetModel
+        private weak var scroll: UIScrollView?
+        private var watching: NSKeyValueObservation?
+        /// The sheet moves now, and not its content.
+        private var hasSheet = false
+        /// Where the finger was when the sheet took over.
+        private var from = 0.0
+
+        init(_ sheet: SheetModel) { self.sheet = sheet }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let speed = pan.velocity(in: nil)
+            // Sideways is for the filters and the elevation.
+            return abs(speed.y) > abs(speed.x)
+        }
+
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            guard let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer else { return false }
+            if scroll.contentSize.width <= scroll.bounds.width + 1 { self.scroll = scroll }
+            return true
+        }
+
+        private func top(of scroll: UIScrollView) -> Double { -scroll.adjustedContentInset.top }
+
+        func moved(_ pan: UIPanGestureRecognizer, fromBar: Bool) {
+            let y = pan.translation(in: nil).y
+            switch pan.state {
+            case .began:
+                hasSheet = false
+                if sheet.stop != .tall || scroll == nil || fromBar { take(at: y) }
+                follow(y, speed: pan.velocity(in: nil).y, fromBar: fromBar)
+            case .changed: follow(y, speed: pan.velocity(in: nil).y, fromBar: fromBar)
+            case .ended, .cancelled, .failed:
+                if hasSheet { sheet.endDrag(speed: pan.state == .ended ? -pan.velocity(in: nil).y : 0) }
+                hasSheet = false
+                // The content would glide on by itself.
+                if watching != nil, let scroll { scroll.setContentOffset(scroll.contentOffset, animated: false) }
+                (watching, scroll) = (nil, nil)
+            default: break
+            }
+        }
+
+        private func take(at y: Double) {
+            (hasSheet, from) = (true, y)
+            sheet.beginDrag()
+            guard let scroll else { return }
+            // UIKit scrolls it with the same finger, so it is put back in the same moment, before anything is drawn.
+            let rest = CGPoint(x: scroll.contentOffset.x, y: max(scroll.contentOffset.y, top(of: scroll)))
+            watching = scroll.observe(\.contentOffset) { scroll, _ in
+                MainActor.assumeIsolated { if scroll.contentOffset != rest { scroll.contentOffset = rest } }
+            }
+        }
+
+        private func follow(_ y: Double, speed: Double, fromBar: Bool) {
+            if hasSheet {
+                let up = from - y
+                if let scroll, sheet.onScreen >= sheet.heights.tall - 0.5, speed < 0,
+                    scroll.contentSize.height > scroll.bounds.height
+                {
+                    // As high as it goes: from here the same finger scrolls.
+                    (hasSheet, watching) = (false, nil)
+                    scroll.panGestureRecognizer.setTranslation(.zero, in: nil)
+                    sheet.settle(at: .tall)
+                } else {
+                    sheet.drag(by: up, fromBar: fromBar)
+                }
+            } else if let scroll, speed > 0, scroll.contentOffset.y <= top(of: scroll) {
+                take(at: y)
+            }
+        }
+    }
+}
+
+/// The handle on top of the sheet, which also works without dragging.
+struct SheetHandle: View {
+    let sheet: SheetModel
+
+    var body: some View {
+        Button {
+            sheet.settle(at: sheet.stop == .low ? .half : sheet.stop == .half ? .tall : .low)
+        } label: {
+            Capsule().fill(.rule).frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity).frame(height: 20)
+                // Easier to hit than it looks.
+                .contentShape(.rect.inset(by: -12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Height of the sheet")
+        .accessibilityValue(sheet.stop == .low ? "Low" : sheet.stop == .half ? "Half" : "Tall")
+        .accessibilityAdjustableAction { direction in
+            let step = direction == .increment ? 1 : -1
+            if let next = SheetModel.Stop(rawValue: sheet.stop.rawValue + step) { sheet.settle(at: next) }
+        }
+        .accessibilityIdentifier("sheet-handle")
+    }
+}

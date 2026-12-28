@@ -14,37 +14,50 @@ struct StartDock: View {
     let notice: NoticeText
     /// Whose maps show it.
     let regions: Set<Region.ID>
-    let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @State private var ask: Ask?
     /// Finds the hiker, and then starts.
     @State private var starting: Task<Void, Never>?
 
     var body: some View {
-        Dock {
+        Group {
             if hike.access.status == .closed {
-                Button("Find another trail", action: findAnother).buttonStyle(.main)
+                findAnother
             } else if hike.isOutline {
                 // For the moment until all of it is read. The same buttons as after it, so that nothing jumps.
                 Group {
-                    Button(hike.isShut ? "Find another trail" : "Directions", action: findAnother).buttonStyle(.main)
-                    startButton.buttonStyle(QuietButton(color: starting == nil ? .lake : .ink))
+                    if hike.isShut {
+                        SideBySide { findAnother } other: { startButton.buttonStyle(.outline) }
+                    } else {
+                        SideBySide { startButton.buttonStyle(.main) } other: { directions }
+                    }
                 }
                 .disabled(true)
             } else if let away, away <= Hike.there {
                 startButton.buttonStyle(MainButton(isBusy: starting != nil))
+            } else if hike.givesDirections {
+                SideBySide { startButton.buttonStyle(MainButton(isBusy: starting != nil)) } other: { directions }
             } else {
-                if hike.givesDirections {
-                    Button(hike.toWhere, action: drive).buttonStyle(.main)
-                } else {
-                    Button("Find another trail", action: findAnother).buttonStyle(.main)
-                }
-                startButton.buttonStyle(QuietButton(color: starting == nil ? .lake : .ink))
+                SideBySide { findAnother } other: { startButton.buttonStyle(.outline) }
             }
         }
         // Nothing starts once the hiker has gone back.
         .onDisappear { starting?.cancel() }
+        // From the row at the trailhead. It asks all that it asks here.
+        .onChange(of: hike.isOutline, initial: true) {
+            guard !hike.isOutline, model.frame.startsAtOnce == hike.id else { return }
+            model.frame.startsAtOnce = nil
+            if !hike.isShut { start() }
+        }
         .sheet(item: $ask) { sheet($0) }
+    }
+
+    private var findAnother: some View {
+        Button("Find another trail") { model.frame.show(.find, []) }.buttonStyle(.main)
+    }
+
+    private var directions: some View {
+        Button("Directions", action: drive).buttonStyle(.outline).accessibilityLabel(hike.toWhere)
     }
 
     private var away: Double? { model.whereabouts.place.map(hike.distance) }

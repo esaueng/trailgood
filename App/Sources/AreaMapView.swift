@@ -208,7 +208,7 @@ enum TrailLines {
     @concurrent
     static func file(for edition: Edition) async -> URL? {
         let files = FileManager.default
-        let file = folder.appending(path: "trails-\(edition.number).geojson")
+        let file = folder.appending(path: "trails-\(edition.number)-ids.geojson")
         if files.fileExists(atPath: file.path) { return file }
         do {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -232,9 +232,12 @@ enum TrailLines {
         }
         for (index, hike) in hikes.enumerated() {
             if index > 0 { data.append(UInt8(ascii: ",")) }
+            // Our ids are letters, digits and hyphens. Anything else would have to be escaped.
+            let id = hike.id.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }
             data.append(
                 contentsOf:
-                    #"{"type":"Feature","properties":{},"geometry":{"type":"MultiLineString","coordinates":["#.utf8)
+                    #"{"type":"Feature","properties":{"id":"\#(id)"},"geometry":{"type":"MultiLineString","coordinates":["#
+                    .utf8)
             for (index, line) in hike.lines.enumerated() {
                 data.append(contentsOf: (index > 0 ? ",[" : "[").utf8)
                 for (index, point) in line.enumerated() {

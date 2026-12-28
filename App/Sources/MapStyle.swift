@@ -73,17 +73,55 @@ enum MapStyle {
             }
         }
         style["sources"] = filled
-        // Layer by layer, so that the ground of one map doesn't hide the roads of the other where they overlap.
-        style["layers"] = layers.flatMap { layer -> [[String: Any]] in
-            let id = layer["id"] as? String ?? ""
-            if key.detail.without.contains(where: id.hasPrefix) { return [] }
-            let layer = key.detail == .trail ? withLargerName(layer) : layer
-            guard let source = layer["source"] as? String else { return [layer] }
-            return maps.indices.filter { filled[name(source, $0)] != nil }.map {
-                layer.merging(["id": name(id, $0), "source": name(source, $0)]) { $1 }
+        func filledLayers(_ map: Int) -> [[String: Any]] {
+            layers.compactMap { layer in
+                let id = layer["id"] as? String ?? ""
+                if key.detail.without.contains(where: id.hasPrefix) { return nil }
+                let layer = key.detail == .trail ? withLargerName(layer) : layer
+                // The land is under all of them, once.
+                guard let source = layer["source"] as? String else { return map == 0 ? layer : nil }
+                guard filled[name(source, map)] != nil else { return nil }
+                return layer.merging(["id": name(id, map), "source": name(source, map)]) { $1 }
+            }
+        }
+        func isName(_ layer: [String: Any]) -> Bool { layer["type"] as? String == "symbol" }
+        if key.ground.isState {
+            let all = maps.indices.map { map in 
+                map == 0 ? filledLayers(0) : cover(map, layers, name) + near(filledLayers(map))
+            }
+            style["layers"] = all.joined().filter { !isName($0) } + all.joined().filter(isName)
+        } else {
+            // Layer by layer, so that the ground of one map doesn't hide the roads of the other where they overlap.
+            let all = maps.indices.map(filledLayers)
+            style["layers"] = layers.flatMap { layer -> [[String: Any]] in
+                let id = layer["id"] as? String ?? ""
+                return maps.indices.flatMap { map in all[map].filter { $0["id"] as? String == name(id, map) } }
             }
         }
         return style
+    }
+
+    /// The coarse map is as good from farther out than this.
+    private static let near = 9.0
+
+    /// On the map of the state the one of a region only counts close up, so that there is never more to draw than one map.
+    private static func near(_ layers: [[String: Any]]) -> [[String: Any]] {
+        layers.map { $0.merging(["minzoom": max($0["minzoom"] as? Double ?? 0, near)]) { $1 } }
+    }
+
+    /// Land in the way of the coarse map under this one, whose roads would lie next to the exact ones.
+    private static func cover(
+        _ map: Int, _ layers: [[String: Any]], _ name: (String, Int) -> String
+    ) -> [[String: Any]] {
+        guard let land = layers.first(where: { $0["type"] as? String == "background" }),
+            let color = (land["paint"] as? [String: Any])?["background-color"]
+        else { return [] }
+        return [
+            [
+                "id": name("cover", map), "type": "fill", "source": name("basemap", map), "source-layer": "earth",
+                "minzoom": near, "paint": ["fill-color": color, "fill-antialias": false],
+            ]
+        ]
     }
 
     /// At least 14 points, to be read while walking.

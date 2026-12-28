@@ -38,6 +38,32 @@ struct WalkTests {
         #expect(hike(.oneWay, walk: 1).walk?.isLoop == false)
     }
 
+    @Test func hillyAndFlatAreOnlySaidWhereTheClimbIsKnown() {
+        #expect(hike(.loop, walk: 4, climb: 0).hilliness == .flat)
+        // 800 ft up and as much down in 4 miles are 7.6 %.
+        #expect(hike(.loop, walk: 4, climb: 800).hilliness == .hilly)
+        #expect(hike(.oneWay, walk: 2, climb: 800).hilliness == .steep)
+        #expect(hike(.loop, walk: 4).hilliness == nil)
+        #expect(hike(.network, climb: 300).hilliness == nil)
+        #expect(hike(.loop, .partlyClosed, walk: 4, climb: 0).hilliness == nil)
+    }
+
+    @Test func beginsAtItsParkingItsMarkAndTheEndsOfASingleTrail() {
+        func place(_ north: Double) -> Coordinate { Coordinate(latitude: 44 + north / 111_195, longitude: -84) }
+        var hike = hike(.oneWay, walk: 1)
+        hike.lines = [[place(0), place(800), place(1600)]]
+        (hike.parking, hike.mark) = ([], nil)
+        #expect(hike.begins(near: place(60), within: 100) && hike.begins(near: place(1690), within: 100))
+        #expect(!hike.begins(near: place(800), within: 100) && !hike.begins(near: place(1720), within: 100))
+        hike.parking = [Hike.Parking(name: nil, coordinate: place(-300))]
+        #expect(hike.begins(near: place(-250), within: 100))
+        // The end of each trail of a system is only a junction, or the end of a spur.
+        hike.lines.append([place(1600), place(2400)])
+        #expect(!hike.begins(near: place(2400), within: 100))
+        hike.mark = place(2380)
+        #expect(hike.begins(near: place(2400), within: 100))
+    }
+
     /// Mount Ojibway on Isle Royale starts low and Government Peak in the Porcupine Mountains high, so twice the way there is far
     /// off: 280 and 2,440 ft. Along their heights it is 797 and 1,815.
     @Test(arguments: [(1.73, 140.0, 660.0, 800.0), (6.58, 1220, 610, 1830)])

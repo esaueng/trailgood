@@ -4,6 +4,8 @@ extension UIColor {
     static let lake = of(.lake)
     static let onLake = of(.onLake)
     static let go = of(.go)
+    /// Words on Go.
+    static let onGo = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x06281A : 0xFFFFFF) }
     static let stop = of(.stop)
     static let stopGround = of(.stopGround)
     static let care = of(.care)
@@ -39,6 +41,7 @@ extension Shade {
 extension ShapeStyle where Self == Color {
     static var lake: Color { Color(uiColor: .lake) }
     static var onLake: Color { Color(uiColor: .onLake) }
+    static var go: Color { Color(uiColor: .go) }
     static var stop: Color { Color(uiColor: .stop) }
     static var stopGround: Color { Color(uiColor: .stopGround) }
     static var care: Color { Color(uiColor: .care) }
@@ -54,6 +57,8 @@ extension ShapeStyle where Self == Color {
 extension Font {
     /// The name of a hike or screen.
     static let name = Font.custom("NationalPark-ExtraBold", size: 31, relativeTo: .largeTitle)
+    /// The name of a screen on the sheet.
+    static let pageName = Font.custom("NationalPark-ExtraBold", size: 27, relativeTo: .title)
     /// The number that matters now.
     static let figure = Font.custom("NationalPark-ExtraBold", size: 28, relativeTo: .title)
     static let button = Font.custom("NationalPark-Bold", size: 20, relativeTo: .title3)
@@ -157,14 +162,35 @@ struct Dock<Buttons: View>: View {
     }
 }
 
+/// The main button and another one next to it, or under it where the words don't fit.
+struct SideBySide<Main: View, Other: View>: View {
+    @ViewBuilder var main: Main
+    @ViewBuilder var other: Other
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            main
+            other
+        } else {
+            HStack(spacing: 10) {
+                main
+                other.fixedSize(horizontal: true, vertical: false)
+            }
+        }
+    }
+}
+
 /// A number and what it is, such as "2.5 mi" and "loop".
 struct Figure: View {
     let value: String
     let name: String
+    /// "Not known" is smaller than a number, so that three of them fit.
+    var isKnown = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.figure).foregroundStyle(.ink)
+            Text(value).font(isKnown ? .figure : .heading).foregroundStyle(.ink)
             Text(name).font(.subheadline).foregroundStyle(.soft)
         }
         .accessibilityElement(children: .combine)

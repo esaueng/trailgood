@@ -1,11 +1,10 @@
 import SwiftUI
 import TrailKit
 
-/// One hike before it starts: whether something is closed, how long it takes, and how to get there.
+/// One trail before the hike: whether something is closed, how long it takes, and how to get there.
 struct HikeView: View {
     let id: Hike.ID
     let edition: Edition
-    let findAnother: () -> Void
     /// All of it, a moment after its outline is on screen. From which edition, as a newer one can have other closures.
     @State private var full: (hike: Hike, edition: Int)?
     /// As it was last, for when a newer edition no longer has it.
@@ -14,10 +13,8 @@ struct HikeView: View {
     var body: some View {
         let known = full.flatMap { $0.edition == edition.number ? $0.hike : nil }
         Group {
-            // One view for both, so that the map is only drawn once.
-            if let hike = known ?? edition.outline(id) ?? last {
-                HikePage(hike: hike, edition: edition, findAnother: findAnother)
-            }
+            // One view for both, so that nothing jumps when the rest of it comes.
+            if let hike = known ?? edition.outline(id) ?? last { HikePage(hike: hike, edition: edition) }
         }
         .task(id: edition.number) {
             last = edition.outline(id) ?? last
@@ -30,84 +27,39 @@ private struct HikePage: View {
     /// In outline at first: then it says less, and can't be started.
     let hike: Hike
     let edition: Edition
-    let findAnother: () -> Void
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var draft: RouteDraft?
+    @Environment(\.isOpen) private var isOpen
+    /// The place under the finger on the elevation.
+    @State private var spot: Coordinate?
 
     var body: some View {
-        GeometryReader { space in
-            Group {
-                if textSize.isAccessibilitySize {
-                    // The words need all the room, so the map scrolls away.
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            map(space, share: 0.2).allowsHitTesting(false)
-                            MissingMaps(regions: regions)
-                            words
-                        }
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        map(space, share: 0.37)
-                        ScrollView {
-                            MissingMaps(regions: regions)
-                            words
-                        }
-                    }
-                }
+        SheetPage {
+            PageTitle(title: hike.name, text: whereText) { bookmark }
+            TrailNumbers(hike: hike, pace: model.paces.pace).padding(.top, 12).padding(.bottom, 14)
+        } content: {
+            NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 14)
+            MissingMaps(regions: regions)
+            if !hike.isOutline {
+                ElevationBlock(hike: hike, spot: $spot)
+                TrailWeather(hike: hike, time: time?.time)
+                DaylightBlock(hike: hike, time: time)
+                facts
+                notes
+                PageBlock("Sources") { Text(hike.sources.formatted(.list(type: .and))).foregroundStyle(.ink) }
             }
-            .ignoresSafeArea(edges: .top)
+        } buttons: {
+            StartDock(hike: hike, notice: NoticeText(hike), regions: regions)
         }
-        .background(.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            StartDock(hike: hike, notice: NoticeText(hike), regions: regions, findAnother: findAnother)
-        }
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.whereabouts.keepLooking() }
-        .buildsRoute($draft)
+        .onMap(
+            MapScene(
+                trails: .init(without: [hike.id]), walk: MapScene.Walk(hike: hike), spot: spot, label: mapLabel),
+            MapArea(around: hike.lines.joined()).map(MapCamera.around) ?? .free
+        )
+        .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
     }
 
     private var regions: Set<Region.ID> { Set([hike.region].compactMap(\.self)) }
-
-    private func map(_ space: GeometryProxy, share: Double) -> some View {
-        HikeMapView(
-            hike: hike, ground: model.maps.ground(for: regions, in: edition), place: model.whereabouts.place,
-            insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 44, right: 36)
-        )
-        .overlay(alignment: .bottomTrailing) { MapCredit() }
-        .overlay(alignment: .top) { UnderClock(height: space.safeAreaInsets.top - 44) }
-        .frame(height: space.size.height * share + space.safeAreaInsets.top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mapLabel)
-    }
-
-    // MARK: Words
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(hike.name).font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text(whereText).foregroundStyle(.soft)
-            }
-            .padding(.horizontal, 18).padding(.top, 18)
-            NoticeBlock(notice: NoticeText(hike)).padding(.top, 14)
-            VStack(alignment: .leading, spacing: 24) {
-                if let walk = hike.walk { walkBlock(walk) }
-                if hike.givesDirections { ownRoute }
-                if !hike.isOutline {
-                    facts
-                    notes
-                }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 24)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
+    private var time: TimeForecast? { hike.walk.flatMap { model.paces.pace.forecast(for: $0) } }
     private var away: Double? { model.whereabouts.place.map(hike.distance) }
 
     private var whereText: String {
@@ -124,98 +76,159 @@ private struct HikePage: View {
         return "\(closed)Map of \(hike.name)"
     }
 
-    private var ownRoute: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Your own route").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            Text(
-                "Tap where you want to go, and see how far it is and how long it takes. On the hike you see how far you still have to go."
-            )
-            .foregroundStyle(.ink)
-            Button("Build a route") { draft = RouteDraft(hike: hike) }.buttonStyle(.outline)
+    private var bookmark: some View {
+        let isKept = model.later.contains(hike.id)
+        return Button { model.keep(hike.id, !isKept) } label: {
+            Image(systemName: isKept ? "bookmark.fill" : "bookmark").font(.system(size: 20, weight: .semibold))
         }
-    }
-
-    private func walkBlock(_ walk: Hike.Walk) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("The walk").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            Figures {
-                Figure(
-                    value: Units.duration(hours: walk.hours),
-                    name: walk.climbFeet == nil ? "on level ground" : "at an easy pace")
-                Figure(
-                    value: Units.long(miles: walk.miles),
-                    name: walk.kind == .around ? "around the outside" : walk.kindText)
-                if let climb = walk.climbFeet {
-                    Figure(
-                        value: climb < 30 ? "Flat" : Units.height(feet: climb),
-                        name: climb < 30 ? "hardly any climb" : "to climb")
-                }
-            }
-            if walk.kind == .around {
-                Text("The map shows all trails here alike, so follow the signs.")
-                    .foregroundStyle(.soft)
-            }
-            if let apart = hike.endsApart {
-                Text("The two ends are about \(Units.short(apart)) apart, which the length leaves out.")
-                    .foregroundStyle(.soft)
-            }
-        }
+        .buttonStyle(CircleButton(hasGround: false))
+        .accessibilityLabel("Keep for later")
+        .accessibilityValue(isKept ? "Kept, it’s in Plan" : "")
+        .accessibilityAddTraits(isKept ? .isSelected : [])
     }
 
     private var facts: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Good to know").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            fact("Path", hike.surfaceText)
-            if hike.shape == .oneWay, hike.walk == nil {
-                fact("Length", hike.totalText)
-            } else if hike.trailMiles > (hike.walk?.miles ?? 0) * 1.3 {
-                fact("All trails here", Units.long(miles: hike.trailMiles))
+        PageBlock("Good to know") {
+            if hike.walk?.kind == .around {
+                Text("The map shows all trails here alike, so follow the signs.").foregroundStyle(.ink)
             }
-            if hike.walk?.climbFeet == nil {
-                fact("Climb", hike.climbFeet.map { "About \(Units.height(feet: $0))" } ?? "Not known")
+            if let apart = hike.endsApart, hike.walk != nil {
+                Text("The two ends are about \(Units.short(apart)) apart, which the length leaves out.")
+                    .foregroundStyle(.ink)
             }
-            fact(
+            Fact("Path", hike.surfaceText)
+            if hike.walk != nil, hike.trailMiles > (hike.walk?.miles ?? 0) * 1.3 {
+                Fact("All trails here", Units.long(miles: hike.trailMiles))
+            }
+            // Of trails without one walk to give it for, so it isn't among the three numbers.
+            if hike.walk == nil, let climb = hike.climbFeet { Fact("Climb", "About \(Units.height(feet: climb))") }
+            Fact(
                 "Parking",
                 hike.parking.isEmpty
                     ? "None on our map" : hike.parking.lazy.compactMap(\.name).first ?? "Yes, on the map")
-            ForEach(hike.seasons, id: \.self) { fact("Season", "\(Units.day($0.from)) to \(Units.day($0.to))") }
-            fact("Dogs", hike.dogs ?? "Not known")
-            fact("Map", hike.confidenceText)
-            fact("Sources", hike.sources.formatted(.list(type: .and)))
+            ForEach(hike.seasons, id: \.self) { Fact("Season", "\(Units.day($0.from)) to \(Units.day($0.to))") }
+            Fact("Dogs", hike.dogs ?? "Not known")
+            Fact("Map", hike.confidenceText)
         }
-    }
-
-    private func fact(_ name: String, _ value: String) -> some View {
-        Group {
-            if textSize.isAccessibilitySize {
-                VStack(alignment: .leading) { factTexts(name, value) }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 16) { factTexts(name, value) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func factTexts(_ name: String, _ value: String) -> some View {
-        Text(name).foregroundStyle(.soft).frame(width: textSize.isAccessibilitySize ? nil : 112, alignment: .leading)
-        Text(value).fontWeight(.semibold).foregroundStyle(.ink)
     }
 
     @ViewBuilder private var notes: some View {
         let agency = hike.notes
         if !agency.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("What the DNR says").font(.heading).accessibilityAddTraits(.isHeader)
-                ForEach(agency, id: \.self) { Text($0) }
-            }
-            .foregroundStyle(.ink)
+            PageBlock("What the DNR says") { ForEach(agency, id: \.self) { Text($0).foregroundStyle(.ink) } }
         }
         if !hike.issues.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("What doesn’t fit").font(.heading).accessibilityAddTraits(.isHeader)
-                ForEach(hike.issues, id: \.self) { Text($0) }
-            }
-            .foregroundStyle(.ink)
+            PageBlock("What doesn’t fit") { ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) } }
         }
+    }
+}
+
+/// How long it takes, how far it is and how much it goes up. What nobody knows says so.
+struct TrailNumbers: View {
+    let hike: Hike
+    let pace: PersonalPace
+
+    var body: some View {
+        let walk = hike.walk
+        ThreeFigures {
+            if let walk, let time = pace.forecast(for: walk) {
+                let isTheirs = pace.basis.hikes > 0 || pace.basis.isSetByHand
+                let about = isTheirs ? "about, for you" : "about"
+                Figure(
+                    value: Units.duration(hours: time.time / 3600),
+                    name: walk.climbFeet == nil ? "\(about), on level ground" : about)
+            } else {
+                Figure(value: "Not known", name: "how long", isKnown: false)
+            }
+            if let walk {
+                Figure(
+                    value: Units.long(miles: walk.miles), name: walk.kind == .around ? "around the outside" : walk.kindText)
+            } else if hike.shape == .oneWay {
+                Figure(value: Units.long(miles: hike.walkMiles ?? hike.trailMiles), name: "one way")
+            } else {
+                Figure(value: Units.long(miles: hike.trailMiles), name: "of trails")
+            }
+            if let climb = walk?.climbFeet {
+                Figure(
+                    value: climb < 30 ? "Flat" : Units.height(feet: climb),
+                    name: climb < 30 ? "hardly any climb" : "up in all")
+            } else {
+                Figure(value: "Not known", name: "up in all", isKnown: false)
+            }
+        }
+    }
+}
+
+/// Three numbers over all of the width, or one under the other with large text.
+struct ThreeFigures<Content: View>: View {
+    @ViewBuilder var figures: Content
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) { figures }.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Group(subviews: figures) { all in
+                    ForEach(all) { figure in
+                        figure
+                        if figure.id != all.last?.id { Spacer(minLength: 0) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A part of a page under a line, with its heading.
+struct PageBlock<Aside: View, Content: View>: View {
+    let title: String
+    @ViewBuilder var aside: Aside
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Rectangle().fill(.rule).frame(height: 1)
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                aside
+            }
+            .padding(.top, 4)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 18)
+    }
+}
+
+extension PageBlock where Aside == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, aside: { EmptyView() }, content: content)
+    }
+}
+
+/// A line of facts: what it is, and what is known of it.
+struct Fact: View {
+    let name: String
+    let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    init(_ name: String, _ value: String) { (self.name, self.value) = (name, value) }
+
+    var body: some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading) { texts }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 16) { texts }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var texts: some View {
+        Text(name).foregroundStyle(.soft).frame(width: textSize.isAccessibilitySize ? nil : 112, alignment: .leading)
+        Text(value).fontWeight(.semibold).foregroundStyle(.ink)
     }
 }

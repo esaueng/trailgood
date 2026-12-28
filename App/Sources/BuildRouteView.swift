@@ -26,7 +26,7 @@ private struct BuildsRoute: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $draft) {
-            if let saved { model.show(.route(saved)) }
+            if let saved { model.show(saved) }
             saved = nil
         } content: {
             BuildRouteView(draft: $0, saved: $saved)

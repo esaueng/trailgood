@@ -41,9 +41,10 @@ struct SettingsView: View {
     @AppStorage(Colors.key) private var colors = Colors.phone
 
     var body: some View {
-        ScrollView {
+        SheetPage {
+            PageTitle(title: "Settings")
+        } content: {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Settings").font(.name).accessibilityAddTraits(.isHeader)
                 Text("Colors").font(.heading).padding(.top, 6).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(Colors.allCases, id: \.self) { choice in
@@ -55,8 +56,8 @@ struct SettingsView: View {
                 Text("Light is easier to read in the sun, and dark is easier on your eyes at night.")
                     .foregroundStyle(.soft)
                 Text("On this iPhone").font(.heading).padding(.top, 14).accessibilityAddTraits(.isHeader)
-                NavigationLink {
-                    MapsView(edition: edition)
+                Button {
+                    model.frame.open(.maps, at: .tall)
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -77,11 +78,8 @@ struct SettingsView: View {
             }
             .foregroundStyle(.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
         }
-        .background(.paper)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .onMap(MapScene())
     }
 
     private var mapsText: String {

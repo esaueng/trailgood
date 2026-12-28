@@ -53,6 +53,20 @@ enum Units {
         isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
     }
 
+    /// The lengths a map's scale can have, m, from short to long.
+    static var scale: [(metres: Double, name: String)] {
+        if isMetric {
+            return [50, 100, 200, 500].map { ($0, "\(Int($0))\u{00A0}m") }
+                + [1, 2, 5, 10, 20, 50].map { ($0 * 1000, "\(Int($0))\u{00A0}km") }
+        }
+        return [100, 200, 500].map { ($0 / 3.28084, "\(Int($0))\u{00A0}ft") }
+            + [(mile / 4, "¼\u{00A0}mile"), (mile / 2, "½\u{00A0}mile"), (mile, "1\u{00A0}mile")]
+            + [2, 5, 10, 25, 50].map { ($0 * mile, "\(Int($0))\u{00A0}miles") }
+    }
+
+    /// The lengths, m, that say how long they take: from ¼ mile to 2 miles, as nobody walks 25 without a break.
+    static let walkable = 400.0...3300.0
+
     static func direction(_ degrees: Double) -> String {
         let names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
         return names[Int((degrees / 45).rounded()) % 8]
@@ -123,6 +137,25 @@ extension Hike {
         shape == .oneWay
             ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way"
             : "All trails here, \(Units.long(miles: trailMiles))"
+    }
+
+    /// The first line of a row: "About 1¾ hours · 3.6 mi", or "11.6 mi of trails" where the data marks no walk.
+    func lengthLine(for pace: PersonalPace) -> String {
+        if let walk {
+            let length = Units.long(miles: walk.miles)
+            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" } ?? length
+        }
+        return shape == .oneWay
+            ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
+    }
+
+    /// The second one: "There and back, 700 ft up". Nil without a walk.
+    var kindLine: String? {
+        walk.map { walk in
+            let kind = walk.kind == .around ? "around the outside" : walk.kindText
+            let climb = walk.climbFeet.map { $0 < 30 ? "hardly any climb" : "\(Units.height(feet: $0)) up" }
+            return [kind.prefix(1).uppercased() + kind.dropFirst(), climb].compactMap(\.self).joined(separator: ", ")
+        }
     }
 
     var isWarned: Bool { [.closed, .partlyClosed, .rerouted].contains(access.status) }

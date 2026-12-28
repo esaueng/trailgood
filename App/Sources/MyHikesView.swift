@@ -2,84 +2,56 @@ import SwiftUI
 import TrailKit
 import UniformTypeIdentifiers
 
-/// The routes and hikes on this phone, each with its map.
-struct MyHikesView: View {
+/// The hikes on this phone, each with its map, and the way to Settings.
+struct HikesView: View {
     /// Nil when the trails could not be opened. The hikes don't need them.
     let edition: Edition?
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var draft: RouteDraft?
-    @State private var picksFile = false
-    @State private var isShown = false
+    @Environment(\.sheetRoom) private var room
 
     var body: some View {
-        @Bindable var model = model
         let hikes = model.recordings
-        NavigationStack(path: $model.mine) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("My hikes").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                    if let edition { routes(edition) }
-                    if edition != nil { heading("Finished hikes").padding(.top, 8) }
-                    if hikes.isEmpty {
-                        Text("Hikes you finish show up here.").foregroundStyle(.ink)
-                    } else {
-                        Figures {
-                            Figure(value: "\(hikes.count)", name: hikes.count == 1 ? "hike" : "hikes")
-                            Figure(value: Units.long(hikes.reduce(0) { $0 + ($1.distance ?? 0) }), name: "in all")
-                        }
-                        card(hikes[0], height: 214, corner: 26)
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-                            ForEach(hikes.dropFirst()) { card($0, height: 146, corner: 22) }
-                        }
-                    }
-                    if edition != nil, !hikes.isEmpty || !model.routes.isEmpty { SmallMapsCredit() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Hikes").font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if edition != nil { settings }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.vertical, 22)
+                .padding(.top, 2)
+                if hikes.isEmpty {
+                    Text("No hikes yet. A hike shows up here when you finish it.").foregroundStyle(.ink)
+                } else {
+                    Figures {
+                        Figure(value: "\(hikes.count)", name: hikes.count == 1 ? "hike" : "hikes")
+                        Figure(value: Units.long(hikes.reduce(0) { $0 + ($1.distance ?? 0) }), name: "in all")
+                    }
+                    card(hikes[0], height: 214, corner: 26)
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                        ForEach(hikes.dropFirst()) { card($0, height: 146, corner: 22) }
+                    }
+                    if edition != nil { SmallMapsCredit() }
+                }
             }
-            .background(.paper)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("My hikes")
-            .navigationDestination(for: AppModel.Mine.self) { MineView(mine: $0, edition: edition) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
         }
-        .onAppear {
-            isShown = true
-            model.showNext()
-        }
-        .onDisappear { isShown = false }
-        .onChange(of: model.next) { if isShown { model.showNext() } }
-        .task { await model.hurryRoutes() }
-        .buildsRoute($draft)
-        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
-            if case .success(let url) = result { Task { await model.open(url) } }
-        }
+        .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
+        .onMap(MapScene())
     }
 
-    private func heading(_ text: String) -> some View {
-        Text(text).font(.figure).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-    }
-
-    private func routes(_ edition: Edition) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("Your routes")
-            if !model.hasReadRoutes {
-                ProgressView().padding(.top, 6)
-            } else if model.routes.isEmpty {
-                Text("Build a route on the trails, or open one that a friend has sent you.")
-                    .foregroundStyle(.ink).padding(.top, 6)
+    private var settings: some View {
+        Button { model.frame.open(.settings, at: .tall) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "gearshape").accessibilityHidden(true)
+                Text("Settings")
             }
-            ForEach(model.routes) { plan in
-                NavigationLink(value: AppModel.Mine.route(plan.id)) { RouteRow(plan: plan, edition: edition) }
-                    .buttonStyle(.plain)
-                Rectangle().fill(.rule).frame(height: 1)
-            }
-            Flow(spacing: 8) {
-                Button("Build a route") { draft = RouteDraft() }.buttonStyle(ChipButton())
-                Button("Open a file") { picksFile = true }.buttonStyle(ChipButton())
-            }
-            .padding(.top, 14)
+            .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout)).foregroundStyle(.lake)
+            .padding(.leading, 12).padding(.trailing, 16).frame(minHeight: 44)
+            .background(.mist, in: .capsule).contentShape(.capsule)
         }
+        .buttonStyle(WordsButton())
     }
 
     private var columns: [GridItem] {
@@ -89,7 +61,7 @@ struct MyHikesView: View {
     }
 
     private func card(_ recording: HikeRecording, height: Double, corner: Double) -> some View {
-        NavigationLink(value: AppModel.Mine.hike(recording)) {
+        Button { model.frame.open(.walked(recording)) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 if let edition {
                     SmallMap(
@@ -111,36 +83,23 @@ struct MyHikesView: View {
     }
 }
 
-/// One of the hiker's hikes or routes. A view of its own, so that it follows the model: a route is opened from here in
-/// the moment it is saved.
-private struct MineView: View {
-    let mine: AppModel.Mine
-    let edition: Edition?
-    @Environment(AppModel.self) private var model
+/// The numbers of a hike that is over.
+private struct WalkedFigures: View {
+    let recording: HikeRecording
 
     var body: some View {
-        switch mine {
-        case .hike(let recording):
-            // It can have come into Apple Health since it was opened.
-            SavedHikeView(recording: model.recordings.first { $0.id == recording.id } ?? recording, edition: edition)
-        case .route(let id):
-            if let edition, let plan = model.routes.first(where: { $0.id == id }) {
-                RouteView(plan: plan, edition: edition)
-            }
-        case .opened:
-            if let edition, let opened = model.opened {
-                RouteView(plan: opened.plan, edition: edition, opened: opened)
-            }
+        Figures {
+            Figure(value: Units.long(recording.distance ?? 0), name: "hiked")
+            Figure(value: Units.time(recording.time), name: "hours and minutes")
         }
     }
 }
 
-/// The map of where the hiker walked, the words under it, and the buttons.
-private struct WalkedView<Words: View, Buttons: View>: View {
+/// Right after the hike, still on the screen of the hike.
+struct JustSavedView: View {
     let recording: HikeRecording
-    let edition: Edition?
-    @ViewBuilder let words: Words
-    @ViewBuilder let buttons: Buttons
+    let edition: Edition
+    let onDone: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var walked: [[Coordinate]]?
@@ -150,28 +109,32 @@ private struct WalkedView<Words: View, Buttons: View>: View {
     var body: some View {
         GeometryReader { space in
             VStack(spacing: 0) {
-                if let edition { map(edition, space) }
+                map(space)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        words
-                        Figures {
-                            Figure(value: Units.long(recording.distance ?? 0), name: "hiked")
-                            Figure(value: Units.time(recording.time), name: "hours and minutes")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Saved").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                            Text("It’s in Hikes, on this iPhone.").foregroundStyle(.soft)
                         }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
+                            Text(recording.began).foregroundStyle(.soft)
+                        }
+                        WalkedFigures(recording: recording)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.top, edition == nil ? space.safeAreaInsets.top + 20 : 20)
+                    .padding(.horizontal, 18).padding(.top, 20)
                 }
             }
             .ignoresSafeArea(edges: .top)
         }
         .background(.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) { Dock { buttons } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Dock { Button("Done", action: onDone).buttonStyle(.main) } }
         .task { walked = await model.lines(of: recording) }
-        .task { full = try? await edition?.hike(recording.hikeID) }
+        .task { full = try? await edition.hike(recording.hikeID) }
     }
 
-    private func map(_ edition: Edition, _ space: GeometryProxy) -> some View {
+    private func map(_ space: GeometryProxy) -> some View {
         let hike = full ?? edition.outline(recording.hikeID)
         return Group {
             if let walked = walked ?? model.knownLines(of: recording) {
@@ -191,56 +154,43 @@ private struct WalkedView<Words: View, Buttons: View>: View {
     }
 }
 
-/// Right after the hike.
-struct JustSavedView: View {
-    let recording: HikeRecording
-    let edition: Edition
-    let onDone: () -> Void
-
-    var body: some View {
-        WalkedView(recording: recording, edition: edition) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Saved").font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text("It’s in My hikes, on this iPhone.").foregroundStyle(.soft)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(recording.hikeName).font(.heading).foregroundStyle(.ink)
-                Text(recording.began).foregroundStyle(.soft)
-            }
-        } buttons: {
-            Button("Done", action: onDone).buttonStyle(.main)
-        }
-    }
-}
-
+/// A saved hike on the sheet, and where the hiker walked on the map.
 struct SavedHikeView: View {
     let recording: HikeRecording
     let edition: Edition?
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @State private var asksToDelete = false
+    @State private var walked: [[Coordinate]]?
+    /// All of the hike, a moment after its outline.
+    @State private var full: Hike?
 
     var body: some View {
-        WalkedView(recording: recording, edition: edition) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(recording.hikeName).font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text(recording.began).foregroundStyle(.soft)
+        let hike = full ?? edition?.outline(recording.hikeID)
+        let walked = walked ?? model.knownLines(of: recording) ?? []
+        SheetPage {
+            PageTitle(title: recording.hikeName, text: recording.began) {
+                ShareLink(
+                    item: GPXFile(recording: recording, store: model.store),
+                    preview: SharePreview("\(recording.hikeName).gpx")
+                ) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .semibold))
+                }
+                .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share GPX")
             }
+            WalkedFigures(recording: recording).padding(.vertical, 14)
+        } content: {
+            EmptyView()
         } buttons: {
             Button("Delete this hike") { asksToDelete = true }.buttonStyle(QuietButton(color: .stop))
         }
-        .toolbar {
-            ShareLink(
-                item: GPXFile(recording: recording, store: model.store),
-                preview: SharePreview("\(recording.hikeName).gpx")
-            ) {
-                Label("Share GPX", systemImage: "square.and.arrow.up")
-            }
-        }
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .onMap(
+            MapScene(
+                trails: .init(without: Set([hike?.id].compactMap(\.self))),
+                walk: MapScene.Walk(hike: hike, walked: walked, isOver: true), label: "Map of where you walked"),
+            MapArea(around: walked.joined()).map(MapCamera.around) ?? .free
+        )
+        .task { self.walked = await model.lines(of: recording) }
+        .task { full = try? await edition?.hike(recording.hikeID) }
         .sheet(isPresented: $asksToDelete) {
             let isOfWatch = recording.isWorkoutOfWatch == true
             // What the watch saved may be out of reach here, and is for sure while TrailGood may not add anything.
@@ -261,14 +211,14 @@ struct SavedHikeView: View {
                 if canTry {
                     Button("Delete here and in Apple Health") {
                         asksToDelete = false
-                        Task { if await model.deleteAlsoFromHealth(recording) { dismiss() } }
+                        Task { if await model.deleteAlsoFromHealth(recording) { model.frame.close() } }
                     }
                     .buttonStyle(OutlineButton(color: .stop))
                 }
                 Button(canTry ? "Delete only here" : "Delete") {
                     asksToDelete = false
                     model.delete(recording)
-                    dismiss()
+                    model.frame.close()
                 }
                 .buttonStyle(OutlineButton(color: .stop))
                 Button("Keep it") { asksToDelete = false }.buttonStyle(.main)

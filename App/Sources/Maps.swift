@@ -11,6 +11,8 @@ struct Ground: Hashable {
     /// The coarse map lies under them, where the map of another region is missing.
     let hasGaps: Bool
     let overview: URL?
+    /// All of Michigan, with every map there is over the coarse one.
+    var isState = false
 
     /// The same for the same map, also after an update of the app has moved its files.
     var name: String {
@@ -68,6 +70,13 @@ final class Maps {
         let regions = Set(regions).sorted()
         let maps = regions.compactMap { files[$0] }
         return Ground(maps: maps, hasGaps: maps.isEmpty || maps.count < regions.count, overview: edition.overview)
+    }
+
+    /// For the one map under all screens.
+    func ground(of edition: Edition) -> Ground {
+        Ground(
+            maps: files.sorted { $0.key < $1.key }.map(\.value), hasGaps: true, overview: edition.overview,
+            isState: true)
     }
 
     /// Those of `regions` whose map isn't on this iPhone.

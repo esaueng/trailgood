@@ -102,7 +102,7 @@ final class SmallMaps {
 
     static let shared = SmallMaps()
     /// In the lists, points.
-    static let row = CGSize(width: 68, height: 68)
+    static let row = CGSize(width: 76, height: 76)
     /// Bytes: about 380 rows. A screen of My hikes has about 5 MB.
     private static let most = 64_000_000
 
