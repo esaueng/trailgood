@@ -11,8 +11,9 @@ protocol AssetSource: Sendable {
     /// much of it has come. Cancelling stops it.
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws
 
-    /// Stops what is still on its way from before the app was closed and isn't for one of these files any more.
-    func stop(except keys: Set<String>) async
+    /// Stops what is still on its way from before the app was closed, but for what these files still need: the keys of the
+    /// files, and whether each may come over cellular now. What was asked for with another permission is stopped too.
+    func stop(except files: [String: Bool]) async
 
     /// Stops what is still on its way from before the app was closed and that nobody has asked for again yet.
     func stopUnwaited() async
@@ -137,7 +138,8 @@ struct FileFetch: Sendable, Hashable {
     /// Gets what is missing, checks the whole file and adds it to the others. What was damaged is fetched once more from
     /// the beginning.
     func run(
-        in store: LibraryStore, from source: some AssetSource, mayUseCellular: @escaping @Sendable () -> Bool = { true },
+        in store: LibraryStore, from source: some AssetSource,
+        mayUseCellular: @escaping @Sendable () -> Bool = { true },
         received: @escaping @Sendable (Int) -> Void
     ) async throws {
         guard store.url(of: file) == nil else { return received(file.bytes) }

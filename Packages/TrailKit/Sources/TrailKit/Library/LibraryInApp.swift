@@ -118,7 +118,7 @@ extension SigningKey {
                 received(data.count)
             }
 
-            func stop(except keys: Set<String>) async {}
+            func stop(except files: [String: Bool]) async {}
         }
     #endif
 #endif

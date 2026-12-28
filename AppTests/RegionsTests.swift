@@ -21,7 +21,8 @@ struct RegionOutlineTests {
             let regions: [Region]
         }
         let index = try Data(contentsOf: Self.root.appending(path: "Pack/Trails/index-1.json"))
-        let payload = try JSONDecoder().decode(Payload.self, from: JSONDecoder().decode(Index.self, from: index).payload)
+        let payload = try JSONDecoder().decode(
+            Payload.self, from: JSONDecoder().decode(Index.self, from: index).payload)
         #expect(Set(outlines.map(\.id)) == Set(payload.regions.map(\.id)))
         #expect(outlines.count == payload.regions.count)
         let bytes = try #require(try Self.file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
@@ -100,7 +101,7 @@ struct MapSwitchTests {
             defer { state.withLock { $0.underWay[piece.key] = nil } }
             try await source.get(piece, received: received)
         }
-        func stop(except keys: Set<String>) async { await source.stop(except: keys) }
+        func stop(except files: [String: Bool]) async { await source.stop(except: files) }
     }
 
     /// "Get all" and the switch right after each other, before a screen knows of the downloads.

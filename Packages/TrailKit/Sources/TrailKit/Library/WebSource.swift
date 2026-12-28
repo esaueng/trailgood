@@ -187,10 +187,13 @@
             for task in others { task.cancel() }
         }
 
-        func stop(except keys: Set<String>) async {
+        func stop(except files: [String: Bool]) async {
             await adopt()
             let others = state.withLock { state in
-                let others = state.tasks.filter { !keys.contains(FileFetch.key(of: URL(filePath: $0.key))) }
+                let others = state.tasks.filter { key, task in
+                    guard let onCellular = files[FileFetch.key(of: URL(filePath: key))] else { return true }
+                    return !Self.isAsNow(task.originalRequest, onCellular)
+                }
                 // So that asking for one of them again doesn't wait for a download that is about to end.
                 for key in others.keys where state.waiting[key] == nil { state.tasks[key] = nil }
                 return others.values

@@ -65,6 +65,11 @@ final class LocalServer: Sendable {
         try await waitUntil { state.withLock(\.requests.count) >= requests }
     }
 
+    /// Waits until it holds so many answers back.
+    func waitUntilHeld(_ answers: Int) async throws {
+        try await waitUntil { state.withLock(\.held.count) >= answers }
+    }
+
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isDone, error in
             guard let self, error == nil, let data else { return connection.cancel() }
@@ -202,7 +207,8 @@ final class LocalServer: Sendable {
         return task
     }
 
-    private func piece(_ start: String, of edition: MadeUpEdition, _ may: @escaping @Sendable () -> Bool) -> AssetPiece {
+    private func piece(_ start: String, of edition: MadeUpEdition, _ may: @escaping @Sendable () -> Bool) -> AssetPiece
+    {
         let name = edition.name(start)
         return AssetPiece(
             name: name, range: 0..<edition.files[name]!.count, isWhole: true, key: "\(start).0", mayUseCellular: may)
@@ -221,7 +227,7 @@ final class LocalServer: Sendable {
         let old = earlier(piece, onCellular: true, source, server)
         try await server.wait(for: 1)
         async let new: Void = source.get(piece) { _ in }
-        try await server.wait(for: 2)
+        try await server.waitUntilHeld(2)
         // The end of the old one comes first, and isn't taken for that of the new one.
         try await waitUntil { old.state == .completed }
         server.release()
@@ -240,6 +246,26 @@ final class LocalServer: Sendable {
         #expect(!WebSource.isAsNow(nil, false))
     }
 
+    /// When the app opens. A map that waits for its turn asks for nothing yet, but what iOS has of it can go on.
+    @Test func onlyWhatIsWantedAndAllowedGoesOn() async throws {
+        let edition = try MadeUpEdition.make()
+        let (server, _, _, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        server.state.withLock { $0.holds = 4 }
+        var old: [String: URLSessionDownloadTask] = [:]
+        for (name, onCellular) in [
+            ("basemap-east", true), ("terrain-east", false), ("basemap-west", false), ("terrain-west", true),
+        ] {
+            old[name] = earlier(piece(name, of: edition) { onCellular }, onCellular: onCellular, source, server)
+        }
+        try await server.wait(for: 4)
+        await source.stop(except: ["basemap-east": false, "terrain-east": false, "basemap-west": true])
+        #expect(old.filter { $1.state == .running }.map(\.key) == ["terrain-east"])
+    }
+
     @Test(arguments: [true, false]) func whatNobodyWaitsForCanBeStopped(isFirst: Bool) async throws {
         let edition = try MadeUpEdition.make()
         let (server, phone, _, source) = try await start(edition)
@@ -254,7 +280,7 @@ final class LocalServer: Sendable {
         // Right after the start, when nobody has looked yet what iOS still has.
         if isFirst { return try await check() }
         async let other: Void = source.get(piece("basemap-east", of: edition) { true }) { _ in }
-        try await server.wait(for: 2)
+        try await server.waitUntilHeld(2)
         try await check()
         server.release()
         // The one that is waited for goes on.

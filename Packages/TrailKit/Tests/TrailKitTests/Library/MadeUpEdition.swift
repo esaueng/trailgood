@@ -214,7 +214,7 @@ final class MadeUpServer: AssetSource {
         /// How often it was asked for the index.
         var looks = 0
         /// The files iOS was last told to go on with. It stops all others.
-        var goesOnWith: Set<String>?
+        var goesOnWith: [String: Bool]?
     }
     let state: Mutex<State>
     let parts: URL
@@ -265,7 +265,9 @@ final class MadeUpServer: AssetSource {
         try Task.checkCancellation()
         let data = try state.withLock { state -> Data in
             state.asked.append(piece.name)
-            if state.isOffline || state.piecesLeft <= 0 || state.broken.contains(piece.name) { throw URLError(.networkConnectionLost) }
+            if state.isOffline || state.piecesLeft <= 0 || state.broken.contains(piece.name) {
+                throw URLError(.networkConnectionLost)
+            }
             state.piecesLeft -= 1
             guard !state.missing.contains(piece.name), var data = state.edition.files[piece.name] else {
                 throw LibraryProblem.missing(piece.name)
@@ -282,9 +284,9 @@ final class MadeUpServer: AssetSource {
 
     func stopUnwaited() async { state.withLock { $0.stopsOfUnwaited += 1 } }
 
-    func stop(except keys: Set<String>) async {
+    func stop(except files: [String: Bool]) async {
         while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
-        state.withLock { $0.goesOnWith = keys }
+        state.withLock { $0.goesOnWith = files }
     }
 }
 
@@ -314,7 +316,8 @@ struct Phone {
     func library(disk: Disk = Disk()) -> Library {
         var store = store
         store.disk = disk
-        return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free },
+        return Library(
+            store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free },
             rule: { [server] in server.state.withLock(\.rule) })
     }
 

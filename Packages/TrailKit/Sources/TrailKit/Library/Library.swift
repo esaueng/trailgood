@@ -171,7 +171,9 @@ public actor Library {
         }
         cleanUp()
         if hold == nil {
-            await slow.stop(except: Set(mapFetches.map(\.key)))
+            // What the hiker allows can have changed since, and a map that waits for its turn asks for nothing yet.
+            let wanted = downloads.keys.flatMap { region in fetches(of: region).map { ($0.key, usesCellular(region)) } }
+            await slow.stop(except: Dictionary(wanted) { first, _ in first })
         } else {
             // Of what iOS has gone on with, a hike stops all, and before the hike goes on.
             stopAll()
@@ -458,7 +460,7 @@ public actor Library {
             await before?.value
             for task in tasks { await task.value }
             // Also those from before the app was closed, which nobody has asked for again yet.
-            await slow.stop(except: [])
+            await slow.stop(except: [:])
         }
         publish()
     }
