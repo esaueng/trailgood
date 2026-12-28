@@ -7,11 +7,17 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "look": "node look.js"
+    "check": "pnpm check:hikes && pnpm check:photos",
+    "check:hikes": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "check:photos": "wrangler deploy --dry-run --config photos/wrangler.jsonc --outdir .wrangler/dry-run",
+    "look": "node look.js",
+    "measure": "node photos/measure.js"
   },
   "devDependencies": {
     "miniflare": "5.20261217.1",
     "wrangler": "4.177.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0"
   }
 }
