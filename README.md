@@ -17,8 +17,8 @@ project, with a map of the whole area inside the app. What is missing for the re
   how far you have walked, for how long, and how far it is back.
 - On a route of your own, and on a hike with only one way to walk it, those numbers are how far is left, about how long
   that takes at your own pace, and about when you are done. It learns that pace on the phone, from the hikes saved there
-  and never from Apple Health. The map shows what is still to come. In a trail system
-  without a set walk you get the same for the way back.
+  and never from Apple Health. When you have it forget that, it keeps only the time you did. The map shows what is still
+  to come. In a trail system without a set walk you get the same for the way back.
 - Warns when you leave the trail and points to it. **Way back** leads you along the trail to where you started.
 - Builds a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
   join, with its length and time. Go round a loop or back the same way in one tap. It never goes over a closed part. A
