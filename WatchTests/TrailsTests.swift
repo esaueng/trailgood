@@ -139,6 +139,8 @@ final class TrailsFromTheIPhoneTests {
         for _ in 0..<100 where link.word?.edition == before { try await Task.sleep(for: .milliseconds(50)) }
         guard case .ready(let after) = model.state else { return #expect(Bool(false)) }
         #expect(after.number == before + 1 && model.session?.isSaved == true && link.word?.edition == before + 1)
+        // What was walked on keeps what was known of it.
+        #expect(model.session?.hike.oldClosures() != nil)
         model.discard()
     }
 

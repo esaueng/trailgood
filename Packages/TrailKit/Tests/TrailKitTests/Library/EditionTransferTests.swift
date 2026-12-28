@@ -160,6 +160,23 @@ struct EditionTransferTests {
         #expect(edition.number == 2 && edition.hikes[0].access.status == .closed)
     }
 
+    /// The app is updated in the middle of a hike, and comes with another edition.
+    @Test func anUpdateOfTheAppChangesNothingUnderAHike() async throws {
+        try await watch.open()
+        await watch.library.hikeBegan(in: [])
+        // Without the coarse map, which the watch never had.
+        #expect(watch.files("files").count == 5)
+        let update = try closed(7)
+        try FileManager.default.removeItem(at: watch.bundle)
+        try update.write(to: watch.bundle)
+        try FileManager.default.removeItem(at: watch.bundle.appending(path: update.name("overview")))
+        let edition = try await watch.open(isHiking: true)
+        #expect(edition.number == 1 && edition.hikes[0].access.status == .noClosureListed)
+        #expect(try await edition.hike("a") != nil)
+        #expect(await watch.library.hikeEnded()?.number == 7)
+        #expect(try await watch.open().number == 7 && watch.files("files").isEmpty)
+    }
+
     @Test func onlyTheNewestOfSeveralParcelsCounts() async throws {
         try await watch.open()
         try await sender.offer(edition(closed(2)))

@@ -157,6 +157,15 @@ extension Hike {
     }
 }
 
+extension Hike {
+    /// Said on the trail for as long as the hike goes on, on every device. Nil while the closures are recent, and where no
+    /// source reports any.
+    func oldClosures(on date: Date = .now) -> String? {
+        guard case .old(let read) = access.age(at: date) else { return nil }
+        return "Closures are old, last read on \(Units.day(read))."
+    }
+}
+
 /// What the data says about closures, never stronger than it does. See the closures table in DESIGN.md.
 struct NoticeText {
     enum Tone { case stop, care, quiet }
@@ -260,9 +269,14 @@ struct NoticeText {
             }
             let notice = NoticeText(worst ?? plan.hike, on: date)
             (title, brief, tone, mark) = (notice.title, notice.brief, notice.tone, notice.mark)
-            asksFirst = notice.asksFirst
             let isOne = plan.along.count < 2 || notice.tone == .quiet || notice.brief == nil
-            text = isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)"
+            // The worst can be one that no source reports closures for. Then those of the others can still be old.
+            let others = lastRead.flatMap { read in
+                worst?.access.asOf == nil && ClosureAge(read: read, now: date).isOld
+                    ? "The closures of the others were last read on \(Units.day(read)). \(Self.old)" : nil
+            }
+            asksFirst = notice.asksFirst || others != nil
+            text = all([isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)", others])
         }
     }
 

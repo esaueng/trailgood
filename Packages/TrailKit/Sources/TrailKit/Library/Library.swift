@@ -53,7 +53,13 @@ public actor Library {
     /// Where a test can hold a deletion that has waited for the download to stop.
     private let beforeDeleting: @Sendable () async -> Void
 
-    private var current: Edition?
+    /// Whoever changes it, `editions` tells the screens.
+    private var current: Edition? {
+        didSet {
+            guard let current, current.number != oldValue?.number else { return }
+            for follower in followers.values { follower.yield(current) }
+        }
+    }
     /// Newer, whole, and waiting for the hike to end.
     private var next: Edition?
     private var hold: Hold?
@@ -70,6 +76,7 @@ public actor Library {
     private var updating: Task<Update, any Error>?
     private var unpacking: Task<Update, Never>?
     private var listeners: [UUID: AsyncStream<[RegionMap]>.Continuation] = [:]
+    private var followers: [UUID: AsyncStream<Edition>.Continuation] = [:]
     private var ticker: Task<Void, Never>?
 
     /// - Parameters:
@@ -135,10 +142,12 @@ public actor Library {
     private func cleanUp() {
         guard let current else { return }
         let fetching = store.index(.fetching)
-        if hold == nil, let old = store.index(.edition), old.edition < current.number { try? store.remove(.edition) }
+        // The files of the edition in the app are there, and needn't be here too, but for a hike that goes on.
+        let isBundled = hold == nil && store.bundledIndex?.edition == current.number
+        if hold == nil, let old = store.index(.edition), old.edition < current.number || isBundled {
+            try? store.remove(.edition)
+        }
         if let fetching, fetching.edition <= newest?.number ?? 0 { try? store.remove(.fetching) }
-        // The files of the edition in the app are there, and needn't be here too.
-        let isBundled = store.bundledIndex?.edition == current.number
         let used =
             [isBundled ? nil : current.index, next?.index, fetching].compactMap(\.self).flatMap(store.files)
             + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
@@ -287,7 +296,25 @@ public actor Library {
     // MARK: Hikes
 
     /// From now on neither the edition nor a map changes. `regions` are those whose map shows the hike.
-    public func hikeBegan(in regions: Set<Region.ID>) { hold = .maps(regions) }
+    public func hikeBegan(in regions: Set<Region.ID>) {
+        hold = .maps(regions)
+        keepEdition()
+    }
+
+    /// Until the hike has ended there can be a new version of the app, with another edition in it. The hike goes on with
+    /// this one, so it can't be only in the app. `cleanUp` removes it when the app opens without a hike.
+    private func keepEdition() {
+        guard let index = current?.index else { return }
+        // Where there is no room for it, the hike goes on all the same.
+        do {
+            try space.check(
+                for: store.files(of: index).reduce(0) { $0 + $1.bytes }, keeping: FreeSpace.keptForTrails,
+                at: store.root)
+            try store.prepare()
+            try store.keepCopies(of: index)
+            if store.index(.edition)?.edition != index.edition { try store.set(.edition, to: index) }
+        } catch {}
+    }
 
     /// What has waited is used now. Gives the edition in use from now on.
     @discardableResult
@@ -295,6 +322,10 @@ public actor Library {
         hold = nil
         // Without room for it the old one stays. It is tried again the next time.
         _ = try? useNext()
+        // A new version of the app can have brought a newer one.
+        if let index = store.bundledIndex, let current, index.edition > current.number {
+            self.current = (try? Edition(index, in: store)) ?? current
+        }
         for id in ready { finish(id) }
         publish()
         return current
@@ -546,7 +577,18 @@ public actor Library {
         return stream
     }
 
-    private func forget(_ listener: UUID) { listeners[listener] = nil }
+    /// The edition in use, and again each time another takes its place. That also happens without anyone asking for it, such
+    /// as when a map is gone from the server and the library looks for a newer one.
+    public func editions() -> AsyncStream<Edition> {
+        let (stream, follower) = AsyncStream.makeStream(of: Edition.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        followers[id] = follower
+        follower.onTermination = { _ in Task { await self.forget(id) } }
+        if let current { follower.yield(current) }
+        return stream
+    }
+
+    private func forget(_ listener: UUID) { (listeners[listener], followers[listener]) = (nil, nil) }
 
     private func publish() {
         guard !listeners.isEmpty else { return }

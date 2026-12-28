@@ -42,6 +42,33 @@ final class WatchTrailsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'away'")).firstMatch.exists)
     }
 
+    /// Before the start as a question, and on the trail as one quiet line.
+    func testOldClosuresOnTheTrail() throws {
+        endAnyHike(launch())
+        let edition = try TestEdition(daysOld: 10)
+        addTeardownBlock { @MainActor in edition.remove() }
+        place(Self.onTrail)
+        let app = launch(with: edition)
+        XCTAssertTrue(app.staticTexts.firstMatch.waitForExistence(timeout: 20))
+        if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
+        let start = app.buttons["Start hike"].firstMatch
+        allow(in: app, standingAt: Self.onTrail) { start.exists }
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20), app.debugDescription)
+        picture("asks-old-closures")
+        tap("Start hike", in: app)
+        if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
+        allow(in: app, standingAt: Self.onTrail) { face(app).exists }
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        turnPage(app, down: false)
+        let old = app.staticTexts.matching(identifier: "old-closures")
+        XCTAssertTrue(old.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(old.firstMatch.label.hasPrefix("Closures are old, last read on "), old.firstMatch.label)
+        reach(old, in: app)
+        picture("old-closures-on-the-trail")
+        endAnyHike(app)
+    }
+
     /// The nearest dozen, and then the way to all others.
     func testTheNearestTrails() throws {
         endAnyHike(launch())

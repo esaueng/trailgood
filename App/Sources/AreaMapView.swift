@@ -59,7 +59,7 @@ struct AreaMapView: UIViewRepresentable {
         private var trails: MLNShapeSource?
         /// The trails of this edition are on the map, or on their way there.
         private var drawnEdition: Int?
-        private var drawn: [Hike.ID] = []
+        private var drawn: [AreaPin] = []
         private var drawnSize: DynamicTypeSize?
         /// Nil until it is drawn, also when that is nowhere.
         private var drawnPlace: Coordinate??
@@ -144,8 +144,7 @@ struct AreaMapView: UIViewRepresentable {
                 me.shape = parent.place.map { MapLook.points([$0]) }
             }
             guard let pins, let trails, let style = map.style else { return }
-            let isNew = drawnEdition != parent.edition.number
-            if isNew {
+            if drawnEdition != parent.edition.number {
                 drawnEdition = parent.edition.number
                 // Read by MapLibre itself, as making 50,000 lines here would stop the app for a moment.
                 Task { [edition = parent.edition] in
@@ -154,26 +153,24 @@ struct AreaMapView: UIViewRepresentable {
                     }
                 }
             }
-            let ids = parent.hikes.map(\.id)
-            guard isNew || ids != drawn || parent.textSize != drawnSize else { return }
-            (drawn, drawnSize) = (ids, parent.textSize)
+            // Not by the edition: the hikes can come from a newer one only later, once the list stands still.
+            let areaPins = parent.hikes.compactMap { AreaPin($0.hike) }
+            guard areaPins != drawn || parent.textSize != drawnSize else { return }
+            (drawn, drawnSize) = (areaPins, parent.textSize)
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(parent.textSize))
             pins.shape = MLNShapeCollectionFeature(
-                shapes: parent.hikes.enumerated().compactMap { order, near in
-                    let hike = near.hike
-                    guard let mark = hike.mark else { return nil }
-                    let isClosed = hike.access.status == .closed
+                shapes: areaPins.enumerated().map { order, pin in
                     let point = MLNPointFeature()
-                    point.coordinate = mark.location
-                    point.attributes = ["id": hike.id, "closed": isClosed, "order": order]
-                    let words = hike.walk.map { Units.duration(hours: $0.hours, brief: true) }
-                    if let text = isClosed ? "Closed" : words {
+                    point.coordinate = pin.place.location
+                    point.attributes = ["id": pin.id, "closed": pin.isClosed, "order": order]
+                    let words = pin.hours.map { Units.duration(hours: $0, brief: true) }
+                    if let text = pin.isClosed ? "Closed" : words {
                         // Each text size has its own pictures: MapLibre crashes when one in use changes its size.
                         let name = "pin-\(parent.textSize)-\(text)"
                         point.attributes["pin"] = name
                         if style.image(forName: name) == nil {
                             style.setImage(
-                                MapLook.pin(text, closed: isClosed, dark: isDark, traits: traits), forName: name)
+                                MapLook.pin(text, closed: pin.isClosed, dark: isDark, traits: traits), forName: name)
                         }
                     }
                     return point

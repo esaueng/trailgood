@@ -217,7 +217,8 @@ This is what stands between the app and all of Michigan.
       problem.
 - [x] Data: make the project public, so that every phone can get the files without an account.
 - [x] App: get trails and closures by itself whenever it is opened with a connection.
-- [ ] App: try that in the background too. iOS decides whether it runs, so never count on it.
+- [ ] App: try that in the background too. iOS decides whether it runs, so never count on it. Not for now: opening the
+      app is enough.
 - [x] App: always show how old the closures are, and warn when they are more than 7 days old.
 - [x] App: choose, download, update and delete regions in one place, with the size shown before the download. It goes on
       after a bad signal.
@@ -229,6 +230,7 @@ This is what stands between the app and all of Michigan.
 - [ ] App: a trail that goes on in the next region goes on in the app. The North Country Trail has a part in 8 regions. A
       route can already go over the border, and then asks for both maps. The hikes are still listed as one for each
       region.
+- [ ] Data: join a trail that is listed once for each region into one, in trailgood-data. The app then lists it once.
 - [ ] App: the list, the map and the search stay quick with all 2,831 hikes, on the oldest iPhone the app supports. They
       do in the simulator, and a real iPhone is still to be tried.
 - [x] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A

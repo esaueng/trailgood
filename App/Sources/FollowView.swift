@@ -41,6 +41,7 @@ private struct TrailView: View {
                             band(text, space)
                             map.frame(height: space.size.height * 0.45)
                             figures
+                            oldClosures
                         }
                         .background(.paper)
                     }
@@ -49,6 +50,7 @@ private struct TrailView: View {
                     band(text, space)
                     map
                     figures
+                    oldClosures
                 }
                 dock(isPaused: isPaused)
             }
@@ -143,6 +145,20 @@ private struct TrailView: View {
         }
         let back = session.guidance.wayBack
         figure(back.map { Units.short($0.length) } ?? "–", "back", read: back == nil ? "Not known" : nil)
+    }
+
+    /// Under the numbers, so that it takes nothing from what is happening now. It stays there, and says nothing by itself.
+    @ViewBuilder private var oldClosures: some View {
+        if let text = session.hike.oldClosures() {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                MarkSign(mark: "!", color: .care)
+                Text(text).font(.subheadline).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("old-closures")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.top, 10)
+            .background(.paper)
+        }
     }
 
     /// How far it still is on a walk, and about when it is done.

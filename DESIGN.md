@@ -264,6 +264,12 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   are now. Also on the way back, as the walk is not what matters then, and at the end.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
   With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
+- **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under the
+  three numbers, `!` in Care and "Closures are old, last read on December 17." in Ink. It never takes the place of a
+  warning or a direction and never covers the map, which gives it the room. It doesn't move, buzz or come back, and
+  VoiceOver reads it after the numbers without announcing it. Where no source reports closures, nothing is said. The
+  watch has the same line under its two numbers, on the page of the buttons. On its face every line takes room from a
+  direction or a warning.
 - Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
   taps: a break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
@@ -291,7 +297,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The same
   block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
   changes in place.
-- **Maps wait for Wi-Fi,** and say so, with "Use cellular now". What went wrong is said in words, with "Try again".
+- **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
+  What went wrong is said in words, with "Try again".
 - **Starting without the map** asks once: what is missing without it, and that it can't be had where there is no signal.
   Getting the map is the main button, "Start without it" is the other.
 - **Maps,** in Settings, lists every region: its counties, how many trails, how large it is and what can be done. Those on
@@ -308,7 +315,7 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the rest.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
-  from A to Z.
+  from A to Z: by the first letter of the name, without the signs before it. Numbers come after Z.
 - On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
   is a dot.
 
@@ -337,7 +344,7 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
-| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, and what is wrong with the workout, if anything. |
+| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, and what is wrong with the workout, if anything. |
 | Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
