@@ -56,7 +56,9 @@ files you share yourself, two things hand something on, and only if you want the
 trailhead to Apple Maps, and Apple Health keeps a copy of each finished hike, with "Save hikes to Apple Health" on or
 when you allow it on the watch. Whether that is synced follows your Health and iCloud settings.
 
-The iPhone app connects only to GitHub, to get trails, closures and maps, and sends nothing about you with that. The map
+The iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends nothing about
+you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
+not GitHub's, not OpenStreetMap's and not an agency's. The map
 on the screen is blocked from using the network (`NetworkBlock.swift`), so a missing file shows up at home and not on the
 trail. The watch app connects to nothing. watchOS ignores such a block, so its build fails if it contains anything that
 could open a connection (`scripts/check-watch-offline.sh`).

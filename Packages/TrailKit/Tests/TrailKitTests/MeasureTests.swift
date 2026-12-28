@@ -4,7 +4,7 @@ import Testing
 
 @testable import TrailKit
 
-/// How long things take with the real data, and whether GitHub does what we count on. Not run unless asked for, and the
+/// How long things take with the real data, and whether the server does what we count on. Not run unless asked for, and the
 /// times only mean something in a release build:
 ///
 ///     export TRAILGOOD_DATA=~/trailgood-data/out          # what `python -m trailgood build` makes
@@ -145,9 +145,9 @@ private let weatherFolder = setting("WEATHER").map { URL(filePath: $0, directory
         }
     }
 
-    /// GitHub sends each piece on to its own host, knows byte ranges, and a download goes on where it broke off. With a
-    /// file that is there for anyone: name, size and hash from its release page.
-    @Test(.enabled(if: setting("ONLINE") != nil, "set TRAILGOOD_ONLINE to release/file:bytes:sha256"))
+    /// The server knows byte ranges, and a download goes on where it broke off. With a file that is there for anyone:
+    /// name, size and hash from the index.
+    @Test(.enabled(if: setting("ONLINE") != nil, "set TRAILGOOD_ONLINE to app-files/file:bytes:sha256"))
     func aRealDownload() async throws {
         let parts = try #require(setting("ONLINE")).split(separator: ":").map(String.init)
         let (path, bytes) = (parts[0].split(separator: "/").map(String.init), try #require(Int(parts[1])))

@@ -520,7 +520,7 @@ gaps listed.
 |---|---|
 | Apple developer account | $99 a year |
 | Google Play account | $25 once |
-| Pack downloads | Free from GitHub Releases for a public project (2 GiB per file, no bandwidth limit) |
+| Trails, maps and weather for the app | About nothing: 1.3 GB at `data.trailgood.app` (Cloudflare R2), where 10 GB are free and downloads always are. Also free from GitHub Releases, for everyone else |
 | Other storage, if needed | Cloudflare R2: $0.0185 per GB a month from 2027, no charge for downloads. 500 GB is about $9.25 a month. |
 | Weather | Free from the National Weather Service |
 | Reading a photo on the phone | Free |

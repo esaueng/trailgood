@@ -287,7 +287,7 @@ import WaterKit
 }
 
 @Suite(.serialized) struct WeatherRequestTests {
-    /// What anyone between the phone and GitHub, and GitHub itself, can learn: that someone wants the weather of all Michigan.
+    /// What anyone between the phone and the server, and the server itself, can learn: that someone wants the weather of all Michigan.
     @Test func theRequestsAreTheSameForEveryone() async throws {
         let server = try await LocalServer()
         defer { server.stop() }
@@ -325,9 +325,8 @@ import WaterKit
         }
     }
 
-    @Test func itComesFromItsOwnRelease() {
-        #expect(
-            WebSource.weather.absoluteString == "https://github.com/esaueng/trailgood-data/releases/download/weather/")
+    @Test func itHasAPlaceOfItsOwn() {
+        #expect(WebSource.weather.absoluteString == "https://data.trailgood.app/weather/")
     }
 }
 
