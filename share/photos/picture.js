@@ -1,13 +1,17 @@
-// Looks at the bytes of a photo, before anything else gets it. The app has already made it small and taken out everything hidden,
-// and this doesn't trust that. It only refuses and never repairs, so that a fault in the app is noticed.
-//
-// Only what a picture needs may be in the file. Whatever this doesn't know is refused too.
+// Looks at the bytes of a photo. Once when it arrives, if it can be one at all, and once after it was drawn anew (redraw.js), if
+// really nothing hidden is left. That second look trusts nobody: only what a picture needs may be in the file, and whatever this
+// doesn't know is refused too.
 
+/** Bytes, for a photo that arrives. The app sends smaller ones. */
+export const HEAVIEST = 1_000_000;
+
+/** For a photo that was drawn anew. Only such a one is sent to a model, kept and shown. */
 export const PICTURE = {
-  // Bytes.
-  heaviest: 1_000_000,
+  // Bytes. Cloudflare takes no picture for Clef that is longer than 65,536 tokens, and counts one for 4 letters of base64. So
+  // 196,000 bytes are the end, and the questions need some of that (MODELS.md).
+  heaviest: 180_000,
   // px, on the long side.
-  longest: 1600,
+  longest: 1280,
   // px, on the short side. Models make mistakes with smaller ones, and nobody can see much on them.
   shortest: 200,
   // How often a picture may be drawn over, from rough to fine. Usual are 1 and about 10.
@@ -16,7 +20,46 @@ export const PICTURE = {
 
 const text = (bytes, from, length) => String.fromCharCode(...bytes.subarray(from, from + length));
 
-/** What is wrong with the file, in one word. Null when it is a plain JPEG as the app should send it. */
+/** What is wrong with a file that arrives, in one word, or null. Something hidden in it is no fault here: that is taken out next. */
+export function faultAtArrival(bytes) {
+  if (!(bytes instanceof Uint8Array)) return "type";
+  if (bytes.length > HEAVIEST) return "heavy";
+  return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? null : "type";
+}
+
+/** The SHA-256 of a photo. It says nothing about whose it is. */
+export async function nameOf(bytes) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The same file without any note in front of the picture: place, time, phone, owner, comment, color profile. What isn't built like
+ * a JPEG comes back as it is, and faultOf() refuses it.
+ */
+export function withoutNotes(bytes) {
+  const kept = [bytes.subarray(0, 2)];
+  let at = 2;
+  while (bytes[at] === 0xff && bytes[at + 1] !== 0xda) {
+    const marker = bytes[at + 1];
+    const end = at + 2 + bytes[at + 2] * 256 + bytes[at + 3];
+    if (!(end > at + 3 && end <= bytes.length)) return bytes;
+    // One of them says how colors are meant, and without it they could be wrong. It is left in, and refused.
+    const note = marker === 0xfe || (marker >= 0xe1 && marker <= 0xef && marker !== 0xee);
+    if (!note) kept.push(bytes.subarray(at, end));
+    at = end;
+  }
+  kept.push(bytes.subarray(at));
+  const all = new Uint8Array(kept.reduce((sum, part) => sum + part.length, 0));
+  let to = 0;
+  for (const part of kept) {
+    all.set(part, to);
+    to += part.length;
+  }
+  return all;
+}
+
+/** What is wrong with the file, in one word. Null when it is a plain JPEG with nothing hidden in it. */
 export function faultOf(bytes) {
   if (!(bytes instanceof Uint8Array)) return "type";
   if (bytes.length > PICTURE.heaviest) return "heavy";

@@ -3,7 +3,8 @@
 //   node photos/measure.js [--models clef-2,claude-haiku-5-5] [--limit 1] [--at-once 4] [--pay] [folder]
 //
 // It says what that would cost, and stops there. Only --pay asks the models, and then spends at most --limit dollars.
-// The folder has the photos and a labels.json (see test-photos/). Each photo goes to the company of each model.
+// The folder has the photos and a labels.json (see test-photos/). Each photo goes to the companies of each model. The only key it
+// needs is OPENROUTER_API_KEY.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,32 +74,17 @@ export function report(name, labels, { rows, slipped, stopped, without, cost, ms
   ].join("\n");
 }
 
-/** Cloudflare's models from outside a Worker. https://developers.cloudflare.com/workers-ai/get-started/rest-api/ */
-const cloudflare = ({ CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token }) => ({
-  async run(model, input, { signal }) {
-    const answer = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-      signal,
-    });
-    if (!answer.ok) throw new Error(`${answer.status}`);
-    return (await answer.json()).result;
-  },
-});
-
-const KEYS = { Cloudflare: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], Anthropic: ["ANTHROPIC_API_KEY"] };
-
 /** Asks one model about each photo, some at once. */
 export async function measure(name, photos, env, limit, atOnce) {
   const results = [];
   const one = async (photo) => {
     let form;
+    let said;
     let cost = 0;
     const model = {
       ...MODELS[name],
-      async ask(...all) {
-        const answer = await MODELS[name].ask(...all);
+      async ask(what, how) {
+        const answer = await MODELS[name].ask(what, { ...how, tell: (text) => (said = text) });
         ({ form } = answer);
         return answer;
       },
@@ -108,8 +94,9 @@ export async function measure(name, photos, env, limit, atOnce) {
       settle: (_, most, real) => ((limit.spent += real - most), (cost = real)),
     };
     const start = performance.now();
-    const { outcome, why, fault } = await check(photo, { model, env, spending, everyPhotoToAPerson: false });
-    return { form, outcome, why: why ?? fault, cost, ms: performance.now() - start };
+    // Drawing anew needs Cloudflare, so the photos have to be as that makes them. No backup: each model is measured alone.
+    const { outcome, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo, everyPhotoToAPerson: false });
+    return { form, outcome, why: why ?? fault, said, cost, ms: performance.now() - start };
   };
   let next = 0;
   const inTurn = async () => {
@@ -129,7 +116,7 @@ async function main() {
     options: {
       models: { type: "string", default: "clef-2,claude-haiku-5-5" },
       limit: { type: "string", default: "1" },
-      // Fewer if a company says that these are too many: then photos have no answer because of "model".
+      // Fewer if OpenRouter says that these are too many (429).
       "at-once": { type: "string", default: "4" },
       pay: { type: "boolean", default: false },
     },
@@ -145,22 +132,21 @@ async function main() {
   if (!(most > 0)) throw new Error("--limit has to be a number of dollars");
   photos.forEach((photo, index) => {
     const fault = faultOf(photo);
-    if (fault) throw new Error(`${labels[index].file} isn't as the app would send it: ${fault}`);
+    if (fault) throw new Error(`${labels[index].file} isn't as it would be after drawing it anew: ${fault}`);
   });
 
   console.log(`${photos.length} photos. At most, for all of them:`);
   for (const name of names) console.log(`  ${name}: ${dollars(MODELS[name].most * photos.length)}, to ${MODELS[name].company}`);
   if (!values.pay) return console.log("Nothing was sent. With --pay the models are asked, for at most --limit dollars.");
 
-  const missing = names.flatMap((name) => KEYS[MODELS[name].company]).filter((key) => !process.env[key]);
-  if (missing.length) throw new Error(`Set ${[...new Set(missing)].join(", ")} first`);
-  const env = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, AI: cloudflare(process.env) };
+  if (!process.env.OPENROUTER_API_KEY) throw new Error("Set OPENROUTER_API_KEY first");
+  const env = { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY };
   const limit = { spent: 0, most };
   for (const name of names) {
     const results = await measure(name, photos, env, limit, atOnce);
     console.log(`\n${report(name, labels, score(labels, results))}`);
-    const reasons = Object.entries(Object.groupBy(results.filter(({ form }) => !form), ({ why, outcome }) => why ?? outcome));
-    for (const [why, some] of reasons) console.log(`  no answer because of "${why}": ${some.length}`);
+    const without = results.filter(({ form }) => !form).map(({ why, outcome, said }) => `"${why ?? outcome}"${said ? `: ${said}` : ""}`);
+    for (const [why, some] of Object.entries(Object.groupBy(without, (why) => why))) console.log(`  no answer, ${some.length} times, ${why}`);
   }
 }
 

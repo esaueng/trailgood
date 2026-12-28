@@ -1,5 +1,5 @@
 // Checks photos (../README.md, "Checking photos"). Not deployed, and nothing calls it yet. No account ID here, and no secret: the key
-// for Anthropic, if it is ever needed, is set with `wrangler secret put ANTHROPIC_API_KEY`.
+// for OpenRouter is set with `wrangler secret put OPENROUTER_API_KEY`.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "trailgood-photos",
@@ -11,14 +11,17 @@
   "vars": {
     // "on" to ask a model. Otherwise every photo waits.
     "CHECK": "off",
-    // One of models.js. The app has to say whose it is, so never change it without the app.
+    // Two of models.js. The app has to say who gets the photos, so never change them without the app.
     "MODEL": "clef-2",
+    // Only asked for a photo that the first one gave no answer to, in three tries. "" for none.
+    "BACKUP": "claude-haiku-5-5",
     // Somebody also looks at the photos that the model finds fine. "no" only after the test with 1,000 photos.
     "EVERY_PHOTO_TO_A_PERSON": "yes",
     // Then photos wait for the next month.
     "DOLLARS_A_MONTH": "5"
   },
-  "ai": { "binding": "AI" },
+  // Draws each photo anew (redraw.js), and is asked to store nothing.
+  "images": { "binding": "IMAGES" },
   "durable_objects": { "bindings": [{ "name": "SPENDING", "class_name": "Spending" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Spending"] }],
   // What nobody should open. Private, locked, and apart from everything else.

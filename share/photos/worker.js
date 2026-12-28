@@ -3,16 +3,22 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { check } from "./check.js";
 import { MODELS } from "./models.js";
+import { nameOf } from "./picture.js";
+import { redraw } from "./redraw.js";
 
 export { Spending } from "./budget.js";
 
+const modelOf = (name) => (Object.hasOwn(MODELS, name) ? MODELS[name] : undefined);
+
 export default class Photos extends WorkerEntrypoint {
-  /** See check.js. The photo as bytes, and what the last answer for this photo said about refusals. Nothing else is asked for. */
-  async check(photo, refusals = 0) {
+  /** See check.js. The photo as bytes, and `again` from the last answer for this photo. Nothing else is asked for. */
+  async check(photo, again) {
     const { env } = this;
-    const waits = { outcome: "waits", why: "off", refusals };
-    const model = Object.hasOwn(MODELS, env.MODEL) ? MODELS[env.MODEL] : undefined;
-    if (env.CHECK !== "on" || !model) return waits;
+    const waits = { outcome: "waits", why: "off", ...(again && { again }) };
+    const model = modelOf(env.MODEL);
+    const backup = modelOf(env.BACKUP);
+    // A backup that nobody knows is a mistake. Better to notice it at once than on the day it is needed.
+    if (env.CHECK !== "on" || !model || (env.BACKUP && !backup)) return waits;
     const bytes = photo instanceof ArrayBuffer ? new Uint8Array(photo) : photo;
     const counter = env.SPENDING.get(env.SPENDING.idFromName("all"));
     // Millionths of a dollar. Without a limit that is a number nothing is spent.
@@ -20,8 +26,10 @@ export default class Photos extends WorkerEntrypoint {
     try {
       const result = await check(bytes, {
         model,
+        backup,
         env,
-        refusals,
+        again,
+        redraw: (original) => redraw(original, env.IMAGES),
         // Only a clear "no" turns it off.
         everyPhotoToAPerson: env.EVERY_PHOTO_TO_A_PERSON !== "no",
         spending: {
@@ -29,7 +37,7 @@ export default class Photos extends WorkerEntrypoint {
           settle: (month, most, cost) => counter.settle(month, most, cost),
         },
       });
-      return result.outcome === "held" ? { ...result, name: await lockAway(bytes, env.HELD) } : result;
+      return result.outcome === "held" ? { outcome: "held", name: await lockAway(result.photo, env.HELD) } : result;
     } catch {
       // Without a word about why, here or in a log.
       return { ...waits, why: "failed" };
@@ -43,12 +51,10 @@ export default class Photos extends WorkerEntrypoint {
 }
 
 /**
- * Into a storage of its own. Nothing here can read, list or delete what is in it. The name is the SHA-256 of the photo, so that the
- * same photo is there once, and says nothing about whose it is.
+ * Into a storage of its own, as it was drawn anew. Nothing here can read, list or delete what is in it. The same photo is there once.
  */
 async function lockAway(photo, held) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", photo));
-  const name = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const name = await nameOf(photo);
   await held.put(name, photo, { onlyIf: new Headers({ "If-None-Match": "*" }) });
   return name;
 }

@@ -9,8 +9,8 @@ import { REASONS } from "../photos/form.js";
 import { MODELS } from "../photos/models.js";
 import { measure, report, score } from "../photos/measure.js";
 import { jpeg } from "./jpeg.js";
+import { chances, fault, good } from "./openrouter.js";
 
-const good = { ...Object.fromEntries(REASONS.map((reason) => [reason, "no"])), trail: "yes" };
 const labels = [
   { file: "trail.jpg", shows: ["trail"] },
   { file: "plate.jpg", shows: ["plate", "trail"] },
@@ -40,34 +40,38 @@ test("says what was missed and what was refused wrongly", () => {
 test("asks about each photo once, in order, and stops at the limit", async () => {
   const photos = Array.from({ length: 9 }, (_, index) => jpeg({ width: 800 + index }));
   const seen = [];
-  const env = {
-    AI: {
-      run: async (model, { images, questions }) => {
-        const width = Buffer.from(images[0].base64, "base64").indexOf(Buffer.from([0xff, 0xc0]));
-        const nth = Buffer.from(images[0].base64, "base64").readUInt16BE(width + 7) - 800;
-        seen.push(nth);
-        await new Promise((done) => setTimeout(done, 9 - nth));
-        const answers = Object.fromEntries(Object.keys(questions).map((name) => [name, { type: "noul", noul: name === "trail" ? 1 : 0 }]));
-        if (nth === 3) answers.plate.noul = 1;
-        return { answers, usage: { input_tokens: 1000, output_tokens: 0 } };
-      },
-    },
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, { body }) => {
+    const sent = Buffer.from(JSON.parse(body).state[1].image_url.url.split(",")[1], "base64");
+    const nth = sent.readUInt16BE(sent.indexOf(Buffer.from([0xff, 0xc0])) + 7) - 800;
+    seen.push(nth);
+    await new Promise((done) => setTimeout(done, 9 - nth));
+    if (nth === 5) return fault(404);
+    return chances(nth === 3 ? { ...good, plate: "yes" } : good, { cost: 0.00024 });
   };
-  const all = await measure("clef-2", photos, env, { spent: 0, most: 1e6 }, 4);
-  assert.deepEqual(seen.sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(all.map(({ outcome }) => outcome), photos.map((_, index) => (index === 3 ? "refused" : "fine")));
-  assert.ok(all.every(({ cost }) => cost === 240));
-  const limit = { spent: 0, most: MODELS["clef-2"].most + 1 };
-  const few = await measure("clef-2", photos, env, limit, 1);
-  assert.deepEqual([few[0].outcome, few.at(-1).why, limit.spent <= limit.most], ["fine", "limit", true]);
+  try {
+    const env = { OPENROUTER_API_KEY: "not-a-key" };
+    const all = await measure("clef-2", photos, env, { spent: 0, most: 1e6 }, 4);
+    assert.deepEqual(seen.sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const outcomes = photos.map((_, index) => ({ 3: "refused", 5: "waits" })[index] ?? "fine");
+    assert.deepEqual(all.map(({ outcome }) => outcome), outcomes);
+    assert.deepEqual(all.map(({ cost }) => cost), outcomes.map((outcome) => (outcome === "waits" ? 0 : 240)));
+    // Here it helps to know what went wrong.
+    assert.equal(all[5].said, "404 Invented");
+    const limit = { spent: 0, most: MODELS["clef-2"].most + 1 };
+    const few = await measure("clef-2", photos, env, limit, 1);
+    assert.deepEqual([few[0].outcome, few.at(-1).why, limit.spent <= limit.most], ["fine", "limit", true]);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("sends nothing without --pay, nor without a key", async () => {
   const script = fileURLToPath(new URL("../photos/measure.js", import.meta.url));
   const run = (...more) => promisify(execFile)(process.execPath, [script, ...more], { env: { PATH: process.env.PATH } });
-  const { stdout } = await run("--models", "clef-2,claude-haiku-5-5,claude-sonnet-5-6,claude-opus-5-6");
-  assert.match(stdout, /Nothing was sent/);
-  await assert.rejects(run("--pay"), /Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, ANTHROPIC_API_KEY first/);
+  const { stdout } = await run();
+  assert.match(stdout, /clef-2: \$0\.\d+, to OpenRouter and Cloudflare\n  claude-haiku-5-5: \$0\.\d+, to OpenRouter and Google\nNothing was sent/);
+  await assert.rejects(run("--pay"), /Set OPENROUTER_API_KEY first/);
   await assert.rejects(run("--models", "another"), /Not one of the models/);
   await assert.rejects(run("--limit", "none"), /has to be a number/);
 });
