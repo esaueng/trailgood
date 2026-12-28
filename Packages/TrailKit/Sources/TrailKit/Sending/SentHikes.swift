@@ -7,9 +7,9 @@ import Synchronization
 /// It has the only key to each hike that was sent. Whoever has the key can take the hike back, and the service knows nothing but
 /// its hash. The file isn't in backups, so neither the keys nor the secret ever leave this iPhone.
 public struct SentHikes: Sendable {
-    /// Turns the whole thing on. Off until the service is there and the privacy policy says what is sent. What was sent before
-    /// can be taken back all the same.
-    public static let isLive = false
+    /// Turns the whole thing on. It needs the service, and the privacy policy has to say what is sent. When it is off, what was
+    /// sent before can be taken back all the same.
+    public static let isLive = true
 
     public enum State: String, Sendable, Codable {
         /// The hiker has tapped "Send", and it hasn't left yet.

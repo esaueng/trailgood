@@ -22,12 +22,13 @@ struct DataView: View {
 
     var body: some View {
         let hikes = model.recordings.count
+        let sent = model.sending.states.values.count { $0 == .sent }
         SheetPage {
             SettingsTitle(title: "Your data")
             Text(
                 hikes == 0
                     ? "There are no hikes on this iPhone yet. No account, no ads, no tracking."
-                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood sends \(hikes == 1 ? "it" : "them") to nobody unless you share one. No account, no ads, no tracking."
+                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood sends \(hikes == 1 ? "it" : "them") to nobody unless you share or send one. No account, no ads, no tracking."
             )
             .foregroundStyle(.ink).padding(.top, 6)
         } content: {
@@ -49,8 +50,12 @@ struct DataView: View {
                 FactLine(
                     "Getting maps", nil, "They come from the same server, which sees the region a map is of.")
                 FactLine(
+                    "Helping the map", sent == 0 ? nil : "\(sent) sent",
+                    "Only when you tap “Send” on a hike: its line without both ends, and nothing that says it’s yours. A person looks at it, and it’s never published. You can take it back on the page of the hike."
+                )
+                FactLine(
                     "What our server sees", nil,
-                    "The IP address of your connection and which file it gets, never your location or your hikes. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."
+                    "The IP address of your connection and which file it gets. Of your hikes it gets only what you send. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."
                 )
                 FactLine(
                     "What you share", nil,

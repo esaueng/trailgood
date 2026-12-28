@@ -23,7 +23,7 @@ let project = Project(
                 "CFBundleShortVersionString": "$(MARKETING_VERSION)",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. TrailGood itself never sends them anywhere.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. TrailGood sends nothing of them unless you tap Send.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
                 // Never shown, as nothing is asked for. The App Store wants it from every app that uses Apple Health.
@@ -94,7 +94,7 @@ let project = Project(
                 // Audio, as Apple asks for it when a workout taps the wrist with the screen off.
                 "UIBackgroundModes": ["location", "audio"],
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups, and in Apple Health if you allow that. TrailGood itself never sends them anywhere else.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups, and in Apple Health if you allow that. TrailGood sends nothing of them anywhere else unless you tap Send on your iPhone.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its time and route. The workout also lets it tap your wrist with the screen off.",
                 "NSHealthShareUsageDescription":

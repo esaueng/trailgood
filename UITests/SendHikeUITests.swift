@@ -133,18 +133,6 @@ final class SendHikeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Send"].isEnabled)
     }
 
-    /// Until the service is there, the app says nothing about it.
-    func testIsHiddenUntilItIsLive() throws {
-        var edition = try editionWithAHike()
-        edition.sendsHikes = false
-        let app = edition.app()
-        app.launch()
-        openTheHike(in: app)
-        raiseTheSheet(in: app)
-        XCTAssertTrue(app.buttons["Delete this hike"].exists)
-        XCTAssertFalse(line(in: app).exists)
-    }
-
     // MARK: Helpers
 
     private func send(in app: XCUIApplication) {

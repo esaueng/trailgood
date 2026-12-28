@@ -230,7 +230,10 @@ struct PermissionSheet: View {
     var body: some View {
         AskSheet(
             title: title,
-            texts: [text, "Your hike is saved on this iPhone and in its backups. TrailGood never sends it anywhere."]
+            texts: [
+                text,
+                "Your hike is saved on this iPhone and in its backups. TrailGood sends nothing of it unless you tap “Send”.",
+            ]
         ) {
             Button("Allow and start", action: allow).buttonStyle(.main)
             Button("Not now", action: notNow).buttonStyle(.quiet)

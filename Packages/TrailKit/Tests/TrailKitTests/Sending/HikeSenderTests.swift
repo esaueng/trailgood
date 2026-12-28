@@ -70,7 +70,7 @@ struct HikeSenderTests {
     @discardableResult
     private func run(_ mayConnect: Bool = true) async -> HikeBoxProblem? { await sender.run { mayConnect } }
 
-    @Test func isOffUntilTheServiceIsThere() { #expect(!SentHikes.isLive) }
+    @Test func isLive() { #expect(SentHikes.isLive) }
 
     @Test func sendsOnlyTheLineAndOnlyAfterATap() async throws {
         let (hike, cut) = try hike()

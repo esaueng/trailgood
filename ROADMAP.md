@@ -81,9 +81,11 @@ about what was closed in 2 of 4 real DNR notices. Reading photos of signs has no
 
 Hikers trust the app with where they are. Every feature follows these rules, and one that can't does not go in.
 
-1. The app sends nothing about you or your hikes until you tap **Send**, and it shows you first what will go.
+1. The app sends nothing about you or your hikes until you tap **Send**, and it shows you first what will go. Both ends of
+   a hike and all times never go.
 2. Ask for as little as possible. What isn't needed is not asked for, not sent and not kept.
-3. Everything works without an account. You need one only to share something with other hikers.
+3. Everything works without an account. You need one only to share something with other hikers. Sending a hike to help the
+   map needs none: nobody else sees it, and a key that only the phone has takes it back.
 4. You can delete your account and everything you sent, in the app and without asking anyone. Only trail facts that a
    person already approved stay, with nothing that points to you.
 5. No ads, no tracking, and no data sold.
@@ -515,14 +517,13 @@ Nothing private and nothing indecent may get through, and nobody should have to 
 
 **Send a hike**
 
-Built, but hidden in the app until its [service](share/README.md) is there and the privacy policy says what it sends. It
-needs no account: a random key that only the phone has takes a hike back, so not even we can tell whose it is.
+It needs no account: a random key that only the phone has takes a hike back, so not even we can tell whose it is. Its
+[service](share/README.md) stores the line and nothing else.
 
 - [x] Off unless you choose it, for each hike. Show exactly what will be sent.
 - [x] Remove the start and end near a home, and all times, on the phone, before sending.
 - [x] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
 - [x] The path itself stays private evidence, for a year at most. Only the trail line that a person approved is published.
-- [ ] Turn it on: the service, the policy and the privacy details in the App Store, in the order its README gives.
 - [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
 
 **Publish a route**

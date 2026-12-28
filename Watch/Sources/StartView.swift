@@ -502,7 +502,7 @@ struct AskView: View {
                         hike.hasNoTrail
                             ? "It saves where you walk, leads you back the way you came, and taps your wrist near the closed parts it knows of. To go on with the screen off it needs a workout in Apple Health. Notifications take over if that workout stops."
                             :                        "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off. Notifications take over if that workout stops.",
-                        "Your hike is saved on this watch and your iPhone, and in their backups. TrailGood never sends it anywhere else.",
+                        "Your hike is saved on this watch and your iPhone, and in their backups. TrailGood sends nothing of it anywhere else unless you tap “Send” on your iPhone.",
                     ])
             ) {
                 Button("Allow and start") {
