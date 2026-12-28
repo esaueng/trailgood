@@ -1013,7 +1013,16 @@ struct CatalogTests {
         await library.hikeBegan(in: ["east"])
         if isClosed {
             library = phone.library()
+            // The app was closed before iOS had been told to stop.
+            phone.server.set { ($0.goesOnWith, $0.isSlowToStop) = (["a map"], true) }
+            let server = phone.server
+            Task {
+                try await Task.sleep(for: .milliseconds(50))
+                server.set { $0.isSlowToStop = false }
+            }
             _ = try await library.open(isHiking: true)
+            // The hike only goes on after that.
+            #expect(phone.server.state.withLock { $0.goesOnWith } == [])
         }
         phone.server.set { $0.isStuck = false }
         // Whatever could make it go on, and one more that is asked for only now.

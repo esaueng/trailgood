@@ -103,13 +103,16 @@ struct LibraryStore: Sendable {
     }
 
     /// Removes files that aren't what they were any more, so that they are fetched again. Not the maps: reading 200 MB
-    /// takes too long whenever the app opens. Throws only when the task is cancelled, which says nothing about a file.
+    /// takes too long whenever the app opens. Throws when one of them can't be removed, as it would be taken for a good one,
+    /// and when the task is cancelled, which says nothing about a file.
     func removeDamaged(of index: AppIndex) throws {
+        var problem: (any Error)?
         for file in files(of: index) where disk.size(of: place(of: file)) != nil {
             let hash = try? disk.sha256(of: place(of: file))
             try Task.checkCancellation()
-            if hash != file.sha256 { try? removeFile(file) }
+            if hash != file.sha256 { do { try removeFile(file) } catch { problem = error } }
         }
+        if let problem { throw problem }
     }
 
     func removeFile(_ file: AppFile) throws { try disk.remove(place(of: file)) }

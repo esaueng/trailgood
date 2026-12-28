@@ -120,8 +120,13 @@ public actor Library {
         }
         downloads = store.readDownloads().filter { newest?.region($0.key) != nil }
         cleanUp()
-        // Of what iOS has gone on with, a hike stops all.
-        if hold == nil { await slow.stop(except: Set(mapFetches.map(\.key))) } else { stopAll() }
+        if hold == nil {
+            await slow.stop(except: Set(mapFetches.map(\.key)))
+        } else {
+            // Of what iOS has gone on with, a hike stops all, and before the hike goes on.
+            stopAll()
+            await stopping?.value
+        }
         for (id, download) in downloads where !download.isPaused { start(id) }
         // A newer one can be in use since iOS was asked.
         return current ?? edition

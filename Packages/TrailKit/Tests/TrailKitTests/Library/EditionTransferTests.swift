@@ -351,6 +351,28 @@ struct EditionTransferTests {
         #expect(newer.number == 3 && newer.hikes[1].access.status == .closed)
     }
 
+    /// A damaged file that can't be removed has the right size, so it would be taken for a good one.
+    @Test func aDamagedFileThatStaysKeepsTheOldEdition() async throws {
+        try await watch.open()
+        try await sender.offer(edition(closed()))
+        try await watch.receive(from: sender)
+        let second = try closed()
+        let hash = try #require(second.files[second.name("trails-east")].map { SHA256.hash(data: $0).hex })
+        try FileManager.default.removeItem(at: watch.bundle)
+        try MadeUpEdition.make { ($0.number, $0.hikes) = (1, ["east": ["a"], "west": ["c", "d"]]) }.write(
+            to: watch.bundle)
+        try await watch.open()
+        let place = watch.root.appending(path: "files/\(hash).gz")
+        var data = try Data(contentsOf: place)
+        data[data.count / 2] ^= 1
+        try data.write(to: place)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: place.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: place.path) }
+        try await sender.offer(edition(closed(3, ["b"])))
+        guard case .upToDate = try await watch.receive(from: sender) else { return #expect(Bool(false)) }
+        #expect(await watch.library.edition?.number == 2)
+    }
+
     /// What was whole in it and checked is kept, and isn't sent again.
     @Test func aParcelThatWasCutShortLeavesWhatWasWhole() async throws {
         try await watch.open()
