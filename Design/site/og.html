@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>The picture for shared links</title>
+  <style>
+    @font-face { font-family: "National Park"; src: url("../../site/public/fonts/national-park-extrabold.woff2"); }
+    body { position: relative; width: 1200px; height: 630px; margin: 0; overflow: hidden; background: linear-gradient(#115f68, #073c45); color: #fff; font: 800 82px/1.04 "National Park"; }
+    body > * { position: absolute; }
+    .name { left: 64px; top: 54px; display: flex; align-items: center; gap: 18px; font-size: 46px; }
+    .words { left: 64px; top: 176px; }
+    .soon { left: 64px; top: 470px; font-size: 30px; color: #d3ebea; }
+    .credit { right: 24px; bottom: 14px; color: #3c5155; font: 17px sans-serif; }
+    .map { right: 48px; top: 12px; height: 520px; }
+    .dune, .shore { left: 0; right: 0; bottom: -1px; mask: url("../../site/public/fold.svg") 0 0 / 100% 100% no-repeat; }
+    .dune { height: 116px; background: linear-gradient(80deg, #f0be86, #ffebcb); }
+    .shore { height: 70px; background: #fff; }
+  </style>
+  <img class="map" src="../../site/public/michigan.svg" alt="">
+  <div class="dune"></div>
+  <div class="shore"></div>
+  <div class="name"><img src="../../site/public/mark.svg" width="64" alt="">TrailGood</div>
+  <div class="words">Find a trail.<br>Follow it with<br>no signal.</div>
+  <div class="credit">© OpenStreetMap contributors</div>
+  <div class="soon">A free hiking app. Coming soon.</div>
+</html>

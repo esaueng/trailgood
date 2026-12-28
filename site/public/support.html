@@ -14,35 +14,36 @@
     <meta property="og:image" content="https://trailgood.app/og.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="The TrailGood logo, a tilted arrow in two colors, and the words: Find a trail. Follow it with no signal.">
+    <meta property="og:image:alt" content="The TrailGood logo, the words “Find a trail. Follow it with no signal.” and Michigan, drawn by its trails.">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1b1f">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#115f68">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a434c">
+    <link rel="icon" sizes="48x48" href="/favicon.ico">
+    <link rel="icon" sizes="any" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preload" href="/fonts/national-park-extrabold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="wrap top">
-      <a class="brand" href="/">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="/logo-on-dark.svg">
-          <img src="/favicon.svg" alt="" width="36" height="36">
-        </picture>
-        TrailGood
-      </a>
-      <nav class="links" aria-label="Site">
-        <a href="/privacy">Privacy</a>
-        <a href="/support" aria-current="page">Support</a>
-      </nav>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/mark.svg" alt="" width="35" height="36">TrailGood</a>
+        <nav class="links" aria-label="Site">
+          <a href="/privacy">Privacy</a>
+          <a href="/support" aria-current="page">Support</a>
+        </nav>
+      </div>
     </header>
     <main id="main">
+      <div class="lake head">
+        <div class="wrap title">
+          <h1>Support</h1>
+          <p class="lead">Look below first. If that doesn’t help, write to <!--email_off--><a href="mailto:support@trailgood.app">support@trailgood.app</a><!--/email_off-->.</p>
+        </div>
+      </div>
       <article class="wrap text">
-        <h1>Support</h1>
-        <p class="lead">Look below first. If that doesn’t help, write to <!--email_off--><a href="mailto:support@trailgood.app">support@trailgood.app</a><!--/email_off-->.</p>
 
         <div class="quiet">
           <h2 id="emergency">In an emergency, call 911</h2>
@@ -106,9 +107,12 @@
     </main>
     <footer class="bottom">
       <div class="wrap">
-        <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
-        <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service.</p>
-        <p>© 2026 The TrailGood Authors</p>
+        <p class="sign"><img src="/favicon.svg" alt="" width="56" height="56" loading="lazy">TrailGood</p>
+        <div>
+          <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
+          <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service, put together by <a href="https://github.com/esaueng/trailgood-data">TrailGood Data</a> under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>.</p>
+          <p>© 2026 The TrailGood Authors</p>
+        </div>
       </div>
     </footer>
   </body>

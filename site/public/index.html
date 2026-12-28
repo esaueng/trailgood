@@ -4,120 +4,206 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TrailGood: find a trail and follow it with no signal</title>
-    <meta name="description" content="A free hiking app for iPhone that is easy to use and works with no signal. No ads and no account. Coming soon for all of Michigan.">
+    <meta name="description" content="A free hiking app for iPhone and Apple Watch that works with no signal. No ads and no account. Coming soon, for all of Michigan. See if your trail is in it.">
     <link rel="canonical" href="https://trailgood.app/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="TrailGood">
     <meta property="og:title" content="TrailGood: find a trail and follow it with no signal">
-    <meta property="og:description" content="A free hiking app for iPhone that is easy to use and works with no signal. No ads and no account. Coming soon for all of Michigan.">
+    <meta property="og:description" content="A free hiking app for iPhone and Apple Watch that works with no signal. No ads and no account. Coming soon, for all of Michigan. See if your trail is in it.">
     <meta property="og:url" content="https://trailgood.app/">
     <meta property="og:image" content="https://trailgood.app/og.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="The TrailGood logo, a tilted arrow in two colors, and the words: Find a trail. Follow it with no signal.">
+    <meta property="og:image:alt" content="The TrailGood logo, the words “Find a trail. Follow it with no signal.” and Michigan, drawn by its trails.">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1b1f">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#115f68">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a434c">
+    <link rel="icon" sizes="48x48" href="/favicon.ico">
+    <link rel="icon" sizes="any" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preload" href="/fonts/national-park-extrabold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/map.js"></script>
+    <script type="module" src="/walk.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="wrap top">
-      <a class="brand" href="/" aria-current="page">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="/logo-on-dark.svg">
-          <img src="/favicon.svg" alt="" width="36" height="36">
-        </picture>
-        TrailGood
-      </a>
-      <nav class="links" aria-label="Site">
-        <a href="/privacy">Privacy</a>
-        <a href="/support">Support</a>
-      </nav>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-current="page"><img src="/mark.svg" alt="" width="35" height="36">TrailGood</a>
+        <nav class="links" aria-label="Site">
+          <a href="/privacy">Privacy</a>
+          <a href="/support">Support</a>
+        </nav>
+      </div>
     </header>
     <main id="main">
-      <section class="hero">
-        <div class="wrap">
+      <div class="lake opening">
+        <div class="wrap start">
           <div class="words">
-            <h1>Find a trail. Follow it with no signal.</h1>
-            <p>TrailGood is a free hiking app for iPhone. It shows the trails near you, warns you when you leave the one you are on, and helps you find the way back.</p>
-            <p class="soon">Coming soon to iPhone, for all of Michigan</p>
+            <h1><span>Find a trail.</span> <span>Follow it with no signal.</span></h1>
+            <p class="lead">TrailGood is a free hiking app for iPhone and Apple Watch. It starts with all of Michigan.</p>
+            <p class="soon">Coming soon</p>
+            <div class="finder" id="find">
+              <label for="trail">Is your trail in it?</label>
+              <div class="field">
+                <input id="trail" type="text" placeholder="A trail, park or county" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list">
+                <ul id="found" role="listbox" aria-label="Trails" hidden></ul>
+              </div>
+              <p class="tries">Try <button type="button">Empire Bluff</button> <button type="button">Isle Royale</button> <button type="button">Pinckney</button></p>
+              <p class="private">What you look for stays in your browser.</p>
+            </div>
+            <div class="card" id="card" role="status"></div>
           </div>
-          <div class="phone">
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcset="/screenshots/trail-dark.webp">
-            <img src="/screenshots/trail-light.webp" alt="The app on the trail. A green band with a tick says: On the trail, 0.4 of 3.4 mi along it. Below it are a map with an arrow where you are, then 3.0 mi left, about 1½ hours to go and finish at about 11:00 AM, and the buttons Way back and Pause or end." width="780" height="1696">
-          </picture>
+          <figure class="map" id="map">
+            <div class="sheet">
+              <img src="/michigan.svg" alt="Michigan, drawn by its trails: thin lines and dots all over both peninsulas and Isle Royale." width="2652" height="3113" fetchpriority="high">
+              <canvas aria-hidden="true"></canvas>
+              <button class="whole" type="button" hidden>All of Michigan</button>
+            </div>
+            <figcaption><strong class="now">More than <!-- count -->3,000<!-- /count --> trails and trail systems</strong><span class="how hint">. Tap a region to look closer.</span><br>As of <!-- day -->December 28, 2026<!-- /day -->. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <section class="wrap part" aria-labelledby="answers">
+        <h2 id="answers">The short answers</h2>
+        <dl class="answers">
+          <div>
+            <dt>What does it cost?</dt>
+            <dd><strong>Nothing.</strong> No subscription, no ads, and nothing is locked. Donations will pay for it.</dd>
+          </div>
+          <div>
+            <dt>Does it work with no signal?</dt>
+            <dd><strong>Yes.</strong> All trails are in the app, and you get the map of a region in one tap before you go. On the trail it needs GPS, but no connection.</dd>
+          </div>
+          <div>
+            <dt>What happens to my data?</dt>
+            <dd><strong>It stays with you.</strong> No account and no tracking. Your hikes stay on your iPhone and in its backups, unless you share one or allow Apple Health. <a href="/privacy">Read the privacy policy</a></dd>
+          </div>
+          <div>
+            <dt>Do I need my phone out?</dt>
+            <dd><strong>No.</strong> It can warn you with the screen off. The Apple Watch app even works by itself, with the phone left in the car.</dd>
+          </div>
+          <div>
+            <dt>When can I get it?</dt>
+            <dd><strong>Soon.</strong> It is not in the App Store yet. When it is, you will find it here.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="walk" id="walk" aria-labelledby="walk-title">
+        <div class="scene">
+          <img src="/walk.svg" alt="The Penosha Trail as a folded ribbon: a loop that goes up and down over low hills." width="100" height="60" loading="lazy">
+          <canvas aria-hidden="true"></canvas>
+          <p class="gauge" aria-hidden="true"><span><b id="far">0.0</b> mi from the start</span><span><b id="high">920</b> ft above the sea</span></p>
+          <p class="credit">Heights are drawn 8 times as tall. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, heights © <a href="https://mapterhorn.com/attribution">Mapterhorn</a></p>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <h2 id="walk-title">Walk one with us</h2>
+            <p><strong>Penosha Trail</strong>, Brighton Recreation Area. About 2¾ hours, 4.9 mi loop, 400 ft up.</p>
+            <p class="note">The trail and its heights are real. What happens on this walk is made up.</p>
+            <p class="go">Scroll to start walking</p>
+          </div>
+          <div class="step">
+            <h3>The signal goes. The hike goes on.</h3>
+            <p>GPS comes from satellites, and the trails and your map are on the phone already. So TrailGood still knows where you are.</p>
+          </div>
+          <div class="step">
+            <p class="says">TrailGood says</p>
+            <h3>“Off the trail. The trail is 200 ft to your left.”</h3>
+            <p>You took a wrong turn. Your phone tells you, also from your pocket, and points back to the trail.</p>
+          </div>
+          <div class="step">
+            <p class="says">TrailGood says</p>
+            <h3>“Closed part ahead. It starts in 240 ft. Turn around.”</h3>
+            <p>This closed part is only an example. A real one is the first thing the app says about a trail, before you go. Out here it tells you again, in time.</p>
+          </div>
+          <div class="step">
+            <p class="says">You tap</p>
+            <h3>“Way back”</h3>
+            <p>Follow the yellow line. It leads along the trail to where you started, and stays clear of the closed parts the app knows of. If it knows no way back, it says so.</p>
+          </div>
+          <div class="step">
+            <p class="says">TrailGood says</p>
+            <h3>“You’re back.”</h3>
+            <p>How far, how long and how much up is saved on your phone. No account, and nothing sent to us.</p>
           </div>
         </div>
       </section>
 
-      <section class="part wrap pair">
-        <div class="words">
-          <h2>Before you go</h2>
-          <p>See the trails on a map and in a list, the nearest first if you like, with how long they take.</p>
-          <p>What is closed comes before anything else about a trail, with who said it and when. When none of our sources reports closures for it, the app says that too.</p>
+      <section class="lake air" aria-labelledby="air-title">
+        <div class="wrap">
+          <h2 id="air-title">Now try airplane mode.</h2>
+          <p class="lead">Turn it on, right here. This page goes on working<span class="how">, search and all</span>, because everything it needs has already come. The app does the same on the trail.</p>
+          <p class="state how" id="state" role="status"></p>
+          <p class="how"><a href="#find">Look for another trail</a></p>
         </div>
-        <figure class="phone">
+      </section>
+
+      <section class="wrap part looks" aria-labelledby="looks-title">
+        <h2 id="looks-title">One question at a time</h2>
+        <figure>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="/screenshots/find-dark.webp">
-            <img src="/screenshots/find-light.webp" alt="The start of the app: a map with the trails and how long they take, and under it the list Hikes near you, nearest first, such as Ossineke Pathway, about 1 hour, 1.8 mi there and back." width="780" height="1696" loading="lazy">
+            <img src="/screenshots/find-light.webp" alt="The app at home: a map with trails and how long they take, and a list of the nearest ones." width="780" height="1696" loading="lazy">
           </picture>
-          <figcaption>Trails near you</figcaption>
+          <figcaption><strong>Where can I go?</strong> Trails near you, and how long they take.</figcaption>
         </figure>
-        <figure class="phone">
+        <figure>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="/screenshots/closed-dark.webp">
-            <img src="/screenshots/closed-light.webp" alt="The page of the High Country Pathway. Under its name, in red: Partly closed, 0.3 mi. Temporarily closed due to bridge maintenance or repair. Read from the Michigan DNR on December 27. The map marks the closed part." width="780" height="1696" loading="lazy">
+            <img src="/screenshots/closed-light.webp" alt="The page of the High Country Pathway. Under its name, in red: Partly closed, 0.3 mi, with the reason and the day it was read from the Michigan DNR. The map marks the closed part." width="780" height="1696" loading="lazy">
           </picture>
-          <figcaption>A trail with a closed part</figcaption>
+          <figcaption><strong>Is it closed?</strong> First thing under the name, with who said it and when.</figcaption>
+        </figure>
+        <figure>
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="/screenshots/trail-dark.webp">
+            <img src="/screenshots/trail-light.webp" alt="The app on the trail: a green band with a tick says On the trail. Below it are a map with an arrow where you are, how far and how long it still is, and the button Way back." width="780" height="1696" loading="lazy">
+          </picture>
+          <figcaption><strong>Am I right here?</strong> One look, at arm’s length.</figcaption>
         </figure>
       </section>
 
-      <section class="part wrap">
-        <h2>Made to be simple</h2>
-        <ul class="points">
-          <li>
-            <h3>Easy to use</h3>
-            <p>Nothing to set up. Everyday words, big numbers, and one main button on each screen.</p>
-          </li>
-          <li>
-            <h3>Works with no signal</h3>
-            <p>All trails are in the app, and you get the map of a region in one tap before you go. On the trail it needs GPS, but no connection.</p>
-          </li>
-          <li>
-            <h3>The way back</h3>
-            <p>Tap “Way back” and follow the trail to where you started. It stays clear of the closed parts it knows of. Only on a trail that is listed as closed from end to end does it lead you back along it, with a warning. If it knows no way back, it says so.</p>
-          </li>
-          <li>
-            <h3>Private</h3>
-            <p>No account and no tracking. Your hikes stay on your iPhone and in its backups, unless you share one or allow Apple Health. <a href="/privacy">Read the privacy policy</a></p>
-          </li>
-          <li>
-            <h3>Free, with no ads</h3>
-            <p>Nothing is locked. Donations will pay for it, and it will be open source.</p>
-          </li>
+      <section class="wrap part honest" aria-labelledby="honest-title">
+        <h2 id="honest-title">What it can’t do</h2>
+        <ul>
+          <li><strong>Promise that a trail is open.</strong> “No closure listed” only means that none was listed on the day shown. For many trails no source reports closures, and the app says that too. Posted signs always come first.</li>
+          <li><strong>Call for help.</strong> In an emergency, call 911.</li>
+          <li><strong>Go beyond Michigan, yet.</strong> Other states come later.</li>
         </ul>
-      </section>
-
-      <section class="part wrap">
-        <div class="quiet">
-          <h2>Good to know</h2>
-          <p>TrailGood starts with all of Michigan. Other states come later.</p>
-          <p>“No closure listed” does not mean that a trail is open. Closures are as old as the date shown with them, so posted signs always come first.</p>
-          <p>The app can’t call for help. In an emergency, call 911.</p>
-        </div>
+        <details>
+          <summary>All 13 regions and the size of their maps</summary>
+          <ul class="regions"><!-- regions -->
+            <li><span>Au Sable and Houghton Lake</span> <span>114 trails</span> <span>61 MB</span></li>
+            <li><span>Central Upper Peninsula</span> <span>306 trails</span> <span>101 MB</span></li>
+            <li><span>Eastern Upper Peninsula</span> <span>76 trails</span> <span>64 MB</span></li>
+            <li><span>Grand Traverse and Sleeping Bear</span> <span>284 trails</span> <span>67 MB</span></li>
+            <li><span>Isle Royale</span> <span>24 trails</span> <span>12 MB</span></li>
+            <li><span>Northeast Michigan (Alpena area)</span> <span>55 trails</span> <span>46 MB</span></li>
+            <li><span>Saginaw Bay and the Thumb</span> <span>191 trails</span> <span>207 MB</span></li>
+            <li><span>South Central Michigan</span> <span>169 trails</span> <span>117 MB</span></li>
+            <li><span>Southeast Michigan</span> <span>684 trails</span> <span>193 MB</span></li>
+            <li><span>Southwest Michigan</span> <span>452 trails</span> <span>122 MB</span></li>
+            <li><span>Straits and Little Traverse Bay</span> <span>216 trails</span> <span>51 MB</span></li>
+            <li><span>West Michigan (Ludington to Muskegon)</span> <span>160 trails</span> <span>68 MB</span></li>
+            <li><span>Western Upper Peninsula</span> <span>328 trails</span> <span>125 MB</span></li>
+            <!-- /regions --></ul>
+          <p>You only get the maps you want. A trail system counts as one trail, and a trail that goes on in the next region counts in both. The trails come from <a href="https://github.com/esaueng/trailgood-data">TrailGood Data</a>, our open project that anyone may use.</p>
+        </details>
       </section>
     </main>
     <footer class="bottom">
       <div class="wrap">
-        <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
-        <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service.</p>
-        <p>© 2026 The TrailGood Authors</p>
+        <p class="sign"><img src="/favicon.svg" alt="" width="56" height="56" loading="lazy">TrailGood</p>
+        <div>
+          <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
+          <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service, put together by <a href="https://github.com/esaueng/trailgood-data">TrailGood Data</a> under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>.</p>
+          <p>© 2026 The TrailGood Authors</p>
+        </div>
       </div>
     </footer>
   </body>

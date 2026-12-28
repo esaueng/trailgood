@@ -664,9 +664,24 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 
 [trailgood.app](docs/site.md) uses the same colors, type and words, in light and dark.
 
-- Hikes are shown only by real screenshots of the app, with the credit for the map.
-- The opening of the front page is the fold of the logo. Words stand only on its dark side. Dune is nowhere else.
-- No scripts, no animation and no store badge before the app is in the store.
+The idea is one long look closer: all of Michigan, drawn by nothing but its trails, then one trail, then one step on it.
+
+- The app is shown only by real screenshots, with the credit for the map. The map of Michigan and the walk are pictures of
+  the trails and must not look like a screen of the app: no band, no sheet, no buttons from it.
+- **Lake** is the ground at the top of every page, `#115F68` down to `#073C45`, in dark mode `#0A434C` down to `#04262D`. The
+  header has the arrow alone on it, in the colors of the light icon. On any other ground it is the icon with its own.
+- **Dune** is for what comes from the logo: the shore under the lake, which is its fold, the trails on the map of Michigan
+  (`#FFDCAE`), and one side of the ribbon. Never for words, a button or a notice. No words stand on it.
+- **The ribbon** is a trail with its real heights, folded like the logo: Dune on one side and Lake on the other. Say how many
+  times as tall the heights are drawn. Lines and signs on it have the colors of [the map](#map). You are a dot there, as the
+  logo never points the way.
+- Three things can be tried, and each explains one thing about the app: the search with its map (is my trail in it?), the
+  walk (what happens out there?), and airplane mode (does it work with no signal?). Another one has to replace one of these.
+- Who only scrolls gets everything, and so does who has no scripts. Nothing moves by itself: the map glides for 0.7 seconds to
+  what was picked, and the walk goes only as far as one scrolls. With Reduce Motion the map jumps, and the walk goes from
+  step to step.
+- What is made up says so, and trails have the date of their data. The site never says what is closed today.
+- No store badge before the app is in the store.
 
 ## Still open
 

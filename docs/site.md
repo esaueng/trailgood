@@ -1,10 +1,11 @@
 # The website (trailgood.app)
 
 Plain HTML and CSS in `site/public/`: the front page, `/privacy`, `/support` and a page for wrong addresses. There is no
-build step, no script, no cookie and no statistics, and nothing is loaded from another origin. Cloudflare serves it as an
+build step, no cookie and no statistics, and nothing is loaded from another origin. Only the front page has scripts: two plain
+modules of our own. Cloudflare serves it as an
 assets-only Worker, **`trailgood-site`** (`site/wrangler.jsonc`): no code, bindings, routes or account ID.
-`site/public/_headers` sets the headers, with a Content Security Policy that lets in only the site's own styles, images
-and fonts.
+`site/public/_headers` sets the headers, with a Content Security Policy that lets in only the site's own scripts, data, styles,
+images and fonts.
 
 ## Working on it
 
@@ -25,11 +26,45 @@ Opening the files directly doesn't work, as links and styles use paths such as `
 - `<!--email_off-->` around the mail address keeps Cloudflare from replacing it with a script, which the security policy
   would block.
 
+### The scripts and the trails
+
+| File | What it does |
+|---|---|
+| `map.js` | The map of Michigan, the search, and the line about airplane mode |
+| `walk.js` | The walk along the Penosha Trail |
+| `data/trails.json`, `data/walk.json` | All trails with simplified lines, and that one trail with its heights |
+| `michigan.svg`, `walk.svg` | The same as pictures, for before the scripts have run and for browsers without them |
+
+**What someone looks for never leaves the browser.** So the page always gets the same two files and searches in them by
+itself. Never ask a server for one trail, region or word, and never put one in an address. `scripts/check-site` allows only
+these two scripts, on the front page, and lets them get only these two files. It refuses storage, cookies, the location,
+other code and inline scripts by name. That stops mistakes. What it can't see is stopped by the security policy, or has to be
+seen in review.
+
+The data and both pictures are from edition 1798466811 of trailgood-data, December 28, 2026, which is also in the files. To
+make them from a newer one:
+
+```sh
+scripts/make-site-trails.py Pack/Trails   # the folder that scripts/get-pack.sh fills, which has checked the signature
+```
+
+It also puts the day, the number of trails and the regions into `index.html`. Look at the length and climb of the walk in
+the text there, and at the walk itself: the steps are at fixed parts of the trail. Then make `og.png` again.
+
+The site says of a trail only whether a source reports closures for it, or that one was listed on that day. What is closed
+today is for the app. The data is under the ODbL, so its credits stay on the map, at the walk and at the bottom.
+
+### Pictures
+
+`favicon.ico` (16, 32 and 48 pixels) and `apple-touch-icon.png` (180) are made from `favicon.svg` and
+`Design/logo/icon-light.svg`. `mark.svg` is the arrow of the same icon without its ground, for the header. `fold.svg` is the
+fold in it. `og.png`, the picture for shared links, is a screenshot of [`Design/site/og.html`](../Design/site/og.html) at 1200
+by 630 pixels.
+
 ### Screenshots
 
 They are from the app itself in a simulator, in light and dark, with made-up places on real trails: 780 by 1696 pixels,
-WebP, without metadata. The credit on the map stays visible. Take them again when a screen changes. `og.png` is the
-picture that shows when someone shares a link.
+WebP, without metadata. The credit on the map stays visible. Take them again when a screen changes.
 
 ## Deploying
 
@@ -45,7 +80,7 @@ repository secrets:
 | `CLOUDFLARE_PRODUCTION_ACCOUNT_ID` | The Cloudflare account |
 
 The domain `trailgood.app` is attached to the Worker by hand, in Cloudflare. The config has no routes, so a deploy leaves
-it alone. In Cloudflare, keep Web Analytics off for the domain: the policy says that there are no scripts and no
-statistics. Keep Network Error Logging off too, which would have browsers and phones report to another address. Both also
+it alone. In Cloudflare, keep Web Analytics off for the domain: the policy says that the only scripts
+are our own and that there are no statistics. Keep Network Error Logging off too, which would have browsers and phones report to another address. Both also
 go for `data.trailgood.app`, from where the app gets its files (README.md of trailgood-data, "The app's own server"). `www.trailgood.app`, `trailgood.com` and `trailgood.org` forward to it with a redirect rule in each zone. Their
 DNS records point nowhere on purpose, as the rule answers first.
