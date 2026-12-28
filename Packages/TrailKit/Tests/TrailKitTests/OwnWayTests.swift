@@ -117,6 +117,31 @@ struct OwnWayTests {
         #expect(tracker.end(at: 720).distance < 640)
     }
 
+    /// Not even over the 150 m between where the hiker got in and where they got out: that can be round a lake.
+    @Test func leadsNobodyAlongAShortDrive() throws {
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        for fix in Self.fixes([(0, 0), (600, 0)]) { tracker.ingest(fix) }
+        // 600 m to the north and back, at 15 m/s.
+        for second in 0..<80 {
+            let way = 15 * Double(second)
+            let (east, north) = (600 + 150 * way / 1200, way < 600 ? way : 1200 - way)
+            tracker.ingest(fix(600 + Double(second), east, north, speed: 15))
+        }
+        #expect(tracker.isDriving)
+        for fix in Self.fixes([(750, 0), (1300, 0)], from: 680) { tracker.ingest(fix) }
+        #expect(!tracker.isDriving && tracker.end(at: 1300).distance > 1000)
+        #expect(tracker.wayBack == nil)
+        guard case .onOwnWay(.some) = Self.guide(tracker).now else {
+            Issue.record("Doesn’t say where the start is")
+            return
+        }
+        // Back where they walked before it, the way is known again.
+        for fix in Self.fixes([(1300, 0), (1300, -50), (400, -50), (400, 0), (380, 0)], from: 1300) {
+            tracker.ingest(fix)
+        }
+        #expect(abs(try #require(tracker.wayBack).length - 380) < 12)
+    }
+
     @Test func waitsForTheFirstFixAndAfterAPause() {
         var tracker = HikeTracker(withoutTrailFrom: 0)
         #expect(tracker.status == .waitingForGPS && tracker.start == nil && tracker.wayBack == nil)
@@ -183,6 +208,66 @@ struct OwnWayTests {
         #expect(later.wayBack == nil)
         later.lookOut(on: TrailGraph(lines: []))
         #expect(later.wayBack != nil && !later.hasClosedPart)
+    }
+
+    /// The ends of a 5 m footbridge are so close that GPS can't tell them apart, and both are on open trails.
+    private static let bridge = TrailGraph(
+        lines: [
+            [at(0, 0), at(300, 0)], [at(300, 0), at(305, 0)], [at(305, 0), at(700, 0)],
+            [at(300, 0), at(280, -100), at(330, -100), at(305, 0)],
+        ], closed: [[at(300, 0), at(305, 0)]])
+
+    @Test(arguments: [true, false]) func leadsNobodyOverAClosedFootbridge(isKnownBefore: Bool) throws {
+        func walk(_ places: [Place]) -> HikeTracker {
+            var tracker = Self.walk(places, on: isKnownBefore ? Self.bridge : nil)
+            tracker.lookOut(on: Self.bridge)
+            return tracker
+        }
+        // Around it, as one should: the way back does so too.
+        let around = try #require(walk([(0, 0), (300, 0), (280, -100), (330, -100), (305, 0), (600, 0)]).wayBack)
+        #expect(abs(around.length - 850) < 30)
+        #expect(at(305, -100).distance(to: around.line) < 10)
+        // Over it, as nobody should again.
+        #expect(walk([(0, 0), (600, 0)]).wayBack == nil)
+        // And no bridge is in the way of somebody who turned round before it.
+        #expect(walk([(0, 0), (290, 0), (100, 0)]).wayBack != nil)
+    }
+
+    /// Nobody knows what is in a short gap, but what is closed there is known.
+    @Test func leadsNobodyOverAClosedPartInAShortGap() {
+        let closed = [at(350, -500), at(350, 500)]
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        for fix in Self.fixes([(0, 0), (300, 0)]) + Self.fixes([(400, 0), (500, 0)], from: 400) { tracker.ingest(fix) }
+        #expect(tracker.wayBack != nil)
+        tracker.lookOut(on: TrailGraph(lines: [closed], closed: [closed]))
+        #expect(tracker.wayBack == nil)
+        // Where an open trail crosses it, one can.
+        tracker.lookOut(on: TrailGraph(lines: [closed, [at(0, 0), at(600, 0)]], closed: [closed]))
+        #expect(tracker.wayBack != nil)
+    }
+
+    /// Who stands still sends no other fix, and the trails around come later.
+    @Test func warnsWhoStandsStillOnAClosedPart() {
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        for second in 0..<3 { tracker.ingest(fix(Double(second), 500, 300, speed: 0)) }
+        #expect(tracker.status == .onOwnWay)
+        #expect(tracker.lookOut(on: Self.trails) == [.nearClosed])
+        #expect(tracker.status == .onClosed && tracker.closedNearby != nil && tracker.isNearClosed)
+        #expect(Self.guide(tracker).now == .onClosed)
+        tracker.setStill(true)
+        #expect(tracker.tick(at: 4) == [] && tracker.tick(at: 8) == [.onClosed] && tracker.tick(at: 9) == [])
+        // The same ones again are no news.
+        #expect(tracker.lookOut(on: Self.trails) == [] && tracker.status == .onClosed)
+        #expect(tracker.tick(at: 20) == [])
+        #expect(tracker.lookOut(on: TrailGraph(lines: [])) == [] && tracker.status == .onOwnWay)
+
+        // During a break nothing is told, but it is afterwards.
+        tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.ingest(fix(0, 500, 300, speed: 0))
+        tracker.pause(at: 1)
+        #expect(tracker.lookOut(on: Self.trails) == [] && tracker.tick(at: 20) == [])
+        tracker.goOn(at: 30)
+        #expect(tracker.ingest(fix(31, 500, 300, speed: 0)) == [.nearClosed])
     }
 
     /// What is around the hiker comes when it comes, and may not change what is saved.
@@ -267,6 +352,31 @@ struct OwnWayTests {
         let nowhere = try await edition.surroundings(of: at(300_000, 0))
         #expect(nowhere.place == nil && !nowhere.graph.hasClosed)
         #expect(nowhere.hike(named: "Hike", withTrails: true).lines.isEmpty)
+    }
+
+    /// Or the way back would lead over a closed part again as soon as the hiker is far enough from it.
+    @Test func knowsWhatIsClosedAlongAllOfTheWay() async throws {
+        let edition = try await Self.edition {
+            $0.lines = [
+                "a": [at(1000, -500), at(1000, 500)], "b": [at(20_000, 100), at(21_000, 100)],
+                "c": [at(1000, 9000), at(1000, 9900)],
+            ]
+            $0.closed = ["a", "c"]
+        }
+        let path = [(0..<200).map { at(100 * Double($0), 0) }]
+        let place = at(19_900, 0)
+        let here = try await edition.surroundings(of: place, within: 3000)
+        #expect(!here.graph.hasClosed)
+        let all = try await edition.surroundings(of: place, within: 3000, along: path)
+        #expect(all.graph.isShut(at: at(1000, 10), within: 25) && all.place == here.place)
+        // Not what is far from it.
+        #expect(all.hike(named: "", withTrails: true).lines.count == 2)
+
+        var tracker = Self.walk([(0, 0), (19_900, 0)])
+        tracker.lookOut(on: here.graph)
+        #expect(tracker.wayBack != nil)
+        tracker.lookOut(on: all.graph)
+        #expect(tracker.wayBack == nil && tracker.status == .onOwnWay)
     }
 
     @Test func seenFromFarOffATrailIsOnlyWhereItComesBy() async throws {

@@ -149,8 +149,9 @@ warn once) are the model for the off-trail warning.
 ## Known limits
 
 - On a hike without a trail the way back is the way you came, by GPS. Where the signal was gone for more than about 200
-  m, or where you were on a closed trail, the app shows no way back, only where you walked and how far off the start is.
-  A closure that nobody can place on the map isn't told there either.
+  m, where you went by car, or where you were on a closed trail, the app shows no way back, only where you walked and how
+  far off the start is. In a tangle of paths right at a closed one it can also lose the way back, as GPS is too rough to
+  tell them apart. A closure that nobody can place on the map isn't told there either.
 - Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
   route you drew it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
   walk around the outside is, but it can't show that walk on the map.

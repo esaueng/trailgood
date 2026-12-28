@@ -89,13 +89,16 @@ public final class Edition: Sendable {
     }
 
     @concurrent
-    static func hikes(_ hikes: [Hike], around place: Coordinate, within reach: Double) async -> Set<Hike.ID> {
+    static func hikes(
+        _ hikes: [Hike], around place: Coordinate, within reach: Double, along path: Corridor? = nil
+    ) async -> Set<Hike.ID> {
         let here = Bounds([place])
         // A trail across the state is only near where it comes by, and not wherever the area around it reaches.
         return Set(
             hikes.filter { hike in
                 here.meets(Bounds(hike.lines.joined() + [hike.mark].compactMap(\.self)), margin: reach)
                     && hike.lines.contains { place.distance(to: $0) <= reach }
+                    || path.map { hike.lines.contains(where: $0.meets) } ?? false
             }.map(\.id))
     }
 

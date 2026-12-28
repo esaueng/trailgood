@@ -341,7 +341,9 @@ extension XCTestCase {
         // Once the map is open, so is the hike.
         _ = app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
-        // A question of the system can take the first tap.
+        // It goes on with locating, so the system can ask for that. Answered by a tap on something else, that would be a no.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
         for _ in 0..<3 where !app.buttons["End hike"].exists {
             if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
             _ = app.buttons["End hike"].waitForExistence(timeout: 2)

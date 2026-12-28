@@ -69,22 +69,26 @@ struct LineParts: Sendable {
     }
 }
 
-/// The land along a long line: about 3 km to each side, and up to twice that.
-struct Corridor {
+/// The land along a long line: at least as far to each side as a square is wide, and up to twice that.
+struct Corridor: Sendable {
     private struct Cell: Hashable { var x, y: Int32 }
-    /// 4.4 km high, and 3 km wide in the north of Michigan.
-    private static let size = 0.04
+    /// Degrees.
+    private let size: Double
     private var cells: Set<Cell> = []
 
-    init(_ line: [Coordinate]) {
-        for cell in Self.cells(along: line) {
+    /// - Parameter size: Of a square, degrees: 0.04 is 4.4 km high, and 3 km wide in the north of Michigan.
+    init(_ lines: [Coordinate]..., size: Double = 0.04) { self.init(lines, size: size) }
+
+    init(_ lines: [[Coordinate]], size: Double) {
+        self.size = size
+        for cell in lines.reduce(into: Set<Cell>(), { $0.formUnion(cells(along: $1)) }) {
             for x in cell.x - 1...cell.x + 1 { for y in cell.y - 1...cell.y + 1 { cells.insert(Cell(x: x, y: y)) } }
         }
     }
 
-    func meets(_ line: [Coordinate]) -> Bool { Self.cells(along: line).contains(where: cells.contains) }
+    func meets(_ line: [Coordinate]) -> Bool { cells(along: line).contains(where: cells.contains) }
 
-    private static func cells(along line: [Coordinate]) -> Set<Cell> {
+    private func cells(along line: [Coordinate]) -> Set<Cell> {
         func cell(_ place: Coordinate) -> Cell {
             Cell(
                 x: Int32((place.longitude / size).rounded(.down)), y: Int32((place.latitude / size).rounded(.down)))

@@ -56,7 +56,9 @@ final class HikeSession: Identifiable {
     /// The trails around a hiker who follows none. Nil until they are read, and always on a hike with a trail.
     private(set) var around: Surroundings?
     /// Looks them up. Set by whoever has the trails.
-    @ObservationIgnored var findTrails: (@MainActor (Coordinate) async -> Surroundings?)? { didSet { lookAround() } }
+    @ObservationIgnored var findTrails: (@MainActor (Coordinate, [[Coordinate]]) async -> Surroundings?)? {
+        didSet { lookAround() }
+    }
     @ObservationIgnored private var isLookingAround = false
     @ObservationIgnored private var weatherFrom: (place: Coordinate, at: Double)?
     @ObservationIgnored private var weatherLook: Task<Void, Never>?
@@ -245,8 +247,9 @@ final class HikeSession: Identifiable {
             around.map({ $0.middle.distance(to: place) > $0.reach / 2 }) ?? true
         else { return }
         isLookingAround = true
+        let path = tracker.path
         Task { [weak self] in
-            let found = await findTrails(place)
+            let found = await findTrails(place, path)
             guard let self else { return }
             isLookingAround = false
             guard !isEnded, let found else { return }
@@ -256,8 +259,9 @@ final class HikeSession: Identifiable {
                 saveRecording()
             }
             around = found
-            tracker.lookOut(on: found.graph)
+            let events = tracker.lookOut(on: found.graph)
             guide()
+            tell(events)
         }
     }
 

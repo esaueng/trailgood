@@ -1,6 +1,7 @@
 import Foundation
 
-/// The trails around a hiker who follows none: to show them, and to warn of what is closed on them.
+/// The trails around a hiker who follows none, and along the way they came: to show them, to warn of what is closed on them, and
+/// to lead nobody back over that.
 public struct Surroundings: Sendable {
     /// As far from `middle` as it looks for trails, m.
     public let reach: Double
@@ -15,10 +16,14 @@ public struct Surroundings: Sendable {
     private let land: PrivateLand
     private let read: Date?
 
-    init(_ hikes: [Hike], around middle: Coordinate, within reach: Double, read: Date?) {
+    init(
+        _ hikes: [Hike], around middle: Coordinate, within reach: Double, along path: Corridor? = nil, read: Date?
+    ) {
         // A trail across the state is only here where it comes by.
         func near(_ lines: [[Coordinate]]) -> [[Coordinate]] {
-            lines.filter { middle.distance(to: $0) <= reach }
+            lines.filter { line in
+                middle.distance(to: line) <= reach || path?.meets(line) ?? false
+            }
         }
         func shut(_ hike: Hike) -> [[Coordinate]] {
             near(hike.access.status == .closed ? hike.lines : hike.lines(.closed))
@@ -52,16 +57,27 @@ public struct Surroundings: Sendable {
 extension Edition {
     /// The trails around a place in full, with their closures.
     ///
-    /// - Parameter reach: How far around, m. Within 8 km there can be some 2,500 lines, as around Detroit.
-    public func surroundings(of place: Coordinate, within reach: Double = 8000) async throws -> Surroundings {
-        let near = await Self.hikes(hikes, around: place, within: reach + Self.outlineMargin)
-        return await Self.surroundings(of: place, within: reach, among: try await inFull(near), read: closuresRead)
+    /// - Parameters:
+    ///   - reach: How far around, m. Within 8 km there can be some 2,500 lines, as around Detroit.
+    ///   - path: The way the hiker came, however long. The trails close to it are there too, or the way back would lead over
+    ///     what is closed on them once the hiker is further away.
+    public func surroundings(
+        of place: Coordinate, within reach: Double = 8000, along path: [[Coordinate]] = []
+    ) async throws -> Surroundings {
+        let path = await Self.corridor(along: path)
+        let near = await Self.hikes(hikes, around: place, within: reach + Self.outlineMargin, along: path)
+        return await Self.surroundings(
+            of: place, within: reach, along: path, among: try await inFull(near), read: closuresRead)
     }
+
+    /// Some 800 m to each side: far more than GPS and an outline can be out together.
+    @concurrent
+    private static func corridor(along path: [[Coordinate]]) async -> Corridor { Corridor(path, size: 0.01) }
 
     @concurrent
     private static func surroundings(
-        of place: Coordinate, within reach: Double, among hikes: [Hike], read: Date?
+        of place: Coordinate, within reach: Double, along path: Corridor, among hikes: [Hike], read: Date?
     ) async -> Surroundings {
-        Surroundings(hikes, around: place, within: reach, read: read)
+        Surroundings(hikes, around: place, within: reach, along: path, read: read)
     }
 }

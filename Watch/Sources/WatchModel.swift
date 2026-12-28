@@ -47,10 +47,10 @@ final class WatchModel {
     private(set) var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
-            session.findTrails = { [weak self] place in
+            session.findTrails = { [weak self] place, path in
                 guard let self, case .ready(let edition) = state else { return nil }
                 // Less than on the phone, as the watch works slower and shows less at once.
-                return try? await edition.surroundings(of: place, within: 3000)
+                return try? await edition.surroundings(of: place, within: 3000, along: path)
             }
         }
     }

@@ -288,9 +288,9 @@ below it says otherwise, the rule wins.
 - **Without a trail** there is no "On the trail" and no "Off the trail", as the app can't know where you want to go. The
   way back is the way you came, without the loops in it, and "You're back" is where you began. Closed trails around you
   count as everywhere: a warning near one and on it, and no way back along one. Across it only on an open trail, as a
-  line from GPS is too rough to tell crossing from walking along. Where a part of the way is missing, say so and where
-  the start is: "We can't lead you back the way you came. The start is 1.2 mi northeast, in a straight line." That is no
-  way to walk, so it has no arrow and no line on the map.
+  line from GPS is too rough to tell crossing from walking along. Where a part of the way is missing, or was a drive, say
+  so and where the start is: "We can't lead you back the way you came. The start is 1.2 mi northeast, in a straight
+  line." That is no way to walk, so it has no arrow and no line on the map.
 - Up on an arrow means straight on, so it is only shown while the phone knows which way you are facing. Otherwise the
   words name the direction.
 - When the phone gives no place at all, the band is Ink with `gps-lost`. It says "Location is off", "No location" or

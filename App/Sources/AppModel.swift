@@ -41,9 +41,9 @@ final class AppModel {
             session.findWeather = { [forecasts] in
                 await forecasts.weather(at: $0, during: $1, since: start, from: place)
             }
-            session.findTrails = { [weak self] place in
+            session.findTrails = { [weak self] place, path in
                 guard let self, case .ready(let edition) = state else { return nil }
-                return try? await edition.surroundings(of: place)
+                return try? await edition.surroundings(of: place, along: path)
             }
         }
     }
