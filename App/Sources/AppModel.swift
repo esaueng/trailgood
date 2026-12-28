@@ -31,7 +31,12 @@ final class AppModel {
     enum Look: Equatable { case idle, looking, isNewest, failed(String) }
     private(set) var look = Look.idle
     /// The hike being followed.
-    var session: HikeSession?
+    var session: HikeSession? {
+        didSet {
+            guard let session, session !== oldValue else { return }
+            session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1) }
+        }
+    }
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -110,6 +115,7 @@ final class AppModel {
                 maps = Maps(library, connection: Connection(from: test.folder))
                 (self.test, waiting) = (test, test.route)
                 health.onSaved = { [weak self] in self?.readHikes() }
+                forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
                 return
             }
         #endif
@@ -122,6 +128,7 @@ final class AppModel {
             .inApp(
                 root: URL.applicationSupportDirectory.appending(path: "Weather", directoryHint: .isDirectory)))
         health.onSaved = { [weak self] in self?.readHikes() }
+        forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
     }
 
     /// Opens the trails once, however often it is called, and waits until they are open.

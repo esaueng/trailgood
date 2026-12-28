@@ -300,6 +300,9 @@ public struct HikeTracker: Sendable {
         public var forecast: TimeForecast?
         /// Otherwise the time is for level ground.
         public var isClimbKnown: Bool
+        /// How much the rest still goes up and down, m. Nil unless the heights along the walk are known: the climb of all of it
+        /// doesn't say where that is.
+        public var climb: Climb?
         public var isFinished: Bool
 
         /// The middle of `forecast`, s: an estimate.
@@ -337,7 +340,26 @@ public struct HikeTracker: Sendable {
             Place(
                 left: left * course.scale, total: max(progress.total, left) * course.scale,
                 forecast: forecast(for: left * course.scale, climb: climb), isClimbKnown: climb != nil,
-                isFinished: progress.isFinished))
+                climb: course.climbBetween == nil ? nil : climb, isFinished: progress.isFinished))
+    }
+
+    /// The heights of the walk in the order in which the hiker walks it, from where they joined it, and how far along that they
+    /// are, m. A loop can be walked either way round and begun anywhere. Nil where `onRoute` has no place either.
+    ///
+    /// - Parameter heights: Along the course as it is drawn.
+    public func elevation(_ heights: ElevationProfile) -> (profile: ElevationProfile, here: Double)? {
+        guard case .on = onRoute, let progress, let (offset, isForward) = progress.place, let left = progress.left
+        else {
+            return nil
+        }
+        let total = max(progress.total, left)
+        let here = total - left
+        guard
+            let profile = heights.walked(
+                from: isForward ? offset - here : offset + here, for: total, isForward: isForward,
+                isClosed: progress.course.isClosed)
+        else { return nil }
+        return (profile, here)
     }
 
     /// The part of the walk that is still to come, for a map. Nil when there is no walk to follow.
@@ -352,7 +374,7 @@ public struct HikeTracker: Sendable {
             after: pace.time)
     }
 
-    /// How fast the hiker is now, s for each metre: over the last minute and a half on the move. Nil while they stand still
+    /// How fast the hiker is now, s for each metre: over the last three minutes on the move. Nil while they stand still
     /// or drive, without GPS, during a break, and until they have walked a little.
     public var currentPace: Double? {
         guard pausedAt == nil, resumedAt == nil, !isLost, !isStill, !isDriving, fast == nil, let lastFix else {

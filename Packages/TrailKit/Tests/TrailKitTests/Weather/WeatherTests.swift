@@ -285,6 +285,28 @@ struct WeatherAlertTests {
     }
 }
 
+struct NextRainTests {
+    @Test func whenItBeginsAndWhatItMayBe() async throws {
+        let weather = try await MadeUpWeather.weather {
+            $0.chance = { (5...6).contains($0) ? 60 : $0 == 3 ? 40 : 0 }
+            $0.falls = { $0 == 5 ? "rain" : $0 == 6 ? "snow" : "none" }
+            $0.thunder = { $0 == 4 ? 30 : 0 }
+        }
+        let forecast = try #require(
+            try weather.forecast(at: MadeUpWeather.place, from: MadeUpWeather.hour(1), to: MadeUpWeather.hour(12)))
+        func next(_ hours: Double, within: Double = 6) -> Date? {
+            forecast.nextRain(after: MadeUpWeather.hour(hours), within: within * 3600)?.start
+        }
+        #expect(next(1.5) == MadeUpWeather.hour(5) && next(1.5, within: 2) == nil)
+        #expect(forecast.nextRain(after: MadeUpWeather.hour(2), within: 21600)?.kinds == [.rain, .snow])
+        // It rains already, or no more.
+        #expect(next(5.5) == nil && next(8) == nil)
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 21600) == MadeUpWeather.hour(4))
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(4.5), within: 21600) == nil)
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 3600) == nil)
+    }
+}
+
 struct RainMapTests {
     @Test func whatIsOverIsNotShown() async throws {
         let map = try #require(try await MadeUpWeather.weather().rain)

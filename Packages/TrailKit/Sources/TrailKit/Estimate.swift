@@ -54,6 +54,12 @@ public struct Estimate: Sendable, Hashable {
         return next
     }
 
+    /// How long it still takes at the least and at the most, s, as `soonest` and `latest` have it. Nil when nobody knows.
+    public func range(at now: Double) -> (least: Double, most: Double)? {
+        guard let soonest, let latest, latest > now else { return nil }
+        return (max(soonest - now, 0), latest - now)
+    }
+
     /// Someone who sees "15 min" at 2:24 adds it up, so the two have to fit. Nobody does with hours, and there the
     /// rounded time would be out by more.
     private static func toFinish(_ time: Double, shown: Double) -> Double { step(time) == 300 ? shown : time }

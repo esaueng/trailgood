@@ -382,6 +382,10 @@ sheet and the camera. The map itself is never a new one.
   long still, with how sure that is, "40 min to go, 35 to 45 min", how long you have been walking and your average; and
   what is ahead: rain, sunset, the end.
 - Your pace is that of the last few minutes of walking. During a break and right after one there is a dash.
+- What is ahead comes in the order of time: "Rain, about 3 PM", "Sunset, 5:40 PM", "End of the walk, about 12:15 PM". Rain
+  is there when it is likely to begin within 6 hours, by the last forecast on the phone. What has begun isn't ahead.
+- How much there is still to go up is only said where the heights along the walk are known. The climb of the whole walk
+  doesn't say where on it that is.
 - The main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause". So ending takes two taps: a
   break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under

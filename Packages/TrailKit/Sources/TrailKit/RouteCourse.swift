@@ -30,6 +30,17 @@ public struct RouteCourse: Sendable {
     /// parts of a few hundred feet and longer, and says nil where it doesn't know. Without it `climb` counts as if it were
     /// the same everywhere.
     public var climbBetween: (@Sendable (_ from: Double, _ to: Double) -> Climb?)?
+    /// The same course, with the heights along it: those say where it goes up and down.
+    public func with(_ heights: ElevationProfile?) -> RouteCourse {
+        guard let heights else { return self }
+        var course = self
+        course.climbBetween = { from, to in
+            let change = heights.change(from: from, to: to)
+            return Climb(up: change.climb, down: change.descent)
+        }
+        return course
+    }
+
     /// Otherwise the time is for level ground.
     public var isClimbKnown: Bool { climb(along: [(0, length)]) != nil }
 

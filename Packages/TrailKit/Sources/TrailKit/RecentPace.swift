@@ -1,14 +1,15 @@
 import Foundation
 
-/// How fast the hiker has been over about the last minute and a half on the move. Shorter would jump about with GPS.
+/// How fast the hiker has been over about the last three minutes on the move. Shorter would jump about with GPS and with each
+/// little hill, and longer would be about somewhere else.
 struct RecentPace: Sendable {
     /// So long, s.
-    private static let window = 90.0
+    private static let window = 180.0
     /// Nothing is said before this much of it, s and m.
     private static let leastTime = 45.0
     static let least = 50.0
     /// A walk from longer ago than this, s, is not how fast the hiker is now.
-    private static let old = 300.0
+    private static let old = 420.0
     /// Slower than this, m/s, for this long, s, is standing still.
     private static let slow = 0.3
     private static let standing = 10.0

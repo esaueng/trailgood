@@ -45,6 +45,19 @@ final class HikeSession: Identifiable {
     private(set) var estimate: Estimate?
     /// What is still to come of the walk, for the map. Nil when there is none to follow.
     private(set) var ahead: [[Coordinate]]?
+    /// The heights along the walk, as it is drawn. Nil without a walk, and where they aren't known.
+    private let heights: ElevationProfile?
+    /// The weather where the hiker is, from what is on the device. Nil when there is none, as on the watch.
+    private(set) var weather: HikeWeather?
+    /// Looks it up. Set by whoever has weather.
+    @ObservationIgnored var findWeather: (@MainActor (Coordinate, DateInterval) async -> HikeWeather?)? {
+        didSet { lookAtWeather() }
+    }
+    @ObservationIgnored private var weatherFrom: (place: Coordinate, at: Double)?
+    @ObservationIgnored private var weatherLook: Task<Void, Never>?
+    /// What goes up and down on the way back, how long that way was then, m, and whether it is being looked up.
+    @ObservationIgnored private var back: (length: Double, climb: Climb?)?
+    @ObservationIgnored private var isLookingBack = false
     /// Which way the hiker faces, degrees true. Nil when the phone doesn't know.
     private(set) var facing: Double?
     /// The hiker has asked for the way back.
@@ -89,10 +102,10 @@ final class HikeSession: Identifiable {
         let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970, pace: pace)
         try store.save(recording)
         do {
-            let (writer, tracker) = try await prepare(recording, hike: hike, store: store)
+            let ready = try await prepare(recording, hike: hike, store: store)
             // The hiker can have gone back meanwhile.
             try Task.checkCancellation()
-            let session = HikeSession(hike: hike, recording: recording, tracker: tracker, writer: writer, store: store)
+            let session = HikeSession(hike: hike, recording: recording, ready, store: store)
             session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt, wasThere: isThere)
             session.begin()
             return session
@@ -103,34 +116,96 @@ final class HikeSession: Identifiable {
     }
 
     static func resume(_ recording: HikeRecording, hike: Hike, store: HikeStore) async throws -> HikeSession {
-        let (writer, tracker) = try await prepare(recording, hike: hike, store: store)
-        let session = HikeSession(hike: hike, recording: recording, tracker: tracker, writer: writer, store: store)
+        let ready = try await prepare(recording, hike: hike, store: store)
+        let session = HikeSession(hike: hike, recording: recording, ready, store: store)
         session.begin()
         return session
+    }
+
+    private struct Ready: Sendable {
+        var writer: RawStreamWriter
+        var tracker: HikeTracker
+        var heights: ElevationProfile?
     }
 
     /// Repairs and replays what was saved, off the main thread: a day's hike is tens of thousands of fixes.
     @concurrent
     private static func prepare(
         _ recording: HikeRecording, hike: Hike, store: HikeStore
-    ) async throws -> (RawStreamWriter, HikeTracker) {
+    ) async throws -> Ready {
         let writer = try store.writer(for: recording)
-        var tracker = try store.tracker(of: recording, on: TrailGraph(hike: hike), along: hike.course)
+        let course = hike.course
+        let heights = course.flatMap(hike.elevation(along:))
+        var tracker = try store.tracker(
+            of: recording, on: TrailGraph(hike: hike), along: course.map { $0.with(heights) })
         tracker.resume(at: Date.now.timeIntervalSince1970)
-        return (writer, tracker)
+        return Ready(writer: writer, tracker: tracker, heights: heights)
     }
 
     private init(
-        hike: Hike, recording: HikeRecording, tracker: HikeTracker, writer: RawStreamWriter, store: HikeStore
+        hike: Hike, recording: HikeRecording, _ ready: Ready, store: HikeStore
     ) {
         self.hike = hike
         self.recording = recording
-        self.tracker = tracker
-        self.writer = writer
+        (tracker, writer, heights) = (ready.tracker, ready.writer, ready.heights)
         self.store = store
-        guidance = Guidance(tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
-        ahead = tracker.ahead
+        guidance = Guidance(ready.tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
+        ahead = ready.tracker.ahead
         sessionID = recording.id
+    }
+
+    // MARK: For the sheet
+
+    /// Left, finish and pace, or what is sure when nobody can say how far it still is.
+    func figures(at now: Date = .now) -> HikeFigures {
+        HikeFigures(guidance, estimate, tracker, duration: recording.duration(at: now.timeIntervalSince1970))
+    }
+
+    func times(at now: Date = .now) -> HikeTimes {
+        let now = now.timeIntervalSince1970
+        return HikeTimes(estimate, tracker, duration: recording.duration(at: now), at: now)
+    }
+
+    /// The heights of the walk as the hiker walks it, and where they are on that, m from its beginning. Nil without a walk to
+    /// follow, where the heights aren't known, and whenever nobody can say how far along the hiker is.
+    var elevation: (profile: ElevationProfile, here: Double)? {
+        guard case .onRoute = guidance.now else { return nil }
+        return heights.flatMap(tracker.elevation)
+    }
+
+    /// How much there is still to go up, m. Nil when that isn't known.
+    var climbLeft: Double? {
+        if case .onRoute(let place) = guidance.now { place.climb?.up } else { nil }
+    }
+
+    /// Rain, sunset and the end, the first one first.
+    func upcoming(at now: Date = .now) -> [Upcoming] {
+        Upcoming.all(
+            at: now, place: tracker.lastFix?.coordinate ?? hike.start, weather: weather,
+            finish: estimate.map { Date(timeIntervalSince1970: $0.finish) }, isBack: goal == .start)
+    }
+
+    // MARK: Weather
+
+    /// Weather is looked up again after so long, s, or so far, m.
+    private static let weatherLasts = (time: 600.0, distance: 3000.0)
+
+    /// Takes the weather that is on the device now. It never asks for a newer one.
+    func lookAtWeather() {
+        guard !isEnded, let findWeather, let place = tracker.lastFix?.coordinate ?? hike.start else { return }
+        let now = Date.now
+        weatherFrom = (place, now.timeIntervalSince1970)
+        weatherLook?.cancel()
+        weatherLook = Task { [weak self] in
+            let found = await findWeather(place, DateInterval(start: now, duration: 12 * 3600))
+            if !Task.isCancelled { self?.weather = found }
+        }
+    }
+
+    private func renewWeather(at now: Double) {
+        guard findWeather != nil, let from = weatherFrom else { return }
+        let hasMoved = tracker.lastFix.map { $0.coordinate.distance(to: from.place) > Self.weatherLasts.distance }
+        if now - from.at > Self.weatherLasts.time || hasMoved == true { lookAtWeather() }
     }
 
     // MARK: What the hiker does
@@ -299,6 +374,7 @@ final class HikeSession: Identifiable {
         let now = Date.now.timeIntervalSince1970
         tell(tracker.tick(at: now))
         reckon(at: now)
+        renewWeather(at: now)
         guard now - lastFlush >= Self.flushEvery else { return }
         lastFlush = now
         writer.flush()
@@ -310,6 +386,7 @@ final class HikeSession: Identifiable {
         if !tracker.isBackAtStart, !tracker.isAtEnd { walksOn = false }
         facing = recording.isPaused ? nil : tracker.isWalking ? tracker.heading : compass.direction
         guidance = guidance(facing: facing)
+        lookBack()
         reckon(at: Date.now.timeIntervalSince1970)
     }
 
@@ -331,7 +408,35 @@ final class HikeSession: Identifiable {
     private var goal = Goal.start
 
     private func guidance(facing: Double?) -> Guidance {
-        Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn)
+        // A way that is much shorter or longer than the one that was looked up is another one.
+        let length = tracker.wayBack?.length
+        let climb = back.flatMap { back in
+            length.map { abs($0 - back.length) <= Self.sameWayBack } == true ? back.climb : nil
+        }
+        return Guidance(tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn) { _ in climb }
+    }
+
+    /// The climb of the way back is looked up again when that is so much shorter or longer, m, and counts for one that differs by
+    /// less than this.
+    private static let newWayBack = 100.0
+    private static let sameWayBack = 300.0
+
+    /// Looks up how much the way back climbs, not on the main thread.
+    private func lookBack() {
+        guard hike.heights != nil, !isLookingBack, let way = guidance.wayBack,
+            back.map({ abs($0.length - way.length) > Self.newWayBack }) ?? true
+        else { return }
+        isLookingBack = true
+        Task { [weak self, hike] in
+            let climb = await Self.climb(along: way.line, on: hike)
+            self?.isLookingBack = false
+            self?.back = (way.length, climb)
+        }
+    }
+
+    @concurrent
+    private static func climb(along line: [Coordinate], on hike: Hike) async -> Climb? {
+        hike.elevation(along: line).map { Climb(up: $0.climb, down: $0.descent) }
     }
 
     /// From MadeGood's `LocationSource.line(for:)`. Core Location reports invalid values as negative

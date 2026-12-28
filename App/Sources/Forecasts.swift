@@ -18,7 +18,11 @@ final class Forecasts {
     }
 
     /// Nil until there is some. How old it is, each text says.
-    private(set) var weather: Weather?
+    private(set) var weather: Weather? {
+        didSet { onChange() }
+    }
+    /// Newer weather is in use, for the hike under way.
+    @ObservationIgnored var onChange: () -> Void = {}
     private(set) var look = Look.idle
     /// What is here was read, so `weather` being nil means that there is none.
     private(set) var hasOpened = false
@@ -91,6 +95,20 @@ final class Forecasts {
         _ weather: Weather?, at place: Coordinate, from start: Date, hike: TimeInterval?, now: Date
     ) async -> WeatherReport {
         WeatherReport(weather, at: place, from: start, hike: hike, now: now)
+    }
+
+    /// For a hike under way.
+    func weather(at place: Coordinate, during time: DateInterval) async -> HikeWeather? {
+        await Self.look(weather, at: place, during: time)
+    }
+
+    @concurrent
+    private static func look(_ weather: Weather?, at place: Coordinate, during time: DateInterval) async -> HikeWeather?
+    {
+        guard let weather else { return nil }
+        return HikeWeather(
+            forecast: try? weather.forecast(at: place, from: time.start, to: time.end),
+            alerts: weather.alerts(at: place, during: time) ?? [])
     }
 
     // MARK: The rain map

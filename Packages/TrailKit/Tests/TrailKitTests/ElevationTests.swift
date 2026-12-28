@@ -237,6 +237,19 @@ struct ElevationProfileTests {
         #expect(try #require(profile.part(from: 1000, to: 1005)).length == 5)
     }
 
+    /// A loop begun in its middle goes on over the place where its line begins.
+    @Test func aLoopCanBeWalkedFromAnywhereAndEitherWay() throws {
+        let line = try profile([0, 10, 20, 30, 40, 30, 20, 10, 0])
+        let on = try #require(line.walked(from: 120, for: 160, isForward: true, isClosed: true))
+        #expect([0, 40, 60, 100].map(on.height) == [20, 0, 10, 30] && on.length == 160)
+        let round = try #require(line.walked(from: 40, for: 160, isForward: false, isClosed: true))
+        #expect([0, 40, 60, 100].map(round.height) == [20, 0, 10, 30])
+        // One way there is nothing before the beginning.
+        let way = try #require(line.walked(from: -20, for: 60, isForward: true, isClosed: false))
+        #expect([0, 20, 40, 60].map(way.height) == [0, 0, 10, 20])
+        #expect(line.walked(from: 0, for: 0, isForward: true, isClosed: true) == nil)
+    }
+
     @Test func theSteepestStretchIsFound() throws {
         let heights = (0...100).map { index -> Float in
             index < 40 ? 200 : index > 50 ? 180 : 200 - Float(index - 40) * 2

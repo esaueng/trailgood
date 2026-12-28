@@ -168,6 +168,26 @@ public struct ElevationProfile: Sendable, Hashable {
         return ElevationProfile(heights: from <= to ? heights : heights.reversed(), length: end - start)
     }
 
+    /// The same walk as somebody walks it.
+    ///
+    /// - Parameters:
+    ///   - start: Where they begin, m. Before the beginning or past the end it goes on from the other one when that is the same
+    ///     place, and else begins there.
+    ///   - distance: How far they go, m.
+    ///   - isForward: Not the other way round.
+    ///   - isClosed: It ends where it begins.
+    func walked(from start: Double, for distance: Double, isForward: Bool, isClosed: Bool) -> ElevationProfile? {
+        guard distance > 0 else { return nil }
+        let steps = max(Int((distance / Self.step).rounded(.up)), 1)
+        let heights = (0...steps).map { step in
+            let gone = distance * Double(step) / Double(steps)
+            var place = isForward ? start + gone : start - gone
+            if isClosed, !(0...length).contains(place) { place -= (place / length).rounded(.down) * length }
+            return Float(height(at: place))
+        }
+        return ElevationProfile(heights: heights, length: distance)
+    }
+
     /// The steepest stretch about this long, m, up or down. All of a shorter way.
     public func steepest(over stretch: Double = 100) -> Slope {
         let step = length / Double(heights.count - 1)

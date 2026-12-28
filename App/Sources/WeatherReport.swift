@@ -91,7 +91,7 @@ struct WeatherReport: Sendable, Hashable {
             let kinds = outlook.hours.filter {
                 $0.during.start < wet.end && $0.during.end > wet.start && $0.precipitation.chance >= Forecast.likely
             }.compactMap(\.precipitation.kind)
-            let name = name(of: Set(kinds))
+            let name = Forecast.name(of: Set(kinds))
             parts.append(
                 isLong(first)
                     ? "\(name) likely\(between(first))"
@@ -100,7 +100,7 @@ struct WeatherReport: Sendable, Hashable {
                         : wet.end < outlook.during.end ? "\(name) until about \(Units.hour(wet.end))" : name)
             begins.append(isLong(first) ? first : wet)
         } else if let most = outlook.precipitation, let kind = most.kind, most.chance >= possible {
-            parts.append("\(name(of: [kind])) possible\(around(most.during))")
+            parts.append("\(Forecast.name(of: [kind])) possible\(around(most.during))")
             begins.append(most.during)
         }
         if let thunder = outlook.hours.first(where: { $0.thunder.value >= Forecast.thunderCounts })?.thunder.during {
@@ -113,12 +113,6 @@ struct WeatherReport: Sendable, Hashable {
         if !parts.isEmpty { return (parts.joined(separator: ", "), begins.contains(where: isLater)) }
         if outlook.hours.first?.isFoggy == true { return ("foggy", false) }
         return (outlook.clouds >= 0.7 ? "cloudy" : outlook.clouds >= 0.3 ? "partly cloudy" : "clear", false)
-    }
-
-    /// "Rain" in the middle of a sentence.
-    static func name(of kinds: Set<Forecast.Precipitation.Kind>) -> String {
-        if kinds.contains(.ice) { return kinds == [.ice] ? "ice or freezing rain" : "rain or ice" }
-        return kinds == [.snow] ? "snow" : kinds == [.rain] || kinds.isEmpty ? "rain" : "rain or snow"
     }
 
     static func isNight(_ time: Date, at place: Coordinate) -> Bool {
@@ -151,7 +145,7 @@ struct WeatherReport: Sendable, Hashable {
             let heat = Units.temperature(hour.temperature)
             let rain = hour.precipitation
             let percent = Int((rain.chance * 100).rounded())
-            let name = rain.chance >= Self.possible ? rain.kind.map { Self.name(of: [$0]) } : nil
+            let name = rain.chance >= Self.possible ? rain.kind.map { Forecast.name(of: [$0]) } : nil
             let long =
                 rain.during.duration > 5400
                 ? " between \(Units.hour(rain.during.start)) and \(Units.hour(rain.during.end))" : ""
