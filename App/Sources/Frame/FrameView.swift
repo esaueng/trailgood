@@ -112,9 +112,16 @@ struct FrameView: View {
                 top: max(tops.status, frame.band.bottom), left: 0, bottom: covered, right: 0), scene: frame.map.scene,
             place: frame.map.place
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(frame.map.scene.label)
-        .accessibilityIdentifier("map")
+        // Hidden in any other way, MapLibre’s own "Map, zoom 17x" was still there.
+        .accessibilityRepresentation { EmptyView() }
+        .overlay {
+            // Under the band, which is read out first: of two in the same place a finger finds the one that comes later.
+            Color.clear.allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(frame.map.scene.label)
+                .accessibilityIdentifier("map")
+                .padding(.top, frame.band.bottom)
+        }
     }
 
     private func corner(_ tops: Tops) -> some View {
@@ -255,7 +262,7 @@ private struct Under: View {
             .modifier(
                 FadesUnder(
                     sheet: isAway ? nil : frame.sheet, screen: tops.screen,
-                    room: frame.isHiking ? frame.band.bottom + 48 : nil))
+                    room: frame.isHiking ? frame.band.bottom + 56 : nil))
     }
 }
 

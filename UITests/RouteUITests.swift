@@ -110,11 +110,17 @@ final class RouteUITests: XCTestCase {
         let line = app.staticTexts["status-line"]
         XCTAssertEqual(app.staticTexts["status"].label, "On your route")
         XCTAssertTrue(line.label.hasSuffix("along it."), line.label)
-        for name in ["left", "finish, about, on level ground", "your pace, a mile"] {
+        for name in ["left", "finish, about, on level ground"] {
             let shown = figure(name, in: app)
             XCTAssertTrue(shown.exists, name)
             XCTAssertFalse(shown.label.contains("Not known"), shown.label)
         }
+
+        // That is a dash until the hiker has walked for a while.
+        XCTAssertTrue(figure("your pace, a mile", in: app).exists)
+        sheet(in: app).tap()
+        let toGo = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'min to go'")).firstMatch
+        XCTAssertTrue(toGo.waitForExistence(timeout: 5))
 
         // After the app was killed it is as far along as before.
         let left = figure("left", in: app).label

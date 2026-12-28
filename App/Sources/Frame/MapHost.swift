@@ -111,7 +111,6 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // All of Michigan fits on a small phone.
         view.minimumZoomLevel = 4
         view.allowsTilting = false
-        view.isSilent = true
         view.locationManager = location
         view.onResize = { [weak self] _ in self?.begin() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap))

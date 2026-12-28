@@ -116,11 +116,15 @@ final class FollowHikeUITests: XCTestCase {
         open("Cedar Run Nature Trail", in: app)
         startHike(in: app)
         stand(at: Self.onTrail, until: "On the trail", in: app)
-        walk(Array(Self.trail.dropLast(4)))
+        // Long enough to be worth keeping.
+        walk(Array(Self.trail.dropLast(2)))
         let (status, compass) = (app.staticTexts["status"], app.buttons["Compass"].firstMatch)
         let map = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
         XCTAssertLessThan(status.frame.height, 30)
         XCTAssertLessThan(status.frame.maxX, compass.frame.minX)
+        // The map is read out once, in the words of the app.
+        XCTAssertTrue(app.descendants(matching: .any)["Map of the trail and where you are"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["Map"].exists)
         // The way the hiker walks is up, until they want north there.
         XCTAssertEqual(compass.value as? String, "The way you walk is up")
         compass.tap()
@@ -178,7 +182,10 @@ final class FollowHikeUITests: XCTestCase {
             let map = app.descendants(matching: .any)["Map of where you walked"].firstMatch
             XCTAssertTrue(map.waitForExistence(timeout: 5))
             for name in ["hiked", "walking", "up in all"] { XCTAssertTrue(figure(name, in: app).exists, name) }
-            XCTAssertTrue(app.staticTexts["Pace, mile by mile"].waitForExistence(timeout: 10))
+            // It says so instead of making up a pace from so little.
+            let short = app.staticTexts["This hike was too short to learn your pace from."]
+            XCTAssertTrue(short.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts["Pace, mile by mile"].exists)
         }
         looksRight()
         XCTAssertFalse(app.buttons["Delete this hike"].exists)

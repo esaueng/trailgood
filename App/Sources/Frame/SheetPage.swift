@@ -42,14 +42,15 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
             }
             .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
             .frame(height: max(room.height, 0))
-            if Buttons.self != EmptyView.self {
+            // During a hike a tap on the map leaves only the numbers. Buttons that are only moved away or hidden could still
+            // be reached with VoiceOver.
+            if Buttons.self != EmptyView.self, !isBare {
                 Dock { buttons }
                     .padding(.bottom, max(room.home - 12, 0))
                     .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
                     .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
-                    // During a hike a tap on the map leaves only the numbers.
-                    .offset(y: isBare ? buttonsHeight + 40 : 0).accessibilityHidden(isBare)
+                    .transition(.offset(y: buttonsHeight + 40))
             }
         }
         .onChange(of: low, initial: true) {
