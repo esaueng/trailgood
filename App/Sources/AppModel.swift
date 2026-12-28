@@ -756,23 +756,23 @@ final class AppModel {
             waiting = url
             return
         }
-        // Nothing drawn is lost by a file from somewhere else.
+        let trail = TrailLink.trail(url)
+        // Known before anything makes way for it.
+        if let trail, edition.outline(trail) == nil {
+            problem =
+                "TrailGood doesn’t know this trail. The link may not be complete, or the trail isn’t in our data any more."
+            return
+        }
+        // Such as another page of the website.
+        guard trail != nil || url.isFileURL else { return }
+        // Nothing drawn is lost by a file or a link from somewhere else.
         if let drawing = frame.drawing, drawing.hasSomethingToLose {
             return drawing.leave { [weak self] in
                 self?.frame.close()
                 Task { await self?.open(url) }
             }
         }
-        if let trail = TrailLink.trail(url) {
-            if edition.outline(trail) == nil {
-                problem = "TrailGood doesn’t know this trail. The link may not be complete, or the trail isn’t in our data any more."
-            } else {
-                frame.show(.find, [.hike(trail)])
-            }
-            return
-        }
-        // Such as another page of the website.
-        guard url.isFileURL else { return }
+        if let trail { return frame.show(.find, [.hike(trail)]) }
         do {
             let file = try await Self.read(url)
             guard

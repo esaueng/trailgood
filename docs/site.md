@@ -74,8 +74,8 @@ at which trail. It has to stay so: never put it into a request, a path or a quer
 - The page has no canonical address and no `og:url`: Safari may share that one instead, without the trail.
 - `.well-known/apple-app-site-association` tells iPhones which links are for the app: only `/trail` with at least one character after
   the `#` (`?*`, see [Apple's description](https://developer.apple.com/documentation/bundleresources/applinks/details-swift.dictionary/components-swift.dictionary)).
-  `_headers` serves it as JSON, and it may never redirect. The app ID in it begins with the Apple team ID.
-  `scripts/check-site` fails while the placeholder `TEAMID` is there, so the site isn't deployed until then.
+  `_headers` serves it as JSON, and it may never redirect. The app ID in it begins with the Apple team ID,
+  which every iPhone has to see. `scripts/check-site` fails without one, and then the site isn't deployed.
 - Apple keeps a copy of that file, and an iPhone looks for a new one only about once a week.
 
 ### Pictures

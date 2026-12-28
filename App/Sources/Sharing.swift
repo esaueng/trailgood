@@ -82,12 +82,12 @@ struct ShareRoute: View {
     }
 }
 
-/// Sends a hike, as a file. It always shows where the hiker walked, so the app says so first, and when only if they want.
+/// Sends a hike, as a file. It always shows where the hiker walked, so the app says so first. When that was is a button of its
+/// own: a switch would still be on for the next one who gets the file.
 struct ShareHike: View {
     let recording: HikeRecording
     let store: HikeStore
     @State private var asks = false
-    @State private var hasTimes = false
 
     var body: some View {
         Button {
@@ -97,28 +97,25 @@ struct ShareHike: View {
         }
         .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share")
         .sheet(isPresented: $asks) {
-            hasTimes = false
-        } content: {
             AskSheet(
                 title: "Share this hike",
                 texts: [
                     "You send a file with where you walked. If that begins at your home, whoever gets it can see where it is.",
-                    "It doesn’t say who you are. TrailGood opens it as a route, and other hiking apps open it too.",
+                    "It doesn’t say who you are. With the times it also says when you were where, and how fast.",
                 ]
             ) {
-                SettingsList {
-                    SwitchLine("With the times", "When you were where, and how fast.", isOn: $hasTimes)
-                }
-                ShareLink(item: file, preview: file.preview) { Text("Share the file") }.buttonStyle(.main)
+                share("Share the file", hasTimes: false).buttonStyle(.main)
+                share("Share it with the times", hasTimes: true).buttonStyle(.outline)
                 Button("Not now") { asks = false }.buttonStyle(.quiet)
             }
         }
     }
 
-    private var file: SharedFile {
-        SharedFile(name: recording.hikeName) { [recording, store, hasTimes] in
+    private func share(_ title: String, hasTimes: Bool) -> some View {
+        let file = SharedFile(name: recording.hikeName) { [recording, store] in
             HikeGPX.string(name: recording.hikeName, fixes: try store.track(of: recording), hasTimes: hasTimes)
         }
+        return ShareLink(item: file, preview: file.preview) { Text(title) }
     }
 }
 

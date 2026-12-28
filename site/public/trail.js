@@ -102,7 +102,7 @@ async function show() {
     [`${data.places[place]}. Region: ${data.regions[region][0]}.`, ''],
     [
       [
-        'None of our sources reports closures for this trail. Look at the sign at the start.',
+        'Closures unknown. None of our sources says whether something is closed on this trail. Look at the sign at the start.',
         'This page can’t tell you whether something is closed there today.',
         `On ${data.day}, a closure or a reroute was listed here.`,
       ][known],

@@ -96,13 +96,12 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
-        // It says first what is in the file. The times are only in it when the hiker wants that.
+        // It says first what is in the file. The times are only in it with a button of their own.
         let share = app.buttons["Share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
         XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
-        let times = app.switches["With the times"].firstMatch
-        XCTAssertEqual(times.value as? String, "0")
+        XCTAssertTrue(app.buttons["Share it with the times"].exists)
         keepPicture(of: app, "Share a hike")
         app.buttons["Not now"].tap()
         XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))

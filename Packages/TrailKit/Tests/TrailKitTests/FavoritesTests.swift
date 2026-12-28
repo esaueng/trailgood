@@ -83,6 +83,22 @@ struct FavoritesTests {
         }
     }
 
+    /// One damaged entry, or a whole list, doesn't take the rest along, also when the file is written again.
+    @Test func keepsWhatIsNotDamaged() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let route = UUID()
+        try Data(
+            #"{"version":1,"trails":[{"id":"a","at":1},{"id":7},{"id":"b","at":2}],"routes":[{"id":"no","at":3},{"id":"\#(route)","at":4}]}"#
+                .utf8
+        ).write(to: file)
+        #expect(store().all == [.route(route), .trail("b"), .trail("a")])
+        try store().add(.trail("c"))
+        #expect(store().all == [.trail("c"), .route(route), .trail("b"), .trail("a")])
+        try Data(#"{"version":1,"trails":[{"id":"a","at":1}],"routes":"none"}"#.utf8).write(to: file)
+        #expect(store().all == [.trail("a")])
+    }
+
     @Test func beginsAgainAfterADamagedFile() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

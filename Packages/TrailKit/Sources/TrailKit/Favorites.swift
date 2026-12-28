@@ -25,6 +25,20 @@ public struct Favorites: Sendable {
         var trails: [Starred<Hike.ID>] = []
         /// Nil in a file from before routes could have a star.
         var routes: [Starred<Route.ID>]?
+
+        init() {}
+
+        /// Without what is damaged in it, so that one bad entry doesn't take the others along.
+        init(from decoder: any Decoder) throws {
+            struct Entry<ID: Codable & Hashable>: Decodable {
+                let starred: Starred<ID>?
+                init(from decoder: any Decoder) throws { starred = try? Starred(from: decoder) }
+            }
+            let saved = try decoder.container(keyedBy: CodingKeys.self)
+            version = try saved.decode(Int.self, forKey: .version)
+            trails = (try? saved.decode([Entry<Hike.ID>].self, forKey: .trails))?.compactMap(\.starred) ?? []
+            routes = (try? saved.decodeIfPresent([Entry<Route.ID>].self, forKey: .routes))?.compactMap(\.starred)
+        }
     }
 
     enum Problem: Error { case newer }

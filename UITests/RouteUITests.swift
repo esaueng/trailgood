@@ -347,6 +347,25 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(unknown.firstMatch.waitForExistence(timeout: 20))
         app.buttons["OK"].tap()
         XCTAssertTrue(app.staticTexts["Cedar Run Nature Trail"].exists)
+
+        // What is drawn makes way only for a trail that is there, and only when the hiker says so.
+        go(to: "find", in: app)
+        startDrawing(on: "Norway Ridge Pathway", in: app)
+        let list = list(in: app)
+        list.buttons.firstMatch.tap()
+        XCTAssertTrue(question("Where to?", in: app).waitForExistence(timeout: 5))
+        list.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save route"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        app.open(try XCTUnwrap(URL(string: "https://trailgood.app/trail#there-is-no-such-trail")))
+        XCTAssertTrue(unknown.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Leave without saving?"].exists)
+        app.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["Save route"].isEnabled)
+        app.open(try XCTUnwrap(URL(string: "https://trailgood.app/trail#cedar-run-nature-trail")))
+        XCTAssertTrue(app.buttons["Leave"].waitForExistence(timeout: 20))
+        app.buttons["Leave"].tap()
+        XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Cedar Run Nature Trail"].exists)
     }
 
     // MARK: Steps

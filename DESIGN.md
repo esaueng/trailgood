@@ -481,7 +481,8 @@ sheet and the camera. The map itself is never a new one.
 - **Sharing** is one tap on the button next to the name, and then AirDrop, Messages or whatever the phone has. A drawn route
   goes right away, as its file has only its name and its line, and nothing about the hiker. One made of a hike, and a
   hike, first say that the line is where you walked, and shows where your home is if it begins there. When you were where
-  is only in the file of a hike if you turn that on, each time anew.
+  is only in the file of a hike when you tap "Share it with the times". That is a button and no switch, which would still
+  be on for the next one who gets the file.
 - **A route made of a hike** looks like any other. "Made from" says which hike. It has no "Change the route" while a part of
   it is your own way, as only trails can be drawn along. Deleting the hike leaves the route, and the question says so.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
