@@ -110,7 +110,7 @@ struct PublishedTrailsTests {
         #expect(back < most, "\(back) of \(graph.length) m")
     }
 
-    /// Where the data has heights, every walk has a profile, and once around climbs what the data says.
+    /// Where the data has heights, every walk has a profile that climbs what the list says, there and back as well.
     @Test func walksClimbAsMuchAsTheDataSays() async throws {
         let edition = try await Self.edition.value
         var (known, near) = (0, 0)
@@ -121,7 +121,8 @@ struct PublishedTrailsTests {
                 guard let course = hike.course, hike.heights != nil else { continue }
                 let profile = try #require(hike.elevation(along: course), "\(hike.id)")
                 #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
-                guard let walk = hike.walk, walk.isLoop, let feet = walk.climbFeet else { continue }
+                guard let walk = hike.walk, let feet = walk.climbFeet else { continue }
+                #expect(walk == edition.outline(hike.id)?.walk, "\(hike.id)")
                 known += 1
                 if abs(profile.climb * 3.28084 - feet) <= max(15, feet * 0.06) { near += 1 }
             }

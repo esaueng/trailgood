@@ -12,7 +12,8 @@ extension Hike {
 
         public var kind: Kind
         public var miles: Double
-        /// Nil when the data doesn't say. For `thereAndBack` as if the way back climbed as much as the way there.
+        /// Nil when the data doesn't say. For `thereAndBack` of both ways, and where the data has only the way there, as if the
+        /// way back climbed as much.
         public var climbFeet: Double?
 
         /// Two miles an hour, and half an hour more for every 1,000 ft up.
@@ -34,7 +35,9 @@ extension Hike {
             case .loop, .lollipop: walkMiles.map { Walk(kind: .loop, miles: $0, climbFeet: climbFeet) }
             case .nearLoop: walkMiles.map { Walk(kind: .nearLoop, miles: $0, climbFeet: climbFeet) }
             case .oneWay:
-                walkMiles.map { Walk(kind: .thereAndBack, miles: $0 * 2, climbFeet: climbFeet.map { $0 * 2 }) }
+                walkMiles.map {
+                    Walk(kind: .thereAndBack, miles: $0 * 2, climbFeet: climbFeet.map { $0 + (climbBackFeet ?? $0) })
+                }
             case .network:
                 circuitMiles.flatMap {
                     $0 >= trailMiles * Self.leastRound ? Walk(kind: .around, miles: $0, climbFeet: climbFeet) : nil

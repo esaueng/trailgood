@@ -38,6 +38,26 @@ struct WalkTests {
         #expect(hike(.oneWay, walk: 1).walk?.isLoop == false)
     }
 
+    /// Mount Ojibway on Isle Royale starts low and Government Peak in the Porcupine Mountains high, so twice the way there is far
+    /// off: 280 and 2,440 ft. Along their heights it is 797 and 1,815.
+    @Test(arguments: [(1.73, 140.0, 660.0, 800.0), (6.58, 1220, 610, 1830)])
+    func theWayBackHasAClimbOfItsOwn(miles: Double, there: Double, back: Double, both: Double) throws {
+        var hike = hike(.oneWay, walk: miles, climb: there)
+        #expect(hike.walk?.climbFeet == there * 2)
+        hike.climbBackFeet = back
+        let walk = try #require(hike.walk)
+        #expect(walk.climbFeet == both && walk.hours == miles + both / 2000)
+        // The estimate and the list have the same.
+        hike.isOutline = true
+        #expect(hike.walk == walk)
+        // It is nothing by itself, and not for a loop.
+        hike.climbFeet = nil
+        #expect(hike.walk?.climbFeet == nil)
+        hike = self.hike(.nearLoop, walk: miles, climb: there)
+        hike.climbBackFeet = back
+        #expect(hike.walk?.climbFeet == there)
+    }
+
     /// The total of a trail system is never the length of a walk.
     @Test func trailSystemHasAWalkOnlyWhenTheDataHasOne() {
         #expect(hike(.network, trail: 9.8, around: 6.9).walk == Hike.Walk(kind: .around, miles: 6.9))

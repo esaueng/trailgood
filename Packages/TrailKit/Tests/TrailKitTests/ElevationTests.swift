@@ -318,6 +318,8 @@ struct EditionHeightsTests {
             #expect(hike.elevation(along: hike.lines[0]) == nil && hike.relief == nil)
         }
         #expect(edition.outline("a")?.heights == nil)
+        // What the way back climbs is in the list already.
+        #expect(a.climbBackFeet == 40 && edition.outline("a")?.climbBackFeet == 40)
     }
 
     /// Files from before there were heights, and ones with something else in their place.

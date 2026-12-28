@@ -64,7 +64,7 @@ struct MadeUpEdition {
         let common: (String) -> [String: Any] = { id in
             [
                 "id": id, "name": "Hike \(id)", "place": "Somewhere", "shape": "one_way", "trail_miles": 0.7,
-                "walk_miles": 0.7, "confidence": "unverified",
+                "walk_miles": 0.7, "climb_ft": 100, "climb_back_ft": 40, "confidence": "unverified",
             ]
         }
         var payload: [String: Any] = ["format": format, "edition": number, "published": published]
