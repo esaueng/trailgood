@@ -218,17 +218,26 @@ function fit() {
   draw();
 }
 
-/** The page says that it goes on without a signal. So the pictures further down come before anyone gets there. */
-new IntersectionObserver((seen, watch) => {
-  if (!seen.some((one) => one.isIntersecting)) return;
-  watch.disconnect();
-  for (const picture of document.querySelectorAll('img[loading]')) picture.loading = 'eager';
-}).observe(scene);
+/** Further down the page says that it goes on without a signal. So its pictures come well before one gets there. */
+new IntersectionObserver(
+  (seen, watch) => {
+    if (!seen.some((one) => one.isIntersecting)) return;
+    watch.disconnect();
+    for (const picture of document.querySelectorAll('img[loading]')) picture.loading = 'eager';
+  },
+  { rootMargin: '100% 0px' },
+).observe(scene);
 
+let isComing = false;
 async function start() {
-  const answer = await fetch('/data/walk.json');
-  if (!answer.ok) return;
-  const file = await answer.json();
+  if (line || isComing) return;
+  isComing = true;
+  const file = await fetch('/data/walk.json')
+    .then((answer) => (answer.ok ? answer.json() : null))
+    .catch(() => null);
+  isComing = false;
+  // walk.svg stays then, until there is a signal again.
+  if (!file) return;
   line = file.line.map(([x, y, z]) => ({ x, y, z }));
   const [xs, ys, zs] = ['x', 'y', 'z'].map((key) => line.map((p) => p[key]));
   line.low = Math.min(...zs);
@@ -251,6 +260,7 @@ async function start() {
   ];
   look();
   scene.classList.add('drawn');
+  document.dispatchEvent(new Event('walk'));
   fit();
   new ResizeObserver(fit).observe(canvas);
   addEventListener('scroll', ask, { passive: true });
@@ -260,5 +270,6 @@ async function start() {
   });
 }
 
+addEventListener('online', start);
 if (document.readyState === 'complete') start();
 else addEventListener('load', start);

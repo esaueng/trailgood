@@ -153,7 +153,7 @@ class Page(HTMLParser):
 
 def check_pages(public: Path) -> list[str]:
     pages = {path: Page(path) for path in sorted(public.rglob("*.html"))}
-    problems = [f"{public}: needs {n}" for n in ("index", "privacy", "support", "404") if public / f"{n}.html" not in pages]
+    problems = [f"{public}: needs {n}" for n in ("index", "trails", "privacy", "support", "404") if public / f"{n}.html" not in pages]
     for path, page in pages.items():
         found = list(page.problems)
         found += [f"needs a {name}" for name in ("lang", "title") if not getattr(page, name)]
@@ -209,9 +209,8 @@ def images(data: bytes) -> list[bytes]:
 
 
 def check_script(path: Path) -> list[str]:
-    # Without the comments on lines of their own, which may say what they like.
-    lines = path.read_text(encoding="utf-8").splitlines()
-    text = "\n".join(line for line in lines if not line.lstrip().startswith(("//", "/*", "*")))
+    # Comments count too: to tell them from code for sure would take a real parser. So they do without these words.
+    text = path.read_text(encoding="utf-8")
     problems = [f"{path}: {match.group(0)!r} is not allowed" for match in FORBIDDEN.finditer(text)]
     # Each fetch names its file right there. By another name, or put together, it could ask for what someone typed.
     asked = re.findall(r"\bfetch\b(?:\('([^'\\]*)'\))?", text)

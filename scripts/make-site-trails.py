@@ -5,6 +5,8 @@
   front page. The page loads all of it, whatever someone looks for, so nobody learns what that was.
 - site/public/data/walk.json: one trail with its heights, for the walk on the front page.
 - site/public/michigan.svg and walk.svg: the same two as pictures, for browsers without scripts and until they have run.
+- site/public/trails.html: the names of all trails by region and place, for browsers without scripts and for everyone who
+  would rather read a list.
 - The regions, the number of trails and the day in site/public/index.html, between the comments with those names.
 
     scripts/make-site-trails.py <folder with an edition>
@@ -20,6 +22,7 @@ import base64
 from datetime import datetime
 import gzip
 import hashlib
+from html import escape
 import json
 import math
 from pathlib import Path
@@ -368,8 +371,48 @@ def between(page: str, name: str, text: str) -> str:
     """The page with this text wherever it has <!-- name --> and <!-- /name -->."""
     page, count = re.subn(rf"(<!-- {name} -->).*?(<!-- /{name} -->)", lambda m: m[1] + text + m[2], page, flags=re.S)
     if not count:
-        raise SystemExit(f"index.html has no place for the {name}")
+        raise SystemExit(f"The page has no place for the {name}")
     return page
+
+
+# Names come from OpenStreetMap, where anyone can write anything: escape every text that goes into a page.
+
+
+def region_rows(site: dict) -> str:
+    rows = "".join(
+        f"\n            <li><span>{escape(name)}</span> <span>{count} trails</span> <span>{size} MB</span></li>"
+        for name, count, size, _ in sorted(site["regions"])
+    )
+    return f"{rows}\n            "
+
+
+def front_page(page: str, site: dict) -> str:
+    page = between(page, "regions", region_rows(site))
+    # A long trail is there once for each of its regions, with a name of its own.
+    page = between(page, "count", f"{(len(site['trails']) - 50) // 1000 * 1000:,}")
+    return between(page, "day", escape(site["day"]))
+
+
+def list_page(page: str, site: dict) -> str:
+    """trails.html with every trail under its region and place."""
+    regions: dict[int, dict[str, list[str]]] = {i: {} for i in range(len(site["regions"]))}
+    for name, place, region, *_ in site["trails"]:
+        regions[region].setdefault(site["places"][place], []).append(name)
+    jump, parts = [], []
+    for i, places in sorted(regions.items(), key=lambda item: site["regions"][item[0]][0]):
+        name, count = site["regions"][i][:2]
+        anchor = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        jump.append(f'\n            <li><a href="#{anchor}">{escape(name)}</a></li>')
+        parts.append(
+            f'<h2 id="{anchor}">{escape(name)}</h2>\n<p>{count} trails. <a href="#regions">All regions</a></p>\n<div class="places">\n'
+        )
+        for place, names in sorted(places.items(), key=lambda item: item[0].casefold()):
+            items = "".join(f"<li>{escape(trail)}</li>" for trail in names)
+            parts.append(f"<h3>{escape(place)}</h3><ul>{items}</ul>\n")
+        parts.append("</div>\n")
+    page = between(page, "jump", "".join(jump) + "\n          ")
+    page = between(page, "all", "\n" + "".join(parts))
+    return between(page, "day", escape(site["day"]))
 
 
 def main() -> None:
@@ -390,16 +433,8 @@ def main() -> None:
     save("data/walk.json", json.dumps(way, ensure_ascii=False, separators=(",", ":")) + "\n")
     save("walk.svg", ribbon(way["line"]))
     save("michigan.svg", picture)
-    page = (PUBLIC / "index.html").read_text(encoding="utf-8")
-    rows = "".join(
-        f"\n            <li><span>{name}</span> <span>{count} trails</span> <span>{size} MB</span></li>"
-        for name, count, size, _ in sorted(site["regions"])
-    )
-    page = between(page, "regions", f'{rows}\n            ')
-    # A long trail is there once for each of its regions, with a name of its own.
-    page = between(page, "count", f"{(len(site['trails']) - 50) // 1000 * 1000:,}")
-    page = between(page, "day", day)
-    save("index.html", page)
+    for name, made in (("index.html", front_page), ("trails.html", list_page)):
+        save(name, made((PUBLIC / name).read_text(encoding="utf-8"), site))
     print(f"{len(site['trails'])} trails, edition {body['edition']}, {day}")
 
 

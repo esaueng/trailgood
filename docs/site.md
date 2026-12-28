@@ -1,6 +1,6 @@
 # The website (trailgood.app)
 
-Plain HTML and CSS in `site/public/`: the front page, `/privacy`, `/support` and a page for wrong addresses. There is no
+Plain HTML and CSS in `site/public/`: the front page, `/trails`, `/privacy`, `/support` and a page for wrong addresses. There is no
 build step, no cookie and no statistics, and nothing is loaded from another origin. Only the front page has scripts: two plain
 modules of our own. Cloudflare serves it as an
 assets-only Worker, **`trailgood-site`** (`site/wrangler.jsonc`): no code, bindings, routes or account ID.
@@ -22,7 +22,7 @@ Opening the files directly doesn't work, as links and styles use paths such as `
   anything in the app that is kept, shared or sent, and compare it with `App/Resources/PrivacyInfo.xcprivacy` and the
   privacy answers in App Store Connect. A feature that sends anything needs the policy first. `support.html` uses the
   names of buttons in the app, so it changes with them too.
-- The top and bottom are the same on each page and are changed by hand on all four.
+- The top and bottom are the same on each page and are changed by hand on all five.
 - `<!--email_off-->` around the mail address keeps Cloudflare from replacing it with a script, which the security policy
   would block.
 
@@ -38,7 +38,8 @@ Opening the files directly doesn't work, as links and styles use paths such as `
 **What someone looks for never leaves the browser.** So the page always gets the same two files and searches in them by
 itself. Never ask a server for one trail, region or word, and never put one in an address. `scripts/check-site` allows only
 these two scripts, on the front page, and lets them get only these two files. It refuses storage, cookies, the location,
-other code and inline scripts by name. That stops mistakes. What it can't see is stopped by the security policy, or has to be
+other code and inline scripts by name. The words count in comments too,
+so write those without them. That stops mistakes. What it can't see is stopped by the security policy, or has to be
 seen in review.
 
 The data and both pictures are from edition 1798466811 of trailgood-data, December 28, 2026, which is also in the files. To
@@ -48,7 +49,9 @@ make them from a newer one:
 scripts/make-site-trails.py Pack/Trails   # the folder that scripts/get-pack.sh fills, which has checked the signature
 ```
 
-It also puts the day, the number of trails and the regions into `index.html`. Look at the length and climb of the walk in
+It also puts the day, the number of trails and the regions into `index.html`, and every name into `trails.html`: the plain list
+for browsers without scripts and for whoever would rather read one. Names in it come from OpenStreetMap, so the script escapes
+all of them. `scripts/test-check-site` sees to it that both pages fit `trails.json`. Look at the length and climb of the walk in
 the text there, and at the walk itself: the steps are at fixed parts of the trail. Then make `og.png` again.
 
 The site says of a trail only whether a source reports closures for it, or that one was listed on that day. What is closed
@@ -69,7 +72,7 @@ WebP, without metadata. The credit on the map stays visible. Take them again whe
 ## Deploying
 
 `.github/workflows/site.yml` checks the site in pull requests that touch it. On `main` it then deploys it, and asks for
-`/`, `/privacy` and `/support` on the Worker's `workers.dev` address. It can also be started by hand, on `main` only.
+`/`, `/trails`, `/privacy` and `/support` on the Worker's `workers.dev` address. It can also be started by hand, on `main` only.
 
 It needs a GitHub environment `production`, limited to the branch `main`, with these as **environment secrets**, never
 repository secrets:

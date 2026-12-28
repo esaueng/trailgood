@@ -7,6 +7,7 @@ const sheet = figure.querySelector('.sheet');
 const canvas = sheet.querySelector('canvas');
 const whole = sheet.querySelector('.whole');
 const [input, list, card, state] = ['trail', 'found', 'card', 'state'].map($);
+const field = input.parentElement;
 const pen = canvas.getContext('2d');
 const [now, hint] = ['.now', '.hint'].map((name) => figure.querySelector(name));
 const atFirst = [now.textContent, hint.textContent];
@@ -32,6 +33,7 @@ let region = null;
 let trail = null;
 let pointed = null; // What the mouse is over
 let found = [];
+let finger = false; // The last press was by touch or pen
 let active = -1;
 
 // Reading the file
@@ -311,7 +313,7 @@ function distance(line, x, y) {
 }
 
 canvas.addEventListener('click', (event) => {
-  if (!data) return;
+  if (!data || dismissed) return;
   const one = under(event);
   const before = canvas.getBoundingClientRect().top;
   if (one?.lines) pickTrail(one);
@@ -361,12 +363,22 @@ function search() {
   const isOpen = found.length > 0;
   list.hidden = !isOpen;
   list.scrollTop = 0;
+  makeRoom();
   input.setAttribute('aria-expanded', isOpen);
   input.removeAttribute('aria-activedescendant');
   const typed = input.value.trim();
   if (!isOpen) say(`We have no trail by the name “${typed}”. Try the park or the county it is in.`);
   else say(found.length === 1 ? 'One trail found.' : `${found.length.toLocaleString('en')} trails found.`);
 }
+
+/** With the keyboard of a phone up, the results would be under it. Then the field goes to the top. */
+function makeRoom() {
+  if (!finger || list.hidden) return;
+  const room = visualViewport?.height ?? innerHeight;
+  const top = field.getBoundingClientRect().top - 16;
+  if (top > 0 && list.getBoundingClientRect().bottom > room) scrollBy({ top });
+}
+visualViewport?.addEventListener('resize', makeRoom);
 
 function close() {
   list.hidden = true;
@@ -402,12 +414,25 @@ input.addEventListener('keydown', (event) => {
     }
   }
 });
-input.addEventListener('blur', close);
-// So that the field keeps the focus, and the list stays until the click.
-list.addEventListener('pointerdown', (event) => event.pointerType === 'mouse' && event.preventDefault());
+
+// The list closes when one goes elsewhere, never because the field lost the focus: a tap on a result does that first.
+let dismissed = false; // It only closed the list
+document.addEventListener('pointerdown', (event) => {
+  finger = event.pointerType !== 'mouse';
+  dismissed = !list.hidden && !field.contains(event.target);
+});
+// A finger that scrolls the page never gets here.
+document.addEventListener('pointerup', (event) => !field.contains(event.target) && close());
+document.addEventListener('focusin', (event) => !field.contains(event.target) && close());
+input.addEventListener('keydown', (event) => event.key === 'Tab' && close());
+// The field keeps the focus while one picks.
+list.addEventListener('mousedown', (event) => event.preventDefault());
 list.addEventListener('click', (event) => {
   const row = event.target.closest('li');
-  if (row) pickTrail(found[[...list.children].indexOf(row)]);
+  if (!row) return;
+  pickTrail(found[[...list.children].indexOf(row)]);
+  // Takes the keyboard of the phone away, which would hide the trail.
+  if (finger) input.blur();
 });
 for (const button of document.querySelectorAll('.tries button'))
   button.addEventListener('click', async () => {
@@ -419,12 +444,42 @@ for (const button of document.querySelectorAll('.tries button'))
 
 // With no signal
 
+/** Whether all that this page shows is here: the trails, the walk and every picture. */
+const isAllHere = () =>
+  Boolean(data) &&
+  document.querySelector('.scene').classList.contains('drawn') &&
+  [...document.images].every((one) => one.complete && one.naturalWidth > 0);
+
+let wasWhole = false; // At the time the signal went
 function tell(event) {
-  if (!navigator.onLine) state.textContent = data ? 'No signal. And everything here still works.' : 'No signal.';
-  else if (event) state.textContent = 'You’re connected again. Did you notice a difference?';
+  const isWhole = isAllHere();
+  // Only what changes later is read out, not what is there from the start.
+  if (event) state.setAttribute('aria-live', 'polite');
+  if (event?.type === 'offline') wasWhole = isWhole;
+  if (event?.type === 'online') again();
+  if (!navigator.onLine)
+    state.textContent = isWhole
+      ? 'No signal. And everything here still works.'
+      : data
+        ? 'No signal. You can still search, but not all of this page had come yet.'
+        : 'No signal. This page had not finished loading.';
+  else if (event?.type === 'online')
+    state.textContent = wasWhole ? 'You’re connected again. Did you notice a difference?' : 'You’re connected again.';
+  else if (!event && !state.hasAttribute('aria-live'))
+    state.textContent = isWhole ? 'Everything is here. Go ahead.' : 'One moment, the rest of this page is still on its way.';
 }
+
+/** Gets what didn't come while there was no signal. walk.js does the same for the walk. */
+function again() {
+  if (!data) load();
+  for (const one of document.images) if (one.complete && !one.naturalWidth) one.replaceWith(one.cloneNode());
+}
+
 addEventListener('online', tell);
 addEventListener('offline', tell);
+// A picture that has come, and the walk. Neither goes up through the page, so they are caught on the way down.
+document.addEventListener('load', () => tell(), true);
+document.addEventListener('walk', () => tell());
 tell();
 
 new ResizeObserver(fit).observe(canvas);

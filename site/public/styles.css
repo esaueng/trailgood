@@ -145,13 +145,24 @@ img {
   display: none !important;
 }
 
-/* Only for those whose browser runs the scripts */
+/* Only for those whose browser doesn't run the scripts */
+.plain {
+  display: none;
+  margin-top: 1.75rem;
+  font: 800 1.375rem/1.3 var(--display);
+}
+
+/* And only for those whose browser does */
 @media (scripting: none) {
   .finder,
   .card,
   .how,
   .go {
     display: none !important;
+  }
+
+  .plain {
+    display: block;
   }
 }
 
@@ -362,7 +373,7 @@ img {
   position: absolute;
   inset: calc(100% + 0.5rem) 0 auto;
   z-index: 3;
-  max-height: 20.5rem;
+  max-height: min(20.5rem, 60vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.5rem;
@@ -739,10 +750,6 @@ img {
   font: 700 1.375rem/1.3 var(--display);
 }
 
-.state:empty {
-  display: none;
-}
-
 /* The app itself */
 
 .looks {
@@ -857,8 +864,12 @@ summary {
 
 details p {
   max-width: 46rem;
-  padding-block: 1rem 1.25rem;
+  padding-top: 1rem;
   color: var(--soft);
+}
+
+details p:last-child {
+  padding-bottom: 1.25rem;
 }
 
 /* Pages of text */
@@ -923,4 +934,62 @@ details p {
 
 .text .quiet h2 {
   margin: 0 0 0.75rem;
+}
+
+/* All trails */
+
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-top: 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.jump a {
+  display: inline-block;
+  padding-block: 0.625rem;
+}
+
+.places {
+  columns: 19rem;
+  column-gap: 3rem;
+}
+
+.places h3 {
+  margin: 0;
+  break-after: avoid;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.places ul {
+  margin: 0.25rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.places li {
+  padding-block: 0.125rem;
+}
+
+.all h2 {
+  margin-top: var(--gap);
+  scroll-margin-top: 1.5rem;
+}
+
+.all h2 + p {
+  margin: 0.75rem 0 1.5rem;
+  color: var(--soft);
+}
+
+.all {
+  padding-top: clamp(1rem, 3vw, 2rem);
+}
+
+/* It is far from the top to a region. */
+html:has(.all) {
+  scroll-behavior: auto;
 }
