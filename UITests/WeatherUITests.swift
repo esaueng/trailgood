@@ -61,17 +61,20 @@ final class WeatherUITests: XCTestCase {
         // Lake Michigan and Wisconsin. No trail is there.
         weather.hasForecast = { $0 > 44 || $1 > -87 }
         let app = try edition(weather).app()
+        let west: Place = (43.05, -87.5)
+        place(west)
         launch(app)
+        letItKnowWhere(app, at: west)
+        sleep(2)
         pullUp(in: app)
-        showAllOfMichigan(in: app)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35)).press(
-            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.2)),
-            withVelocity: .default, thenHoldForDuration: 0.3)
         let line = app.buttons["weather-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         XCTAssertTrue(line.wait(for: \.isOfATrail, toEqual: true, timeout: 10), line.label)
         XCTAssertTrue(words("Forecast from ", in: app).label.hasSuffix(", at the first trail here"))
         XCTAssertFalse(words("There’s no forecast", in: app).exists)
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = ("Find with the lake in the middle", .keepAlways)
+        add(picture)
     }
 
     func testTheRainMapSaysWhatIsWhereYouAre() throws {
