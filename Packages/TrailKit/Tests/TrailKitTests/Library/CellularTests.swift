@@ -195,11 +195,34 @@ import Testing
         await library.hikeBegan(in: [])
     }
 
+    /// iOS can still have requests of both, and one of the maps waits for its turn.
+    @Test func whatGoesOnAtLaunchKeepsToWhatHoldsThen() async throws {
+        let phone = try phone(onlyOnWiFi: true)
+        var library = try await open(phone)
+        try await library.getMap(of: "east", onCellular: true)
+        try await library.getMap(of: "west")
+        for region in ["east", "west"] { try await library.pauseMap(of: region) }
+        func allowed() -> [String: Set<Bool>] {
+            Dictionary(grouping: phone.server.state.withLock(\.goesOnWith) ?? [:]) { String($0.key.prefix(4)) }
+                .mapValues { Set($0.map(\.value)) }
+        }
+        library = try await open(phone)
+        #expect(allowed() == ["east": [true], "west": [false]])
+        turn(phone, onlyOnWiFi: false)
+        library = try await open(phone)
+        #expect(allowed() == ["east": [true], "west": [true]])
+        turn(phone, onlyOnWiFi: true)
+        library = try await open(phone)
+        #expect(allowed() == ["east": [false], "west": [false]])
+        for region in ["east", "west"] { try await library.cancelMap(of: region) }
+    }
+
     /// Earlier versions wrote down what the switch said then, for each map.
     @Test func whatAnEarlierVersionKeptIsNoUseCellularNow() async throws {
         let phone = try phone(onlyOnWiFi: true)
         try phone.store.prepare()
-        try Data(#"{"east":{"isPaused":false,"onCellular":true}}"#.utf8).write(to: phone.root.appending(path: "downloads.json"))
+        try Data(#"{"east":{"isPaused":false,"onCellular":true}}"#.utf8).write(
+            to: phone.root.appending(path: "downloads.json"))
         let library = try await open(phone)
         #expect(try await underWay(phone) == [false])
         #expect(await library.map(of: "east")?.usesCellular == false)

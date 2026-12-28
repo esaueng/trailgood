@@ -813,10 +813,12 @@ struct CatalogTests {
     @Test(arguments: [true, false]) func aMapAskedForWhileItIsDeletedIsThere(endsFirst: Bool) async throws {
         let phone = try Phone(.make())
         let (isWaiting, isHeld) = (Flag(), Flag(true))
-        let library = Library(store: phone.store, quick: phone.server, slow: phone.server, beforeDeleting: {
-            isWaiting.set(true)
-            while isHeld.isSet { try? await Task.sleep(for: .milliseconds(1)) }
-        })
+        let library = Library(
+            store: phone.store, quick: phone.server, slow: phone.server,
+            beforeDeleting: {
+                isWaiting.set(true)
+                while isHeld.isSet { try? await Task.sleep(for: .milliseconds(1)) }
+            })
         _ = try await library.open(isHiking: false)
         try await library.getMap(of: "east", onCellular: false)
         #expect(await library.rest()["east"]?.files != nil)
@@ -1014,7 +1016,7 @@ struct CatalogTests {
         if isClosed {
             library = phone.library()
             // The app was closed before iOS had been told to stop.
-            phone.server.set { ($0.goesOnWith, $0.isSlowToStop) = (["a map"], true) }
+            phone.server.set { ($0.goesOnWith, $0.isSlowToStop) = (["a map": true], true) }
             let server = phone.server
             Task {
                 try await Task.sleep(for: .milliseconds(50))
@@ -1022,7 +1024,7 @@ struct CatalogTests {
             }
             _ = try await library.open(isHiking: true)
             // The hike only goes on after that.
-            #expect(phone.server.state.withLock { $0.goesOnWith } == [])
+            #expect(phone.server.state.withLock { $0.goesOnWith } == [:])
         }
         phone.server.set { $0.isStuck = false }
         // Whatever could make it go on, and one more that is asked for only now.
@@ -1036,7 +1038,7 @@ struct CatalogTests {
         }
         #expect(phone.server.asked().isEmpty)
         // iOS doesn't go on by itself either.
-        #expect(phone.server.state.withLock { $0.goesOnWith } == [])
+        #expect(phone.server.state.withLock { $0.goesOnWith } == [:])
         // By itself after the hike, though nobody asks again.
         await library.hikeEnded()
         let after = await library.rest()
