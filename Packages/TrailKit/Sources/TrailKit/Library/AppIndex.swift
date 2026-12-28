@@ -8,7 +8,7 @@ struct AppFile: Sendable, Hashable, Codable {
     var sha256: String
 
     /// The name goes into an address and the hash into a file name, so neither can hold anything that leads elsewhere.
-    fileprivate var isSafe: Bool {
+    var isSafe: Bool {
         name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._\-]{0,150}/) != nil && !name.contains("..")
             && (1...AppIndex.largestFile).contains(bytes) && sha256.wholeMatch(of: /[0-9a-f]{64}/) != nil
     }
@@ -103,9 +103,9 @@ struct AppIndex: Sendable {
         var regions: [Region]
     }
 
-    /// Nothing in it is looked at before one of `keys` has signed for all of it.
-    init(signed: Data, keys: [SigningKey]) throws(LibraryProblem) {
-        guard signed.count <= Self.largest, let envelope = try? JSONDecoder().decode(Envelope.self, from: signed),
+    /// What is inside of a signed text, once one of `keys` has signed for all of it.
+    static func payload(of signed: Data, keys: [SigningKey]) throws(LibraryProblem) -> Data {
+        guard signed.count <= largest, let envelope = try? JSONDecoder().decode(Envelope.self, from: signed),
             let payload = Data(base64Encoded: envelope.payload)
         else { throw .notSigned }
         let isSigned = envelope.signatures.contains { signature in
@@ -113,6 +113,12 @@ struct AppIndex: Sendable {
             return keys.contains { $0.id == signature.key && $0.key.isValidSignature(bytes, for: payload) }
         }
         guard isSigned else { throw .notSigned }
+        return payload
+    }
+
+    /// Nothing in it is looked at before one of `keys` has signed for all of it.
+    init(signed: Data, keys: [SigningKey]) throws(LibraryProblem) {
+        let payload = try Self.payload(of: signed, keys: keys)
         guard let format = try? JSONDecoder().decode(Format.self, from: payload).format else {
             throw .damaged(Self.name)
         }
