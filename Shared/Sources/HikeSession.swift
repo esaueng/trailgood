@@ -233,7 +233,7 @@ final class HikeSession: Identifiable {
     func lead(back: Bool) {
         wantsWayBack = back
         // Whoever turns around has read it.
-        if back { caution = nil }
+        if back { (caution, lookedOutAt) = (nil, -.infinity) }
         guide()
     }
 
