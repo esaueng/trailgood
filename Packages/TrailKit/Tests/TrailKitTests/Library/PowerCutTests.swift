@@ -129,14 +129,28 @@ struct PowerCutTests {
     }
 
     @Test func duringAHikeAndAtItsEnd() async throws {
-        try await cut(before: Seen(edition: 1, map: 1), after: Seen(edition: 2, map: 2), getFirstMap) { phone, disk in
+        try await cut(before: Seen(edition: 1, map: 1), after: Seen(edition: 2, map: 1), getFirstMap) { phone, disk in
             let library = Self.library(phone, disk)
             _ = try await library.open(isHiking: false)
             await library.hikeBegan(in: ["east"])
-            _ = try? await library.update()
+            _ = try? await library.getUpdate()
+            #expect(await library.edition?.number == 1)
+            await library.hikeEnded()
+        }
+    }
+
+    @Test func whileANewerMapWaitsForTheEndOfAHike() async throws {
+        try await cut(before: Seen(edition: 2, map: 1), after: Seen(edition: 2, map: 2)) { phone in
+            try await getFirstMap(phone)
+            let library = Self.library(phone)
+            _ = try await library.open(isHiking: false)
+            _ = try await library.update()
+        } _: { phone, disk in
+            let library = Self.library(phone, disk)
+            _ = try await library.open(isHiking: false)
+            await library.hikeBegan(in: ["east"])
             try? await library.getMap(of: "east", onCellular: true)
             _ = await library.rest()
-            #expect(await library.edition?.number == 1)
             await library.hikeEnded()
         }
     }

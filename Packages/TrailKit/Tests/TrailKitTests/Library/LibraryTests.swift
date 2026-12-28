@@ -376,13 +376,12 @@ struct CatalogTests {
                 $0.closed = ["a"]
             }
         }
-        guard case .waitsForHike = try await library.update() else { return #expect(Bool(false)) }
+        guard case .waitsForHike = try await library.getUpdate() else { return #expect(Bool(false)) }
         #expect(await library.edition?.number == 1)
         // The app was closed in the middle of the hike and goes on with it.
         let again = phone.library()
         let edition = try await again.open(isHiking: true)
         #expect(edition.number == 1 && edition.hikes[0].access.status == .noClosureListed)
-        guard case .waitsForHike = try await again.update() else { return #expect(Bool(false)) }
         #expect(await again.hikeEnded()?.number == 2)
         #expect(try await phone.library().open(isHiking: false).hikes[0].access.status == .closed)
     }
@@ -509,7 +508,7 @@ struct CatalogTests {
         let first = phone.library()
         _ = try await first.open(isHiking: false)
         await first.hikeBegan(in: [])
-        guard case .waitsForHike = try await first.update() else { return #expect(Bool(false)) }
+        guard case .waitsForHike = try await first.getUpdate() else { return #expect(Bool(false)) }
         let newest = try MadeUpEdition.make {
             $0.number = inTheApp
             $0.maps["east"] = inTheApp
@@ -546,13 +545,68 @@ struct CatalogTests {
             }
             $0.isStuck = true
         }
-        let updating = Task { try await library.update() }
+        let updating = Task { try await library.getUpdate() }
         while phone.store.index(.fetching) == nil { try await Task.sleep(for: .milliseconds(1)) }
         #expect(await library.hikeEnded()?.number == 3)
         phone.server.set { $0.isStuck = false }
         guard case .upToDate = try await updating.value else { return #expect(Bool(false)) }
         #expect(await library.edition?.number == 3)
         #expect(phone.store.index(.next) == nil && phone.store.index(.fetching) == nil)
+    }
+
+    /// Changing to edition 2 has failed, so the next hike is on 1. It stays that for the maps too when the app is opened in
+    /// the middle of it.
+    @Test func aHikeGoesOnWithTheMapsOfItsEdition() async throws {
+        let old = try MadeUpEdition.make()
+        let phone = try Phone(old)
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        let isFull = Flag()
+        let first = phone.library(disk: Disk(willWrite: { if isFull.isSet { throw POSIXError(.ENOSPC) } }))
+        _ = try await first.open(isHiking: false)
+        await first.hikeBegan(in: ["west"])
+        guard case .waitsForHike = try await first.getUpdate() else { return #expect(Bool(false)) }
+        #expect(await first.newest?.number == 1)
+        isFull.set(true)
+        #expect(await first.hikeEnded()?.number == 1)
+        isFull.set(false)
+        await first.hikeBegan(in: ["west"])
+        let library = phone.library()
+        let edition = try await library.open(isHiking: true)
+        #expect(edition.number == 1)
+        #expect(await library.newest?.number == 1)
+        #expect(await library.map(of: "east")?.region == edition.region("east"))
+        phone.server.set { $0.edition = old }
+        _ = phone.server.asked()
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.rest()["east"]?.files != nil)
+        #expect(phone.server.asked() == [old.name("basemap-east"), old.name("terrain-east")])
+        // Only after it the newer one is used, for everything.
+        #expect(await library.hikeEnded()?.number == 2)
+        #expect(await library.newest?.number == 2)
+        #expect(await library.map(of: "east")?.hasNewer == true)
+    }
+
+    /// The app can come to the front between the moment the library knows of a hike and the moment the screens do.
+    @Test func noUpdateBeginsDuringAHike() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { $0.edition = try! .make { $0.number = 2 } }
+        guard case .notNow = try await library.update() else { return #expect(Bool(false)) }
+        // Nor when the app was closed and goes on with it.
+        let again = phone.library()
+        _ = try await again.open(isHiking: true)
+        guard case .notNow = try await again.update() else { return #expect(Bool(false)) }
+        #expect(phone.server.state.withLock { $0.looks } == 0)
+        #expect(phone.server.asked().isEmpty)
+        await again.hikeEnded()
+        guard case .new = try await again.update() else { return #expect(Bool(false)) }
     }
 
     /// The map was asked for by the hiker, a newer edition wasn't.
@@ -624,7 +678,7 @@ struct CatalogTests {
             }
             state.piecesLeft = 1
         }
-        await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
+        await #expect(throws: URLError.self) { try await library.getUpdate() }
         phone.server.set { $0.piecesLeft = .max }
         for isHere in [false, true] {
             let again = phone.library()
@@ -633,7 +687,7 @@ struct CatalogTests {
             var after = HikeTracker(graph: TrailGraph(hike: same), startedAt: 0, course: same.course)
             for fix in fixes { after.ingest(fix) }
             #expect(after.status == before.status && after.nearest == before.nearest && after.path == before.path)
-            if !isHere { _ = try await again.update() }
+            if !isHere { _ = try await again.getUpdate() }
         }
     }
 
@@ -655,7 +709,7 @@ struct CatalogTests {
             _ = try await library.open(isHiking: false)
             await library.hikeBegan(in: ["east"])
             phone.server.set { $0.edition = try! .make { $0.number = 2 } }
-            guard case .waitsForHike = try await library.update() else { return #expect(Bool(false)) }
+            guard case .waitsForHike = try await library.getUpdate() else { return #expect(Bool(false)) }
             phone.server.set { state in
                 state.edition = try! .make {
                     $0.number = 3
@@ -676,7 +730,7 @@ struct CatalogTests {
                 }
             }
             changes.withLock { $0 = 0 }
-            _ = try await library.update()
+            _ = try await library.getUpdate()
             if changes.withLock({ $0 }) <= moment {
                 #expect(moment > 3)
                 return
