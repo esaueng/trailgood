@@ -64,7 +64,7 @@ final class DrawPart: MapPart {
         guard drawn != drawing else { return }
         let (old, new) = (drawn ?? .init(), drawing ?? .init())
         drawn = drawing
-        if old.reading != new.reading || (old.network == nil) != (new.network == nil) {
+        if old.reading != new.reading {
             let closed = new.network?.closed ?? []
             sources["closed"]?.shape = MapLook.shape(closed)
             sources["middles"]?.shape = MapLook.points(closed.filter { !$0.isEmpty }.map { $0[$0.count / 2] })

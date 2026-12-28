@@ -41,7 +41,9 @@ final class RouteDrawing {
 
     private var waiting: Tap?
     /// How often the trails were read: only the last reading counts.
-    private var readings = 0
+    @ObservationIgnored private var readings = 0
+    /// The reading that `builder` is from.
+    private var reading = 0
     /// The middle of the trails that are there, when they are those around a place.
     @ObservationIgnored private var middle: Coordinate?
     /// The route as it was before any change, and how many places it goes over.
@@ -80,7 +82,7 @@ final class RouteDrawing {
         // Of a route to change only its ends, and then every place that was tapped.
         let old = max(first.stops - 1, 1)
         return MapScene.Drawing(
-            network: builder?.network, reading: readings, line: soFar?.line ?? [],
+            network: builder?.network, reading: builder == nil ? 0 : reading, line: soFar?.line ?? [],
             stops: Array(stops.prefix(1) + stops.dropFirst(old)), waiting: waiting?.place)
     }
 
@@ -114,6 +116,7 @@ final class RouteDrawing {
             let new = await make()
             guard reading == readings else { return }
             (builder, isReading, isUnreadable) = (new, false, new == nil)
+            self.reading = reading
             settle()
             first = (soFar?.line ?? [], new?.stops.count ?? 0)
             if let tap = waiting {

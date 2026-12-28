@@ -43,7 +43,7 @@ struct MapScene: Equatable {
 
     /// The route that is being drawn.
     struct Drawing: Equatable {
-        /// The trails it can use, and a number for each time they were read.
+        /// The trails it can use, and a number for each time they were read. 0 until they are.
         var network: TrailNetwork?
         var reading = 0
         var line: [Coordinate] = []
