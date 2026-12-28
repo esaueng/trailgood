@@ -121,8 +121,15 @@ public actor Library {
         }
         maps = store.readMaps().filter { id, map in
             edition.region(id) != nil && [map.basemap, map.terrain].allSatisfy { store.url(of: $0) != nil }
+        }.mapValues { map in
+            // The map is good without its height lines.
+            var map = map
+            if let contours = map.contours, store.url(of: contours) == nil { map.contours = nil }
+            return map
         }
-        downloads = store.readDownloads().filter { newest?.region($0.key) != nil }
+        downloads = store.readDownloads().filter { id, download in
+            newest?.region(id) != nil && (download.onlyContours != true || maps[id] != nil)
+        }
         cleanUp()
         if hold == nil {
             await slow.stop(except: Set(mapFetches.map(\.key)))
@@ -160,7 +167,7 @@ public actor Library {
         if let fetching, fetching.edition <= latest?.number ?? 0 { try? store.remove(.fetching) }
         let used =
             [isBundled ? nil : current.index, store.index(.next), fetching].compactMap(\.self).flatMap(store.files)
-            + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
+            + maps.values.flatMap(\.files) + mapFetches.map(\.file)
         try? store.removeFiles(except: used)
         try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
     }
@@ -168,8 +175,20 @@ public actor Library {
     /// The files of all maps the hiker has asked for, and those still on their way.
     private var mapFetches: [FileFetch] { downloads.keys.flatMap(fetches) + jobs.values.flatMap(\.fetches) }
 
+    /// The map of a region as it is once what was asked for has come. Nil when the region isn't there any more.
+    private func wanted(of region: Region.ID) -> LibraryStore.Map? {
+        guard var wanted = newest?.region(region)?.map else { return nil }
+        guard let here = maps[region] else { return wanted }
+        // An edition can be without them. Those that are here stay then.
+        wanted.contours = wanted.contours ?? here.contours
+        if downloads[region]?.onlyContours == true { (wanted.basemap, wanted.terrain) = (here.basemap, here.terrain) }
+        return wanted
+    }
+
+    /// What there is to get for that. Files that didn't change stay.
     private func fetches(of region: Region.ID) -> [FileFetch] {
-        (newest?.region(region)?.mapFiles ?? []).map {
+        let here = maps[region]?.files ?? []
+        return (wanted(of: region)?.files ?? []).filter { !here.contains($0) }.map {
             FileFetch(
                 file: $0, owner: region, pieceSize: store.pieceSize, onCellular: downloads[region]?.onCellular ?? false)
         }
@@ -412,10 +431,24 @@ public actor Library {
     ///
     /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi.
     public func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+        try await get(region, onCellular: onCellular, onlyContours: false)
+    }
+
+    /// Gets only the height lines of a map that is here, however old that is. Else the same as `getMap`.
+    public func getContours(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+        guard maps[region] != nil, newest?.region(region)?.contours != nil else { throw .noRegion }
+        try await get(region, onCellular: onCellular, onlyContours: true)
+    }
+
+    private func get(
+        _ region: Region.ID, onCellular: Bool, onlyContours: Bool
+    ) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
         if !order.contains(region) { order.append(region) }
-        let download = LibraryStore.Download(onCellular: onCellular)
+        // One that was asked for already goes on as what it was.
+        let onlyContours = downloads[region].map { $0.onlyContours == true } ?? onlyContours
+        let download = LibraryStore.Download(onCellular: onCellular, onlyContours: onlyContours ? true : nil)
         if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)
         await stop(region)
@@ -458,7 +491,7 @@ public actor Library {
         do { try store.save(others) } catch { throw LibraryProblem(error) }
         maps = others
         // Right away, as this is what the hiker wants. If it fails, the next launch does it.
-        for file in [map.basemap, map.terrain] where !others.values.contains(where: { $0.has(file) }) {
+        for file in map.files where !others.values.contains(where: { $0.files.contains(file) }) {
             try? store.removeFile(file)
         }
         publish()
@@ -466,11 +499,13 @@ public actor Library {
 
     /// Takes in a map that an earlier version of the app has unpacked, so that whoever had it needn't get it again. Leaves
     /// the files where they are. Does nothing when there is a map already, and throws during a hike.
-    public func takeOver(basemap: URL, terrain: URL, as region: Region.ID) async throws(LibraryProblem) {
+    public func takeOver(
+        basemap: URL, terrain: URL, contours: URL? = nil, as region: Region.ID
+    ) async throws(LibraryProblem) {
         guard maps[region] == nil, newest?.region(region) != nil else { return }
         guard hold == nil else { throw .inUse }
         do {
-            let map = try await Self.copy(basemap: basemap, terrain: terrain, of: region, to: store)
+            let map = try await Self.copy(basemap: basemap, terrain: terrain, contours: contours, of: region, to: store)
             // One can have come meanwhile.
             guard maps[region] == nil else { return }
             guard hold == nil else { throw LibraryProblem.inUse }
@@ -484,16 +519,18 @@ public actor Library {
 
     @concurrent
     private static func copy(
-        basemap: URL, terrain: URL, of region: Region.ID, to store: LibraryStore
+        basemap: URL, terrain: URL, contours: URL?, of region: Region.ID, to store: LibraryStore
     ) async throws -> LibraryStore.Map {
-        let files = try [(basemap, "basemap"), (terrain, "terrain")].map { url, kind in
+        func copy(_ url: URL, _ kind: String) throws -> AppFile {
             guard let bytes = store.disk.size(of: url), bytes > 0 else { throw LibraryProblem.damaged(kind) }
             let hash = try store.disk.sha256(of: url)
             let file = AppFile(name: "\(kind)-\(region)-\(hash.prefix(16)).pmtiles", bytes: bytes, sha256: hash)
             try store.addCopy(file, of: url)
             return file
         }
-        return LibraryStore.Map(basemap: files[0], terrain: files[1])
+        return try LibraryStore.Map(
+            basemap: copy(basemap, "basemap"), terrain: copy(terrain, "terrain"),
+            contours: contours.map { try copy($0, "contours") })
     }
 
     private func isInUse(_ region: Region.ID) -> Bool { maps[region] != nil && hold?.has(region) == true }
@@ -577,8 +614,8 @@ public actor Library {
 
     private func getFiles(of region: Region.ID, _ received: Received) async throws {
         for isLast in [false, true] {
+            guard let wanted = wanted(of: region) else { throw LibraryProblem.noRegion }
             let fetches = fetches(of: region)
-            guard !fetches.isEmpty else { throw LibraryProblem.noRegion }
             jobs[region]?.fetches = fetches
             received.forget()
             for fetch in fetches { received.set(fetch.received(in: store), for: fetch.file) }
@@ -597,7 +634,7 @@ public actor Library {
                 }
                 // A newer map can have come out meanwhile. This one was asked for, and is whole.
                 try Task.checkCancellation()
-                finished[region] = LibraryStore.Map(basemap: fetches[0].file, terrain: fetches[1].file)
+                finished[region] = wanted
                 return
             } catch LibraryProblem.missing(let name) {
                 // The server may have a newer one instead.
@@ -640,10 +677,13 @@ public actor Library {
         let (map, id) = (maps[region.id], region.id)
         var state = RegionMap(region: region)
         if let map, let basemap = store.url(of: map.basemap), let terrain = store.url(of: map.terrain) {
-            state.files = RegionMap.Files(basemap: basemap, terrain: terrain)
-            state.bytesOnPhone = map.basemap.bytes + map.terrain.bytes
-            state.hasNewer = map.basemap != region.basemap || map.terrain != region.terrain
+            state.files = RegionMap.Files(
+                region: id, basemap: basemap, terrain: terrain, contours: map.contours.flatMap(store.url))
+            state.bytesOnPhone = map.bytes
+            // An edition that has lost its height lines is no reason to get the map again.
+            state.hasNewer = region.map.files.contains { !map.files.contains($0) }
         }
+        state.bytesToGet = fetches(of: id).reduce(0) { $0 + $1.file.bytes }
         guard let download = downloads[id] else { return state }
         state.usesCellular = download.onCellular
         func received() -> Int { fetches(of: id).reduce(0) { $0 + $1.received(in: store) } }
@@ -717,12 +757,15 @@ public actor Library {
 public struct RegionMap: Sendable, Hashable, Identifiable {
     /// The files for MapLibre.
     public struct Files: Sendable, Hashable {
+        public let region: Region.ID
         public let basemap: URL
         public let terrain: URL
+        /// The height lines. Nil for a map from before there were any.
+        public let contours: URL?
     }
 
     public enum Download: Sendable, Hashable {
-        /// Bytes so far, of `region.mapBytes`.
+        /// Bytes so far, of `bytesToGet`.
         case running(received: Int)
         /// Another map comes first.
         case waitsForOthers(received: Int)
@@ -736,6 +779,9 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     /// Nil when the map isn't on this phone yet.
     public internal(set) var files: Files?
     public internal(set) var bytesOnPhone = 0
+    /// What the download takes that is under way. Without one, what getting the map or a newer one would take: files that
+    /// are here and didn't change don't come again.
+    public internal(set) var bytesToGet = 0
     /// There is a newer map than the one on the phone. The library never gets it by itself: the app asks, if the hiker lets it.
     public internal(set) var hasNewer = false
     /// Nil when nothing was asked for.
@@ -744,8 +790,6 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     public internal(set) var usesCellular = false
 
     public var id: Region.ID { region.id }
-}
-
-extension LibraryStore.Map {
-    fileprivate func has(_ file: AppFile) -> Bool { basemap == file || terrain == file }
+    /// What the height lines take, while the map is here without them. Nil when there is nothing to get.
+    public var contoursToGet: Int? { files != nil && files?.contours == nil ? region.contours?.bytes : nil }
 }

@@ -64,12 +64,14 @@ extension SigningKey {
             }
 
             /// The map of a region is on the iPhone from the start.
-            public func putMap(of id: Region.ID, from folder: URL) async throws {
+            ///
+            /// - Parameter hasContours: Else it is one from before there were height lines.
+            public func putMap(of id: Region.ID, from folder: URL, hasContours: Bool = true) async throws {
                 guard let region = newest?.region(id) else { return }
                 try await takeOver(
                     basemap: folder.appending(path: region.basemap.name),
                     terrain: folder.appending(path: region.terrain.name),
-                    as: id)
+                    contours: hasContours ? region.contours.map { folder.appending(path: $0.name) } : nil, as: id)
             }
         #endif
     }

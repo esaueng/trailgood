@@ -21,12 +21,21 @@ struct LibraryStore: Sendable {
     enum Pointer: String, CaseIterable { case edition, next, fetching }
 
     /// The map of a region that is on the phone.
-    struct Map: Codable, Hashable { var basemap, terrain: AppFile }
+    struct Map: Codable, Hashable {
+        var basemap, terrain: AppFile
+        /// Nil also for a map from before there were height lines.
+        var contours: AppFile?
+
+        var files: [AppFile] { [basemap, terrain] + [contours].compactMap(\.self) }
+        var bytes: Int { files.reduce(0) { $0 + $1.bytes } }
+    }
 
     /// A map the hiker asked for.
     struct Download: Codable, Hashable {
         var isPaused = false
         var onCellular: Bool
+        /// The map is here, and only the height lines are to come. Nil is no: it wasn't always there.
+        var onlyContours: Bool?
     }
 
     let root: URL

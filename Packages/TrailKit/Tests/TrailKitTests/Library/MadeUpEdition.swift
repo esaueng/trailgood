@@ -20,6 +20,8 @@ struct MadeUpEdition {
     /// Changes the maps of a region.
     var maps = ["east": 1, "west": 1]
     var mapSize = 3000
+    /// Changes the height lines of a region. Those that aren't in it have none, as all had at first.
+    var contours: [String: Int] = [:]
     /// How long each hike is, m. At 2,000 each begins where the one before ends.
     var length = 1000.0
     /// Hikes with other trails than that, and those whose outline isn't quite their trail.
@@ -106,13 +108,17 @@ struct MadeUpEdition {
             var trails: [String: Any] = ["features": features]
             if !heights.isEmpty { trails["heights"] = heights.filter { ids.contains($0.key) } }
             if hasOtherHeights { trails["heights"] = ["a": ["later": 1]] }
-            regions.append([
+            var about: [String: Any] = [
                 "id": region, "name": region.capitalized, "counties": [region], "bbox": [-86, 44, -83, 46],
                 "hikes": ids.count,
                 "trails": add("trails-\(region)", "json.gz", try zipped(trails)),
                 "basemap": add("basemap-\(region)", "pmtiles", map("basemap")),
                 "terrain": add("terrain-\(region)", "pmtiles", map("terrain")),
-            ])
+            ]
+            if let number = contours[region] {
+                about["contours"] = add("contours-\(region)", "pmtiles", Data("contours \(region) \(number)".utf8))
+            }
+            regions.append(about)
         }
         payload["catalog"] = add("catalog", "json.gz", try zipped(["hikes": catalog]))
         payload["closures"] = add(
@@ -141,7 +147,7 @@ struct MadeUpEdition {
     func write(to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try index.write(to: folder.appending(path: AppIndex.name))
-        for (name, data) in files where !name.hasPrefix("basemap") && !name.hasPrefix("terrain") {
+        for (name, data) in files where !["basemap", "terrain", "contours"].contains(where: name.hasPrefix) {
             try data.write(to: folder.appending(path: name))
         }
     }
