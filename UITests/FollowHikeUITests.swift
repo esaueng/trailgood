@@ -242,6 +242,8 @@ final class FollowHikeUITests: XCTestCase {
         defer { edition.remove() }
         var weather = TestWeather()
         weather.chance = { $0 >= 1 ? 80 : 0 }
+        // It is on the page of the trail, so whoever starts has seen it.
+        weather.alerts = [("Flood Warning", "Rivers are high.", -2, 9)]
         try edition.set(weather)
         place(Self.onTrail)
         let app = edition.app()
@@ -254,6 +256,7 @@ final class FollowHikeUITests: XCTestCase {
         stand(at: Self.offTrail, until: "Off the trail", in: app)
         let line = app.staticTexts["status-line"]
         for second in 0..<40 where !line.label.contains("Rain at about") {
+            XCTAssertFalse(line.label.contains("Flood"), line.label)
             place((Self.offTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.offTrail.longitude))
             sleep(1)
         }
@@ -262,7 +265,6 @@ final class FollowHikeUITests: XCTestCase {
         endAnyHike(in: app)
     }
 
-    /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
     /// Where its trail runs in the new ones, nobody has checked. So it leads nobody there, and what was recorded is saved.
     func testAHikeOnOtherTrailsIsEndedAndSaved() throws {
         place(Self.onTrail)
@@ -293,6 +295,7 @@ final class FollowHikeUITests: XCTestCase {
                 .waitForExistence(timeout: 5))
     }
 
+    /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
     func testAsksBeforeStoppingAHikeThatHardlyBegan() throws {
         place(Self.onTrail)
         let app = try appWithTrails()

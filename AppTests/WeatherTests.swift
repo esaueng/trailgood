@@ -27,31 +27,45 @@ struct WeatherTests {
         let phone = try Phone { _ in }
         defer { phone.remove() }
         let forecasts = Forecasts(phone.library())
-        let time = DateInterval(start: Self.now, duration: 3600)
-        #expect(await forecasts.weather(at: Self.place, during: time) == nil)
+        #expect(await weather(forecasts, since: .now) == nil)
         await forecasts.open(isHiking: true)
-        #expect(await forecasts.weather(at: Self.place, during: time) == HikeWeather())
+        #expect(await weather(forecasts, since: .now) == HikeWeather())
         await forecasts.look(asked: true)
-        #expect(await forecasts.weather(at: Self.place, during: time)?.forecast != nil)
+        #expect(await weather(forecasts, since: .now)?.forecast != nil)
     }
 
     /// What was on the page of the trail is known at the start. What came a moment later isn't, though a hike may look at the
     /// weather for the first time only then.
     @Test func aHikeKnowsWhichAlertsAreNew() async throws {
-        let phone = try Phone { $0.alerts = [("Tornado Warning", "Take shelter now.", 0, 5)] }
+        let tornado = ("Tornado Warning", "Take shelter now.", 0, 5)
+        let phone = try Phone { $0.alerts = [tornado] }
         defer { phone.remove() }
-        let time = DateInterval(start: Self.now, duration: 3600)
         let forecasts = Forecasts(phone.library())
         await forecasts.open(isHiking: true)
         let start = Date.now
         await forecasts.look(asked: true)
-        let found = try #require(await forecasts.weather(at: Self.place, during: time))
-        #expect(found.alerts.count == 1 && found.alertsKnown(at: start).isEmpty)
-        #expect(found.alertsKnown(at: .now) == found.alerts)
+        #expect(await names(forecasts, since: start) == ["Tornado Warning"])
+        #expect(await names(forecasts, since: start, known: true) == [])
+        // Another hike, right before which newer weather was asked for. Only what it has besides is news.
+        let next = Date.now
+        try phone.serve { ($0.edition, $0.alerts) = (2, [tornado, ("Flood Warning", "Stay on high ground.", 0, 5)]) }
+        await forecasts.look(asked: true)
+        #expect(await names(forecasts, since: next).count == 2)
+        #expect(await names(forecasts, since: next, known: true) == ["Tornado Warning"])
+        #expect(await names(forecasts, since: start, known: true) == [])
         // The app was closed, and the hike goes on.
         let later = Forecasts(phone.library())
         await later.open(isHiking: true)
-        #expect(await later.weather(at: Self.place, during: time)?.alertsKnown(at: start).count == 1)
+        #expect(await names(later, since: start, known: true).count == 2)
+    }
+
+    private func weather(_ forecasts: Forecasts, since start: Date) async -> HikeWeather? {
+        await forecasts.weather(at: Self.place, during: DateInterval(start: Self.now, duration: 3600), since: start)
+    }
+
+    private func names(_ forecasts: Forecasts, since start: Date, known: Bool = false) async -> [String] {
+        let weather = await weather(forecasts, since: start)
+        return (known ? weather?.known : weather?.alerts)?.map(\.event) ?? ["no weather"]
     }
 
     private struct Phone {

@@ -21,8 +21,8 @@ final class Forecasts {
     private(set) var weather: Weather? {
         didSet { onChange() }
     }
-    /// When it came, if that was since the app opened.
-    @ObservationIgnored private var cameAt: Date?
+    /// The last ones and when they came, for what a hiker could know at the start. What the app opened with was always there.
+    @ObservationIgnored private var came: [(weather: Weather, at: Date)] = []
     /// Newer weather is in use, for the hike under way.
     @ObservationIgnored var onChange: () -> Void = {}
     private(set) var look = Look.idle
@@ -40,7 +40,9 @@ final class Forecasts {
 
     /// Opens what is here, however old. Asks nobody.
     func open(isHiking: Bool) async {
-        weather = await library.open(isHiking: isHiking)
+        let opened = await library.open(isHiking: isHiking)
+        if came.isEmpty, let opened { came = [(opened, .distantPast)] }
+        weather = opened
         hasOpened = true
     }
 
@@ -54,7 +56,7 @@ final class Forecasts {
         do {
             switch try await library.update(asked: asked) {
             case .new(let new):
-                cameAt = .now
+                came = came.suffix(2) + [(new, .now)]
                 (weather, look) = (new, .isNewest)
             case .upToDate:
                 weather = await library.weather
@@ -103,22 +105,23 @@ final class Forecasts {
 
     /// For a hike under way. Nil until what is here was read, and with nothing in it when there is none: the first that comes
     /// then is news.
-    func weather(at place: Coordinate, during time: DateInterval) async -> HikeWeather? {
+    ///
+    /// - Parameter start: When the hike began.
+    func weather(at place: Coordinate, during time: DateInterval, since start: Date) async -> HikeWeather? {
         guard hasOpened || weather != nil else { return nil }
-        // Newer weather may come while this one is looked up.
-        let cameAt = cameAt
-        var found = await Self.look(weather, at: place, during: time) ?? HikeWeather()
-        found.cameAt = cameAt
-        return found
+        let known = came.last { $0.at <= start }?.weather
+        return await Self.look(weather, known: known, at: place, during: time) ?? HikeWeather()
     }
 
     @concurrent
-    private static func look(_ weather: Weather?, at place: Coordinate, during time: DateInterval) async -> HikeWeather?
-    {
+    private static func look(
+        _ weather: Weather?, known: Weather?, at place: Coordinate, during time: DateInterval
+    ) async -> HikeWeather? {
         guard let weather else { return nil }
         return HikeWeather(
             forecast: try? weather.forecast(at: place, from: time.start, to: time.end),
-            alerts: weather.alerts(at: place, during: time) ?? [])
+            alerts: weather.alerts(at: place, during: time) ?? [],
+            known: known?.alerts(at: place, during: time) ?? [])
     }
 
     // MARK: The rain map

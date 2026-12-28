@@ -35,7 +35,8 @@ final class AppModel {
         didSet {
             guard let session, session !== oldValue else { return }
             frame.beginHike()
-            session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1) }
+            let start = Date(timeIntervalSince1970: session.recording.startedAt)
+            session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1, since: start) }
         }
     }
     /// A hike that was never ended, from too long ago to go on without asking.

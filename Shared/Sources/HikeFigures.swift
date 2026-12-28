@@ -82,12 +82,9 @@ struct HikeWeather: Sendable, Hashable {
     var forecast: Forecast?
     /// Those that hold in the next hours, the worst first.
     var alerts: [WeatherAlert] = []
-    /// When it came onto the phone. Nil when it was there already as the app opened.
-    var cameAt: Date?
-
-    /// The alerts that were on the page of the trail when the hike began. Those of weather that came later are news, however soon
-    /// after the start it came.
-    func alertsKnown(at start: Date) -> [WeatherAlert] { cameAt.map { $0 > start } ?? false ? [] : alerts }
+    /// Those that were on the phone when the hike began, and so on the page of the trail. All others are news, however soon after
+    /// the start they came.
+    var known: [WeatherAlert] = []
 }
 
 /// Something that comes while the hiker is out, or soon after: rain, sunset, the end.
