@@ -118,6 +118,16 @@ struct PrivateLandTests {
         #expect(PrivateLand([marked], others: []).split([at(100, 0.05), at(200, 0.05)]).rest.isEmpty)
     }
 
+    /// It lies on the marked one, and ends 8 cm before that turns.
+    @Test func aTrailThatEndsJustBeforeItCountsLess() {
+        let marked = [at(0, 0), at(80, 0), at(80, 50)]
+        let short = [at(0, 0), at(79.92, 0)]
+        let land = PrivateLand([marked], others: [short])
+        #expect(land.split(marked).mayBePrivate == [marked])
+        #expect(land.split(marked.reversed()).mayBePrivate == [marked.reversed()])
+        #expect(land.split(short).mayBePrivate.isEmpty)
+    }
+
     /// The squares of the map begin at whole two thousandths of a degree.
     @Test func aLineInTheNextSquareIsFound() {
         let piece = [

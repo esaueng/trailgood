@@ -14,7 +14,7 @@ struct PrivateLand: Sendable, Hashable {
     private var pieces: [Cell: [Piece]] = [:]
     /// Of a square, degrees. About 200 m from south to north.
     private static let size = 0.002
-    /// How far a point may be beside a piece, m. It is the rounding of a file.
+    /// How far a point may be from a piece, m. It is the rounding of a file.
     private static let slack = 0.1
     /// The same in degrees, and more than that at any place where someone hikes.
     private static let margin = 5e-6
@@ -54,11 +54,12 @@ struct PrivateLand: Sendable, Hashable {
             let distance = max(first, second)
             if piece.isPrivate { inDoubt = min(inDoubt, distance) } else { other = min(other, distance) }
         }
-        return inDoubt < other
+        // Where they are the same, but for the last digits of the sum, nobody doubts it of the other one.
+        return inDoubt < other - 1e-6
     }
 
-    /// How far `place` is beside a piece, m, or nil when it isn't on it. On a flat map, which is exact enough for a piece
-    /// of a trail.
+    /// How far `place` is from a piece, also past its ends, m, or nil when it isn't on it. On a flat map, which is exact
+    /// enough for a piece of a trail.
     private static func distance(from piece: Piece, to place: Coordinate) -> Double? {
         let metres = 111_195.0
         let across = metres * cos(piece.from.latitude * .pi / 180)
@@ -67,9 +68,10 @@ struct PrivateLand: Sendable, Hashable {
         }
         let (end, point) = (flat(piece.to), flat(place))
         let length = (end.x * end.x + end.y * end.y).squareRoot()
-        let along = (point.x * end.x + point.y * end.y) / length
-        let beside = abs(point.x * end.y - point.y * end.x) / length
-        return along > -slack && along < length + slack && beside < slack ? beside : nil
+        let along = min(max((point.x * end.x + point.y * end.y) / length, 0), length) / length
+        let (x, y) = (point.x - along * end.x, point.y - along * end.y)
+        let distance = (x * x + y * y).squareRoot()
+        return distance < slack ? distance : nil
     }
 
     /// `line` has the points of the trails, but for its ends, which can be anywhere on them.
