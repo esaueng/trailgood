@@ -14,7 +14,7 @@ public struct Climb: Sendable, Hashable, Codable {
 }
 
 /// How long a walk, or the rest of one, takes: an estimate, s.
-public struct Forecast: Sendable, Hashable {
+public struct TimeForecast: Sendable, Hashable {
     /// On the move.
     public var walking: Double
     /// In the breaks this hiker usually takes on that length. None while nothing is known of them.
@@ -111,20 +111,20 @@ public struct PersonalPace: Sendable, Hashable {
     /// - Parameters:
     ///   - distance: All of it, m.
     ///   - climb: Nil when it isn't known. Then the time is for level ground.
-    public func forecast(for distance: Double, climb: Climb?) -> Forecast? {
+    public func forecast(for distance: Double, climb: Climb?) -> TimeForecast? {
         distance <= RouteCourse.longestWalk
             ? forecast(walking: walking(distance, climb), climb: climb, isClimbKnown: climb != nil) : nil
     }
 
     /// The same of what the data has. A way that ends where it begins goes down as much as up.
-    public func forecast(for walk: Hike.Walk) -> Forecast? {
+    public func forecast(for walk: Hike.Walk) -> TimeForecast? {
         forecast(for: walk.miles * 1609.344, climb: walk.climbFeet.map { Climb(up: $0 * 0.3048, down: $0 * 0.3048) })
     }
 
     /// - Parameters:
     ///   - walking: What is still ahead, on the move, s, as today goes.
     ///   - done: How long the hiker has been on the move today, s. The longer, the more is known about today.
-    func forecast(walking: Double, climb: Climb?, isClimbKnown: Bool, after done: Double = 0) -> Forecast {
+    func forecast(walking: Double, climb: Climb?, isClimbKnown: Bool, after done: Double = 0) -> TimeForecast {
         let breaks = resting * (Self.restful(done + walking) - Self.restful(done))
         let unknown = WalkingPace.prior / (WalkingPace.prior + done)
         // Today is as fast as other days or not, some of the way is harder than the rest, and hills cost more or less.
@@ -138,7 +138,7 @@ public struct PersonalPace: Sendable, Hashable {
         let more = Self.eightOfTen * (moving * moving + pow(Self.longRests * resting, 2)).squareRoot()
         // Hills nobody knows of only make it longer.
         let hidden = isClimbKnown ? 0 : walking * hills * unknown.squareRoot()
-        return Forecast(
+        return TimeForecast(
             walking: walking, breaks: breaks,
             // Without a break it is still a walk.
             shortest: max(walking + breaks - less, walking * exp(-Self.eightOfTen * (day + way).squareRoot())),

@@ -88,7 +88,7 @@ struct PaceLearnerTests {
     }
 
     @Test func theRangeGetsNarrowerAndIsNeverTurnedAround() throws {
-        func width(_ forecast: Forecast) -> Double { (forecast.longest - forecast.shortest) / forecast.time }
+        func width(_ forecast: TimeForecast) -> Double { (forecast.longest - forecast.shortest) / forecast.time }
         let rule = try #require(PersonalPace.rule.forecast(for: 8000, climb: Climb(up: 100, down: 100)))
         let own = PaceLearner.learn(from: (0..<8).map { effort($0, 8000, pace: 0.9, up: 100, climbing: 6) })
         let known = try #require(own.forecast(for: 8000, climb: Climb(up: 100, down: 100)))

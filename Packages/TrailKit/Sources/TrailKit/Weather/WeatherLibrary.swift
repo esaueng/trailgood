@@ -44,16 +44,19 @@ public actor WeatherLibrary {
         (self.store, self.source, self.parts, self.now) = (store, source, parts, now)
     }
 
-    /// The weather of the app.
-    ///
-    /// - Parameters:
-    ///   - root: A folder that nothing else uses. It is left out of backups.
-    ///   - parts: What this device needs. A watch can do without the rain map.
-    public static func inApp(root: URL, parts: Set<Weather.Part> = Set(Weather.Part.allCases)) -> WeatherLibrary {
-        let store = LibraryStore(root: root, bundle: nil, keys: SigningKey.builtIn)
-        let source = WebSource(.foreground, base: WebSource.weather, index: WeatherIndex.name, parts: store.parts)
-        return WeatherLibrary(store: store, source: source, parts: parts)
-    }
+    // Not on the watch, as `WebSource` isn't there either.
+    #if !os(watchOS)
+        /// The weather of the app.
+        ///
+        /// - Parameters:
+        ///   - root: A folder that nothing else uses. It is left out of backups.
+        ///   - parts: What this device needs.
+        public static func inApp(root: URL, parts: Set<Weather.Part> = Set(Weather.Part.allCases)) -> WeatherLibrary {
+            let store = LibraryStore(root: root, bundle: nil, keys: SigningKey.builtIn)
+            let source = WebSource(.foreground, base: WebSource.weather, index: WeatherIndex.name, parts: store.parts)
+            return WeatherLibrary(store: store, source: source, parts: parts)
+        }
+    #endif
 
     private var pointer: URL { store.root.appending(path: "weather.json") }
 

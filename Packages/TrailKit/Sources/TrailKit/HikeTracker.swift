@@ -297,7 +297,7 @@ public struct HikeTracker: Sendable {
         /// The length of the walk, m.
         public var total: Double
         /// How long that takes this hiker, as today goes. Nil when it is more than a day's walk.
-        public var forecast: Forecast?
+        public var forecast: TimeForecast?
         /// Otherwise the time is for level ground.
         public var isClimbKnown: Bool
         public var isFinished: Bool
@@ -345,7 +345,7 @@ public struct HikeTracker: Sendable {
 
     /// How long it takes this hiker to walk this far from here, as today goes: an estimate, for level ground unless the
     /// climb is known. Nil when it is more than a day's walk.
-    public func forecast(for distance: Double, climb: Climb? = nil) -> Forecast? {
+    public func forecast(for distance: Double, climb: Climb? = nil) -> TimeForecast? {
         guard distance <= RouteCourse.longestWalk else { return nil }
         return usualPace.forecast(
             walking: usualPace.walking(distance, climb) * pace.factor, climb: climb, isClimbKnown: climb != nil,

@@ -75,7 +75,7 @@ public struct Guidance: Sendable, Hashable {
     public let isOwnRoute: Bool
     /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
     /// be wrong or says no more than the distance does.
-    public private(set) var forecast: Forecast?
+    public private(set) var forecast: TimeForecast?
     /// The middle of it, s.
     public var timeLeft: Double? { forecast?.time }
 

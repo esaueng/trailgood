@@ -478,8 +478,8 @@ struct EstimateTests {
         #expect(later.time == estimate.time && later.finish == 50 * 60)
     }
 
-    private func forecast(_ minutes: Double, _ shortest: Double, _ longest: Double) -> Forecast {
-        Forecast(
+    private func forecast(_ minutes: Double, _ shortest: Double, _ longest: Double) -> TimeForecast {
+        TimeForecast(
             walking: minutes * 60, breaks: 0, shortest: shortest * 60, longest: longest * 60, isClimbKnown: true)
     }
 

@@ -18,7 +18,7 @@ public struct Estimate: Sendable, Hashable {
         finish = ((now + Self.toFinish(time, shown: self.time)) / step).rounded() * step
     }
 
-    public init(_ forecast: Forecast, at now: Double) {
+    public init(_ forecast: TimeForecast, at now: Double) {
         self.init(forecast.time, at: now)
         let step = Self.step(forecast.time)
         soonest = min(((now + forecast.shortest) / step).rounded(.down) * step, finish)
@@ -26,7 +26,7 @@ public struct Estimate: Sendable, Hashable {
     }
 
     /// The next estimate, and as calm.
-    public func next(_ forecast: Forecast, at now: Double) -> Estimate {
+    public func next(_ forecast: TimeForecast, at now: Double) -> Estimate {
         var next = next(forecast.time, at: now)
         let new = Estimate(forecast, at: now)
         let step = Self.step(forecast.time)

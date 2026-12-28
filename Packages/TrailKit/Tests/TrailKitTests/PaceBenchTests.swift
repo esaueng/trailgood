@@ -147,7 +147,7 @@ struct Errors {
     var inside = 0
     var late = 0
 
-    mutating func note(_ said: Double, _ forecast: Forecast?, was actual: Double) {
+    mutating func note(_ said: Double, _ forecast: TimeForecast?, was actual: Double) {
         errors.append(said - actual)
         self.actual.append(actual)
         guard let forecast else { return }
@@ -204,7 +204,7 @@ struct Bench: Sendable {
             let hike = MadeUpHike(hiker, on: walk, &dice, from: 0, every: every)
             let graph = TrailGraph(lines: [walk.trail])
             func follow(_ pace: PersonalPace, _ course: RouteCourse, _ known: Int?) {
-                func note(_ moment: Int, _ forecast: Forecast?, was actual: Double) {
+                func note(_ moment: Int, _ forecast: TimeForecast?, was actual: Double) {
                     guard let forecast else { return }
                     rows[Row(known: known, moment: moment), default: Errors()]
                         .note(forecast.time, known == nil ? nil : forecast, was: actual)

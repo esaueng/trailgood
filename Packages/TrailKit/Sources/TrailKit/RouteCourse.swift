@@ -111,7 +111,7 @@ public struct RouteCourse: Sendable {
     }
 
     /// How long all of it takes this hiker, before it begins. Nil when it is more than a day's walk.
-    public func forecast(for pace: PersonalPace) -> Forecast? {
+    public func forecast(for pace: PersonalPace) -> TimeForecast? {
         pace.forecast(for: total, climb: climb(along: [(0, length)]))
     }
 
