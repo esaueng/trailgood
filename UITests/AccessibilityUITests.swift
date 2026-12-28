@@ -274,7 +274,7 @@ final class AccessibilityUITests: XCTestCase {
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
         var covered = words.map(\.frame).count { $0.maxY > end && $0.minY < end + 90 }
-        try app.performAccessibilityAudit { issue in
+        func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
             if isSheet, issue.auditType == .textClipped { return true }
             guard let element = issue.element else {
                 covered -= 1
@@ -299,6 +299,11 @@ final class AccessibilityUITests: XCTestCase {
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
+        }
+        // The contrast first and by itself: the check with other text sizes moves the page, and the colors are then
+        // looked for where the words no longer are.
+        for types in [.contrast, .all.subtracting(.contrast)] as [XCUIAccessibilityAuditType] {
+            try app.performAccessibilityAudit(for: types) { isFine($0) }
         }
     }
 }
