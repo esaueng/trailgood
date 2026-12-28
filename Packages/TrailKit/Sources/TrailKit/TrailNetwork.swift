@@ -110,7 +110,7 @@ public struct TrailNetwork: Sendable {
         }
         if plan.isReady { hike.route = plan.route }
         hike.region = main?.region
-        hike.heights = TrailHeights(joining: owners.compactMap(\.heights))
+        hike.heights = TrailHeights(of: owners)
         return hike
     }
 }

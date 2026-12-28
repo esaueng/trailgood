@@ -63,6 +63,19 @@ struct TrailHeightsTests {
     ])
     func whatIsDamagedIsUnknown(_ text: String) { #expect(TrailHeights.decode(text, lines: 2) == nil) }
 
+    /// A damaged file can be millions of characters long. None of it is kept, nor even read, beyond what the lines can have.
+    @Test(arguments: [" ", "?? ", "?"])
+    func whatIsTooLongIsNotReadToItsEnd(_ part: String) {
+        var read = 0
+        let endless = sequence(state: 0) { index -> UInt8? in
+            read += 1
+            defer { index += 1 }
+            return read > 1_000_000 ? nil : Array(part.utf8)[index % part.utf8.count]
+        }
+        #expect(TrailHeights.decode(bytes: endless, lines: 2) == nil)
+        #expect(read <= TrailHeights.most + 1)
+    }
+
     @Test func aLineOverSeveralTrailsHasTheirHeights() throws {
         // They meet, the last one with a gap of 8 m, and one is drawn the other way.
         let lines = [[at(0, 0), at(500, 0)], [at(1000, 0), at(500, 0)], [at(1008, 0), at(1500, 0)]]
@@ -91,13 +104,38 @@ struct TrailHeightsTests {
         #expect(hike.elevation(along: lines[0]) == nil && hike.relief == nil)
     }
 
+    /// A stretch without heights that lies between two of the places where the profile takes one.
+    @Test(arguments: [(102.0, 106.0), (101, 102), (1, 3), (0, 0.4), (198.8, 200)])
+    func aShortUnknownStretchIsNotSteppedOver(_ from: Double, _ to: Double) throws {
+        let line = [at(0, 0), at(200, 0)]
+        let ends = [0, from, to, 200].map { at($0, 0) }
+        let lines = zip(ends, ends.dropFirst()).map { [$0, $1] }.filter { $0[0] != $0[1] }
+        let texts = lines.map { $0[0] == at(from, 0) ? [] : $0[0] == at(0, 0) ? [200.0, 200] : [220, 220] }
+        var hike = testHike(lines)
+        hike.heights = TrailHeights(lines: lines, text: heightText(texts))
+        #expect(hike.elevation(along: line) == nil)
+        #expect(hike.elevation(along: [at(to + 1, 0), at(from + (to - from) / 2, 0)]) == nil)
+        if from > 20 { #expect(hike.elevation(along: [at(0, 0), at(from - 1, 0)])?.climb == 0) }
+    }
+
+    /// Where a trail with heights crosses one without, those of the first are still known.
+    @Test func crossingAnUnknownTrailLeavesTheHeightsKnown() throws {
+        let lines = [[at(0, 0), at(300, 0)], [at(150, -200), at(150, 200)], [at(300, 0), at(500, 20)]]
+        var hike = testHike(lines)
+        hike.heights = TrailHeights(lines: lines, text: heightText([[200, 230], [], []]))
+        let profile = try #require(hike.elevation(along: lines[0]))
+        #expect(abs(profile.height(at: 150) - 215) < 0.1)
+        #expect(hike.elevation(along: [at(0, 0), at(150, 0), at(150, 100)]) == nil)
+    }
+
     /// Both hikes draw the trail they share, and only one has its heights.
     @Test func aSharedTrailIsKnownWhenEitherHikeKnowsIt() throws {
         let line = [at(0, 0), at(300, 0)]
-        let unknown = TrailHeights(lines: [line], text: "")
-        let known = TrailHeights(lines: [[at(0, 0), at(300, 0)]], text: heightText([[200, 230]]))
-        for order in [[unknown, known], [known, unknown]] {
-            let profile = ElevationProfile(along: line, over: try #require(TrailHeights(joining: order)))
+        var (empty, known) = (testHike([line]), testHike([line]))
+        empty.heights = TrailHeights(lines: [line], text: "")
+        known.heights = TrailHeights(lines: [line], text: heightText([[200, 230]]))
+        for order in [[empty, known], [known, empty], [testHike([line]), known]] {
+            let profile = ElevationProfile(along: line, over: try #require(TrailHeights(of: order)))
             #expect(abs(try #require(profile).height(at: 150) - 215) < 0.1)
         }
     }
@@ -113,6 +151,21 @@ struct TrailHeightsTests {
         #expect(flat.averageGrade == 0 && flat.hilliness == .flat)
         // Two feet of trail aren't steep because their heights are rounded.
         #expect(hike([[at(0, 0), at(4, 0)]]) { 200 + $0 / 4 }.relief == nil)
+    }
+
+    /// Short lines, as between two junctions, are trails too.
+    @Test func shortLinesCountInHowHilly() throws {
+        let short = (0..<10).map { [at(40 + 20 * Double($0), 0), at(60 + 20 * Double($0), 0)] }
+        let lines = [[at(0, 0), at(40, 0)]] + short
+        let relief = try #require(hike(lines) { 200 + min($0, 40) / 4 }.relief)
+        #expect(abs(relief.steepShare - 40.0 / 240) < 0.01 && abs(relief.averageGrade - 10.0 / 240) < 0.002)
+        // As steep all the way.
+        let hill = try #require(hike(lines) { 200 + $0 / 4 }.relief)
+        #expect(hill.steepShare > 0.99 && abs(hill.averageGrade - 0.25) < 0.03)
+        // Half a metre from one end to the other can be the rounding.
+        var flat = testHike([[at(0, 0), at(40, 0)]] + [[at(40, 0), at(44, 0)]])
+        flat.heights = TrailHeights(lines: flat.lines, text: heightText([[200, 200, 200], [200, 200.5]]))
+        #expect(flat.relief?.steepShare == 0 && flat.relief?.averageGrade == 0)
     }
 }
 
@@ -228,6 +281,21 @@ struct ElevationProfileTests {
         east.heights = nil
         #expect(TrailNetwork(hikes: [west, east]).plan(Route(name: "", savedAt: 0, line: line)).hike.elevation == nil)
         #expect(TrailNetwork(hikes: [east]).elevation(along: line) == nil)
+    }
+
+    /// Two trails side by side, and only the other one has heights.
+    @Test func aRouteNeverBorrowsTheHeightsOfTheTrailBeside() throws {
+        var (known, unknown) = (hike([[at(0, 12), at(300, 12)]]) { _ in 200 }, testHike([[at(0, 0), at(300, 0)]]))
+        (known.id, unknown.id) = ("known", "unknown")
+        let network = TrailNetwork(hikes: [known, unknown])
+        for (line, isKnown) in [([at(50, 0), at(250, 0)], false), ([at(50, 12), at(250, 12)], true)] {
+            #expect((network.elevation(along: line) != nil) == isKnown)
+            let plan = network.plan(Route(name: "Beside", savedAt: 0, line: line))
+            #expect(plan.isReady && (plan.hike.elevation != nil) == isKnown)
+        }
+        // Of hikes without any, there is nothing to keep.
+        let none = TrailNetwork(hikes: [unknown]).plan(Route(name: "", savedAt: 0, line: [at(50, 0), at(250, 0)]))
+        #expect(none.hike.heights == nil)
     }
 }
 

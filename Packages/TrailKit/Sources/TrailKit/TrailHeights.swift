@@ -8,7 +8,10 @@ public struct TrailHeights: Sendable {
     /// The lines of one hike and the text with their heights. The lines share their memory with those of the hike.
     fileprivate struct Part: Sendable {
         var lines: [[Coordinate]]
-        var text: String
+        /// Nil when the data has nothing for them: they are there, and their heights are not known.
+        var text: String?
+
+        var heights: [[Float]?]? { text.flatMap { TrailHeights.decode($0, lines: lines.count) } }
     }
 
     fileprivate var parts: [Part]
@@ -16,15 +19,26 @@ public struct TrailHeights: Sendable {
     /// - Parameter text: What the data has for these lines: a text for each, with a space between two.
     init(lines: [[Coordinate]], text: String) { parts = [Part(lines: lines, text: text)] }
 
-    /// Those of several hikes, for a route over their trails. Nil when there are none.
-    init?(joining heights: some Sequence<TrailHeights>) {
-        parts = heights.flatMap(\.parts)
-        if parts.isEmpty { return nil }
+    /// Those of several hikes, for a route over their trails. The trails of one without heights are among them as unknown, so
+    /// that nothing takes the heights of a trail beside them for theirs. Nil when no hike has any.
+    init?(of hikes: some Sequence<Hike>) {
+        var isAnyKnown = false
+        parts = hikes.flatMap { hike in
+            guard let heights = hike.heights else { return [Part(lines: hike.lines, text: nil)] }
+            isAnyKnown = true
+            return heights.parts
+        }
+        if !isAnyKnown { return nil }
     }
 
     /// Metres above sea level at even steps along each line, both ends included. Nil for a line whose heights are not known,
     /// and for all of them when this isn't what the data promises.
-    static func decode(_ text: String, lines count: Int) -> [[Float]?]? {
+    static func decode(_ text: String, lines count: Int) -> [[Float]?]? { decode(bytes: text.utf8, lines: count) }
+
+    /// Far more heights than a line has: 20 m apart, it would be longer than Michigan. Only a damaged text has more.
+    static let most = 1 << 15
+
+    static func decode(bytes: some Sequence<UInt8>, lines count: Int) -> [[Float]?]? {
         var lines: [[Float]?] = []
         lines.reserveCapacity(count)
         var line: [Float] = []
@@ -36,9 +50,10 @@ public struct TrailHeights: Sendable {
             (line, height) = ([], 0)
             return true
         }
-        for byte in text.utf8 {
+        for byte in bytes {
             if byte == UInt8(ascii: " ") {
-                guard end() else { return nil }
+                // Another line follows, so there has to be one that it can be of.
+                guard end(), lines.count < count else { return nil }
                 continue
             }
             let bits = Int(byte) - 63
@@ -49,7 +64,7 @@ public struct TrailHeights: Sendable {
             guard bits < 0x20 else { continue }
             height += value & 1 == 1 ? ~(value >> 1) : value >> 1
             (value, shift) = (0, 0)
-            guard possible.contains(height) else { return nil }
+            guard possible.contains(height), line.count < most else { return nil }
             line.append(Float(height) / 2)
         }
         guard end(), lines.count == count else { return nil }
@@ -65,17 +80,18 @@ public struct TrailHeights: Sendable {
     /// long, and two trails that are as far apart as that count as one.
     private static let reach = 1.5 * TrailGraph.snap
 
-    /// The heights of `places`, which are on these trails. Nil when one of them isn't, or its height is not known.
-    func heights(at places: [Coordinate]) -> [Float]? {
+    /// The heights of `places` along `line`, which is on these trails. Nil when one of them isn't, or its height is not known,
+    /// and when `line` has a metre between them whose height is not known.
+    func heights(at places: [Coordinate], along line: [Coordinate]) -> [Float]? {
         guard let first = places.first else { return nil }
-        let grid = Grid(parts, around: Bounds(places), middle: first)
+        let grid = Grid(parts, around: Bounds(line), middle: first)
         var heights: [Float] = []
         heights.reserveCapacity(places.count)
         for place in places {
             guard let height = grid.height(at: place) else { return nil }
             heights.append(height)
         }
-        return heights
+        return grid.hasUnknown && !grid.isKnown(along: line) ? nil : heights
     }
 
     /// The pieces of the trails near a line, on a flat map in metres, and which of them are near a place.
@@ -94,6 +110,8 @@ public struct TrailHeights: Sendable {
         private let narrow: Double
         private var pieces: [Piece] = []
         private var cells: [Cell: [Int32]] = [:]
+        /// Whether there is a trail near the line whose heights are not known. Hardly ever.
+        private(set) var hasUnknown = false
 
         init(_ parts: [Part], around area: Bounds, middle: Coordinate) {
             self.middle = middle
@@ -101,7 +119,7 @@ public struct TrailHeights: Sendable {
             for part in parts {
                 let near = part.lines.indices.filter { area.meets(Bounds(part.lines[$0]), margin: 2 * reach) }
                 guard !near.isEmpty else { continue }
-                let heights = TrailHeights.decode(part.text, lines: part.lines.count)
+                let heights = part.heights
                 for index in near { add(part.lines[index], heights?[index], in: area) }
             }
         }
@@ -121,6 +139,7 @@ public struct TrailHeights: Sendable {
                 along.append(along[along.count - 1] + hypot(b.x - a.x, b.y - a.y))
             }
             guard let length = along.last, length > 0 else { return }
+            if heights == nil { hasUnknown = true }
             let steps = Double((heights?.count ?? 1) - 1)
             func height(_ offset: Double) -> Float {
                 guard let heights else { return .nan }
@@ -165,9 +184,26 @@ public struct TrailHeights: Sendable {
             Cell(x: Int32((x / size).rounded(.down)), y: Int32((y / size).rounded(.down)))
         }
 
-        /// On the nearest piece. Of two that are as near, as where two hikes share a trail, one whose height is known.
+        /// Whether no metre of a line is on a trail whose heights are not known. It is looked up in the middle of each half metre,
+        /// as the ends of one can be where that trail only begins.
+        func isKnown(along line: [Coordinate]) -> Bool {
+            zip(line, line.dropFirst()).allSatisfy { a, b in
+                let ((x, y), (toX, toY)) = (flat(a), flat(b))
+                let halves = Int((hypot(toX - x, toY - y) * 2).rounded(.up))
+                return (0..<halves).allSatisfy { half in
+                    let share = (Double(half) + 0.5) / Double(halves)
+                    return height(x: x + share * (toX - x), y: y + share * (toY - y)) != nil
+                }
+            }
+        }
+
         func height(at place: Coordinate) -> Float? {
             let (x, y) = flat(place)
+            return height(x: x, y: y)
+        }
+
+        /// On the nearest piece. Of two that are as near, as where two hikes share a trail, one whose height is known.
+        private func height(x: Double, y: Double) -> Float? {
             let middle = Self.cell(x, y)
             var best = (square: TrailHeights.reach * TrailHeights.reach, height: Float.nan)
             for column in middle.x - 1...middle.x + 1 {
@@ -232,6 +268,8 @@ extension TrailHeights {
     /// Steepness is taken over about this far, m: less would be the noise of the model.
     private static let slope = 60.0
     private static let steep = 0.1
+    /// What the data rounds heights to, m.
+    private static let unit = 0.5
 
     /// Nil when the heights of any line are not known, as the highest place could be there, and when the trails are only
     /// scraps too short to say how steep they are.
@@ -239,9 +277,9 @@ extension TrailHeights {
         var (low, high) = (
             (height: Float.infinity, place: Coordinate?.none), (height: -Float.infinity, place: Coordinate?.none)
         )
-        var (length, rise, steep) = (0.0, 0.0, 0.0)
+        var (length, rise, steep, isTold) = (0.0, 0.0, 0.0, false)
         for part in parts {
-            guard let all = Self.decode(part.text, lines: part.lines.count) else { return nil }
+            guard let all = part.heights else { return nil }
             for (line, heights) in zip(part.lines, all) {
                 guard let heights else { return nil }
                 let edge = TrailGraph.Edge(line)
@@ -251,19 +289,21 @@ extension TrailHeights {
                     if height > high.height { high = (height, edge.point(at: Double(index) * step)) }
                 }
                 // Rounded to half a metre, the heights of a very short line would make it look steep.
-                guard edge.length >= Self.slope / 2 else { continue }
+                let isShort = edge.length < Self.slope / 2
+                if !isShort { isTold = true }
                 let pieces = max(Int((edge.length / Self.slope).rounded()), 1)
                 for piece in 0..<pieces {
                     let (from, to) = (
                         piece * (heights.count - 1) / pieces, (piece + 1) * (heights.count - 1) / pieces
                     )
-                    let (up, along) = (Double(abs(heights[to] - heights[from])), Double(to - from) * step)
+                    let along = Double(to - from) * step
+                    let up = max(Double(abs(heights[to] - heights[from])) - (isShort ? Self.unit : 0), 0)
                     (length, rise) = (length + along, rise + up)
                     if up > Self.steep * along { steep += along }
                 }
             }
         }
-        guard let lowest = low.place, let highest = high.place, length > 0 else { return nil }
+        guard let lowest = low.place, let highest = high.place, isTold else { return nil }
         return Relief(
             lowest: Double(low.height), highest: Double(high.height), lowestPlace: lowest, highestPlace: highest,
             averageGrade: rise / length, steepShare: steep / length)

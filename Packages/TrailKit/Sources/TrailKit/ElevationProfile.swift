@@ -68,7 +68,7 @@ public struct ElevationProfile: Sendable, Hashable {
         let edge = TrailGraph.Edge(line)
         guard edge.length > 0 else { return nil }
         let places = Self.places(along: edge, steps: max(Int((edge.length / Self.step).rounded(.up)), 1))
-        guard let heights = trails.heights(at: places) else { return nil }
+        guard let heights = trails.heights(at: places, along: line) else { return nil }
         self.init(heights: heights, length: edge.length)
     }
 
@@ -229,6 +229,6 @@ extension Hike {
 extension TrailNetwork {
     /// Along a line over these trails, such as a route that is being built. Nil when not all of its heights are known.
     public func elevation(along line: [Coordinate]) -> ElevationProfile? {
-        TrailHeights(joining: hikes.compactMap(\.heights)).flatMap { ElevationProfile(along: line, over: $0) }
+        TrailHeights(of: hikes).flatMap { ElevationProfile(along: line, over: $0) }
     }
 }
