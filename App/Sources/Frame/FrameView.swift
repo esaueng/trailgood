@@ -26,7 +26,7 @@ struct FrameView: View {
                 UnderClock(height: space.safeAreaInsets.top - 12).frame(maxHeight: .infinity, alignment: .top)
                 corner(tops)
                 Under(frame: frame, tops: tops) { showsCredit = true }
-                TheSheet(frame: frame, tops: tops) { screens }
+                TheSheet(frame: frame, tops: tops, bar: bar + Bar.height) { screens }
                 if frame.tab == .find, !isPage { Trailhead(edition: edition, bottom: tops.bar + 8) }
                 Bottom(frame: frame, edge: bar, go: go)
             }
@@ -98,24 +98,19 @@ struct FrameView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(frame.map.scene.label)
         .accessibilityIdentifier("map")
-        .accessibilitySortPriority(-1)
     }
 
     private func corner(_ tops: Tops) -> some View {
         let whereabouts = model.whereabouts
-        return MapCorner(
-            map: frame.map,
-            // The rain map goes here, once there is one: `isPage || frame.tab != .find ? nil : { … }`.
-            rain: nil,
-            locate: locate, isLooking: whereabouts.isLooking,
-            asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
-            whole: isPage && frame.map.isMoved && frame.map.camera != .free ? { frame.map.frameAgain() } : nil
-        )
-        .padding(.top, tops.status + 2).padding(.trailing, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .modifier(FadesUnder(height: frame.sheet.height, screen: tops.screen))
-        .opacity(frame.isPutAway ? 0 : 1)
-        .accessibilityHidden(frame.isPutAway || frame.sheet.stop == .tall)
+        return Corner(frame: frame, tops: tops) {
+            MapCorner(
+                map: frame.map,
+                // The rain map goes here, once there is one: `isPage || frame.tab != .find ? nil : { … }`.
+                rain: nil,
+                locate: locate, isLooking: whereabouts.isLooking,
+                asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
+                whole: isPage && frame.map.isMoved && frame.map.camera != .free ? { frame.map.frameAgain() } : nil)
+        }
     }
 
     private func locate() {
@@ -145,6 +140,7 @@ struct FrameView: View {
             }
             ForEach(Array(frame.pages.enumerated()), id: \.offset) { index, page in
                 PageView(page: page, edition: edition).id(page).screen(index == frame.pages.count - 1)
+                    .transformEnvironment(\.sheetRoom) { $0.bar = 0 }
                     .transition(.opacity)
             }
         }
@@ -186,6 +182,25 @@ struct PageView: View {
     }
 }
 
+/// What is in the upper right corner, while there is room for it. A view of its own, as it reads the height.
+private struct Corner<Things: View>: View {
+    let frame: Frame
+    let tops: FrameView.Tops
+    @ViewBuilder let things: Things
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if !frame.isPutAway {
+                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen))
+                    .accessibilityHidden(frame.sheet.stop == .tall)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.top, tops.status + 2).padding(.trailing, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    }
+}
+
 /// The scale and the credit, on the edge of the sheet. A view of its own, as it reads the height.
 private struct Under: View {
     let frame: Frame
@@ -198,23 +213,44 @@ private struct Under: View {
         let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             .modifier(Rides(height: isAway ? 0 : frame.sheet.height) { -max($0, floor) - 10 })
-            .modifier(FadesUnder(height: isAway ? 0 : frame.sheet.height, screen: tops.screen))
+            .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))
             .accessibilityHidden(!isAway && frame.sheet.stop == .tall)
     }
 }
 
 /// Goes before a sheet that is nearly at its tallest could cover it.
-private struct FadesUnder: ViewModifier, @MainActor Animatable {
-    var height: Double
+private struct FadesUnder: ViewModifier {
+    let sheet: SheetModel?
     let screen: Double
 
-    var animatableData: Double {
-        get { height }
-        set { height = newValue }
+    private struct Fade: ViewModifier, @MainActor Animatable {
+        var height: Double
+        let screen: Double
+
+        var animatableData: Double {
+            get { height }
+            set { height = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            content.opacity(min(max((0.8 - height / screen) / 0.08, 0), 1))
+        }
     }
 
+    func body(content: Content) -> some View { content.modifier(Fade(height: sheet?.height ?? 0, screen: screen)) }
+}
+
+/// Where the sheet is. By itself, so that nothing on the sheet is asked again for every frame it moves.
+private struct RidesUp: ViewModifier {
+    let frame: Frame
+
     func body(content: Content) -> some View {
-        content.opacity(min(max((0.8 - height / screen) / 0.08, 0), 1))
+        let sheet = frame.sheet
+        content.modifier(
+            Rides(height: frame.isPutAway ? -30 : sheet.height, place: { sheet.heights.tall - $0 }) {
+                sheet.onScreen = max($0, 0)
+            }
+        )
     }
 }
 
@@ -223,9 +259,13 @@ private struct FadesUnder: ViewModifier, @MainActor Animatable {
 private struct TheSheet<Screens: View>: View {
     let frame: Frame
     let tops: FrameView.Tops
+    /// The upper edge of the bar. A tab keeps the room for it also under a page, or its list would jump.
+    let bar: Double
     @ViewBuilder let screens: Screens
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var hasSwitchControl
+    /// It has gone down all the way, and isn't there for anyone.
+    @State private var isGone = true
 
     var body: some View {
         let sheet = frame.sheet
@@ -234,9 +274,9 @@ private struct TheSheet<Screens: View>: View {
         let fits = hasVoiceOver || hasSwitchControl
         let room = fits ? sheet.heights[max(sheet.stop, .half)] : sheet.heights.tall
         VStack(spacing: 0) {
-            SheetHandle(sheet: sheet)
+            if isHidden, isGone { Color.clear.frame(height: 20) } else { SheetHandle(sheet: sheet) }
             screens
-                .environment(\.sheetRoom, SheetRoom(height: room - 20, isWhole: !fits, home: tops.home, bar: tops.bar))
+                .environment(\.sheetRoom, SheetRoom(height: room - 20, isWhole: !fits, home: tops.home, bar: bar))
                 .frame(height: max(room - 20, 0), alignment: .top)
             Spacer(minLength: 0)
         }
@@ -248,18 +288,32 @@ private struct TheSheet<Screens: View>: View {
                 .shadow(color: .black.opacity(0.2), radius: 10, y: -2)
         }
         .gesture(SheetDrag(sheet: sheet))
-        .modifier(
-            Rides(height: frame.isPutAway ? -30 : sheet.height, place: { sheet.heights.tall - $0 }) {
-                sheet.onScreen = max($0, 0)
-            }
-        )
+        .modifier(RidesUp(frame: frame))
+        .opacity(isHidden && isGone ? 0 : 1)
         .accessibilityHidden(isHidden)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sheet")
+        .task(id: isHidden) {
+            if isHidden { try? await Task.sleep(for: .milliseconds(500)) }
+            if !Task.isCancelled { isGone = isHidden }
+        }
     }
 }
 
-/// The bar, and what fades the list under it.
+/// The list fades out behind the bar, once there is a list.
+private struct FadesList: View {
+    let sheet: SheetModel
+    let height: Double
+
+    var body: some View {
+        let isLow = sheet.stop == .low && !sheet.isDragged || sheet.isDragged && sheet.height < 200
+        LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .init(x: 0.5, y: 0.5))
+            .frame(height: height)
+            .opacity(isLow ? 0 : 1)
+            .animation(.easeOut(duration: 0.2), value: isLow)
+            .allowsHitTesting(false)
+    }
+}
+
+/// The bar, and what is behind it.
 private struct Bottom: View {
     let frame: Frame
     let edge: Double
@@ -270,18 +324,16 @@ private struct Bottom: View {
         let isLow = frame.sheet.stop == .low
         let isAway = !frame.pages.isEmpty || frame.isPutAway
         ZStack(alignment: .bottom) {
-            LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .init(x: 0.5, y: 0.5))
-                .frame(height: edge + Bar.height + 34)
-                .opacity(isLow || frame.sheet.isDragged && frame.sheet.height < 200 ? 0 : 1)
-                .allowsHitTesting(false)
-            Bar(tab: frame.tab, isLow: isLow, found: frame.found, go: go)
-                .gesture(SheetDrag(sheet: frame.sheet, fromBar: true))
-                .padding(.horizontal, Bar.edge).padding(.bottom, edge)
+            if !isAway {
+                ZStack(alignment: .bottom) {
+                    FadesList(sheet: frame.sheet, height: edge + Bar.height + 34)
+                    Bar(tab: frame.tab, isLow: isLow, found: frame.found, go: go)
+                        .gesture(SheetDrag(sheet: frame.sheet, fromBar: true))
+                        .padding(.horizontal, Bar.edge).padding(.bottom, edge)
+                }
+                .transition(reduceMotion ? .opacity : .offset(y: edge + Bar.height + 40).combined(with: .opacity))
+            }
         }
-        .offset(y: isAway && !reduceMotion ? edge + Bar.height + 40 : 0)
-        .opacity(isAway ? 0 : 1)
-        .allowsHitTesting(!isAway)
-        .accessibilityHidden(isAway)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.36), value: isAway)
         .animation(.easeOut(duration: 0.2), value: isLow)
     }

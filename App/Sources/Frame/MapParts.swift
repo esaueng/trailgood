@@ -198,6 +198,9 @@ final class TrailsPart: MapPart {
 final class WalkPart: MapPart {
     /// The way back and closed parts lie over the names.
     private let isOnTrail: Bool
+    /// Draws the walk of a hike that was just opened from its beginning to its end.
+    private var pen: Pen?
+    private var opened: Hike.ID?
     private var sources: [String: MLNShapeSource] = [:]
     private var drawn: MapScene.Walk?
 
@@ -252,7 +255,8 @@ final class WalkPart: MapPart {
         if old.hike != new.hike || old.plan?.hike != new.plan?.hike || old.isOver != new.isOver
             || (old.ahead == nil) != (new.ahead == nil)
         {
-            drawTrails(new)
+            drawTrails(new, isNew: new.hike != nil && opened != new.hike?.id)
+            opened = new.hike?.id
         }
         if old.back != new.back { sources["back"]?.shape = MapLook.shape([new.back]) }
         if old.ahead != new.ahead { sources["ahead"]?.shape = MapLook.shape(new.ahead ?? []) }
@@ -261,7 +265,7 @@ final class WalkPart: MapPart {
         if points(old) != points(new) || new.isOver { sources["walked"]?.shape = MapLook.shape(new.walked) }
     }
 
-    private func drawTrails(_ walk: MapScene.Walk) {
+    private func drawTrails(_ walk: MapScene.Walk, isNew: Bool) {
         let (hike, plan) = (walk.hike, walk.plan)
         var lines = walk.isOver ? Hike.Drawn(other: hike?.lines ?? []) : plan?.drawn ?? hike?.drawn ?? .init()
         // Only what is still to come is loud.
@@ -270,9 +274,18 @@ final class WalkPart: MapPart {
             if hike?.route == nil { lines.other += lines.walk }
             lines.walk = []
         }
-        for (id, lines) in [
-            ("other", lines.other), ("unknown", lines.unknown), ("walk", lines.walk), ("closed", lines.closed),
-        ] { sources[id]?.shape = MapLook.shape(lines) }
+        for (id, lines) in [("other", lines.other), ("unknown", lines.unknown), ("closed", lines.closed)] {
+            sources[id]?.shape = MapLook.shape(lines)
+        }
+        if isNew { pen?.stop() }
+        if isNew, !isOnTrail, !walk.isOver, !UIAccessibility.isReduceMotionEnabled {
+            pen = Pen(lines.walk) { [weak self] in self?.sources["walk"]?.shape = MapLook.shape($0) }
+        } else if let pen, pen.isDrawing {
+            // All of the hike has come after its outline.
+            pen.lines = lines.walk
+        } else {
+            sources["walk"]?.shape = MapLook.shape(lines.walk)
+        }
         func show(_ id: String, _ places: [Coordinate?]) {
             sources[id]?.shape = MapLook.points(places.compactMap(\.self))
         }
@@ -283,6 +296,40 @@ final class WalkPart: MapPart {
         let route = walk.isOver ? nil : plan?.route ?? hike?.route
         show("start", [route?.line.first])
         show("end", [route?.shape == .oneWay ? route?.line.last : nil])
+    }
+}
+
+/// Draws lines once, in as long as the camera needs to get there.
+@MainActor
+private final class Pen {
+    private static let time = 0.4
+
+    var lines: [[Coordinate]]
+    private(set) var isDrawing = true
+    private let draw: ([[Coordinate]]) -> Void
+    private var link: CADisplayLink?
+    private var began: CFTimeInterval?
+
+    init(_ lines: [[Coordinate]], draw: @escaping ([[Coordinate]]) -> Void) {
+        (self.lines, self.draw) = (lines, draw)
+        draw([])
+        let link = CADisplayLink(target: self, selector: #selector(step))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let began = began ?? link.timestamp
+        self.began = began
+        let share = min((link.timestamp - began) / Self.time, 1)
+        // Each line from its own beginning. By points, as nobody sees a difference in so short a time.
+        draw(lines.map { Array($0.prefix(max(Int(Double($0.count) * share), 2))) })
+        if share == 1 { stop() }
+    }
+
+    func stop() {
+        isDrawing = false
+        link?.invalidate()
     }
 }
 

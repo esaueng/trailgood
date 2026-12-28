@@ -84,6 +84,8 @@ final class SheetModel {
         // From behind the bar it comes twice as fast, until its edge is under the finger.
         let new = start + (fromBar && start == 0 ? min(up * 2, up + Bar.reach) : up)
         height = new > heights.tall ? heights.tall + (new - heights.tall) * 0.2 : max(new, 0)
+        // Nothing animates it now, so nobody else tells.
+        onScreen = height
     }
 
     /// - Parameter speed: Up, points a second.

@@ -12,25 +12,36 @@ final class FollowHikeUITests: XCTestCase {
         allowWhatIsAsked()
         app.launch()
         endAnyHike(in: app)
-        if app.buttons["Find"].exists { app.buttons["Find"].tap() }
 
-        // Nothing asks for the location until the hiker does.
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 5))
-        app.buttons["Show the nearest first"].tap()
-        let near = app.staticTexts["Trails near you"]
-        for second in 0..<20 where !near.exists {
+        // Nothing asks for the location until the hiker does, and then the list has the trails around them.
+        go(to: "find", in: app)
+        pullUp(in: app)
+        let heading = app.staticTexts["found"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        let all = heading.label
+        app.buttons["Near me"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        for second in 0..<20 where heading.label == all {
             place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
-            app.staticTexts["Trails"].firstMatch.tap()
-            _ = near.waitForExistence(timeout: 1)
+            if prompt.exists { prompt.tap() }
+            sleep(1)
         }
-        XCTAssertTrue(near.exists)
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'mi' AND label CONTAINS ','")).firstMatch
-        XCTAssertTrue(row.label.hasPrefix("Cedar Run Nature Trail"), row.label)
-        XCTAssertTrue(row.label.contains("You’re here"), row.label)
+        XCTAssertNotEqual(heading.label, all)
+        // The list is new once more when the map has come to rest.
+        sleep(3)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail, '")).firstMatch
+        for _ in 0..<12 where !(row.exists && row.isHittable && row.frame.maxY < app.frame.height * 0.85) {
+            let (from, to) = (CGVector(dx: 0.6, dy: 0.75), CGVector(dx: 0.6, dy: 0.45))
+            app.coordinate(withNormalizedOffset: from).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: .default,
+                thenHoldForDuration: 0.2)
+        }
         row.tap()
 
         // There, so there is no way to drive to.
-        XCTAssertTrue(app.staticTexts["No closure listed"].waitForExistence(timeout: 5))
+        let isHere = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'you’re here'")).firstMatch
+        XCTAssertTrue(isHere.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice("No closure listed", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Directions to the parking"].exists)
         startHike(in: app)
 
@@ -78,7 +89,7 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["End hike"].tap()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'"))
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
@@ -90,7 +101,7 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete"].waitForNonExistence(timeout: 5))
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
         XCTAssertEqual(saved.count, count - 1)
     }
 
@@ -190,7 +201,7 @@ final class FollowHikeUITests: XCTestCase {
         }
 
         // Going back takes it back.
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
         let status = app.staticTexts["status"]
         XCTAssertFalse(status.waitForExistence(timeout: 12))
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge'")).firstMatch.tap()
@@ -211,8 +222,9 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
-        app.buttons["My hikes"].tap()
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "hikes", in: app)
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
         XCTAssertFalse(
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge'")).firstMatch.exists)
     }
@@ -221,11 +233,11 @@ final class FollowHikeUITests: XCTestCase {
         let app = try appWithTrails()
         app.launch()
         open("Chippewa Hills Pathway", in: app)
-        XCTAssertTrue(app.staticTexts["Closed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(notice("Closed", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start hike"].exists)
         XCTAssertFalse(app.buttons["Directions to the parking"].exists)
         app.buttons["Find another trail"].tap()
-        XCTAssertTrue(app.buttons["Under 1 hour"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Under 2 hours"].waitForExistence(timeout: 5))
     }
 
     func testAsksBeforeStartingAPartlyClosedHike() throws {
@@ -234,7 +246,7 @@ final class FollowHikeUITests: XCTestCase {
         let app = try appWithTrails()
         app.launch()
         open("High Country Pathway", in: app)
-        XCTAssertTrue(app.staticTexts["Partly closed: 0.3\u{00A0}mi"].waitForExistence(timeout: 5))
+        XCTAssertTrue(notice("Partly closed: 0.3\u{00A0}mi", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Directions to the parking"].waitForExistence(timeout: 5))
         app.buttons["Start hike"].tap()
         // Too far away or partly closed: both ask first, and neither starts by itself.
@@ -248,7 +260,8 @@ final class FollowHikeUITests: XCTestCase {
     func testChoosesTheColors() throws {
         let app = try appWithTrails()
         app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 10))
+        go(to: "hikes", in: app)
         app.buttons["Settings"].tap()
         for (choice, isDark) in [("Dark", true), ("Light", false)] {
             app.buttons[choice].tap()
@@ -260,7 +273,8 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Dark"].tap()
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 10))
+        go(to: "hikes", in: app)
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Dark"].waitForExistence(timeout: 5))
         XCTAssertLessThan(brightness(), 0.5)

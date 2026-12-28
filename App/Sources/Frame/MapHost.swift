@@ -97,8 +97,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // All of Michigan fits on a small phone.
         view.minimumZoomLevel = 4
         view.allowsTilting = false
-        // The frame says what the map is about.
-        view.accessibilityElementsHidden = true
+        // The frame says what the map is about, and has a compass and a credit of its own.
+        for part in [view, view.compassView, view.attributionButton] { part.accessibilityElementsHidden = true }
+        (view.compassView.isAccessibilityElement, view.attributionButton.isAccessibilityElement) = (false, false)
         view.onResize = { [weak self] _ in self?.begin() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap))
         for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
@@ -246,7 +247,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private func sheetSettled() {
         let (old, new) = (sheetCover ?? coverOfSheet, coverOfSheet)
         sheetCover = new
-        guard old != new, begun != nil else { return }
+        // On its way back the map goes to where it was with the sheet as it is now.
+        guard old != new, begun != nil, !isReturning else { return }
         if case .around(let area) = map.camera, !map.isMoved { return move(to: pose(around: area)) }
         let (was, now) = (max(old, covered.bottom), max(new, covered.bottom))
         guard map.camera == .free, kept == nil, let pose else { return rest() }

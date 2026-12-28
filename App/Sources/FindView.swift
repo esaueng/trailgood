@@ -47,6 +47,7 @@ struct FindView: View {
     @Environment(\.isOpen) private var isOpen
     @Environment(\.sheetRoom) private var room
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     @State private var filters: Set<Filter> = []
     @State private var found = Found()
@@ -72,7 +73,10 @@ struct FindView: View {
                             .buttonStyle(.plain)
                         Rectangle().fill(.rule).frame(height: 1)
                     }
-                    if found.isReady, found.hikes.isEmpty, routes.isEmpty { nothing }
+                    if found.isReady, found.hikes.isEmpty, routes.isEmpty {
+                        // One of the hiker's own routes can still be it.
+                        if word.isEmpty || model.hasReadRoutes { nothing } else { ProgressView().padding(.top, 16) }
+                    }
                     HikeRows(hikes: found.hikes, edition: edition)
                     if !found.hikes.isEmpty { SmallMapsCredit() }
                 }
@@ -112,6 +116,8 @@ struct FindView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("found")
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: title)
             if found.isReady, found.isElsewhere, !found.hikes.isEmpty { Text("The nearest:").foregroundStyle(.soft) }
         }
     }
@@ -286,7 +292,7 @@ private struct FilterChip: ButtonStyle {
 /// on every row.
 struct ClosuresRead: View {
     let edition: Edition
-    
+
     var body: some View {
         if edition.closureAge(at: .now).isOld {
             VStack(alignment: .leading, spacing: 8) {

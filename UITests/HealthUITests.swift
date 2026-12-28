@@ -50,10 +50,6 @@ final class HealthUITests: XCTestCase {
         app.buttons["Keep it"].tap()
         XCTAssertTrue(app.buttons["Delete"].waitForNonExistence(timeout: 5))
 
-        // An open hike has no tabs.
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Find"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Find"].firstMatch.tap()
         openSettings(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         turn(health)
@@ -74,7 +70,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertEqual(health.value as? String, "1")
         XCTAssertFalse(add.waitForExistence(timeout: 2))
 
-        app.buttons["My hikes"].firstMatch.tap()
+        go(to: "hikes", in: app)
         openTheLastHike(in: app)
         deleteLast("Delete here and in Apple Health", in: app)
         // The app says so when it wasn't there.
@@ -86,7 +82,6 @@ final class HealthUITests: XCTestCase {
         openSettings(in: app)
         turn(app.switches["Save hikes to Apple Health"])
         answer(allow: true, in: app)
-        app.navigationBars.buttons.firstMatch.tap()
         hike(in: app)
         openTheLastHike(in: app)
         deleteLast("Delete only here", in: app)
@@ -105,13 +100,12 @@ final class HealthUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .health)
         sleep(2)
         app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
         return app
     }
 
     private func turnOff(in app: XCUIApplication) {
         endAnyHike(in: app)
-        if app.buttons["Find"].firstMatch.exists { app.buttons["Find"].firstMatch.tap() }
         openSettings(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         XCTAssertTrue(health.waitForExistence(timeout: 5))
@@ -120,7 +114,8 @@ final class HealthUITests: XCTestCase {
     }
 
     private func openSettings(in app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "hikes", in: app)
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Apple Health"].waitForExistence(timeout: 5))
     }
@@ -152,7 +147,7 @@ final class HealthUITests: XCTestCase {
             .firstMatch
     }
 
-    /// Long enough to be kept, from the list to My hikes.
+    /// Long enough to be kept, from the list to Hikes.
     private func hike(in app: XCUIApplication) {
         open("Cedar Run Nature Trail", in: app)
         startHike(in: app)
@@ -162,7 +157,7 @@ final class HealthUITests: XCTestCase {
         app.buttons["End hike"].tap()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
     }
 
     private func hikes(in app: XCUIApplication) -> XCUIElementQuery {
@@ -183,7 +178,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete only here"].exists && app.buttons["Keep it"].exists)
         app.buttons[answer].tap()
         XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
     }
 }
 
