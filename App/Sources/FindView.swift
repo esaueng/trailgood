@@ -82,6 +82,7 @@ struct FindView: View {
             .scrollDismissesKeyboard(.immediately)
             // Another word is another list, which begins at its top. The same list stays where it is.
             .onChange(of: word) { scroll.scrollTo("top", anchor: .bottom) }
+            .onChange(of: model.frame.wantsToType) { scroll.scrollTo("top", anchor: .bottom) }
         }
         .onMap(MapScene(trails: .init(only: found.dots)))
         .task(id: isOpen ? wish : nil) { await find() }
@@ -153,17 +154,23 @@ struct FindView: View {
         Button("Near me", action: goNear).buttonStyle(FilterChip())
         ForEach(Filter.allCases, id: \.self) { filter in
             let isOn = filters.contains(filter)
-            Button(filter.rawValue) { if isOn { filters.remove(filter) } else { filters.insert(filter) } }
-                .buttonStyle(FilterChip(isOn: isOn))
-                .accessibilityAddTraits(isOn ? .isSelected : [])
+            Button(filter.rawValue) {
+                // What it does is under the keyboard.
+                isTyping = false
+                if isOn { filters.remove(filter) } else { filters.insert(filter) }
+            }
+            .buttonStyle(FilterChip(isOn: isOn))
+            .accessibilityAddTraits(isOn ? .isSelected : [])
         }
         Button("All of Michigan") {
+            isTyping = false
             if let area = MapArea(around: edition.hikes.compactMap(\.mark)) { model.frame.map.go(to: area) }
         }
         .buttonStyle(FilterChip())
     }
 
     private func goNear() {
+        isTyping = false
         Task {
             if model.whereabouts.place == nil { await model.whereabouts.look(asking: true) }
             guard let bounds = MapArea.near(model.whereabouts.place, of: edition.hikes) else {

@@ -255,11 +255,20 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     // MARK: What it tells
 
+    private static let gestures: MLNCameraChangeReason = [
+        .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
+    ]
+
+    /// Around Michigan the map is empty, and nobody finds back from there.
+    func mapView(
+        _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
+    ) -> Bool {
+        let (latitude, longitude) = (new.centerCoordinate.latitude, new.centerCoordinate.longitude)
+        return reason.isDisjoint(with: Self.gestures) || 41...49 ~= latitude && -91...(-82) ~= longitude
+    }
+
     func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
-        let gestures: MLNCameraChangeReason = [
-            .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
-        ]
-        guard !reason.isDisjoint(with: gestures) else { return }
+        guard !reason.isDisjoint(with: Self.gestures) else { return }
         (isUntouched, isReturning) = (false, false)
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
@@ -320,7 +329,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         guard view.zoomLevel < Self.near, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
         isUntouched = false
-        let new = MapPose(middle: coordinate, zoom: min(view.zoomLevel + 2.5, Self.near + 0.5), direction: 0)
+        let new = MapPose(middle: coordinate, zoom: min(view.zoomLevel + 2.5, Self.near + 1.2), direction: 0)
         move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
     }
 }

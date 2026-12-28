@@ -40,11 +40,13 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
             }
             .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
             .frame(height: max(room.height, 0))
-            Dock { buttons }
-                .padding(.bottom, max(room.home - 12, 0))
-                .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
-                .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
+            if Buttons.self != EmptyView.self {
+                Dock { buttons }
+                    .padding(.bottom, max(room.home - 12, 0))
+                    .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
+                    .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
+            }
         }
         .onChange(of: isOpen ? leadHeight + buttonsHeight + 20 : nil, initial: true) { _, low in
             if let low { model.frame.lowPage = low }

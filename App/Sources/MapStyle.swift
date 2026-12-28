@@ -70,6 +70,8 @@ enum MapStyle {
                 }
                 url = url.replacing("{BASEMAP}", with: map.basemap.absoluteString)
                 filled[name(id, index)] = source.merging(["url": url]) { $1 }
+                // From farther out its tiles reach over the edge of the region, and would lie on its neighbors.
+                if key.ground.isState, index > 0, source["maxzoom"] == nil { filled[name(id, index)]?["minzoom"] = near }
             }
         }
         style["sources"] = filled
@@ -85,18 +87,20 @@ enum MapStyle {
             }
         }
         func isName(_ layer: [String: Any]) -> Bool { layer["type"] as? String == "symbol" }
-        if key.ground.isState {
-            let all = maps.indices.map { map in 
-                map == 0 ? filledLayers(0) : cover(map, layers, name) + near(filledLayers(map))
-            }
-            style["layers"] = all.joined().filter { !isName($0) } + all.joined().filter(isName)
-        } else {
-            // Layer by layer, so that the ground of one map doesn't hide the roads of the other where they overlap.
-            let all = maps.indices.map(filledLayers)
-            style["layers"] = layers.flatMap { layer -> [[String: Any]] in
+        // Layer by layer, so that the ground of one map doesn't hide the roads of the other where they overlap.
+        func together(_ maps: Range<Int>, _ change: ([[String: Any]]) -> [[String: Any]]) -> [[String: Any]] {
+            let all = maps.map { ($0, change(filledLayers($0))) }
+            return layers.flatMap { layer -> [[String: Any]] in
                 let id = layer["id"] as? String ?? ""
-                return maps.indices.flatMap { map in all[map].filter { $0["id"] as? String == name(id, map) } }
+                return all.flatMap { map, layers in layers.filter { $0["id"] as? String == name(id, map) } }
             }
+        }
+        if key.ground.isState {
+            let regions = 1..<maps.count
+            let all = filledLayers(0) + regions.flatMap { cover($0, layers, name) } + together(regions, near)
+            style["layers"] = all.filter { !isName($0) } + all.filter(isName)
+        } else {
+            style["layers"] = together(maps.indices) { $0 }
         }
         return style
     }
