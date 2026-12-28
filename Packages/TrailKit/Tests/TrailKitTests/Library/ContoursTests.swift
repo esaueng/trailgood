@@ -126,7 +126,7 @@ import Testing
         phone.server.set { $0.isStuck = true }
         try await library.getContours(of: "east", onCellular: false)
         let during = try #require(await library.map(of: "east"))
-        #expect(during.bytesToGet == 15 && during.download == .running(received: 0) && !during.usesCellular)
+        #expect(during.bytesToGet == 15 && during.getsOnlyContours && during.download == .running(received: 0) && !during.usesCellular)
         try await library.pauseMap(of: "east")
         // It stays only the lines after a pause, over cellular and in the app that is opened again.
         let again = phone.library()

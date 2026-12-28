@@ -685,7 +685,7 @@ public actor Library {
         }
         state.bytesToGet = fetches(of: id).reduce(0) { $0 + $1.file.bytes }
         guard let download = downloads[id] else { return state }
-        state.usesCellular = download.onCellular
+        (state.usesCellular, state.getsOnlyContours) = (download.onCellular, download.onlyContours == true)
         func received() -> Int { fetches(of: id).reduce(0) { $0 + $1.received(in: store) } }
         state.download =
             if download.isPaused, jobs[id] == nil {
@@ -786,6 +786,8 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     public internal(set) var hasNewer = false
     /// Nil when nothing was asked for.
     public internal(set) var download: Download?
+    /// Only the height lines are on their way, for a map that is here.
+    public internal(set) var getsOnlyContours = false
     /// The hiker doesn't want to wait for Wi-Fi with it.
     public internal(set) var usesCellular = false
 
