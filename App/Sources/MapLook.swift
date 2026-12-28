@@ -202,6 +202,6 @@ extension RoutePlan {
         return Hike.Drawn(
             hike, walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
             closed: hike.lines(.closed) + (unplaced.isEmpty ? closed : []),
-            unknown: unknown + (unplaced.isEmpty ? [] : closed))
+            unknown: unknown + own + (unplaced.isEmpty ? [] : closed))
     }
 }

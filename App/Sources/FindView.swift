@@ -496,20 +496,27 @@ struct LandFlag: View {
 struct LandBlock: View {
     let land: LandText
 
+    var body: some View { UnsureBlock(title: LandText.title, text: land.text).accessibilityIdentifier("land") }
+}
+
+/// Something that nobody knows for sure, and that the hiker has to look at.
+struct UnsureBlock: View {
+    let title: String
+    let text: String
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
                 MarkSign(mark: "?", color: .care)
-                Text(LandText.title).font(.heading).foregroundStyle(.care)
+                Text(title).font(.heading).foregroundStyle(.care)
             }
-            Text(land.text).foregroundStyle(.ink)
+            Text(text).foregroundStyle(.ink)
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 11)
         .background(.careGround, in: .rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("land")
     }
 }
 

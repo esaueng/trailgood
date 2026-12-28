@@ -49,8 +49,12 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
 
     /// What to call one that has no name yet: the hike it uses most and its shape, with a number when there is one.
     public static func suggestedName(for line: [Coordinate], on hike: String?, not taken: [String]) -> String {
-        let name = suggestedName(for: line, on: hike)
-        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+        numbered(suggestedName(for: line, on: hike), not: taken)
+    }
+
+    /// With a number when there is one of that name.
+    public static func numbered(_ name: String, not taken: [String]) -> String {
+        taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
     }
 
     /// The name is the one it got by itself, so it changes with the route. One that the hiker gave it stays.

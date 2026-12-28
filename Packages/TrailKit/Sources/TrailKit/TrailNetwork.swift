@@ -186,8 +186,12 @@ public struct RoutePlan: Sendable, Identifiable {
             confidence: .needsReview, issues: [], lines: [])
     }
 
+    /// The region that a route on no trail we know is in.
+    public var region: Region.ID?
     /// The regions whose maps show it.
-    public var regions: Set<Region.ID> { Set(along.compactMap(\.region)) }
+    public var regions: Set<Region.ID> {
+        along.isEmpty ? Set([region].compactMap(\.self)) : Set(along.compactMap(\.region))
+    }
 
     /// It follows trails we know, or the hiker's own steps, from end to end, and nothing on it is closed.
     public var isReady: Bool {

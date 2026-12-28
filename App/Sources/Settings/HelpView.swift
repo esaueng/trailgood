@@ -56,6 +56,10 @@ struct HelpView: View {
                     "Yes. Tap Hikes and then “Start a hike”. TrailGood saves where you walk, leads you back the way you came, and warns you near the closed parts it knows of. It can’t tell you when you leave a trail then."
                 ),
                 (
+                    "Can I do the same hike again?",
+                    "Yes. Open the hike in Hikes and tap “Save as a route”. The route is then in Plan and stays on your iPhone. Where you were on a trail, it follows that trail. Elsewhere it follows the way you walked. We don’t know whose land that is or if it’s closed, so posted signs come first."
+                ),
+                (
                     "Does “No closure listed” mean the trail is open?",
                     "No. It means that our source listed no closure on the date shown. For some trails no source reports closures at all, and the app then says “Closures unknown”. Posted signs always come first."
                 ),

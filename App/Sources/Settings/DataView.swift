@@ -34,7 +34,9 @@ struct DataView: View {
             GroupName("What is on this iPhone")
             SettingsList {
                 FactLine("Hikes", "\(hikes)", "Where you walked and when, and your breaks.")
-                if model.hasReadRoutes { FactLine("Routes", "\(model.routes.count)") }
+                if model.hasReadRoutes {
+                    FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
+                }
                 FactLine("Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you.")
                 FactLine(
                     "Trails, closures, weather and maps", nil,
@@ -73,8 +75,9 @@ struct DataView: View {
                 if hikes > 0 {
                     ActionLine(
                         isSaving ? "Making the files" : "Save all hikes as files",
-                        "Each hike is a GPX file. Other hiking apps can open it.") { Task { await save() } }
-                        .disabled(isSaving || isDeleting)
+                        "Each hike is a GPX file. Other hiking apps can open it."
+                    ) { Task { await save() } }
+                    .disabled(isSaving || isDeleting)
                     ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { asksToDelete = true }
                         .disabled(isSaving || isDeleting)
                 } else {
@@ -132,7 +135,7 @@ struct DataView: View {
         return AskSheet(
             title: "Delete all hikes?",
             texts: [
-                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay. You can’t undo this."
+                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay, also those you made of a hike. You can’t undo this."
             ]
                 + (inHealth.isEmpty
                     ? []
