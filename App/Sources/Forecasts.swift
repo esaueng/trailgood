@@ -106,22 +106,27 @@ final class Forecasts {
     /// For a hike under way. Nil until what is here was read, and with nothing in it when there is none: the first that comes
     /// then is news.
     ///
-    /// - Parameter start: When the hike began.
-    func weather(at place: Coordinate, during time: DateInterval, since start: Date) async -> HikeWeather? {
+    /// - Parameters:
+    ///   - start: When the hike began.
+    ///   - page: The place that the page of the trail had the weather of. The hiker may be somewhere else by now, where other
+    ///     alerts hold.
+    func weather(
+        at place: Coordinate, during time: DateInterval, since start: Date, from page: Coordinate?
+    ) async -> HikeWeather? {
         guard hasOpened || weather != nil else { return nil }
-        let known = came.last { $0.at <= start }?.weather
-        return await Self.look(weather, known: known, at: place, during: time) ?? HikeWeather()
+        let seen = came.last { $0.at <= start }?.weather
+        return await Self.look(weather, at: place, during: time, seen: seen, on: page) ?? HikeWeather()
     }
 
     @concurrent
     private static func look(
-        _ weather: Weather?, known: Weather?, at place: Coordinate, during time: DateInterval
+        _ weather: Weather?, at place: Coordinate, during time: DateInterval, seen: Weather?, on page: Coordinate?
     ) async -> HikeWeather? {
         guard let weather else { return nil }
         return HikeWeather(
             forecast: try? weather.forecast(at: place, from: time.start, to: time.end),
             alerts: weather.alerts(at: place, during: time) ?? [],
-            known: known?.alerts(at: place, during: time) ?? [])
+            known: page.flatMap { seen?.alerts(at: $0, during: time) } ?? [])
     }
 
     // MARK: The rain map

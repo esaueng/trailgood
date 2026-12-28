@@ -59,8 +59,23 @@ struct WeatherTests {
         #expect(await names(later, since: start, known: true).count == 2)
     }
 
+    /// The page has the alerts where the trail starts. Whoever begins somewhere else hasn't seen those that hold only there.
+    @Test func anAlertThatIsNotAtTheStartOfTheTrailIsNew() async throws {
+        let forecasts = try await forecasts {
+            $0.alerts = [("Tornado Warning", "Take shelter now.", 0, 5)]
+            $0.alertsSouth = 45.05
+        }
+        let north = Coordinate(latitude: 45.1, longitude: -83.5)
+        for (here, page, isNew) in [(north, Self.place, true), (north, north, false), (north, nil, true)] {
+            let time = DateInterval(start: Self.now, duration: 3600)
+            let weather = await forecasts.weather(at: here, during: time, since: .now, from: page)
+            #expect(weather?.alerts.count == 1 && weather?.known.isEmpty == isNew)
+        }
+    }
+
     private func weather(_ forecasts: Forecasts, since start: Date) async -> HikeWeather? {
-        await forecasts.weather(at: Self.place, during: DateInterval(start: Self.now, duration: 3600), since: start)
+        await forecasts.weather(
+            at: Self.place, during: DateInterval(start: Self.now, duration: 3600), since: start, from: Self.place)
     }
 
     private func names(_ forecasts: Forecasts, since start: Date, known: Bool = false) async -> [String] {

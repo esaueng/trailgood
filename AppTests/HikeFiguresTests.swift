@@ -177,7 +177,8 @@ struct HikeFiguresTests {
                 key: SigningKey(id: "test", base64: key.publicKey.rawRepresentation.base64EncodedString())!))
         await forecasts.look()
         let time = DateInterval(start: WeatherTests.now, duration: 12 * 3600)
-        return try #require(await forecasts.weather(at: WeatherTests.place, during: time, since: .now))
+        return try #require(
+            await forecasts.weather(at: WeatherTests.place, during: time, since: .now, from: WeatherTests.place))
     }
 
     @Test func whatIsAheadComesInItsOrder() async throws {

@@ -82,8 +82,8 @@ struct HikeWeather: Sendable, Hashable {
     var forecast: Forecast?
     /// Those that hold in the next hours, the worst first.
     var alerts: [WeatherAlert] = []
-    /// Those that were on the phone when the hike began, and so on the page of the trail. All others are news, however soon after
-    /// the start they came.
+    /// Those that were on the page of the trail when the hike began. All others are news, however soon after the start they came,
+    /// and also those that hold only where the hiker is by now.
     var known: [WeatherAlert] = []
 }
 

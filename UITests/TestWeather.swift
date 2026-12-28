@@ -20,6 +20,8 @@ struct TestWeather {
     var hoursOld = 0
     /// The event, the text, the first hour and the last. For all of Michigan.
     var alerts: [(event: String, text: String, from: Int, to: Int)] = []
+    /// How far south they hold, a latitude.
+    var alertsSouth = 41.0
     /// What the pictures of the rain have west and east of the middle of Michigan, in the steps of the file: 0 is dry, 1 to 3
     /// rain, 4 to 6 rain or snow, 7 to 9 snow and 255 not known. The radar is hour 0.
     var rain: (_ hour: Int, _ isWest: Bool) -> UInt8 = { _, _ in 0 }
@@ -147,7 +149,7 @@ struct TestWeather {
         func seconds(_ hours: Int) -> Int { Int(hour.timeIntervalSince1970) + hours * 3600 }
         return [
             "format": 1, "read": read,
-            "zones": ["all": [Self.outline([(41, -92), (49, -92), (49, -81), (41, -81)])]],
+            "zones": ["all": [Self.outline([(alertsSouth, -92), (49, -92), (49, -81), (alertsSouth, -81)])]],
             "alerts": alerts.enumerated().map { number, alert -> [String: Any] in
                 [
                     "id": "test-\(number)", "event": alert.event, "severity": "Severe", "certainty": "Likely",

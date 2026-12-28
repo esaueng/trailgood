@@ -35,8 +35,12 @@ final class AppModel {
         didSet {
             guard let session, session !== oldValue else { return }
             frame.beginHike()
+            // As the page of the trail has it.
+            let place = session.hike.start ?? session.hike.mark
             let start = Date(timeIntervalSince1970: session.recording.startedAt)
-            session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1, since: start) }
+            session.findWeather = { [forecasts] in
+                await forecasts.weather(at: $0, during: $1, since: start, from: place)
+            }
         }
     }
     /// A hike that was never ended, from too long ago to go on without asking.
