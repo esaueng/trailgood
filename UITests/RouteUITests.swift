@@ -279,14 +279,7 @@ final class RouteUITests: XCTestCase {
         list.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Save route"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
 
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gpx")
-        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
-        let points = Self.trail.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined()
-        let gpx = """
-            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From a friend</name>\
-            <trkseg>\(points)</trkseg></trk></gpx>
-            """
-        try gpx.write(to: file, atomically: true, encoding: .utf8)
+        let file = try friendsRoute()
         XCUIDevice.shared.system.open(file)
         XCTAssertTrue(app.staticTexts["Leave without saving?"].waitForExistence(timeout: 10))
         app.buttons["Keep drawing"].tap()

@@ -326,19 +326,23 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 **Find**
 
 - [ ] Ask in your own words, and see and correct the filters it understood (see [AI on the phone](#ai-on-the-phone)).
-- [ ] Filters: time, length, shape, climb, surface, permit. "Accessible" only when the whole walk is, and "not
-      known" when a part is missing. Dogs only where a source says so.
-- [ ] A height profile, and a photo where we may use one.
+- [x] Filters for a walk under 2 hours, loops, hilly and flat. Trails kept for later are under Plan.
+- [ ] More of them: surface, permit. "Accessible" only when the whole walk is, and "not known" when a part is missing.
+      Dogs only where a source says so.
+- [x] A height profile, where the heights are known. A finger on it shows the place on the map.
+- [ ] A photo where we may use one.
+- [ ] **Mountain**, a map with height lines, for everyone. **Satellite** pictures as an extra download. Both from our own
+      server, and both work with no signal.
 - [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report. Say
       first that we will see your address. A report in the app [replaces it in step 8](#8-hikers-add-data).
 
 **Know before you go**
 
-- [ ] The weather for the hours of your hike, not for the week: "Rain from 3 PM. You would be back by 2:30."
-- [ ] Official weather warnings for the trail. The National Weather Service gives both away, for the US only, and they
-      work on Android too.
-- [ ] Ask for the forecast at the trail, and never send where the hiker is.
-- [ ] The forecast is saved before you lose signal, and always says how old it is. The hike never needs it.
+- [x] The weather for the hours of your hike, not for the week, and whether you would be back before dark. With a rain map.
+- [x] Official weather warnings for the trail, in their own words. The National Weather Service gives both away, for the US
+      only, and they work on Android too. No real warning has been seen in the app yet, only made-up ones.
+- [x] Never send where the hiker is, nor which trail it is about. The app gets the weather of the whole state.
+- [x] The forecast is saved before you lose signal, and always says how old it is. The hike never needs it.
 - [ ] Hunting season, with what to wear.
 
 **Plan**
@@ -352,7 +356,8 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
       done.
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
-- [ ] Download what a plan needs, and see sunset for that day. All of it works offline afterwards.
+- [x] Phone: get the maps a plan needs, and see when it gets dark today. All of it works offline afterwards.
+- [ ] Plan for another day, with its sunset.
 - [ ] Send the plan and expected return time to someone.
 - [x] Phone: see how far along a plan you are, how far is left, and about when you are done, at your own pace. The same
       on the hikes with only one way to walk them.
@@ -366,7 +371,10 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       on your phone unless you [share one](#8-hikers-add-data).
 - [ ] A summary worth keeping: map, photos, distance, climb and time, to share as a picture. Say so when the map in it
       shows where you started.
-- [ ] Climb, moving time and a height chart, and totals over time.
+- [x] Phone: climb, time without the breaks, the pace mile by mile, and totals for each year.
+- [x] Phone: learn the hiker's own pace from the saved hikes, on the phone, or let them set it. Tried with made-up hikers
+      only.
+- [ ] A height chart of a hike that is over.
 - [x] Phone: save hikes to Apple Health, if you turn that on. Only adding, never reading.
 
 **Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
@@ -377,8 +385,7 @@ leads over it, and that a closure that can't be placed gives no directions.
 
 - [x] App icon.
 - [ ] Screenshots for the App Store.
-- [ ] Support page and privacy policy. Both are online, on the [website](docs/site.md). Still to do: link to both from the
-      app.
+- [x] Support page and privacy policy, on the [website](docs/site.md). The app's Settings lead to both.
 - [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
 - [ ] A public TestFlight with all of Michigan in it and hikers from all over the state, through at least a month of

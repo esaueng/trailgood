@@ -189,6 +189,24 @@ extension XCTestCase {
         }
     }
 
+    /// A file with the walk of these tests, as someone else would send it.
+    func friendsRoute() throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gpx")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let points = Self.trail.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined()
+        let gpx = """
+            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From a friend</name>\
+            <trkseg>\(points)</trkseg></trk></gpx>
+            """
+        try gpx.write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
+    func openAFriendsRoute(in app: XCUIApplication) throws {
+        XCUIDevice.shared.system.open(try friendsRoute())
+        XCTAssertTrue(app.staticTexts["From a friend"].waitForTheTrails())
+    }
+
     /// Without this XCTest answers the location and notification prompts with Don’t Allow.
     func allowWhatIsAsked() {
         addUIInterruptionMonitor(withDescription: "Permission") { alert in

@@ -163,6 +163,19 @@ final class WeatherUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
     }
 
+    /// The hiker's own route, or a friend's, is no less a hike.
+    func testARouteSaysTheAlertToo() throws {
+        let app = try edition(.front).app()
+        launch(app)
+        try openAFriendsRoute(in: app)
+        let caution = app.staticTexts.matching(identifier: "caution").matching(
+            NSPredicate(format: "label BEGINSWITH 'Winter Weather Advisory'")).firstMatch
+        XCTAssertTrue(caution.waitForExistence(timeout: 10))
+        let line = app.staticTexts["trail-weather-line"]
+        scroll(to: line, in: app)
+        XCTAssertTrue(line.label.hasPrefix("39°, rain "), line.label)
+    }
+
     func testOldWeatherSaysSo() throws {
         var weather = TestWeather()
         weather.hoursOld = 13
