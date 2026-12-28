@@ -1,0 +1,235 @@
+import Foundation
+import WaterKit
+
+@testable import TrailKit
+
+/// An iPhone and a watch with one hiker, and a link between them that can lose, double and swap what is said. It stands in for the
+/// apps, so that whole hikes can be tried in a moment.
+final class TwoDevices {
+    final class Device {
+        let side: HikeSide
+        var pair: HikePair
+        /// What the app shows, as it has it from what it was told.
+        var shown: HikeCopy?
+        var isLocating = false
+        var saved: [UUID: HikeCopy] = [:]
+        var dropped: [UUID: HikeOutline] = [:]
+        var question: HikePair.LateEnd?
+        var asksIfStillHiking = false
+        var notes: [String] = []
+        var way: HikeWord.Way?
+        var around: Surroundings?
+        /// Where it is, apart from the hiker.
+        var isLeftBehind = false
+        var mayLocate = true
+        var isOn = true
+        var paper: HikePaper?
+        var sentBytes = 0
+        var sentWords = 0
+
+        init(_ side: HikeSide) { (self.side, pair) = (side, HikePair(side: side)) }
+
+        var hike: HikeCopy? { shown }
+        var isHiking: Bool { shown != nil }
+
+        func start(_ hike: Hike, at now: Double, id: UUID = UUID()) throws {
+            var recording = HikeRecording(id: id, hike: hike, startedAt: now, pace: .rule)
+            recording.beginStretch(by: side, after: 0)
+            paper = try HikePaper(.hike, HandedHike(hike, recording))
+            shown = HikeCopy(recording, lines: [])
+            isLocating = true
+            pair.begin(shown!, papers: [paper!], at: now)
+        }
+
+        func take(_ line: RawFormat.GPSLine) {
+            guard isLocating, shown?.recording.takes(line.fix) == true else { return }
+            shown?.lines.append(line)
+            pair.add(line)
+        }
+
+        func press(_ kind: HikeWord.Order.Kind, at now: Double) {
+            guard shown != nil else { return }
+            if pair.isFollowing { act(on: pair.say(kind, at: now), at: now) } else { act(kind, at: now) }
+        }
+
+        private func act(_ kind: HikeWord.Order.Kind, at now: Double) {
+            guard shown != nil else { return }
+            switch kind {
+            case .pause: shown!.recording.pause(at: now)
+            case .goOn: shown!.recording.goOn(at: now)
+            case .end: return end(at: now)
+            case .drop:
+                dropped[shown!.recording.id] = {
+                    var outline = shown!.outline
+                    outline.over = .init(at: now, distance: 0, isDropped: true)
+                    return outline
+                }()
+                pair.drop(at: now)
+                return close()
+            }
+            pair.update(shown!.recording)
+        }
+
+        func end(at time: Double) {
+            let distance = HikeStore.replay(shown!.lines.map(\.fix).filter { $0.t <= time }, of: shown!.recording)
+                .distance
+            shown!.recording.end(.init(at: time, distance: distance), fixes: shown!.lines.count)
+            saved[shown!.recording.id] = shown
+            pair.update(shown!.recording)
+            close()
+        }
+
+        private func close() { (shown, isLocating, question) = (nil, false, nil) }
+
+        func act(on steps: [HikePair.Step], at now: Double) {
+            for step in steps {
+                switch step {
+                case .follow(let copy, let handed):
+                    if let handed { paper = try? HikePaper(.hike, handed) }
+                    if handed == nil, shown == nil, copy.recording.endedAt == nil { notes.append("nothing to show") }
+                    saved[copy.recording.id] = copy.recording.endedAt == nil ? nil : copy
+                    (shown, isLocating) = (copy.recording.endedAt == nil ? copy : nil, false)
+                    asksIfStillHiking = false
+                    if copy.recording.endedAt != nil { question = nil }
+                case .append(let lines, let recording, _):
+                    shown?.lines += lines
+                    shown?.recording = recording
+                    if recording.endedAt != nil {
+                        saved[recording.id] = shown
+                        close()
+                    }
+                case .takeOver(let recording):
+                    shown?.recording = recording
+                    isLocating = true
+                    notes.append("took over")
+                case .act(let kind): act(kind, at: now)
+                case .lead(let way): self.way = way
+                case .end(let at): end(at: at)
+                case .drop:
+                    notes.append("dropped")
+                    close()
+                case .ask(let end): question = end
+                case .askIfStillHiking: asksIfStillHiking = true
+                case .giveWay:
+                    notes.append("gave way")
+                    close()
+                case .close:
+                    if let shown { saved[shown.recording.id] = shown }
+                    close()
+                case .resume(let recording): resume(recording, at: now)
+                case .around(let around): self.around = around
+                }
+            }
+        }
+
+        /// The app is closed, and what isn't on the disk is gone.
+        func quit() { (isOn, pair) = (false, HikePair(side: side)) }
+
+        func open(at now: Double) {
+            isOn = true
+            guard let shown else { return }
+            resume(shown.recording, at: now)
+        }
+
+        private func resume(_ recording: HikeRecording, at now: Double) {
+            guard var copy = shown ?? saved[recording.id] else { return }
+            if copy.recording.writer == side {
+                copy.recording.beginStretch(by: side, after: copy.lines.count)
+                isLocating = true
+            }
+            shown = copy
+            pair.begin(copy, papers: [paper].compactMap(\.self), at: now)
+        }
+
+        func known(_ id: UUID) -> HikePair.Known? {
+            dropped[id].map { .dropped($0) } ?? saved[id].map { .copy($0, paper) }
+        }
+    }
+
+    let phone = Device(.phone)
+    let watch = Device(.watch)
+    private(set) var now = 1_000_000.0
+    /// The hiker, m east of the start.
+    private(set) var east = 0.0
+    var speed = 1.2
+    var isConnected = true
+    /// How often a word is lost, comes twice or comes late.
+    var trouble = 0.0
+    private var onTheWay: [(at: Double, to: HikeSide, data: Data)] = []
+    private var random: SplitMix
+
+    init(seed: UInt64 = 1) { random = SplitMix(state: seed) }
+
+    subscript(side: HikeSide) -> Device { side == .phone ? phone : watch }
+
+    func chance(_ share: Double) -> Bool { Double.random(in: 0..<1, using: &random) < share }
+    func pick(_ range: Range<Int>) -> Int { Int.random(in: range, using: &random) }
+
+    func run(_ seconds: Int) {
+        for _ in 0..<seconds {
+            now += 1
+            east += speed
+            for device in [phone, watch] where device.isOn {
+                // Two devices never measure the same.
+                let place = at(device.isLeftBehind ? 0 : east + (device.side == .phone ? 0.5 : 0), 0)
+                device.take(
+                    RawFormat.GPSLine(
+                        ts: now + (device.side == .phone ? 0.25 : 0), lat: place.latitude, lon: place.longitude,
+                        alt: nil,
+                        hacc: 5, vacc: nil, spd: device.isLeftBehind ? 0 : speed, spdacc: nil, crs: nil, crsacc: nil))
+                device.pair.live = .init(asOf: now)
+                device.act(on: device.pair.tick(at: now, mayLocate: device.mayLocate), at: now)
+            }
+            talk()
+        }
+    }
+
+    /// Whatever can be said within this second.
+    private func talk() {
+        for _ in 0..<12 {
+            for device in [phone, watch] where device.isOn && isConnected {
+                guard let word = device.pair.speak(at: now), let data = try? word.encoded() else { continue }
+                device.sentBytes += data.count
+                device.sentWords += 1
+                if chance(trouble) { continue }
+                let late = chance(trouble) ? Double(pick(1..<8)) : 0
+                onTheWay.append((now + late, device.side.other, data))
+                if chance(trouble) { onTheWay.append((now + Double(pick(0..<20)), device.side.other, data)) }
+            }
+            let due = onTheWay.filter { $0.at <= now }
+            onTheWay.removeAll { $0.at <= now }
+            for (_, side, data) in due where self[side].isOn {
+                let device = self[side]
+                guard let word = try? HikeWord(encoded: data) else { continue }
+                device.act(on: device.pair.hear(word, at: now, known: device.known), at: now)
+            }
+            if due.isEmpty { break }
+        }
+    }
+
+    /// Both have the same hike, fix by fix.
+    var areSame: Bool { Self.areSame(phone.shown, watch.shown) }
+
+    /// What the iPhone has once the file of the hike has come from the watch.
+    func bringFile(of id: UUID) {
+        guard let file = watch.saved[id] else { return }
+        guard let mine = phone.saved[id] else { return phone.saved[id] = file }
+        if mine.isReplaced(by: file, from: .watch) { phone.saved[id] = file }
+    }
+
+    static func areSame(_ a: HikeCopy?, _ b: HikeCopy?) -> Bool {
+        guard let a, let b else { return false }
+        return a.outline == b.outline && a.lines.map(\.ts) == b.lines.map(\.ts)
+    }
+
+    struct SplitMix: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+}

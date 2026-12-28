@@ -31,8 +31,62 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// delete what it saved itself, and not whether that goes for its watch app too.
     public private(set) var isWorkoutOfWatch: Bool?
 
+    /// Who has recorded which part. Nil in hikes from before the watch and the iPhone could share one.
+    public private(set) var stretches: [Stretch]?
+    /// How many fixes it has, noted when it ended. Nil before that, and in hikes from before this was noted.
+    public private(set) var fixes: Int?
+    /// The watch has a workout of this hike and will say which. Until then, Unix seconds, the iPhone saves none itself.
+    public var workoutComesUntil: Double?
+
     /// Only on the watch, or for what came from there.
-    mutating func take(workoutOfWatch workout: UUID) { (healthWorkout, isWorkoutOfWatch) = (workout, true) }
+    mutating func take(workoutOfWatch workout: UUID) {
+        (healthWorkout, isWorkoutOfWatch, workoutComesUntil) = (workout, true, nil)
+    }
+
+    /// Who records it. Nil in a hike from before there were stretches.
+    public var writer: HikeSide? { stretches?.last?.by }
+
+    mutating func beginStretch(by side: HikeSide, after fixes: Int) {
+        let from = HikePosition(fixes: fixes, breaks: HikeOutline.breaks(in: pauses ?? []))
+        // What was recorded before there were any is the same wherever it is.
+        let before = stretches ?? (fixes > 0 ? [Stretch(id: id, by: side, from: .init(fixes: 0, breaks: 0))] : [])
+        stretches = before + [Stretch(id: UUID(), by: side, from: from)]
+    }
+
+    /// - Parameter fixes: How many there are, when they are known better than by what was noted.
+    public func outline(fixes: Int? = nil) -> HikeOutline {
+        HikeOutline(
+            id: id, startedAt: startedAt,
+            stretches: stretches ?? [Stretch(id: id, by: .watch, from: .init(fixes: 0, breaks: 0))],
+            fixes: fixes ?? self.fixes ?? 0, pauses: pauses ?? [],
+            over: endedAt.map { Over(at: $0, distance: distance ?? 0, movingTime: movingTime) })
+    }
+
+    /// Takes over what the other device says of the hike.
+    /// - Parameter time: Only the breaks up to then, and no end, as the fixes after it aren't here yet. Nil when all are.
+    mutating func take(_ outline: HikeOutline, until time: Double? = nil) {
+        stretches = outline.stretches
+        var breaks = outline.pauses
+        if let time {
+            breaks = breaks.filter { $0.from <= time }
+            if let last = breaks.indices.last, let to = breaks[last].to, to > time { breaks[last].to = nil }
+        }
+        pauses = breaks.isEmpty ? nil : breaks
+        let over = time == nil ? outline.over : nil
+        (endedAt, distance, movingTime) = (over?.at, over?.distance, over?.movingTime)
+        fixes = over == nil ? nil : outline.fixes
+        if over != nil { pace = nil }
+    }
+
+    /// Only while it is handed from one device to the other.
+    mutating func take(route: Route?) { self.route = route }
+
+    /// A part of the hike as one of its own, only to measure how far the hiker went in it.
+    static func part(from time: Double, pauses: [Pause]) -> HikeRecording {
+        var part = HikeRecording(hike: .withoutTrail(named: ""), startedAt: time)
+        part.pauses = pauses.filter { $0.to ?? .infinity > time }
+        return part
+    }
 
     public struct Pause: Sendable, Hashable, Codable {
         public var from: Double
@@ -50,8 +104,10 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         (self.edition, self.pace) = (edition, pace)
     }
 
-    public mutating func end(_ end: HikeTracker.End) {
+    /// - Parameter fixes: How many it has.
+    public mutating func end(_ end: HikeTracker.End, fixes: Int? = nil) {
         (endedAt, distance, movingTime, pace) = (end.at, end.distance, end.movingTime, nil)
+        self.fixes = fixes
     }
 
     /// Whether it began on the trails of `edition`. On others it can't go on: a trail with the same name can be somewhere
@@ -374,6 +430,11 @@ public struct HikeStore: Sendable {
 
     /// - Parameter onStep: Shown the tracker at the time of each fix, and at both ends of each break.
     func replay(
+        _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
+        along course: RouteCourse? = nil, onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
+    ) -> HikeTracker { Self.replay(fixes, of: recording, on: graph, along: course, onStep: onStep) }
+
+    static func replay(
         _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
         along course: RouteCourse? = nil, onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) -> HikeTracker {
