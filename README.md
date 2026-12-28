@@ -81,7 +81,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | Path | What's there |
 |---|---|
 | `App/` | The iPhone app (SwiftUI, MapLibre) |
-| `Packages/TrailKit/` | Trails, closures and maps and how they are renewed, trail network, hike tracking and recording. No UI, so a watch app can use it too. |
+| `Packages/TrailKit/` | Trails, closures and maps and how they are renewed, trail network, hike tracking and recording. Weather and daylight too, which no screen shows yet. No UI, so a watch app can use it too. |
 | `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with the app, and maps for the tests (not in git) |
