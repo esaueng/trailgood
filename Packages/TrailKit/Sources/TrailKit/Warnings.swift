@@ -13,7 +13,7 @@ public struct Warnings: Sendable {
             return []
         // Nobody knows either whether what is held still holds, so it is kept.
         case .gpsLost, .paused: return events
-        case .notReached, .onTrail, .offTrail, .onClosed: break
+        case .notReached, .onTrail, .offTrail, .onClosed, .onOwnWay: break
         }
         // The tracker takes a few seconds to be sure that a hiker has left a closed part.
         let isUnclear = tracker.status == .onClosed && !tracker.isCloserPartClosed && !events.contains(.onClosed)

@@ -1,7 +1,8 @@
 import Foundation
 import WaterKit
 
-/// Follows a hike from GPS fixes: distance hiked, whether the hiker is on the trail, and the way back.
+/// Follows a hike from GPS fixes: distance hiked, whether the hiker is on the trail, and the way back. Without a trail it leads
+/// back the way the hiker came.
 /// The same fixes always give the same result, so a recording replays exactly. Times are Unix seconds.
 public struct HikeTracker: Sendable {
     public struct Config: Sendable {
@@ -84,6 +85,8 @@ public struct HikeTracker: Sendable {
         case onClosed
         case offTrail
         case gpsLost
+        /// There is no trail to follow: the hiker goes where they like.
+        case onOwnWay
     }
 
     /// Something to tell the hiker.
@@ -140,7 +143,10 @@ public struct HikeTracker: Sendable {
         public var movingTime = 0.0
     }
 
-    private let graph: TrailGraph
+    private var graph: TrailGraph
+    /// The hike has no trail. Then `graph` only says what is closed around the hiker, and changes no number.
+    public let hasNoTrail: Bool
+    private var footsteps = Footsteps()
     private let config: Config
     private var filter: GPSFilter
     private var isOff = false
@@ -231,11 +237,35 @@ public struct HikeTracker: Sendable {
         config: Config = Config()
     ) {
         usualPace = pace
-        self.graph = graph
+        (self.graph, hasNoTrail) = (graph, false)
         self.startedAt = startedAt
         self.config = config
         progress = course.map { RouteProgress(course: $0) }
         filter = Self.filter(config)
+    }
+
+    /// A hike without a trail.
+    public init(withoutTrailFrom startedAt: Double, pace: PersonalPace = .rule, config: Config = Config()) {
+        usualPace = pace
+        (graph, hasNoTrail) = (TrailGraph(lines: []), true)
+        self.startedAt = startedAt
+        self.config = config
+        filter = Self.filter(config)
+    }
+
+    /// The trails around a hiker without one, to warn of what is closed on them and to lead nobody back over it. They can come
+    /// and change at any time: distance and path don't depend on them.
+    public mutating func lookOut(on trails: TrailGraph) {
+        guard hasNoTrail else { return }
+        graph = trails
+        if !graph.hasClosed { (isOnClosed, closedNearby, isNearClosed) = (false, nil, false) }
+        footsteps = Footsteps()
+        followSteps()
+    }
+
+    private mutating func followSteps() {
+        let (graph, width) = (graph, config.trailWidth)
+        footsteps.follow(path) { graph.isShut(at: $0, within: width) }
     }
 
     private static func filter(_ config: Config) -> GPSFilter {
@@ -249,13 +279,14 @@ public struct HikeTracker: Sendable {
         if pausedAt != nil { return .paused }
         if isLost { return .gpsLost }
         if lastFix == nil || resumedAt != nil || isUnsure { return .waitingForGPS }
+        if hasNoTrail { return isOnClosed ? .onClosed : .onOwnWay }
         if origin == nil { return .notReached }
         return isOff ? .offTrail : isOnClosed ? .onClosed : .onTrail
     }
 
     /// By the last fix, however old that is. What a fix changes may not depend on when the app was opened again, or
     /// replaying the hike would give another result.
-    private var isOnOpenTrail: Bool { origin != nil && !isUnsure && !isOff && !isOnClosed }
+    private var isOnOpenTrail: Bool { (origin != nil || hasNoTrail) && !isUnsure && !isOff && !isOnClosed }
 
     /// The trail has a part that is not listed as closed.
     public var hasOpenTrail: Bool { nearest.map { !graph.isClosed(at: $0) } ?? false }
@@ -264,20 +295,25 @@ public struct HikeTracker: Sendable {
     public var bearingToTrail: Double? { isBehindClosedPart ? nil : nearest.flatMap(bearing) }
 
     /// All of the trail is listed as closed.
-    public var isAllClosed: Bool { graph.isAllClosed }
+    public var isAllClosed: Bool { !hasNoTrail && graph.isAllClosed }
     /// Some of the trail is listed as closed, and the ways here keep clear of it.
     public var hasClosedPart: Bool { graph.hasClosed }
 
-    /// Where the hiker joined the trail, and the way back ends.
-    public var start: Coordinate? { origin?.position.coordinate }
+    /// Where the hiker joined the trail, or began without one, and the way back ends.
+    public var start: Coordinate? { hasNoTrail ? footsteps.start : origin?.position.coordinate }
 
     /// The hiker is moving, so `heading` is the way they face.
     public var isWalking: Bool { !isStill && !isLost && (lastFix?.t ?? 0) - headingAt <= config.walkingFor }
 
     /// The shortest way back along the trail to where the hiker joined it. Off the trail it begins at `nearest`, and
     /// its length has the way there in it. Nil when none is known that keeps clear of every closed part, and after a
-    /// break or a restart until GPS says where the hiker is now: that can be on the other side of one.
+    /// break or a restart until GPS says where the hiker is now: that can be on the other side of one. Without a trail it is the
+    /// way the hiker came, and nil where a part of that is missing.
     public var wayBack: TrailGraph.Way? {
+        if hasNoTrail {
+            guard resumedAt == nil, !isOnClosed, !isDriving, let lastFix else { return nil }
+            return footsteps.wayBack(from: lastFix.coordinate)
+        }
         guard resumedAt == nil, let origin, let from = wayBackFrom, var way = graph.way(from: from, backTo: origin)
         else { return nil }
         if from.distance > config.trailWidth { way.length += from.distance }
@@ -416,6 +452,7 @@ public struct HikeTracker: Sendable {
         if noticeDrive(fix, after: before, speed: accepted.speed) { events.append(.driving) }
         recent.note(speed: accepted.speed, at: fix.t)
         measure(fix, after: before, speed: accepted.speed)
+        if hasNoTrail { return events + goOwnWay(to: fix, gap: gap) }
         guard let near = graph.nearest(to: fix.coordinate) else { return events }
         let open = graph.isClosed(at: near) ? graph.nearest(to: fix.coordinate, closed: false) : near
         nearest = open ?? near
@@ -503,8 +540,34 @@ public struct HikeTracker: Sendable {
         return events
     }
 
+    /// The rest of `ingest` for a hiker without a trail: the way back, and what is closed around them.
+    private mutating func goOwnWay(to fix: GPSFix, gap: Double) -> [Event] {
+        var events: [Event] = []
+        isUnsure = false
+        followSteps()
+        if graph.hasClosed {
+            let accuracy = min(max(fix.horizontalAccuracy ?? 0, 5), 40)
+            let isHere = graph.isShut(at: fix.coordinate, within: config.trailWidth)
+            if isHere {
+                (openSince, isOnClosed) = (nil, true)
+            } else {
+                if gap > config.maxFixGap { openSince = nil }
+                let since = openSince ?? fix.t
+                openSince = since
+                if fix.t - since >= config.openAfter { isOnClosed = false }
+            }
+            if noticeClosed(from: fix.coordinate) { events.append(.nearClosed) }
+            if noticeOnClosed(isHere, at: fix.t, gap: gap) { events.append(.onClosed) }
+            let shut = graph.nearest(to: fix.coordinate, closed: true)?.distance ?? .infinity
+            isNearClosed = shut < TrailGraph.Way.reach + max(accuracy, 10)
+        }
+        follow(fix, gap: gap, from: nil)
+        if noticeBack(fix) { events.append(.backAtStart) }
+        return events
+    }
+
     /// Moves on along the walk, and learns how fast the hiker is.
-    private mutating func follow(_ fix: GPSFix, gap: Double, from place: TrailGraph.Position) {
+    private mutating func follow(_ fix: GPSFix, gap: Double, from place: TrailGraph.Position?) {
         guard !isDriving else { return paceFrom = nil }
         let hadJoined = progress?.hasJoined ?? true
         let moved = progress?.ingest(fix)
@@ -591,8 +654,8 @@ public struct HikeTracker: Sendable {
 
     /// True when the hiker has come back to where they joined the trail.
     private mutating func noticeBack(_ fix: GPSFix) -> Bool {
-        guard let origin else { return false }
-        let distance = fix.coordinate.distance(to: origin.position.coordinate)
+        guard let start else { return false }
+        let distance = fix.coordinate.distance(to: start)
         away.note(distance > config.awayFromStart, at: fix.t)
         if away.isOn {
             (isBackAtStart, isPassingStart) = (false, false)
@@ -617,7 +680,7 @@ public struct HikeTracker: Sendable {
         let distance = closed?.distance ?? .infinity
         closedNearby = distance <= config.closedWarning ? closed : nil
         if distance > config.closedWarningReset { hasWarnedOfClosed = false }
-        guard closedNearby != nil, !hasWarnedOfClosed, origin != nil, !isUnsure else { return false }
+        guard closedNearby != nil, !hasWarnedOfClosed, origin != nil || hasNoTrail, !isUnsure else { return false }
         hasWarnedOfClosed = true
         return true
     }
@@ -625,7 +688,7 @@ public struct HikeTracker: Sendable {
     /// True when the hiker has been on a closed stretch long enough to be told: once each time.
     private mutating func noticeOnClosed(_ isHere: Bool, at time: Double, gap: Double) -> Bool {
         if !isOnClosed { hasToldOnClosed = false }
-        guard isHere, origin != nil, !isUnsure, !isOff, isOnClosed, !hasToldOnClosed else {
+        guard isHere, origin != nil || hasNoTrail, !isUnsure, !isOff, isOnClosed, !hasToldOnClosed else {
             onClosedSince = nil
             return false
         }

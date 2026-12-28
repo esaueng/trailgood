@@ -124,6 +124,18 @@ public struct Hike: Sendable, Hashable, Identifiable {
         return same(access) == same(other.access) && Set(sections) == Set(other.sections)
     }
 
+    /// The id of a hike without a trail, such as one that was just begun wherever the hiker was.
+    public static let ownWay = "own-way"
+    public var hasNoTrail: Bool { id == Self.ownWay }
+
+    /// A hike without a trail. It has a name to find it by, and nothing that anyone could be led along.
+    public static func withoutTrail(named name: String) -> Hike {
+        Hike(
+            id: ownWay, name: name, place: "", shape: .network, trailMiles: 0,
+            access: Access(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
+            confidence: .unverified, issues: [], lines: [])
+    }
+
     public func lines(_ kind: Section.Kind) -> [[Coordinate]] {
         sections.filter { $0.kind == kind }.flatMap(\.lines)
     }

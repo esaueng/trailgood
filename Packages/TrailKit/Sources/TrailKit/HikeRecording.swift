@@ -55,8 +55,11 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     }
 
     /// Whether it began on the trails of `edition`. On others it can't go on: a trail with the same name can be somewhere
-    /// else there, and then the way and the warnings would be wrong.
-    public func began(on edition: Edition) -> Bool { self.edition == edition.number }
+    /// else there, and then the way and the warnings would be wrong. One without a trail can go on with any.
+    public func began(on edition: Edition) -> Bool { hasNoTrail || self.edition == edition.number }
+
+    /// The hiker went wherever they liked, without a trail or a route.
+    public var hasNoTrail: Bool { hikeID == Hike.ownWay }
 
     public var isPaused: Bool { pauses?.last.map { $0.to == nil } ?? false }
 
@@ -370,8 +373,11 @@ public struct HikeStore: Sendable {
         along course: RouteCourse? = nil, onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) -> HikeTracker {
         // The pace it began with, and not what has been learned since.
-        var tracker = HikeTracker(
-            graph: graph, startedAt: recording.startedAt, course: course, pace: recording.pace ?? .rule)
+        let pace = recording.pace ?? .rule
+        var tracker =
+            recording.hasNoTrail
+            ? HikeTracker(withoutTrailFrom: recording.startedAt, pace: pace)
+            : HikeTracker(graph: graph, startedAt: recording.startedAt, course: course, pace: pace)
         var pauses = (recording.pauses ?? [])[...]
         /// The breaks up to `time`, in the order in which they came.
         func takeBreaks(until time: Double) {

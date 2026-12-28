@@ -113,10 +113,10 @@ private struct SmallBand: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(BandText.Tone.green.words)
+        .foregroundStyle(sign.tone.words)
         .padding(.leading, 11).padding(.trailing, 15).padding(.vertical, isHigh ? 7 : 4)
         .frame(minHeight: isHigh ? 56 : 40)
-        .background(BandText.Tone.green.ground, in: .rect(cornerRadius: 20))
+        .background(sign.tone.ground, in: .rect(cornerRadius: 20))
         .shadow(color: .black.opacity(0.27), radius: 2.5, y: 1)
         // The compass is next to it.
         .padding(.trailing, textSize.isAccessibilitySize ? 0 : 60)

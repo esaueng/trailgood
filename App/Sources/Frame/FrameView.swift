@@ -20,7 +20,8 @@ struct FrameView: View {
             let screen = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
             let bar = max(Bar.edge, space.safeAreaInsets.bottom - 8)
             let tops = Tops(
-                width: space.size.width, screen: screen, status: space.safeAreaInsets.top, home: space.safeAreaInsets.bottom,
+                width: space.size.width, screen: screen, status: space.safeAreaInsets.top,
+                home: space.safeAreaInsets.bottom,
                 bar: isPage ? 0 : bar + Bar.height)
             ZStack(alignment: .bottom) {
                 map(tops)
@@ -152,16 +153,20 @@ struct FrameView: View {
             if let session = model.session, frame.isHiking {
                 MapCorner(
                     map: frame.map, isOnTrail: true, kindsRoom: kindsRoom(tops, bottom: frame.lowPage),
-                    kindsFade: FadesUnder(sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
+                    kindsFade: FadesUnder(
+                        sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
                     locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
                     whole: frame.map.isMoved
-                        ? MapArea(around: session.hike.lines.joined()).map { area in { frame.map.go(to: area) } } : nil)
+                        ? MapArea(
+                            around: (session.hike.hasNoTrail ? session.tracker.path : session.hike.lines).joined()
+                        ).map { area in { frame.map.go(to: area) } } : nil)
             } else {
                 MapCorner(
                     map: frame.map,
                     rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
                     kindsRoom: frame.pages.last?.hasOwnMap == true
-                        ? nil : kindsRoom(tops, bottom: max(tops.bar, frame.sheet.heights[min(frame.sheet.stop, .half)])),
+                        ? nil
+                        : kindsRoom(tops, bottom: max(tops.bar, frame.sheet.heights[min(frame.sheet.stop, .half)])),
                     locate: locate, isLooking: whereabouts.isLooking,
                     asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
                     whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
@@ -303,7 +308,8 @@ private struct Under: View {
 
     var body: some View {
         let isAway = frame.isPutAway
-        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
+        let floor =
+            isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             // During a hike the numbers are still there.
             .offset(y: -max(isAway && !frame.isHiking ? 0 : frame.sheet.height, floor) - 10)

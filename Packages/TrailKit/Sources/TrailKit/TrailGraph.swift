@@ -230,6 +230,14 @@ public struct TrailGraph: Sendable {
 
     public func isClosed(at position: Position) -> Bool { edges[position.edge].isClosed }
 
+    /// Whether someone there is on a closed stretch. At a junction with one GPS can't tell which trail it is, so the open one
+    /// counts.
+    func isShut(at place: Coordinate, within width: Double) -> Bool {
+        guard hasClosed, let shut = nearest(to: place, closed: true), shut.distance <= width else { return false }
+        let open = nearest(to: place, closed: false)?.distance ?? .infinity
+        return shut.distance < open && open > Self.snap
+    }
+
     /// The nearest point on the trail; nil only when there is no trail. `closed` looks only at closed
     /// stretches, or only at open ones.
     public func nearest(to place: Coordinate, closed: Bool? = nil) -> Position? {
@@ -441,7 +449,8 @@ public struct TrailGraph: Sendable {
         var isCopy = [Bool](repeating: false, count: edges.count)
         for i in edges.indices {
             let others = nearby.near(bounds[i]).filter {
-                $0 < i && !isCopy[$0] && edges[$0].owners != edges[i].owners && bounds[$0].meets(bounds[i], margin: sameLine)
+                $0 < i && !isCopy[$0] && edges[$0].owners != edges[i].owners
+                    && bounds[$0].meets(bounds[i], margin: sameLine)
                     && (edges[$0].isClosed || !edges[i].isClosed)
             }
             guard !others.isEmpty, edges[i].runs(along: others.map { edges[$0] }) else { continue }

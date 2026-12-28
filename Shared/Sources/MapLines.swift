@@ -51,6 +51,7 @@ extension Hike {
 
     /// Where something is closed that can't be shown, no line looks like one to follow.
     var drawn: Drawn {
+        if hasNoTrail { return Drawn(self, other: lines, closed: lines(.closed)) }
         if let route { return Drawn(self, walk: [route.line], other: lines, closed: lines(.closed)) }
         if access.status == .closed { return Drawn(self, closed: lines) }
         return hasUnplacedClosure

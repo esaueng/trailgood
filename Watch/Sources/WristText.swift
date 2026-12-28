@@ -67,6 +67,17 @@ struct WristText: Equatable {
             } else {
                 note = noWayBack
             }
+        case .onOwnWay(let straight):
+            if guidance.isAtStart {
+                note = "You’re at the start."
+            } else if let back {
+                (number, note) = (Units.short(back.length), toStart)
+                if let turnBack, closed == nil { (sign, turn) = (.arrow, turnBack) }
+            } else if let straight {
+                (number, note) = (
+                    Units.short(straight.distance), "to the start, \(BandText.side(straight)), in a straight line"
+                )
+            }
         case .onRoute(let place):
             // No arrow: that would lead back, and the number is what is still ahead.
             let time = estimate.map { ", about \(Units.duration(hours: $0.time / 3600))" }

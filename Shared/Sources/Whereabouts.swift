@@ -57,10 +57,18 @@ final class Whereabouts {
 
     /// Waits until it is clear how far away `hike` is, but not for long: under trees it can take minutes.
     func look(for hike: Hike, asking: Bool = false) async {
+        await look(asking: asking, for: 16) { self.isTooFar(from: hike) != nil }
+    }
+
+    /// Waits a moment for any place at all. A hike without a trail starts without one too.
+    func lookBriefly(asking: Bool = false) async { await look(asking: asking, for: 6) { self.place != nil } }
+
+    /// - Parameter most: Half seconds.
+    private func look(asking: Bool, for most: Int, until isDone: () -> Bool) async {
         var search: Task<Void, Never>?
         defer { search?.cancel() }
         var waits = 0
-        while isTooFar(from: hike) == nil, waits < 16, !Task.isCancelled {
+        while !isDone(), waits < most, !Task.isCancelled {
             let status = CLLocationManager().authorizationStatus
             // The hiker takes as long as they like to answer.
             if status != .notDetermined || !asking { waits += 1 }
