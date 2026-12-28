@@ -15,16 +15,14 @@ struct HikesView: View {
         let hikes = model.recordings
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
-                        title
-                        Spacer(minLength: 8)
-                        if edition != nil { settings }
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        title
-                        if edition != nil { settings }
-                    }
+                let isLarge = textSize.isAccessibilitySize
+                let header = isLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                header {
+                    title
+                    if !isLarge { Spacer(minLength: 8) }
+                    if edition != nil { settings }
                 }
                 .padding(.top, 2)
                 if hikes.isEmpty {

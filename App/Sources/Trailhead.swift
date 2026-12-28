@@ -61,7 +61,7 @@ struct Trailhead: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(here.count == 1 ? here[0].name : "\(here.count) trails start here")
                     .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-                Text("You’re at the start").font(.system(size: 14)).foregroundStyle(.soft)
+                Text("You’re at the start").font(.subheadline).foregroundStyle(.ink)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
