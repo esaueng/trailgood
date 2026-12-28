@@ -22,8 +22,12 @@ struct HikeFigures: Hashable {
 
     let all: [Figure]
 
-    /// - Parameter duration: How long the hike has lasted without breaks, s.
-    init(_ guidance: Guidance, _ estimate: Estimate?, _ tracker: HikeTracker, duration: Double) {
+    /// - Parameters:
+    ///   - duration: How long the hike has lasted without breaks, s.
+    ///   - isLocated: False while the phone gives no place at all. Then nobody knows how far it still is.
+    init(
+        _ guidance: Guidance, _ estimate: Estimate?, _ tracker: HikeTracker, duration: Double, isLocated: Bool = true
+    ) {
         let pace = Figure(
             tracker.currentPace.map { Units.pace($0) }, "your pace, \(Units.paceName)",
             spoken: tracker.currentPace.map { Units.paceSpoken($0) })
@@ -33,9 +37,9 @@ struct HikeFigures: Hashable {
             guidance.forecast?.isClimbKnown == false ? "\(name), about, on level ground" : "\(name), about"
         }
         switch guidance.now {
-        case .onRoute(let place):
+        case .onRoute(let place) where isLocated:
             all = [Figure(Units.short(place.left), "left"), Figure(finish, about("finish")), pace]
-        case .wayBack, .wayBackOnMap:
+        case .wayBack where isLocated, .wayBackOnMap where isLocated:
             all = [
                 Figure(guidance.wayBack.map { Units.short($0.length) }, "back"), Figure(finish, about("there")), pace,
             ]
@@ -57,16 +61,19 @@ struct HikeTimes: Hashable {
     let toGo: String?
     /// "35 to 45 min": about eight times out of ten it takes that long.
     let range: String?
-    /// "1:35", how long the hike has lasted without breaks.
+    /// "1 h 35 min", how long the hike has lasted without breaks.
     let walked: String
-    /// "26:15 a mile", on the move.
+    /// "26:15", on the move. `Units.paceName` says what for.
     let average: String?
+    /// "26 minutes 15 seconds a mile".
+    let averageSpoken: String?
 
     init(_ estimate: Estimate?, _ tracker: HikeTracker, duration: Double, at now: Double) {
         toGo = estimate.map { "\(Units.duration(hours: $0.time / 3600)) to go" }
         range = estimate?.range(at: now).map { Units.duration(from: $0.least, to: $0.most) }
-        walked = Units.time(duration)
-        average = tracker.averagePace.map { "\(Units.pace($0)) \(Units.paceName)" }
+        walked = Units.span(duration)
+        average = tracker.averagePace.map { Units.pace($0) }
+        averageSpoken = tracker.averagePace.map { Units.paceSpoken($0) }
     }
 }
 

@@ -6,6 +6,8 @@ enum ThisDevice {
     static let name = "iPhone"
     /// How often to look whether GPS is lost and it has got later.
     static let tick = Duration.seconds(1)
+    /// The same with the screen off, for the battery.
+    static let unseenTick: Duration? = .seconds(5)
 
     /// How much is left, 0 to 1. Nil while it charges, or when iOS doesn't say, as in the simulator.
     @MainActor static var battery: Double? {
