@@ -130,7 +130,7 @@ final class AppModel {
         (library, events) = Library.inApp(
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil),
-            onlyOnWiFi: { Maps.onlyOnWiFi.value })
+            rule: { Maps.cellularRule })
         maps = Maps(library, connection: Connection())
         forecasts = Forecasts(
             .inApp(

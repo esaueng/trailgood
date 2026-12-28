@@ -201,11 +201,12 @@ final class MadeUpServer: AssetSource {
         /// iOS doesn't say yet what it still downloads.
         var isSlowToStop = false
         var asked: [String] = []
-        /// The switch of the phone, and how often it was turned.
-        var onlyOnWiFi = true
-        var turns = 0
+        /// What the hiker of the phone has decided about cellular.
+        var rule = CellularRule()
         /// By piece, whether the request under way may use cellular.
         var underWay: [String: Bool] = [:]
+        /// How often it was to stop what nobody waits for.
+        var stopsOfUnwaited = 0
         /// How many requests were made.
         var requests = 0
         /// What was asked for over cellular although the switch was on all the while.
@@ -242,12 +243,12 @@ final class MadeUpServer: AssetSource {
     }
 
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
-        let before = state.withLock { ($0.onlyOnWiFi, $0.turns) }
+        let before = state.withLock(\.rule)
         let onCellular = piece.mayUseCellular()
         state.withLock { state in
             state.requests += 1
             state.underWay[piece.key] = onCellular
-            if onCellular, before == (true, state.turns) { state.despiteTheSwitch.append(piece.name) }
+            if onCellular, before.onlyOnWiFi, before == state.rule { state.despiteTheSwitch.append(piece.name) }
         }
         defer { state.withLock { $0.underWay[piece.key] = nil } }
         while state.withLock({ state in
@@ -278,6 +279,8 @@ final class MadeUpServer: AssetSource {
         received(data.count / 2)
         try data.write(to: parts.appending(path: piece.key), options: .atomic)
     }
+
+    func stopUnwaited() async { state.withLock { $0.stopsOfUnwaited += 1 } }
 
     func stop(except keys: Set<String>) async {
         while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
@@ -312,7 +315,7 @@ struct Phone {
         var store = store
         store.disk = disk
         return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free },
-            onlyOnWiFi: { [server] in server.state.withLock(\.onlyOnWiFi) })
+            rule: { [server] in server.state.withLock(\.rule) })
     }
 
     /// A disk that can be changed so many times, and is full then.
@@ -333,6 +336,11 @@ struct Phone {
 }
 
 extension Library {
+    /// - Parameter onCellular: "Use cellular now", said right now.
+    func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+        try await getMap(of: region, cellularSaidAt: onCellular ? rule().timesTurnedOn : nil)
+    }
+
     /// Waits until nothing is downloaded any more.
     func rest() async -> [Region.ID: RegionMap] {
         await settle()

@@ -10,7 +10,7 @@ import Testing
     /// Nothing comes, so that requests stay under way.
     private func phone(onlyOnWiFi: Bool) throws -> Phone {
         let phone = try Phone(.make())
-        phone.server.set { ($0.isStuck, $0.onlyOnWiFi) = (true, onlyOnWiFi) }
+        phone.server.set { ($0.isStuck, $0.rule.onlyOnWiFi) = (true, onlyOnWiFi) }
         return phone
     }
 
@@ -33,8 +33,8 @@ import Testing
 
     private func turn(_ phone: Phone, onlyOnWiFi: Bool) {
         phone.server.set {
-            $0.onlyOnWiFi = onlyOnWiFi
-            $0.turns += 1
+            if onlyOnWiFi { $0.rule.timesTurnedOn += 1 }
+            $0.rule.onlyOnWiFi = onlyOnWiFi
         }
     }
 
@@ -53,6 +53,8 @@ import Testing
         await library.cellularChanged()
         #expect(try await underWay(phone) == [true])
         #expect(despiteTheSwitch(phone).isEmpty)
+        // Also those that iOS still has from before, for maps that wait for their turn.
+        #expect(phone.server.state.withLock(\.stopsOfUnwaited) == 2)
         phone.server.set { $0.isStuck = false }
         #expect(await library.rest()["east"]?.files != nil)
     }
@@ -93,46 +95,47 @@ import Testing
         #expect(phone.server.state.withLock(\.underWay).isEmpty && despiteTheSwitch(phone).isEmpty)
     }
 
-    /// The same moment, in any order.
-    @Test func mapsAskedForWithTheSwitchKeepToIt() async throws {
-        for _ in 0..<50 {
-            let phone = try phone(onlyOnWiFi: false)
-            let library = try await open(phone)
-            try await withThrowingTaskGroup { group in
-                for region in ["east", "west"] { group.addTask { try await library.getMap(of: region) } }
-                group.addTask {
-                    turn(phone, onlyOnWiFi: true)
-                    await library.cellularChanged()
-                }
-                try await group.waitForAll()
+    enum Step { case getEast, getWest, turnOn, tell }
+
+    /// "Get all" and the switch in the same moment: the library can hear of them in any order.
+    @Test(arguments: [
+        [Step.getEast, .getWest, .turnOn, .tell], [.getEast, .turnOn, .getWest, .tell],
+        [.getEast, .turnOn, .tell, .getWest], [.turnOn, .getEast, .getWest, .tell],
+        [.turnOn, .getEast, .tell, .getWest], [.turnOn, .tell, .getEast, .getWest],
+    ])
+    func mapsAskedForWithTheSwitchKeepToIt(steps: [Step]) async throws {
+        let phone = try phone(onlyOnWiFi: false)
+        let library = try await open(phone)
+        for step in steps {
+            switch step {
+            case .getEast: try await library.getMap(of: "east")
+            case .getWest: try await library.getMap(of: "west")
+            case .turnOn: turn(phone, onlyOnWiFi: true)
+            case .tell: await library.cellularChanged()
             }
-            #expect(try await underWay(phone) == [false])
-            #expect(despiteTheSwitch(phone).isEmpty)
-            for region in ["east", "west"] { try await library.cancelMap(of: region) }
         }
+        #expect(try await underWay(phone) == [false])
+        #expect(despiteTheSwitch(phone).isEmpty)
+        for region in ["east", "west"] { try await library.cancelMap(of: region) }
     }
 
+    /// The library hears of both turns only after the second.
     @Test func theSwitchCanGoOffAndOnAtOnce() async throws {
-        for _ in 0..<50 {
-            let phone = try phone(onlyOnWiFi: true)
-            let library = try await open(phone)
-            try await library.getMap(of: "east")
-            await withTaskGroup { group in
-                turn(phone, onlyOnWiFi: false)
-                group.addTask { await library.cellularChanged() }
-                group.addTask {
-                    try? await library.pauseMap(of: "east")
-                    try? await library.getMap(of: "east")
-                }
-                await Task.yield()
-                turn(phone, onlyOnWiFi: true)
-                group.addTask { await library.cellularChanged() }
-            }
+        let phone = try phone(onlyOnWiFi: true)
+        let library = try await open(phone)
+        turn(phone, onlyOnWiFi: false)
+        try await library.getMap(of: "east")
+        #expect(try await underWay(phone) == [true])
+        turn(phone, onlyOnWiFi: true)
+        for _ in 0..<2 {
+            await library.cellularChanged()
             #expect(try await underWay(phone) == [false])
-            #expect(despiteTheSwitch(phone).isEmpty)
-            try await library.cancelMap(of: "east")
         }
+        #expect(despiteTheSwitch(phone).isEmpty)
+        try await library.cancelMap(of: "east")
     }
+
+    // MARK: "Use cellular now"
 
     @Test func whatWasSaidForOneMapLastsUntilTheSwitchIsTurnedOn() async throws {
         let phone = try phone(onlyOnWiFi: true)
@@ -149,32 +152,57 @@ import Testing
         #expect(await library.map(of: "east")?.usesCellular == true)
         try await library.getMap(of: "east")
         #expect(try await underWay(phone) == [true])
+        // Off and on before the library hears of any of it.
         turn(phone, onlyOnWiFi: false)
-        await library.cellularChanged()
-        #expect(try await underWay(phone) == [true])
         turn(phone, onlyOnWiFi: true)
+        #expect(await library.map(of: "east")?.usesCellular == false)
         await library.cellularChanged()
         #expect(try await underWay(phone) == [false])
-        try await library.pauseMap(of: "east")
-        library = try await open(phone)
-        #expect(await library.map(of: "east")?.usesCellular == false)
+        // It can be said again.
+        try await library.getMap(of: "east", onCellular: true)
+        #expect(try await underWay(phone) == [true])
+        try await library.cancelMap(of: "east")
     }
 
-    @Test func itAlsoEndsWhenThatCannotBeSaved() async throws {
+    /// It was said before the switch was turned on, and the library hears of it after that.
+    @Test func whatWasSaidBeforeTheSwitchDoesNotCountAfterIt() async throws {
+        let phone = try phone(onlyOnWiFi: true)
+        let library = try await open(phone)
+        let saidAt = phone.server.state.withLock(\.rule.timesTurnedOn)
+        turn(phone, onlyOnWiFi: true)
+        try await library.getMap(of: "east", cellularSaidAt: saidAt)
+        #expect(try await underWay(phone) == [false])
+        try await library.cancelMap(of: "east")
+    }
+
+    @Test func itAlsoEndsWhenNothingCanBeSaved() async throws {
         let phone = try phone(onlyOnWiFi: true)
         let isFull = Mutex(false)
-        let library = try await open(
-            phone, disk: Disk { if isFull.withLock({ $0 }) { throw POSIXError(.ENOSPC) } })
+        let disk = Disk { if isFull.withLock({ $0 }) { throw POSIXError(.ENOSPC) } }
+        var library = try await open(phone, disk: disk)
         try await library.getMap(of: "east", onCellular: true)
         #expect(try await underWay(phone) == [true])
         isFull.withLock { $0 = true }
         turn(phone, onlyOnWiFi: false)
-        await library.cellularChanged()
         turn(phone, onlyOnWiFi: true)
         await library.cellularChanged()
         #expect(try await underWay(phone) == [false])
+        await library.hikeBegan(in: [])
+        // Nor does it come back with the next launch.
+        library = try await open(phone, disk: disk)
         #expect(await library.map(of: "east")?.usesCellular == false)
-        isFull.withLock { $0 = false }
+        #expect(try await underWay(phone) == [false])
+        await library.hikeBegan(in: [])
+    }
+
+    /// Earlier versions wrote down what the switch said then, for each map.
+    @Test func whatAnEarlierVersionKeptIsNoUseCellularNow() async throws {
+        let phone = try phone(onlyOnWiFi: true)
+        try phone.store.prepare()
+        try Data(#"{"east":{"isPaused":false,"onCellular":true}}"#.utf8).write(to: phone.root.appending(path: "downloads.json"))
+        let library = try await open(phone)
+        #expect(try await underWay(phone) == [false])
+        #expect(await library.map(of: "east")?.usesCellular == false)
         try await library.cancelMap(of: "east")
     }
 }

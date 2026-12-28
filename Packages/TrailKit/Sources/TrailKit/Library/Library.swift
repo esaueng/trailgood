@@ -1,6 +1,21 @@
 import Foundation
 import Synchronization
 
+/// What the hiker has decided about cellular for all maps, as it is now.
+public struct CellularRule: Sendable, Equatable {
+    /// The switch.
+    public var onlyOnWiFi: Bool
+    /// How often it was turned on. With that, "Use cellular now" ends by itself: it is for the time until the next turn.
+    public var timesTurnedOn: Int
+
+    public init(onlyOnWiFi: Bool = true, timesTurnedOn: Int = 0) {
+        (self.onlyOnWiFi, self.timesTurnedOn) = (onlyOnWiFi, timesTurnedOn)
+    }
+
+    /// - Parameter saidAt: `timesTurnedOn` when the hiker said "Use cellular now" for a map. Nil when they haven't.
+    func letsUse(saidAt: Int?) -> Bool { !onlyOnWiFi || saidAt == timesTurnedOn }
+}
+
 /// The trails of the whole state and the maps of the regions the hiker has chosen, and how both get onto the phone.
 ///
 /// The trails and their closures always come for the whole state, so nobody can tell from that where someone hikes. A map
@@ -43,30 +58,22 @@ public actor Library {
 
     /// What the requests of one download may use. Never kept: each asks at the moment it is made.
     private final class Cellular: Sendable {
-        /// Whether the hiker has said so for this map, and what the requests so far were told.
-        private let state: Mutex<(isAllowed: Bool, told: Set<Bool>)>
-        private let onlyOnWiFi: @Sendable () -> Bool
+        private let holds: @Sendable () -> Bool
+        /// What the requests so far were told.
+        private let told = Mutex<Set<Bool>>([])
 
-        init(isAllowed: Bool, onlyOnWiFi: @escaping @Sendable () -> Bool) {
-            state = Mutex((isAllowed, []))
-            self.onlyOnWiFi = onlyOnWiFi
-        }
+        init(_ holds: @escaping @Sendable () -> Bool) { self.holds = holds }
 
         func mayBeUsed() -> Bool {
-            state.withLock { state in
-                let may = state.isAllowed || !onlyOnWiFi()
-                state.told.insert(may)
+            told.withLock { told in
+                let may = holds()
+                told.insert(may)
                 return may
             }
         }
 
-        /// From now on it is this. Tells whether a request was made that was told something else.
-        func isOutdated(isAllowed: Bool) -> Bool {
-            state.withLock { state in
-                state.isAllowed = isAllowed
-                return state.told.contains(!(isAllowed || !onlyOnWiFi()))
-            }
-        }
+        /// A request was told something else than what holds now.
+        var isOutdated: Bool { told.withLock { $0.contains(!holds()) } }
     }
 
     private final class Received: Sendable {
@@ -80,8 +87,7 @@ public actor Library {
     private let quick: any AssetSource
     private let slow: any AssetSource
     private let space: FreeSpace
-    /// "Only on Wi-Fi", as it is now.
-    private let onlyOnWiFi: @Sendable () -> Bool
+    let rule: @Sendable () -> CellularRule
     /// Where a test can hold a deletion that has waited for the download to stop.
     private let beforeDeleting: @Sendable () async -> Void
 
@@ -118,13 +124,14 @@ public actor Library {
     /// - Parameters:
     ///   - quick: Gets the trails while the app is open.
     ///   - slow: Gets the maps, also while the app is closed.
-    ///   - onlyOnWiFi: What the switch says now. Whoever turns it calls `cellularChanged` after that.
+    ///   - rule: What holds now. Whoever changes it calls `cellularChanged` after that.
     init(
         store: LibraryStore, quick: any AssetSource, slow: any AssetSource, space: FreeSpace = FreeSpace(),
-        onlyOnWiFi: @escaping @Sendable () -> Bool = { true }, beforeDeleting: @escaping @Sendable () async -> Void = {}
+        rule: @escaping @Sendable () -> CellularRule = { CellularRule() },
+        beforeDeleting: @escaping @Sendable () async -> Void = {}
     ) {
         (self.store, self.quick, self.slow, self.space) = (store, quick, slow, space)
-        (self.onlyOnWiFi, self.beforeDeleting) = (onlyOnWiFi, beforeDeleting)
+        (self.rule, self.beforeDeleting) = (rule, beforeDeleting)
     }
 
     // MARK: Opening
@@ -460,28 +467,28 @@ public actor Library {
     /// signal and after the app was closed. During a hike it only begins after that, and while another map comes, after
     /// that one.
     ///
-    /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi with this one, whatever the switch says. Once said, it
-    ///   lasts until the switch is turned on.
-    public func getMap(of region: Region.ID, onCellular: Bool = false) async throws(LibraryProblem) {
-        try await get(region, onCellular: onCellular, onlyContours: false)
+    /// - Parameter cellularSaidAt: `CellularRule.timesTurnedOn` when the hiker said "Use cellular now" for this map. Nil when
+    ///   they haven't now. What they said before still counts until the switch is turned on.
+    public func getMap(of region: Region.ID, cellularSaidAt: Int? = nil) async throws(LibraryProblem) {
+        try await get(region, cellularSaidAt: cellularSaidAt, onlyContours: false)
     }
 
     /// Gets only the height lines of a map that is here, however old that is. Else the same as `getMap`.
-    public func getContours(of region: Region.ID, onCellular: Bool = false) async throws(LibraryProblem) {
+    public func getContours(of region: Region.ID) async throws(LibraryProblem) {
         guard maps[region] != nil, newest?.region(region)?.contours != nil else { throw .noRegion }
-        try await get(region, onCellular: onCellular, onlyContours: true)
+        try await get(region, cellularSaidAt: nil, onlyContours: true)
     }
 
     private func get(
-        _ region: Region.ID, onCellular: Bool, onlyContours: Bool
+        _ region: Region.ID, cellularSaidAt: Int?, onlyContours: Bool
     ) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
         if !order.contains(region) { order.append(region) }
         // One that was asked for already goes on as what it was.
         let onlyContours = downloads[region].map { $0.onlyContours == true } ?? onlyContours
-        let onCellular = onCellular || downloads[region]?.onCellular == true
-        let download = LibraryStore.Download(onCellular: onCellular, onlyContours: onlyContours ? true : nil)
+        let saidAt = cellularSaidAt ?? downloads[region]?.cellularSaidAt
+        let download = LibraryStore.Download(cellularSaidAt: saidAt, onlyContours: onlyContours ? true : nil)
         if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)
         await stop(region)
@@ -491,16 +498,13 @@ public actor Library {
     }
 
     /// To be called after "Only on Wi-Fi" was turned. Each request asks what holds when it is made, so only those that were
-    /// made before go on as they were: their downloads stop, and start again. What was said for one map ends when the switch
-    /// is turned on. Nothing here depends on how often or in which order this is called.
+    /// made before go on as they were: their downloads stop, and start again. Nothing here depends on how often or in which
+    /// order this is called.
     public func cellularChanged() async {
-        if onlyOnWiFi(), downloads.values.contains(where: \.onCellular) {
-            // It counts, also when it can't be saved.
-            for region in downloads.keys { downloads[region]?.onCellular = false }
-            try? store.save(downloads)
-        }
-        let outdated = jobs.filter { $1.cellular.isOutdated(isAllowed: downloads[$0]?.onCellular == true) }
+        let outdated = jobs.filter(\.value.cellular.isOutdated)
         for job in outdated.values { job.task?.cancel() }
+        // Those of a map that waits for its turn. They are made again then.
+        await slow.stopUnwaited()
         for job in outdated.values { await job.task?.value }
         // Something else can have been decided meanwhile.
         for region in order where outdated[region] != nil && downloads[region]?.isPaused == false { start(region) }
@@ -605,7 +609,9 @@ public actor Library {
     }
 
     /// Whether a download may use cellular now.
-    private func usesCellular(_ region: Region.ID) -> Bool { downloads[region]?.onCellular == true || !onlyOnWiFi() }
+    private func usesCellular(_ region: Region.ID) -> Bool {
+        rule().letsUse(saidAt: downloads[region]?.cellularSaidAt)
+    }
 
     /// To be called when the app comes to the front, and when it goes away. In front, only a few pieces of a map are under
     /// way at the same time, so that a pause costs little. When the app goes away, iOS gets all that is left to do of every
@@ -629,7 +635,8 @@ public actor Library {
     private func start(_ region: Region.ID) {
         guard hold == nil, jobs[region] == nil, !isBehindAnother(region) else { return }
         problems[region] = nil
-        var job = Job(cellular: Cellular(isAllowed: downloads[region]?.onCellular == true, onlyOnWiFi: onlyOnWiFi))
+        let saidAt = downloads[region]?.cellularSaidAt
+        var job = Job(cellular: Cellular { [rule] in rule().letsUse(saidAt: saidAt) })
         let (id, received, cellular) = (job.id, job.received, job.cellular)
         job.task = Task { [stopping] in
             // Else it would be stopped too.

@@ -60,7 +60,7 @@ struct MapSwitchTests {
         let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
         let library = Library.forTests(
             root: root, bundle: edition.folder, from: edition.folder, key: key, pause: .milliseconds(edition.pause),
-            onlyOnWiFi: { Maps.onlyOnWiFi.value })
+            rule: { Maps.cellularRule })
         _ = try await library.open(isHiking: false)
         let maps = Maps(library, connection: Connection(from: edition.folder))
         await maps.follow()
@@ -115,7 +115,7 @@ struct MapSwitchTests {
         let store = LibraryStore(root: root, bundle: edition.folder, keys: [key])
         let source = NotingSource(FolderSource(folder: edition.folder, parts: store.parts, pause: .seconds(60)))
         let library = Library(
-            store: store, quick: source, slow: source, onlyOnWiFi: { Maps.onlyOnWiFi.value })
+            store: store, quick: source, slow: source, rule: { Maps.cellularRule })
         _ = try await library.open(isHiking: false)
         let maps = Maps(library, connection: Connection(from: edition.folder))
         await maps.follow()

@@ -31,21 +31,21 @@ extension SigningKey {
         /// - Parameters:
         ///   - root: A folder that nothing else uses. It is left out of backups.
         ///   - bundle: The folder in the app with an edition, without the maps of the regions.
-        ///   - onlyOnWiFi: What the switch says now. See `cellularChanged`.
+        ///   - rule: What holds now. See `cellularChanged`.
         public static func inApp(
-            root: URL, bundle: URL?, onlyOnWiFi: @escaping @Sendable () -> Bool = { true }
+            root: URL, bundle: URL?, rule: @escaping @Sendable () -> CellularRule = { CellularRule() }
         ) -> (library: Library, events: LibraryEvents) {
-            inApp(root: root, bundle: bundle, keys: SigningKey.builtIn, base: WebSource.base, onlyOnWiFi)
+            inApp(root: root, bundle: bundle, keys: SigningKey.builtIn, base: WebSource.base, rule)
         }
 
         private static func inApp(
-            root: URL, bundle: URL?, keys: [SigningKey], base: URL, _ onlyOnWiFi: @escaping @Sendable () -> Bool
+            root: URL, bundle: URL?, keys: [SigningKey], base: URL, _ rule: @escaping @Sendable () -> CellularRule
         ) -> (library: Library, events: LibraryEvents) {
             let store = LibraryStore(root: root, bundle: bundle, keys: keys)
             let maps = WebSource(.background(identifier: LibraryEvents.session), base: base, parts: store.parts)
             let library = Library(
                 store: store, quick: WebSource(.foreground, base: base, parts: store.parts), slow: maps,
-                onlyOnWiFi: onlyOnWiFi)
+                rule: rule)
             return (library, LibraryEvents(library: library, source: maps))
         }
 
@@ -56,16 +56,16 @@ extension SigningKey {
             /// - Parameter pause: Before each piece of a file from a folder, to have time to look at a download.
             public static func forTests(
                 root: URL, bundle: URL?, from base: URL, key: SigningKey, pause: Duration = .zero,
-                onlyOnWiFi: @escaping @Sendable () -> Bool = { true }
+                rule: @escaping @Sendable () -> CellularRule = { CellularRule() }
             ) -> Library {
                 let store = LibraryStore(root: root, bundle: bundle, keys: [key])
                 guard base.isFileURL else {
                     precondition(["localhost", "127.0.0.1"].contains(base.host()), "Only this computer")
                     let source = WebSource(.foreground, base: base, parts: store.parts)
-                    return Library(store: store, quick: source, slow: source, onlyOnWiFi: onlyOnWiFi)
+                    return Library(store: store, quick: source, slow: source, rule: rule)
                 }
                 let source = FolderSource(folder: base, parts: store.parts, pause: pause)
-                return Library(store: store, quick: source, slow: source, onlyOnWiFi: onlyOnWiFi)
+                return Library(store: store, quick: source, slow: source, rule: rule)
             }
 
             /// The map of a region is on the iPhone from the start.

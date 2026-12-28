@@ -14,11 +14,15 @@ protocol AssetSource: Sendable {
     /// Stops what is still on its way from before the app was closed and isn't for one of these files any more.
     func stop(except keys: Set<String>) async
 
+    /// Stops what is still on its way from before the app was closed and that nobody has asked for again yet.
+    func stopUnwaited() async
+
     /// How many pieces may be under way at the same time. Nil for all of them.
     func setMost(_ pieces: Int?)
 }
 
 extension AssetSource {
+    func stopUnwaited() async {}
     func setMost(_ pieces: Int?) {}
 }
 
