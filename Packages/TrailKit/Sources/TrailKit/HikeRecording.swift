@@ -233,7 +233,7 @@ public struct HikeStore: Sendable {
         try Self.changes.withLock { _ in
             var recording = copy.recording
             try? finishReplacing(in: folder(of: recording))
-            if let old = saved(recording.id) {
+            if let old = peek(recording.id) {
                 recording.keepHealth(of: old)
                 let common = old.outline().common(with: copy.outline).fixes
                 let lines = try gpsLines(of: old)
@@ -292,7 +292,7 @@ public struct HikeStore: Sendable {
     /// The watch keeps this hike as a workout and will say which, so the iPhone saves none itself until then.
     public func expectWorkout(of id: HikeRecording.ID, until time: Double) {
         _ = try? Self.changes.withLock { _ in
-            guard var recording = saved(id), recording.healthWorkout == nil else { return }
+            guard var recording = peek(id), recording.healthWorkout == nil else { return }
             recording.workoutComesUntil = time
             _ = try rewrite(recording)
         }
@@ -321,8 +321,21 @@ public struct HikeStore: Sendable {
     }
 
     private func read(_ folder: URL) -> HikeRecording? {
-        // Cut off while the hike of the other device was put in place. Not while that is just being done.
-        _ = Self.changes.withLockIfAvailable { _ in try? finishReplacing(in: folder) }
+        // Cut off while the hike of the other device was put in place, or that is just being done.
+        if FileManager.default.fileExists(atPath: folder.appending(path: Self.nextFile).path) {
+            Self.changes.withLock { _ in try? finishReplacing(in: folder) }
+        }
+        return readNow(folder)
+    }
+
+    /// Only for those that change it, as they hold the lock.
+    private func peek(_ id: HikeRecording.ID) -> HikeRecording? {
+        let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
+        try? finishReplacing(in: folder)
+        return readNow(folder)
+    }
+
+    private func readNow(_ folder: URL) -> HikeRecording? {
         guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
         return try? JSONDecoder().decode(HikeRecording.self, from: data)
     }
@@ -331,7 +344,7 @@ public struct HikeStore: Sendable {
     /// back, or has another workout, such as that of the watch, which stays.
     func note(healthWorkout: UUID, of id: HikeRecording.ID) throws -> Bool {
         try Self.changes.withLock { _ in
-            guard var recording = saved(id), recording.healthWorkout ?? healthWorkout == healthWorkout else {
+            guard var recording = peek(id), recording.healthWorkout ?? healthWorkout == healthWorkout else {
                 return false
             }
             (recording.healthWorkout, recording.staleWorkout) = (healthWorkout, nil)
@@ -351,7 +364,7 @@ public struct HikeStore: Sendable {
     }
 
     private func take(workoutOfWatch workout: UUID, of id: HikeRecording.ID) throws -> Bool {
-        guard var recording = saved(id) else { return false }
+        guard var recording = peek(id) else { return false }
         if recording.healthWorkout == workout { return true }
         // First, so that being cut off now can't leave two. Before the iPhone saves one, `HealthSaver` sets the mark. It
         // says which workout stays, as the hike can be deleted here before the other one is gone.
@@ -367,7 +380,7 @@ public struct HikeStore: Sendable {
         do {
             try disk.write(JSONEncoder().encode(recording), to: folder(of: recording).appending(path: Self.infoFile))
         } catch {
-            if saved(recording.id) == nil { return false }
+            if peek(recording.id) == nil { return false }
             throw error
         }
         return true
@@ -385,7 +398,7 @@ public struct HikeStore: Sendable {
     /// workout.
     func startSavingInHealth(_ id: HikeRecording.ID) throws -> HikeRecording? {
         try Self.changes.withLock { _ in
-            guard let recording = saved(id), recording.healthWorkout == nil else { return nil }
+            guard let recording = peek(id), recording.healthWorkout == nil else { return nil }
             try Data().write(to: mark(of: id))
             return recording
         }
@@ -406,7 +419,7 @@ public struct HikeStore: Sendable {
     func leftover(of id: HikeRecording.ID) -> Leftover { Self.changes.withLock { _ in readLeftover(of: id) } }
 
     private func readLeftover(of id: HikeRecording.ID) -> Leftover {
-        guard let recording = saved(id) else {
+        guard let recording = peek(id) else {
             if hasFolder(id) { return .nothing }
             // Whoever deleted the hike only here wanted to keep the workout there.
             return .others(than: (try? String(contentsOf: mark(of: id), encoding: .utf8)).flatMap(UUID.init))
@@ -434,8 +447,8 @@ public struct HikeStore: Sendable {
     ) throws {
         try Self.changes.withLock { _ in
             // On a full disk it is better to delete it than to remember it.
-            if !isElsewhere { try? remember(saved(recording.id) ?? recording) }
-            if alsoFromHealth, let now = saved(recording.id),
+            if !isElsewhere { try? remember(peek(recording.id) ?? recording) }
+            if alsoFromHealth, let now = peek(recording.id),
                 now.healthWorkout != recording.healthWorkout || now.staleWorkout != nil
             {
                 try disk.write(Data(), to: mark(of: recording.id))
@@ -458,7 +471,7 @@ public struct HikeStore: Sendable {
 
     func deleteFolder(of id: HikeRecording.ID) throws {
         try Self.changes.withLock { _ in
-            if let recording = saved(id) { try? remember(recording) }
+            if let recording = peek(id) { try? remember(recording) }
             try FileManager.default.removeItem(at: root.appending(path: id.uuidString, directoryHint: .isDirectory))
         }
     }
@@ -509,7 +522,7 @@ public struct HikeStore: Sendable {
             }
             let folder = folder(of: recording)
             try? finishReplacing(in: folder)
-            if let here = saved(recording.id) {
+            if let here = peek(recording.id) {
                 guard here.endedAt != nil else {
                     let encoder = PropertyListEncoder()
                     encoder.outputFormat = .binary
@@ -519,7 +532,7 @@ public struct HikeStore: Sendable {
                 try compare(here, with: parcel)
                 if let workout = recording.healthWorkout {
                     _ = try take(workoutOfWatch: workout, of: recording.id)
-                } else if var now = saved(recording.id), now.workoutComesUntil != nil {
+                } else if var now = peek(recording.id), now.workoutComesUntil != nil {
                     // None comes any more, so the iPhone may save its own.
                     now.workoutComesUntil = nil
                     _ = try rewrite(now)

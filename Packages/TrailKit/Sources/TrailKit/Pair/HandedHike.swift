@@ -105,7 +105,7 @@ struct PackedLines: Sendable, Codable {
             var last = (0 as Int64, 0 as Int64)
             for place in lines.joined() {
                 let now = (Int64((place.latitude * step).rounded()), Int64((place.longitude * step).rounded()))
-                // At most 720 degrees, twice too much for 32 bits.
+                // The way between two of them can be 360 degrees, too much for 32 bits.
                 add(now.0 - last.0)
                 add(now.1 - last.1)
                 last = now

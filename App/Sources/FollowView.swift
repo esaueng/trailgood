@@ -10,6 +10,9 @@ struct FollowView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var asksIfTiny = false
+    /// What iOS asks is only asked for once in a hike.
+    @State private var asksToAllow = false
+    @State private var hasAsked = false
     @State private var kept = Kept<Now>()
     @State private var keptMore = Kept<More>()
 
@@ -124,6 +127,11 @@ struct FollowView: View {
             }
         ) { lateSheet }
         .sheet(isPresented: $asksIfTiny) { tinySheet }
+        .task(id: phase == .active && session.isFollowing) {
+            guard phase == .active, session.isFollowing, !hasAsked, await PermissionSheet.hasToAsk() else { return }
+            (hasAsked, asksToAllow) = (true, true)
+        }
+        .sheet(isPresented: $asksToAllow) { allowSheet }
     }
 
     private func onWatch(_ text: String, isImportant: Bool) -> some View {
@@ -267,6 +275,23 @@ struct FollowView: View {
         AskSheet(.endedThere(model.companion.lateEnd)) {
             Button("Keep hiking") { model.companion.answer(keeps: true) }.buttonStyle(.main)
             Button("End hike") { model.companion.answer(keeps: false) }.buttonStyle(.quiet)
+        }
+    }
+
+    /// The hike began on the watch, and iOS hasn't asked anything yet.
+    private var allowSheet: some View {
+        AskSheet(
+            title: "This hike is on your Apple Watch too",
+            texts: [
+                "To go on when your watch can’t, this iPhone needs your location. To warn you then, it has to be allowed to notify you."
+            ]
+        ) {
+            Button("Allow") {
+                asksToAllow = false
+                Task { await model.allowToFollow() }
+            }
+            .buttonStyle(.main)
+            Button("Not now") { asksToAllow = false }.buttonStyle(.quiet)
         }
     }
 

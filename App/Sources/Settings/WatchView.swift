@@ -50,7 +50,7 @@ struct WatchView: View {
             }
             .padding(.top, 12)
             SmallPrint(
-                "You can leave the iPhone in the car. The watch guides you, warns you with a tap and records the hike by itself. When both are near each other again, it copies the hike to this iPhone."
+                "Start a hike on either one, and it is on both while they are near each other. You can also leave the iPhone in the car: the watch guides you, warns you with a tap and records by itself, and the hike comes to this iPhone later."
             )
             SmallPrint("The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures.")
         }

@@ -39,6 +39,7 @@
 
         /// Both say all they have to say.
         func talk() async {
+            if isOld { waiting = [] }
             for _ in 0..<20 {
                 let words = waiting
                 waiting = []
@@ -181,7 +182,7 @@
             }
         }
 
-        private static func place(on line: [Coordinate], after distance: Double) -> Coordinate? {
+        static func place(on line: [Coordinate], after distance: Double) -> Coordinate? {
             var left = distance
             for (a, b) in zip(line, line.dropFirst()) {
                 let length = a.distance(to: b)

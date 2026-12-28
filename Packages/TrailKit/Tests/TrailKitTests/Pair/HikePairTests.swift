@@ -127,6 +127,26 @@ struct HikePairTests {
         #expect(both.phone.shown?.recording.isPaused == false && !both.phone.isLocating && both.watch.isLocating)
     }
 
+    /// A watch without a workout sleeps with the wrist down. Nobody could answer it then, so that isn't lost contact.
+    @Test(arguments: [true, false]) func sleepIsNotSilence(hasSaidSomething: Bool) throws {
+        let both = try started(on: .phone)
+        both.run(100)
+        let start = both.now
+        var pair = both.watch.pair
+        if hasSaidSomething { #expect(pair.say(.pause, at: start).isEmpty) }
+        _ = pair.speak(at: start)
+        #expect(pair.tick(at: start + 1, mayLocate: true).isEmpty)
+        // The wrist goes up again.
+        #expect(pair.tick(at: start + 400, mayLocate: true).isEmpty)
+        #expect(pair.isFollowing && pair.lostSince == nil && pair.speak(at: start + 400)?.asks == true)
+        #expect(pair.tick(at: start + 403, mayLocate: true).isEmpty)
+        // Awake, and still no answer.
+        _ = pair.tick(at: start + 407, mayLocate: true)
+        #expect(!pair.isFollowing == hasSaidSomething)
+        _ = pair.tick(at: start + 411, mayLocate: true)
+        #expect(!pair.isFollowing)
+    }
+
     /// Said on the device without contact. It ends there, and the other one ends too unless the hiker has gone on with it.
     @Test func endedWithoutContact() throws {
         let both = try started(on: .watch)

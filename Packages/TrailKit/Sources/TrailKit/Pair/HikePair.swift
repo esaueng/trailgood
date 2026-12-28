@@ -23,6 +23,8 @@ public struct HikePair: Sendable {
         static let answerIn = 10.0
         /// Whatever the hiker does here is done by this device itself when the other one doesn't answer for so long.
         static let orderIn = 5.0
+        /// The app was asleep when no time was told for so long. Then nobody could answer it either.
+        static let asleepAfter = 10.0
         /// The same warning as on the other one is no further from it than this.
         static let sameWarning = 60.0
         /// What wasn't answered is said again after these.
@@ -90,6 +92,7 @@ public struct HikePair: Sendable {
     /// When the hike was opened here.
     private var openedAt = 0.0
     private var askedAt: Double?
+    private var tickedAt: Double?
     private var hasAskedIfStillHiking = false
     /// Nothing was heard for so long that this side goes by itself.
     public private(set) var isLost = false
@@ -111,6 +114,8 @@ public struct HikePair: Sendable {
     private var apartFrom: UUID?
 
     private var order: HikeWord.Order?
+    /// Since then the other one can answer that.
+    private var orderedAt = 0.0
     private var took: UUID?
     private var actedAt = -Double.infinity
     private var way: HikeWord.Way?
@@ -216,7 +221,7 @@ public struct HikePair: Sendable {
     /// The hiker has done something while the other one records.
     public mutating func say(_ kind: HikeWord.Order.Kind, at now: Double) -> [Step] {
         if isLost { return takeOver(at: now) + [.act(kind)] }
-        order = .init(kind: kind, at: now)
+        (order, orderedAt) = (.init(kind: kind, at: now), now)
         changed()
         return []
     }
@@ -251,8 +256,14 @@ public struct HikePair: Sendable {
 
     /// - Parameter mayLocate: The app can use GPS from here on. In the background iOS doesn't let it begin.
     public mutating func tick(at now: Double, mayLocate: Bool) -> [Step] {
+        let hasSlept = tickedAt.map { now - $0 > Times.asleepAfter } ?? false
+        tickedAt = now
         guard isFollowing, isOpen, let mine else { return [] }
-        if let order, now - order.at >= Times.orderIn {
+        if hasSlept, order != nil || askedAt != nil {
+            // The answer may be on its way in this moment.
+            (orderedAt, askedAt, isDue) = (now, askedAt.map { _ in now }, true)
+        }
+        if let order, now - orderedAt >= Times.orderIn {
             // The hiker is right here, so this one does it.
             isLost = true
             return takeOver(at: now) + [.act(order.kind)]

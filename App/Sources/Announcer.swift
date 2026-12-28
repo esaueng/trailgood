@@ -27,7 +27,15 @@ enum ThisDevice {
 enum Announcer {
     /// When a hike begins.
     static func prepare() {
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        #if DEBUG
+            // Tests of what the app works out run without it, and iOS stops whatever asks for notifications there.
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        #endif
+        Task { await ask() }
+    }
+
+    static func ask() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
     static func announce(_ warning: Warning) {

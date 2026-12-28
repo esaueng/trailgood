@@ -582,7 +582,8 @@ final class HikeSession: Identifiable {
                 self.tick()
             }
         }
-        Announcer.prepare()
+        // For one from the other device the hiker is told first what that is for.
+        if !isFollowing { Announcer.prepare() }
     }
 
     /// The compass only runs while someone looks at the screen.

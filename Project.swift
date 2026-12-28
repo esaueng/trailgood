@@ -23,7 +23,7 @@ let project = Project(
                 "CFBundleShortVersionString": "$(MARKETING_VERSION)",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. TrailGood itself never sends them anywhere.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. During a hike your Apple Watch gets it too. TrailGood itself never sends them anywhere else.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
                 // Never shown, as nothing is asked for. The App Store wants it from every app that uses Apple Health.
@@ -129,7 +129,9 @@ let project = Project(
             product: .unitTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchTests/**", "UITests/TestEdition.swift", "UITests/TestWeather.swift"],
+            sources: [
+                "WatchTests/**", "AppTests/OneHikeTests.swift", "UITests/TestEdition.swift", "UITests/TestWeather.swift",
+            ],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodWatchUITests",

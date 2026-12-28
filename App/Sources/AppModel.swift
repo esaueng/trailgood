@@ -924,6 +924,13 @@ extension AppModel: HikeHost {
         }
     }
 
+    /// The hiker has said that iOS may ask, for a hike that is here already.
+    func allowToFollow() async {
+        if !Whereabouts.isAllowed { await whereabouts.lookBriefly(asking: true) }
+        await Announcer.ask()
+        hasChanged()
+    }
+
     func perform(_ kind: HikeWord.Order.Kind) {
         guard let session else { return }
         switch kind {

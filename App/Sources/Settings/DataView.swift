@@ -27,7 +27,7 @@ struct DataView: View {
             Text(
                 hikes == 0
                     ? "There are no hikes on this iPhone yet. No account, no ads, no tracking."
-                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood sends \(hikes == 1 ? "it" : "them") to nobody unless you share one. No account, no ads, no tracking."
+                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood gives \(hikes == 1 ? "it" : "them") to nobody else unless you share one. No account, no ads, no tracking."
             )
             .foregroundStyle(.ink).padding(.top, 6)
         } content: {
@@ -60,6 +60,9 @@ struct DataView: View {
                 )
                 FactLine(
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
+                FactLine(
+                    "Your Apple Watch", nil,
+                    "A hike under way is on both, if you have one. The two send it straight to each other, and not over our server.")
                 FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
                 FactLine(
                     "Backups", nil,
@@ -69,7 +72,7 @@ struct DataView: View {
             SettingsList {
                 AwayLine(locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
             }
-            SmallPrint("It is used on this iPhone only: for the trails near you, and to follow, warn and record during a hike.")
+            SmallPrint("It is used for the trails near you, and to follow, warn and record during a hike. Only your own Apple Watch gets it too, during a hike.")
             GroupName("Take along or delete")
             SettingsList {
                 if hikes > 0 {
