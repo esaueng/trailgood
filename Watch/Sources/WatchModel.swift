@@ -10,7 +10,7 @@ import WaterKit
 final class WatchModel {
     enum State {
         case opening
-        case ready(OfflinePack)
+        case ready(Edition)
         case failed(String)
     }
 
@@ -33,6 +33,16 @@ final class WatchModel {
     }
 
     private(set) var state = State.opening
+    /// Every trail of the state in outline, the nearest first, from where, and from which edition. Empty until the watch
+    /// knows where the hiker is: the list then begins with the regions.
+    struct Order {
+        var hikes: [Nearby] = []
+        var place: Coordinate?
+        var edition = 0
+    }
+    private(set) var nearby = Order()
+    /// The way to a trail by region and park or county.
+    private(set) var places: [Region.ID: [TrailPlace]] = [:]
     /// The hike being followed, or the one that has just been saved.
     private(set) var session: HikeSession?
     /// A hike that was never ended, from too long ago to go on without asking.
@@ -51,14 +61,16 @@ final class WatchModel {
     let whereabouts = Whereabouts()
     let sender: HikeSender
     private let store: HikeStore
+    private let library: Library
     private let workout = WristWorkout.shared
 
     init(
         root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
-        link: any PhoneLink = SystemLink()
+        library: Library = .ofTheApp, link: any PhoneLink = SystemLink()
     ) {
-        store = HikeStore(root: root)
-        sender = HikeSender(store: store, link: link)
+        (store, self.library) = (HikeStore(root: root), library)
+        sender = HikeSender(store: store, trails: library, link: link)
+        sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
         // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
         // wake the app only to send them.
         for hike in store.all() where hike.healthWorkout == nil { sender.hold(hike.id) }
@@ -78,9 +90,13 @@ final class WatchModel {
 
     private func openTrails() async {
         do {
-            let pack = try await Self.openPack()
-            await resumeUnfinished(in: pack)
-            state = .ready(pack)
+            let unfinished = store.all().filter { $0.endedAt == nil }
+            var edition = try await library.open(isHiking: !unfinished.isEmpty)
+            // Before anything for the screens, so that no fix is lost.
+            await resume(unfinished, in: edition)
+            if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
+            places = await edition.places()
+            state = .ready(edition)
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -92,6 +108,8 @@ final class WatchModel {
             await settleWorkout()
             await findWorkouts(of: withoutWorkout)
         }
+        // Those that came just before the app was closed.
+        await takeTrails()
     }
 
     private func withoutWorkout() -> [HikeRecording] {
@@ -122,19 +140,15 @@ final class WatchModel {
         await findWorkouts(of: unsure)
     }
 
-    @concurrent
-    private static func openPack() async throws -> OfflinePack {
-        guard let folder = Bundle.main.resourceURL?.appending(path: "Trails", directoryHint: .isDirectory) else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        return try OfflinePack.openTrails(in: folder)
-    }
-
     /// Goes on with a hike that was cut off by a crash, a restart or an empty battery, as on the phone: by itself for an
     /// hour, and then only after asking.
-    private func resumeUnfinished(in pack: OfflinePack) async {
-        for unfinished in store.all() where unfinished.endedAt == nil {
-            if session == nil, forgotten == nil, let hike = pack.hikes.first(where: { $0.id == unfinished.hikeID }) {
+    private func resume(_ recordings: [HikeRecording], in edition: Edition) async {
+        for unfinished in recordings {
+            guard unfinished.began(on: edition) else {
+                if close(unfinished) { problem = unfinished.endedOnOtherTrails }
+                continue
+            }
+            if session == nil, forgotten == nil, let hike = try? await edition.hike(unfinished.hikeID) {
                 if (try? await Self.isRecent(unfinished, in: store)) != true {
                     Self.log.notice("Asks about a hike that was never ended")
                     forgotten = unfinished
@@ -175,6 +189,7 @@ final class WatchModel {
     private func resume(_ recording: HikeRecording, on hike: Hike) async {
         do {
             session = try await HikeSession.resume(recording, hike: Self.tested(hike), store: store)
+            sender.isHiking = true
             Self.log.notice("The hike goes on")
         } catch {
             Self.log.error("The hike can't go on: \(error)")
@@ -196,28 +211,86 @@ final class WatchModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let pack) = state,
-            let hike = pack.hikes.first(where: { $0.id == recording.hikeID })
+        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
+            let hike = try? await edition.hike(recording.hikeID)
         else { return }
         await resume(recording, on: hike)
-        if let session { await accompany(session) }
+        guard let session else { return }
+        await library.hikeBegan(in: [])
+        await accompany(session)
     }
 
     /// Ends and saves a hike that does not go on.
     func finish(_ recording: HikeRecording) async {
         close(recording)
+        await release()
         if let closed = store.saved(recording.id), closed.endedAt != nil { await saveWorkout(of: closed) }
         sender.send()
     }
 
-    private func close(_ recording: HikeRecording) {
+    /// False when it could not be saved.
+    @discardableResult
+    private func close(_ recording: HikeRecording) -> Bool {
         Self.log.notice("Closes a hike that was never ended")
         do {
             try store.close(recording)
+            return true
         } catch {
             problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            return false
         }
     }
+
+    // MARK: Trails and closures
+
+    /// Uses what the iPhone has sent, if it is newer and whole. Never during a hike: it waits until that has ended.
+    func takeTrails() async {
+        guard case .ready = state else { return }
+        if case .new(let edition) = await library.unpackParcels() { await use(edition) }
+        if let word = await library.word { sender.say(word) }
+    }
+
+    /// To be waited for when the iPhone has woken the app.
+    func takeFromPhone() async {
+        await open()
+        await sender.takeAnswers()
+        await takeTrails()
+    }
+
+    /// The hike is over. What has waited for that is used now.
+    private func release() async {
+        let edition = await library.hikeEnded()
+        sender.isHiking = false
+        if let edition { await use(edition) }
+        await takeTrails()
+    }
+
+    /// Shows a newer edition on every screen.
+    private func use(_ edition: Edition) async {
+        guard case .ready(let old) = state, edition.number > old.number else { return }
+        let place = nearby.place
+        let hikes = place == nil ? [] : await Self.sorted(edition.hikes, from: place)
+        let places = await edition.places()
+        // Another one can have come meanwhile.
+        guard case .ready(let old) = state, edition.number > old.number else { return }
+        (nearby, self.places) = (Order(hikes: hikes, place: place, edition: edition.number), places)
+        state = .ready(edition)
+    }
+
+    /// Sorts the trails from where the hiker is now.
+    func sortTrails() async {
+        guard case .ready(let edition) = state, let place = whereabouts.place,
+            place != nearby.place || edition.number != nearby.edition
+        else { return }
+        let hikes = await Self.sorted(edition.hikes, from: place)
+        // Only the last place counts, and only the newest edition.
+        guard !Task.isCancelled, case .ready(let now) = state, now.number == edition.number else { return }
+        nearby = Order(hikes: hikes, place: place, edition: edition.number)
+    }
+
+    /// Goes over every point of every trail, so off the main thread.
+    @concurrent
+    private static func sorted(_ hikes: [Hike], from place: Coordinate?) async -> [Nearby] { hikes.sorted(from: place) }
 
     // MARK: Starting
 
@@ -240,9 +313,13 @@ final class WatchModel {
     }
 
     /// One tap at the trailhead. Asks first where the phone does too.
-    /// - Parameter isWarned: The hiker knows that something is closed.
+    /// - Parameters:
+    ///   - hike: As the hiker has seen it, which can be in outline.
+    ///   - isWarned: The hiker knows that something is closed.
     func start(_ hike: Hike, isWarned: Bool = false) {
         run(hike) { [self] in
+            // Only all of it knows the parking, where a hike can begin too.
+            guard case .ready(let edition) = state, let hike = await full(hike, in: edition) else { return }
             await whereabouts.look(for: hike)
             if Task.isCancelled { return }
             if whereabouts.isTooFar(from: hike) == true {
@@ -281,11 +358,43 @@ final class WatchModel {
         }
     }
 
-    private func begin(_ hike: Hike) async {
-        guard session == nil, !Task.isCancelled, hike.access.status != .closed else { return }
+    /// - Parameter hike: As the hiker has seen it.
+    func begin(_ hike: Hike) async {
+        guard session == nil, !Task.isCancelled else { return }
+        // From here on nothing changes under the hike.
+        sender.isHiking = true
+        await library.hikeBegan(in: [])
+        await record(hike)
+        if session == nil { await release() }
+    }
+
+    /// All of a hike from the edition in use, if its closures are still those the hiker has seen.
+    private func full(_ seen: Hike, in edition: Edition) async -> Hike? {
+        do {
+            guard let hike = try await edition.hike(seen.id) else {
+                problem = "This trail isn’t in our data any more."
+                return nil
+            }
+            guard hike.hasSameClosures(as: seen), hike.access.status != .closed else {
+                problem = "The closures on this trail have just changed. Look at them before you start."
+                return nil
+            }
+            return hike
+        } catch {
+            problem = "Couldn’t start recording. \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    private func record(_ hike: Hike) async {
+        guard let edition = await library.edition else { return }
+        await use(edition)
+        // Once more against the closures, right before anyone is led along it.
+        guard let hike = await full(hike, in: edition) else { return }
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
-            let started = try await HikeSession.start(Self.tested(hike), isThere: isThere, store: store)
+            let started = try await HikeSession.start(
+                Self.tested(hike), from: edition, isThere: isThere, store: store)
             session = started
             // Recording doesn't wait for it.
             await workout.begin(started.recording)
@@ -320,6 +429,7 @@ final class WatchModel {
         // Right now, or it could be sent before the task begins.
         sender.hold(recording.id)
         Task { await saveWorkout(of: recording) }
+        Task { await release() }
     }
 
     private func saveWorkout(of recording: HikeRecording) async {
@@ -358,6 +468,7 @@ final class WatchModel {
         }
         workout.discard()
         self.session = nil
+        Task { await release() }
     }
 
     /// The hiker has seen what was saved.

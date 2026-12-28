@@ -13,9 +13,9 @@ struct HikeMapView: UIViewRepresentable {
         var facing: Double?
     }
 
-    /// Nil when a newer pack no longer has the hike.
+    /// In outline until all of it is read. Nil when the data no longer has the hike.
     let hike: Hike?
-    let pack: OfflinePack
+    let ground: Ground
     /// A route over these trails, also one that can't be walked.
     var plan: RoutePlan?
     var walked: [[Coordinate]] = []
@@ -79,14 +79,15 @@ struct HikeMapView: UIViewRepresentable {
     final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
         var parent: HikeMapView
         private var isDark = false
+        private var ground: Ground?
         /// The size of the map when it was last fitted.
         private var fitted = CGSize.zero
         private var isMoved = false
         private var hasFitted: Bool { fitted != .zero }
-        private var walked: MLNShapeSource?
-        private var back: MLNShapeSource?
-        private var me: MLNShapeSource?
-        private var ahead: MLNShapeSource?
+        /// By what they show. Empty until the style is there.
+        private var sources: [String: MLNShapeSource] = [:]
+        /// The trails on the map, and whether what is still to come of a walk is drawn by itself.
+        private var drawnTrails: (hike: Hike?, plan: Hike?, hasAhead: Bool)?
         private var drawnPoints = -1
         private var drawnBack: [Coordinate]?
         private var drawnAhead: [[Coordinate]]?
@@ -97,15 +98,16 @@ struct HikeMapView: UIViewRepresentable {
 
         init(_ parent: HikeMapView) { self.parent = parent }
 
+        /// Also when the map of the region has come, or is deleted, while the screen is open.
         func useStyle(on map: MLNMapView, dark: Bool) {
-            guard isDark != dark else { return }
-            (walked, back, me, ahead) = (nil, nil, nil, nil)
+            guard isDark != dark || ground != parent.ground else { return }
+            sources = [:]
             map.styleURL = styleURL(dark: dark)
         }
 
         func styleURL(dark: Bool) -> URL? {
-            isDark = dark
-            return MapStyle.url(of: parent.pack, dark: dark, detail: parent.isOnTrail ? .trail : .full)
+            (isDark, ground) = (dark, parent.ground)
+            return MapStyle.url(of: parent.ground, dark: dark, detail: parent.isOnTrail ? .trail : .full)
         }
 
         /// Shows the whole trail, or the whole hike when it is over, until the map is moved.
@@ -154,97 +156,96 @@ struct HikeMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-            func source(_ id: String, _ shape: MLNShape?) -> MLNShapeSource {
-                let source = MLNShapeSource(identifier: id, shape: shape, options: nil)
+            var sources: [String: MLNShapeSource] = [:]
+            func source(_ id: String) -> MLNShapeSource {
+                let source = MLNShapeSource(identifier: id, shape: nil, options: nil)
                 style.addSource(source)
+                sources[id] = source
                 return source
             }
-            var lines =
-                parent.isOver
-                ? Hike.Drawn(other: parent.hike?.lines ?? []) : parent.plan?.drawn ?? parent.hike?.drawn ?? .init()
-            // Only what is still to come is loud.
-            if parent.ahead != nil {
-                // A route is on trails that are there already.
-                if parent.hike?.route == nil { lines.other += lines.walk }
-                lines.walk = []
-            }
-            let walked = source("walked", nil)
-            let back = source("back", nil)
-            let ahead = source("ahead", nil)
-            let me = source("me", nil)
 
             // Under the names, so they stay readable. On the trail no name may hide the way back or a closed part.
             let names = style.layers.first { $0 is MLNSymbolStyleLayer }
-            for (layers, isOverNames) in [
-                (MapLook.layers("other", source("other", MapLook.shape(lines.other)), .other, dark: isDark), false),
-                (
-                    MapLook.layers("unknown", source("unknown", MapLook.shape(lines.unknown)), .unknown, dark: isDark),
-                    false
-                ),
-                (MapLook.layers("walk", source("walk", MapLook.shape(lines.walk)), .walk, dark: isDark), false),
-                (MapLook.layers("walked", walked, .walked, dark: isDark), false),
+            let looks: [(String, MapLook.Line, isOverNames: Bool)] = [
+                ("other", .other, false), ("unknown", .unknown, false), ("walk", .walk, false),
+                ("walked", .walked, false),
                 // Above it: there and back, the same ground is both.
-                (MapLook.layers("ahead", ahead, .walk, dark: isDark), false),
-                (MapLook.layers("back", back, .back, dark: isDark), parent.isOnTrail),
-                (
-                    MapLook.layers("closed", source("closed", MapLook.shape(lines.closed)), .closed, dark: isDark),
-                    parent.isOnTrail
-                ),
-            ] {
-                for layer in layers {
+                ("ahead", .walk, false), ("back", .back, parent.isOnTrail), ("closed", .closed, parent.isOnTrail),
+            ]
+            for (id, look, isOverNames) in looks {
+                for layer in MapLook.layers(id, source(id), look, dark: isDark) {
                     if let names, !isOverNames { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
                 }
             }
 
             // It looks like the rest of the walk, so words say which it is.
-            if !parent.isOver, let around = parent.hike?.lines(.reroute).max(by: { $0.count < $1.count }) {
-                let middle = source("around", MapLook.points([around[around.count / 2]]))
-                style.addLayer(MapLook.words("way-around", middle, "Way around", dark: isDark))
-            }
-
+            style.addLayer(MapLook.words("way-around", source("around"), "Way around", dark: isDark))
             // A short closed stretch is too small to see on a long trail, so each has a sign where there is room.
             style.setImage(MapLook.closedSign(dark: isDark), forName: "closed-sign")
-            let middles = lines.closed.map { $0[$0.count / 2] }
-            style.addLayer(
-                MapLook.symbols("closed-signs", source("middles", MapLook.points(middles)), image: "closed-sign"))
+            style.addLayer(MapLook.symbols("closed-signs", source("middles"), image: "closed-sign"))
             style.setImage(MapLook.parkingSign, forName: "parking-sign")
-            let parking = MapLook.points(parent.hike?.parking.map(\.coordinate) ?? [])
-            style.addLayer(MapLook.symbols("parking-signs", source("parking", parking), image: "parking-sign"))
+            style.addLayer(MapLook.symbols("parking-signs", source("parking"), image: "parking-sign"))
             // Where a route begins, and where it ends when that is somewhere else.
-            if !parent.isOver, let route = parent.plan?.route ?? parent.hike?.route, let first = route.line.first {
-                if route.shape == .oneWay, let last = route.line.last {
-                    let end = source("end", MapLook.points([last]))
-                    style.addLayer(MapLook.mark("end", end, radius: 7, dark: isDark))
-                }
-                let start = source("start", MapLook.points([first]))
-                style.addLayer(MapLook.mark("start", start, radius: 9, dark: isDark))
+            style.addLayer(MapLook.mark("end", source("end"), radius: 7, dark: isDark))
+            style.addLayer(MapLook.mark("start", source("start"), radius: 9, dark: isDark))
+            if let start = sources["start"] {
                 style.addLayer(MapLook.words("start-word", start, "Start", dark: isDark))
             }
-            style.addLayer(MapLook.dot(me))
+            style.addLayer(MapLook.dot(source("me")))
 
-            (self.walked, self.back, self.me, self.ahead) = (walked, back, me, ahead)
-            (drawnPoints, drawnBack, drawnAhead, drawnPlace) = (-1, nil, nil, nil)
+            self.sources = sources
+            (drawnTrails, drawnPoints, drawnBack, drawnAhead, drawnPlace) = (nil, -1, nil, nil, nil)
             draw()
         }
 
         /// What changes while the map is open.
         func draw() {
-            if let me, drawnPlace != .some(parent.place) {
+            guard !sources.isEmpty else { return }
+            drawTrails()
+            if drawnPlace != .some(parent.place) {
                 drawnPlace = .some(parent.place)
-                me.shape = parent.place.map { MapLook.points([$0]) }
+                sources["me"]?.shape = MapLook.points([parent.place].compactMap(\.self))
             }
-            if let back, drawnBack != parent.back {
+            if drawnBack != parent.back {
                 drawnBack = parent.back
-                back.shape = MapLook.shape([parent.back])
+                sources["back"]?.shape = MapLook.shape([parent.back])
             }
-            if let ahead, drawnAhead != parent.ahead {
+            if drawnAhead != parent.ahead {
                 drawnAhead = parent.ahead
-                ahead.shape = MapLook.shape(parent.ahead ?? [])
+                sources["ahead"]?.shape = MapLook.shape(parent.ahead ?? [])
             }
             let points = parent.walked.reduce(0) { $0 + $1.count }
-            guard let walked, points != drawnPoints else { return }
+            guard points != drawnPoints else { return }
             drawnPoints = points
-            walked.shape = MapLook.shape(parent.walked)
+            sources["walked"]?.shape = MapLook.shape(parent.walked)
+        }
+
+        /// Again when all of the hike is read after its outline, and when newer closures have come.
+        private func drawTrails() {
+            let (hike, plan, hasAhead) = (parent.hike, parent.plan?.hike, parent.ahead != nil)
+            if let drawnTrails, drawnTrails == (hike, plan, hasAhead) { return }
+            drawnTrails = (hike, plan, hasAhead)
+            var lines =
+                parent.isOver ? Hike.Drawn(other: hike?.lines ?? []) : parent.plan?.drawn ?? hike?.drawn ?? .init()
+            // Only what is still to come is loud.
+            if hasAhead {
+                // A route is on trails that are there already.
+                if hike?.route == nil { lines.other += lines.walk }
+                lines.walk = []
+            }
+            for (id, lines) in [
+                ("other", lines.other), ("unknown", lines.unknown), ("walk", lines.walk), ("closed", lines.closed),
+            ] { sources[id]?.shape = MapLook.shape(lines) }
+            func show(_ id: String, _ places: [Coordinate?]) {
+                sources[id]?.shape = MapLook.points(places.compactMap(\.self))
+            }
+            let around = parent.isOver ? nil : hike?.lines(.reroute).max { $0.count < $1.count }
+            show("around", [around.map { $0[$0.count / 2] }])
+            show("middles", lines.closed.map { $0[$0.count / 2] })
+            show("parking", hike?.parking.map(\.coordinate) ?? [])
+            let route = parent.isOver ? nil : parent.plan?.route ?? hike?.route
+            show("start", [route?.line.first])
+            show("end", [route?.shape == .oneWay ? route?.line.last : nil])
         }
 
         func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
@@ -323,17 +324,6 @@ private final class YouView: MLNUserLocationAnnotationView {
         (arrow.isHidden, dot.isHidden) = (facing < 0, facing >= 0)
         guard facing >= 0, let mapView else { return }
         arrow.transform = CGAffineTransform(rotationAngle: (facing - mapView.direction) * .pi / 180)
-    }
-}
-
-extension MapStyle {
-    static func url(of pack: OfflinePack, dark: Bool, detail: Detail = .full) -> URL? {
-        do {
-            return try url(pack: pack.folder, dark: dark, detail: detail)
-        } catch {
-            assertionFailure("No map style: \(error)")
-            return nil
-        }
     }
 }
 

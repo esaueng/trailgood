@@ -50,6 +50,7 @@
         <ul>
           <li><strong>Your hikes.</strong> For each hike: which trail, when it started and ended, your breaks, how far you walked, and the places GPS gave along the way, with their time, height, speed, direction and accuracy. If you followed your own route, the hike keeps a copy of it.</li>
           <li><strong>Your routes.</strong> The name, the line on the map, and when you first saved it.</li>
+          <li><strong>Trails and maps.</strong> The trails and closures of all Michigan, which are the same for everyone, and the maps you got. They are not part of your backups, as the app can get them again.</li>
           <li><strong>Your settings.</strong> Light or dark, if you choose one, and whether finished hikes go to Apple Health, and since when.</li>
         </ul>
         <p>We can’t see any of this. There is no account, and we have no server that the app sends anything to.</p>
@@ -66,8 +67,19 @@
         <p>The app itself works out where you are on the trail, on your iPhone. The position comes from iOS. How Apple handles that is in <a href="https://www.apple.com/legal/privacy/data/en/location-services/">Apple’s notice about Location Services</a>.</p>
         <p>Warnings are notifications that the app makes on your iPhone, and taps or notifications that it makes on your Apple Watch. They don’t come from a server.</p>
 
-        <h2 id="leaves">What can leave your iPhone and Apple Watch</h2>
-        <p>The map is blocked from using the internet, and the rest of the app has nothing that connects to us or anyone else. Something leaves only in these ways:</p>
+        <h2 id="downloads">Getting trails, closures and maps</h2>
+        <p>The app on your iPhone gets these files from GitHub, where the TrailGood data is published for everyone. It connects to nothing else by itself.</p>
+        <ul>
+          <li><strong>Trails and closures.</strong> When you open the app, or come back to it after more than an hour, it asks GitHub if there are newer ones, and gets them. It doesn’t do this during a hike. They are always for all of Michigan, so this doesn’t show which trails you look at.</li>
+          <li><strong>Maps.</strong> The app gets the map of a region only after you tap “Get the map” or “Update”. A download you have started goes on with the app closed. The app stops it when a hike begins, and goes on with it after the hike.</li>
+          <li><strong>On your Apple Watch.</strong> The watch app connects to nothing. If you have it, your iPhone hands it the same trails and closures of all Michigan. For that the watch tells your iPhone which of these files it already has. The two exchange this through watchOS and iOS, not through us or GitHub.</li>
+        </ul>
+        <p>Like every server, GitHub sees the IP address of your connection, which can show roughly where you are connected. It also sees that you get files for TrailGood and, for a map, of which region. The app does not send your location, your hikes, the trails you look at, or anything that identifies you or your iPhone. How GitHub handles this is in <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.</p>
+        <p>GitHub shows us, and everyone else, only how often each file was downloaded. It doesn’t show us who got it, or their IP address.</p>
+        <p>On the trail nothing needs a connection.</p>
+
+        <h2 id="leaves">What else can leave your iPhone and Apple Watch</h2>
+        <p>The map on the screen is blocked from using the internet. Apart from the downloads above, and what your iPhone and your Apple Watch hand each other, something leaves only in these ways:</p>
         <ul>
           <li><strong>You share a hike.</strong> The file has the name of the hike and the places where GPS found you well enough, each with the time and, if known, the height. That can give away where and when you started and ended. You choose who gets it.</li>
           <li><strong>You share a route.</strong> The file has the route’s name and its line on the map. It does not say who made it, when, or where you are.</li>

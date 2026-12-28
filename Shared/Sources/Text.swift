@@ -41,6 +41,14 @@ enum Units {
         Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened)
     }
 
+    /// What a map takes, such as "46 MB".
+    static func size(_ bytes: Int) -> String {
+        let megabytes = Double(bytes) / 1_000_000
+        return megabytes < 999.5
+            ? "\(max(1, Int(megabytes.rounded())))\u{00A0}MB"
+            : "\((megabytes / 1000).formatted(.number.precision(.fractionLength(1))))\u{00A0}GB"
+    }
+
     static func height(feet: Double) -> String {
         isMetric ? "\(Int((feet / 3.28084 / 5).rounded()) * 5)\u{00A0}m" : "\(Int(feet).formatted())\u{00A0}ft"
     }
@@ -149,6 +157,15 @@ extension Hike {
     }
 }
 
+extension Hike {
+    /// Said on the trail for as long as the hike goes on, on every device. Nil while the closures are recent, and where no
+    /// source reports any.
+    func oldClosures(on date: Date = .now) -> String? {
+        guard case .old(let read) = access.age(at: date) else { return nil }
+        return "Closures are old, last read on \(Units.day(read))."
+    }
+}
+
 /// What the data says about closures, never stronger than it does. See the closures table in DESIGN.md.
 struct NoticeText {
     enum Tone { case stop, care, quiet }
@@ -170,29 +187,39 @@ struct NoticeText {
         let reasons = hike.access.reasons.map(Self.sentence)
         let unplaced = hike.hasUnplacedClosure ? "We can’t show where on the map." : nil
         let unknown = "None of our sources reports closures for this trail."
+        let isOld = hike.access.age(at: date).isOld
+        // What is listed is still said, but it may not be all.
+        let old = isOld ? Self.old : nil
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
 
-        asksFirst = hike.isWarned
+        asksFirst = hike.isWarned || isOld
         switch hike.notice(on: date) {
         case .closed:
             (title, brief, tone, mark) = ("Closed", "Closed", .stop, nil)
-            text = all(reasons + [read, season])
+            text = all(reasons + [read, old, season])
         case .partlyClosed:
-            title = "Partly closed: \(Units.long(miles: hike.access.closedMiles))"
+            let length = hike.access.closedMiles
+            // Without a length nobody knows how much of it.
+            title = length < 0.05 ? "Partly closed" : "Partly closed: \(Units.long(miles: length))"
             (brief, tone, mark) = ("Partly closed", .stop, nil)
             let shown =
                 hike.lines(.reroute).isEmpty
                 ? "The map shows where." : "The map shows where, and the signed way around it."
-            text = all(reasons + [unplaced ?? shown, "Follow the signs there.", read, season])
+            text = all(reasons + [unplaced ?? shown, "Follow the signs there.", read, old, season])
         case .rerouted:
             (title, brief, tone, mark) = ("Rerouted", "Rerouted", .care, "!")
-            text = all(reasons + ["Follow the signs there.", unplaced, read, season])
+            text = all(reasons + ["Follow the signs there.", unplaced, read, old, season])
         case .outOfSeason:
             (title, brief, tone, mark) = ("Out of season", "Out of season", .care, "!")
-            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read]))
+            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read, old]))
         case .closuresUnknown:
             (title, brief, tone, mark) = ("Closures unknown", "Closures unknown", .care, "?")
             text = "\(unknown) Look at the sign at the start."
+        case .noClosureListed where isOld:
+            (title, brief, tone, mark) = ("Closures are old", nil, .care, "!")
+            let day = hike.access.asOf.map { "Last read from the Michigan DNR on \(Units.day($0)). " } ?? ""
+            text =
+                "\(day)None was listed then, but something may have closed since. \(Self.getNew)"
         case .noClosureListed:
             (title, brief, tone, mark) = ("No closure listed", nil, .quiet, nil)
             text = all([read, "That doesn’t mean it is open: posted signs come first."])
@@ -202,7 +229,11 @@ struct NoticeText {
     /// What matters most about a route: what is wrong on it, and else what is known of the trails it uses.
     init(_ plan: RoutePlan, on date: Date = .now) {
         let reasons = plan.reasons.map(Self.sentence)
-        let read = plan.along.compactMap(\.access.asOf).min().map { "Read from the Michigan DNR on \(Units.day($0))." }
+        let lastRead = plan.along.compactMap(\.access.asOf).min()
+        let read = lastRead.map {
+            let day = "Read from the Michigan DNR on \(Units.day($0))."
+            return ClosureAge(read: $0, now: date).isOld ? "\(day) \(Self.old)" : day
+        }
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
         let closed = plan.along.filter { $0.access.status == .partlyClosed }
 
@@ -238,11 +269,25 @@ struct NoticeText {
             }
             let notice = NoticeText(worst ?? plan.hike, on: date)
             (title, brief, tone, mark) = (notice.title, notice.brief, notice.tone, notice.mark)
-            asksFirst = notice.asksFirst
-            let isOne = plan.along.count < 2 || notice.tone == .quiet
-            text = isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)"
+            let isOne = plan.along.count < 2 || notice.tone == .quiet || notice.brief == nil
+            // The worst can be one that no source reports closures for. Then those of the others can still be old.
+            let others = lastRead.flatMap { read in
+                worst?.access.asOf == nil && ClosureAge(read: read, now: date).isOld
+                    ? "The closures of the others were last read on \(Units.day(read)). \(Self.old)" : nil
+            }
+            asksFirst = notice.asksFirst || others != nil
+            text = all([isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)", others])
         }
     }
+
+    private static let old = "That is long ago, so more may have closed since."
+
+    /// What to do about old closures. The watch app can't connect to anything.
+    #if os(watchOS)
+        static let getNew = "Open TrailGood on your iPhone to get new ones."
+    #else
+        static let getNew = "Connect to the internet to get new ones."
+    #endif
 
     /// "Closed Due To Timber Harvest" as "Closed due to timber harvest."
     static func sentence(_ reason: String) -> String {
@@ -436,4 +481,11 @@ struct BandText: Equatable {
 
     /// The nearest of eight directions, so that an arrow doesn't tremble.
     static func eighth(_ turn: Double) -> Double { (turn / 45).rounded() * 45 }
+}
+
+extension HikeRecording {
+    /// Why it was ended when the app was opened: `began(on:)` is false.
+    var endedOnOtherTrails: String {
+        "TrailGood’s trails were updated during your hike on \(hikeName), so the hike was ended and saved."
+    }
 }

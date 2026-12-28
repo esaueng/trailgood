@@ -180,6 +180,10 @@ final class MadeUpServer: AssetSource {
         /// iOS doesn't say yet what it still downloads.
         var isSlowToStop = false
         var asked: [String] = []
+        /// How often it was asked for the index.
+        var looks = 0
+        /// The files iOS was last told to go on with. It stops all others.
+        var goesOnWith: Set<String>?
     }
     let state: Mutex<State>
     let parts: URL
@@ -200,6 +204,7 @@ final class MadeUpServer: AssetSource {
 
     func index() async throws -> Data {
         try state.withLock { state in
+            state.looks += 1
             if state.isOffline { throw URLError(.notConnectedToInternet) }
             if state.missing.contains(AppIndex.name) { throw LibraryProblem.missing(AppIndex.name) }
             return state.edition.index
@@ -238,6 +243,7 @@ final class MadeUpServer: AssetSource {
 
     func stop(except keys: Set<String>) async {
         while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
+        state.withLock { $0.goesOnWith = keys }
     }
 }
 
@@ -257,11 +263,28 @@ struct Phone {
 
     var store: LibraryStore { LibraryStore(root: root, bundle: bundle, keys: [MadeUpEdition.key]) }
 
+    /// A new version of the app comes with another edition.
+    func updateApp(_ change: (inout MadeUpEdition) -> Void) throws {
+        try FileManager.default.removeItem(at: bundle)
+        try MadeUpEdition.make(change).write(to: bundle)
+    }
+
     /// The app is opened anew.
     func library(disk: Disk = Disk()) -> Library {
         var store = store
         store.disk = disk
         return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free })
+    }
+
+    /// A disk that can be changed so many times, and is full then.
+    static func fullDisk(after changes: Int) -> Disk {
+        let left = Mutex(changes)
+        return Disk {
+            try left.withLock { left in
+                left -= 1
+                if left < 0 { throw POSIXError(.ENOSPC) }
+            }
+        }
     }
 
     /// All files under a folder.

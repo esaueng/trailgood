@@ -156,6 +156,41 @@ struct CatalogTests {
         #expect(try await edition.network(around: outline, within: 0).hikes.map(\.id).contains("a"))
     }
 
+    @Test func anOutlineIsFoundByItsID() async throws {
+        let edition = try await Phone(.make()).library().open(isHiking: false)
+        #expect(edition.outline("b") == edition.hikes[1] && edition.outline("z") == nil)
+    }
+
+    /// Whatever its length, a route is judged as it would be with all trails of the state.
+    @Test func aRouteIsPlannedWithTheTrailsAroundIt() async throws {
+        let phone = try Phone(
+            try .make {
+                $0.hikes = ["east": ["a", "b", "d"], "west": ["c", "e"]]
+                $0.lines = [
+                    "a": [at(0, 0), at(2000, 0)], "b": [at(2000, 0), at(4000, 0)], "c": [at(4000, 0), at(6000, 0)],
+                    // Far from the short route, and at the other end of the long one.
+                    "d": [at(3000, 60_000), at(5000, 60_000)], "e": [at(70_000, 0), at(72_000, 0)],
+                ]
+                $0.closed = ["c"]
+            })
+        let edition = try await phone.library().open(isHiking: false)
+        let whole = TrailNetwork(hikes: try await edition.hikes(in: "east") + edition.hikes(in: "west"))
+        let routes = [
+            ([at(500, 0), at(3500, 0)], ["a", "b", "c"]), ([at(500, 0), at(5000, 0)], ["a", "b", "c"]),
+            ([at(1000, 0), at(4000, 60_000)], ["a", "b", "d", "c"]),
+            // The way to it leads past none of the others, and only the corner of its box is near "e".
+            ([at(3000, 60_000), at(3000, 0), at(71_000, 0)], ["a", "b", "d", "c", "e"]),
+            ([at(5000, 60_000), at(70_000, 60_000)], ["d"]),
+        ]
+        for (line, near) in routes {
+            let network = try await edition.network(along: line)
+            #expect(Set(network.hikes.map(\.id)) == Set(near))
+            let route = Route(name: "", savedAt: 0, line: line)
+            let (plan, sure) = (network.plan(route), whole.plan(route))
+            #expect(plan.isReady == sure.isReady && plan.regions == sure.regions && plan.hike == sure.hike)
+        }
+    }
+
     /// Some agencies draw a closure as one line and not as many.
     @Test func aPlainLineIsALineToo() throws {
         let text =
@@ -181,7 +216,7 @@ struct CatalogTests {
     }
 }
 
-struct LibraryTests {
+@Suite(.timeLimit(.minutes(2))) struct LibraryTests {
     // MARK: Editions
 
     @Test func theEditionInTheAppIsThereWithoutAConnection() async throws {
@@ -190,7 +225,7 @@ struct LibraryTests {
         let library = phone.library()
         let edition = try await library.open(isHiking: false)
         #expect(edition.number == 1 && edition.attribution == "© Everyone")
-        #expect(try Data(contentsOf: edition.overview) == Data("coarse map".utf8))
+        #expect(try Data(contentsOf: #require(edition.overview)) == Data("coarse map".utf8))
         #expect(phone.files("files").isEmpty)
         await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
         #expect(await library.regions().allSatisfy { $0.files == nil && $0.download == nil })
@@ -341,15 +376,299 @@ struct LibraryTests {
                 $0.closed = ["a"]
             }
         }
-        guard case .waitsForHike = try await library.update() else { return #expect(Bool(false)) }
+        guard case .waitsForHike = try await library.getUpdate() else { return #expect(Bool(false)) }
         #expect(await library.edition?.number == 1)
         // The app was closed in the middle of the hike and goes on with it.
         let again = phone.library()
         let edition = try await again.open(isHiking: true)
         #expect(edition.number == 1 && edition.hikes[0].access.status == .noClosureListed)
-        guard case .waitsForHike = try await again.update() else { return #expect(Bool(false)) }
         #expect(await again.hikeEnded()?.number == 2)
         #expect(try await phone.library().open(isHiking: false).hikes[0].access.status == .closed)
+    }
+
+    /// Also when its trail isn't in the new edition at all.
+    @Test func aHikeKeepsItsEditionWhenTheAppIsUpdated() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        let hike = try #require(try await library.open(isHiking: false).hike("a"))
+        await library.hikeBegan(in: ["east"])
+        try phone.updateApp {
+            $0.number = 2
+            $0.hikes["east"] = ["b"]
+            $0.closed = ["b"]
+        }
+        // Closed and opened twice, as the first time could clean up what the second needs.
+        for _ in 0..<2 {
+            let edition = try await phone.library().open(isHiking: true)
+            #expect(edition.number == 1)
+            #expect(try await edition.hike("a") == hike)
+            #expect(try Data(contentsOf: #require(edition.overview)) == Data("coarse map".utf8))
+        }
+        let again = phone.library()
+        _ = try await again.open(isHiking: true)
+        // What the app has brought is used as soon as the hike has ended.
+        #expect(await again.hikeEnded()?.number == 2)
+        #expect(try await phone.library().open(isHiking: false).number == 2)
+        #expect(phone.files("files").isEmpty && phone.store.index(.edition) == nil)
+    }
+
+    @Test func theEditionKeptForAHikeIsRemovedAfterIt() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        #expect(phone.files("files").count == 6 && phone.store.index(.edition)?.edition == 1)
+        await library.hikeEnded()
+        #expect(try await phone.library().open(isHiking: false).number == 1)
+        #expect(phone.files("files").isEmpty && phone.store.index(.edition) == nil)
+    }
+
+    @Test func aHikeBeginsWithoutRoomForItsEdition() async throws {
+        var phone = try Phone(.make())
+        phone.free = FreeSpace.keptForTrails
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        #expect(phone.files("files").isEmpty && phone.store.index(.edition) == nil)
+        #expect(await library.edition?.number == 1)
+        // The phone gets full in the middle of it.
+        let full = Phone.fullDisk(after: 5)
+        let other = try Phone(.make()).library(disk: full)
+        _ = try await other.open(isHiking: false)
+        await other.hikeBegan(in: ["east"])
+        #expect(await other.edition?.number == 1)
+    }
+
+    /// A phone with a hike on edition 1, and an app that has come with a newer one since.
+    private func phoneWithAnUpdatedApp(to number: Int) async throws -> Phone {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        try phone.updateApp {
+            $0.number = number
+            $0.maps["east"] = number
+            $0.closed = ["a"]
+        }
+        return phone
+    }
+
+    /// There is no room to keep the edition of the second hike. That of the first must not come back for it.
+    @Test(arguments: [true, false]) func aHikeNeverGetsTheEditionOfTheOneBefore(isFull: Bool) async throws {
+        var phone = try await phoneWithAnUpdatedApp(to: 2)
+        phone.free = FreeSpace.keptForTrails
+        let disk = isFull ? Disk(willWrite: { throw POSIXError(.ENOSPC) }) : Disk()
+        let library = phone.library(disk: disk)
+        #expect(try await library.open(isHiking: true).number == 1)
+        #expect(await library.hikeEnded()?.number == 2)
+        #expect(phone.store.index(.edition) == nil)
+        await library.hikeBegan(in: ["east"])
+        let edition = try await phone.library(disk: disk).open(isHiking: true)
+        #expect(edition.number == 2 && edition.hikes[0].access.status == .closed)
+    }
+
+    /// Whatever has left the edition of an earlier hike there, the next one removes it.
+    @Test func aHikeBeginsWithoutTheEditionOfTheOneBefore() async throws {
+        var phone = try await phoneWithAnUpdatedApp(to: 2)
+        phone.free = FreeSpace.keptForTrails
+        let old = try #require(phone.store.index(.edition))
+        let library = phone.library()
+        #expect(try await library.open(isHiking: true).number == 1)
+        #expect(await library.hikeEnded()?.number == 2)
+        try phone.store.set(.edition, to: old)
+        await library.hikeBegan(in: ["east"])
+        #expect(try await phone.library().open(isHiking: true).number == 2)
+    }
+
+    /// There was no room for its trails, and in those of the updated app the same trail is 2 km away. Nor does a hike go on
+    /// that a version without editions began.
+    @Test func aHikeOnlyGoesOnWithTheTrailsItBeganOn() async throws {
+        var phone = try Phone(.make())
+        phone.free = FreeSpace.keptForTrails
+        let library = phone.library()
+        let first = try await library.open(isHiking: false)
+        let hike = try #require(try await first.hike("a"))
+        await library.hikeBegan(in: ["east"])
+        let hikes = HikeStore(root: try temporaryFolder())
+        for edition in [first.number, nil] { try hikes.save(HikeRecording(hike: hike, startedAt: 0, edition: edition)) }
+        #expect(hikes.all().map { $0.began(on: first) }.count { $0 } == 1)
+        try phone.updateApp {
+            $0.number = 2
+            $0.lines["a"] = hike.lines[0].map { Coordinate(latitude: $0.latitude + 0.018, longitude: $0.longitude) }
+        }
+        let second = try await phone.library().open(isHiking: true)
+        let moved = try #require(try await second.hike("a"))
+        #expect(second.number == 2 && moved.lines != hike.lines)
+        #expect(hikes.all().allSatisfy { !$0.began(on: second) })
+    }
+
+    /// Its files are there already, so it takes no more room.
+    @Test func theNextHikeKeepsTheSameEditionOnAFullerPhone() async throws {
+        var phone = try Phone(.make())
+        let first = phone.library()
+        _ = try await first.open(isHiking: true)
+        await first.hikeBegan(in: ["east"])
+        phone.free = FreeSpace.keptForTrails
+        let library = phone.library()
+        _ = try await library.open(isHiking: true)
+        await library.hikeEnded()
+        await library.hikeBegan(in: ["east"])
+        #expect(phone.store.index(.edition)?.edition == 1)
+        try phone.updateApp { $0.number = 2 }
+        #expect(try await phone.library().open(isHiking: true).number == 1)
+    }
+
+    /// Edition 1 is used for the hike, 2 waits, and the app may have brought 3. On a full disk 2 can't take its place.
+    @Test(arguments: [1, 3]) func allUseTheSameEditionWhenTheDiskIsFull(inTheApp: Int) async throws {
+        let phone = try Phone(.make())
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        let first = phone.library()
+        _ = try await first.open(isHiking: false)
+        await first.hikeBegan(in: [])
+        guard case .waitsForHike = try await first.getUpdate() else { return #expect(Bool(false)) }
+        let newest = try MadeUpEdition.make {
+            $0.number = inTheApp
+            $0.maps["east"] = inTheApp
+        }
+        try phone.updateApp { $0 = newest }
+        let isFull = Flag()
+        let library = phone.library(disk: Disk(willWrite: { if isFull.isSet { throw POSIXError(.ENOSPC) } }))
+        #expect(try await library.open(isHiking: true).number == 1)
+        isFull.set(true)
+        #expect(await library.hikeEnded()?.number == inTheApp)
+        let edition = try #require(await library.edition)
+        #expect(await library.newest?.number == edition.number)
+        #expect(await library.map(of: "east")?.region == edition.region("east"))
+        isFull.set(false)
+        phone.server.set { $0.edition = newest }
+        _ = phone.server.asked()
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.rest()["east"]?.files != nil)
+        #expect(phone.server.asked() == [newest.name("basemap-east"), newest.name("terrain-east")])
+        #expect(await library.edition?.number == inTheApp)
+        // With room again, the one that waited is used, unless the app has a newer one.
+        #expect(try await phone.library().open(isHiking: false).number == max(2, inTheApp))
+    }
+
+    /// An update that began when the phone had an older one.
+    @Test func anUpdateNeverTakesTheEditionOfTheAppBack() async throws {
+        let phone = try await phoneWithAnUpdatedApp(to: 3)
+        let library = phone.library()
+        #expect(try await library.open(isHiking: true).number == 1)
+        phone.server.set {
+            $0.edition = try! .make {
+                $0.number = 2
+                $0.closed = ["b"]
+            }
+            $0.isStuck = true
+        }
+        let updating = Task { try await library.getUpdate() }
+        while phone.store.index(.fetching) == nil { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await library.hikeEnded()?.number == 3)
+        phone.server.set { $0.isStuck = false }
+        guard case .upToDate = try await updating.value else { return #expect(Bool(false)) }
+        #expect(await library.edition?.number == 3)
+        #expect(phone.store.index(.next) == nil && phone.store.index(.fetching) == nil)
+    }
+
+    /// Changing to edition 2 has failed, so the next hike is on 1. It stays that for the maps too when the app is opened in
+    /// the middle of it.
+    @Test func aHikeGoesOnWithTheMapsOfItsEdition() async throws {
+        let phone = try Phone(.make())
+        let isFull = Flag()
+        let first = phone.library(disk: Disk(willWrite: { if isFull.isSet { throw POSIXError(.ENOSPC) } }))
+        _ = try await first.open(isHiking: false)
+        try await first.getMap(of: "east", onCellular: false)
+        #expect(await first.rest()["east"]?.files != nil)
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        await first.hikeBegan(in: ["west"])
+        guard case .waitsForHike = try await first.getUpdate() else { return #expect(Bool(false)) }
+        #expect(await first.newest?.number == 1)
+        isFull.set(true)
+        #expect(await first.hikeEnded()?.number == 1)
+        isFull.set(false)
+        await first.hikeBegan(in: ["west"])
+        let library = phone.library()
+        let edition = try await library.open(isHiking: true)
+        #expect(edition.number == 1)
+        #expect(await library.newest?.number == 1)
+        #expect(await library.map(of: "east")?.region == edition.region("east"))
+        #expect(await library.map(of: "east")?.hasNewer == false)
+        // Only after it the newer one is used, for everything.
+        #expect(await library.hikeEnded()?.number == 2)
+        #expect(await library.newest?.number == 2)
+        #expect(await library.map(of: "east")?.hasNewer == true)
+    }
+
+    /// The app can come to the front between the moment the library knows of a hike and the moment the screens do.
+    @Test func noUpdateBeginsDuringAHike() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { $0.edition = try! .make { $0.number = 2 } }
+        guard case .notNow = try await library.update() else { return #expect(Bool(false)) }
+        // Nor when the app was closed and goes on with it.
+        let again = phone.library()
+        _ = try await again.open(isHiking: true)
+        guard case .notNow = try await again.update() else { return #expect(Bool(false)) }
+        #expect(phone.server.state.withLock { $0.looks } == 0)
+        #expect(phone.server.asked().isEmpty)
+        await again.hikeEnded()
+        guard case .new = try await again.update() else { return #expect(Bool(false)) }
+    }
+
+    /// The server hasn't got the map any more that is asked for in the middle of a hike.
+    @Test func nothingLooksForANewerEditionDuringAHike() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+            }
+        }
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.rest()["east"]?.download == .waitsForHike)
+        #expect(phone.server.state.withLock { $0.looks } == 0 && phone.server.asked().isEmpty)
+        // After it, it does, and the map comes.
+        await library.hikeEnded()
+        #expect(await library.rest()["east"]?.files != nil)
+        #expect(await library.edition?.number == 2)
+    }
+
+    @Test func anUpdateStopsWhenAHikeBegins() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set {
+            $0.edition = try! .make {
+                $0.number = 2
+                $0.closed = ["b"]
+            }
+            $0.isStuck = true
+        }
+        let updating = Task { try await library.update() }
+        while phone.store.index(.fetching) == nil { try await Task.sleep(for: .milliseconds(1)) }
+        await library.hikeBegan(in: ["east"])
+        phone.server.set { $0.isStuck = false }
+        guard case .notNow = try await updating.value else { return #expect(Bool(false)) }
+        #expect(phone.server.asked().isEmpty)
+        #expect(await library.edition?.number == 1)
+        await library.hikeEnded()
+        guard case .new = try await library.update() else { return #expect(Bool(false)) }
     }
 
     /// Cut off in the middle of an update that came in the middle of a hike, the hike is replayed over the same trails.
@@ -375,7 +694,7 @@ struct LibraryTests {
             }
             state.piecesLeft = 1
         }
-        await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
+        await #expect(throws: URLError.self) { try await library.getUpdate() }
         phone.server.set { $0.piecesLeft = .max }
         for isHere in [false, true] {
             let again = phone.library()
@@ -384,7 +703,7 @@ struct LibraryTests {
             var after = HikeTracker(graph: TrailGraph(hike: same), startedAt: 0, course: same.course)
             for fix in fixes { after.ingest(fix) }
             #expect(after.status == before.status && after.nearest == before.nearest && after.path == before.path)
-            if !isHere { _ = try await again.update() }
+            if !isHere { _ = try await again.getUpdate() }
         }
     }
 
@@ -406,7 +725,7 @@ struct LibraryTests {
             _ = try await library.open(isHiking: false)
             await library.hikeBegan(in: ["east"])
             phone.server.set { $0.edition = try! .make { $0.number = 2 } }
-            guard case .waitsForHike = try await library.update() else { return #expect(Bool(false)) }
+            guard case .waitsForHike = try await library.getUpdate() else { return #expect(Bool(false)) }
             phone.server.set { state in
                 state.edition = try! .make {
                     $0.number = 3
@@ -427,7 +746,7 @@ struct LibraryTests {
                 }
             }
             changes.withLock { $0 = 0 }
-            _ = try await library.update()
+            _ = try await library.getUpdate()
             if changes.withLock({ $0 }) <= moment {
                 #expect(moment > 3)
                 return
@@ -575,6 +894,78 @@ struct LibraryTests {
         #expect(await again.map(of: "east")?.files == files)
     }
 
+    /// Before there were regions the app had one map, unpacked.
+    @Test func aMapFromAnEarlierVersionIsTakenOver() async throws {
+        let phone = try Phone(.make())
+        phone.server.set { $0.isOffline = true }
+        let old = try temporaryFolder()
+        let (basemap, terrain) = (old.appending(path: "basemap.pmtiles"), old.appending(path: "terrain.pmtiles"))
+        try Data("old basemap".utf8).write(to: basemap)
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        // One that isn't whole is no map.
+        await #expect(throws: LibraryProblem.self) {
+            try await library.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        }
+        #expect(await library.map(of: "east")?.files == nil)
+        try Data("old terrain".utf8).write(to: terrain)
+        // Nor is there one of a region that doesn't exist.
+        try await library.takeOver(basemap: basemap, terrain: terrain, as: "south")
+        try await library.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        let map = try #require(await library.map(of: "east"))
+        #expect(map.hasNewer && map.bytesOnPhone == 22 && map.download == nil)
+        #expect(FileManager.default.fileExists(atPath: basemap.path))
+        try FileManager.default.removeItem(at: old)
+        let again = phone.library()
+        _ = try await again.open(isHiking: false)
+        let files = try #require(await again.map(of: "east")?.files)
+        #expect(try Data(contentsOf: files.basemap) == Data("old basemap".utf8))
+        // Then it is like any other.
+        phone.server.set { $0.isOffline = false }
+        try await again.getMap(of: "east", onCellular: false)
+        let new = try #require(await again.rest()["east"])
+        #expect(!new.hasNewer && new.files != files)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        for url in [basemap, terrain] { try Data("older".utf8).write(to: url) }
+        try await again.takeOver(basemap: basemap, terrain: terrain, as: "east")
+        #expect(await again.map(of: "east")?.files == new.files)
+    }
+
+    @Test func theAppKnowsThatAMapMayUseCellular() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        try await library.getMap(of: "east", onCellular: false)
+        #expect(await library.map(of: "east")?.usesCellular == false)
+        try await library.getMap(of: "east", onCellular: true)
+        #expect(await library.map(of: "east")?.usesCellular == true)
+        phone.server.set { $0.isStuck = false }
+        #expect(await library.rest()["east"]?.usesCellular == false)
+    }
+
+    /// What the UI tests use in place of a connection.
+    @Test func aFolderCanBeWithoutAConnection() async throws {
+        let edition = try MadeUpEdition.make()
+        let phone = try Phone(edition)
+        let folder = try temporaryFolder()
+        for (name, data) in edition.files { try data.write(to: folder.appending(path: name)) }
+        try edition.index.write(to: folder.appending(path: AppIndex.name))
+        let (offline, cellular) = (folder.appending(path: "offline"), folder.appending(path: "cellular"))
+        try Data().write(to: offline)
+        let library = Library.forTests(root: phone.root, bundle: phone.bundle, from: folder, key: MadeUpEdition.key)
+        _ = try await library.open(isHiking: false)
+        await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
+        try Data().write(to: cellular)
+        try FileManager.default.removeItem(at: offline)
+        guard case .upToDate = try await library.update() else { return #expect(Bool(false)) }
+        try await library.getMap(of: "east", onCellular: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await library.map(of: "east")?.files == nil)
+        try await library.getMap(of: "east", onCellular: true)
+        #expect(await library.rest()["east"]?.files != nil)
+    }
+
     @Test func aNewerMapWaitsUntilTheHikerWantsIt() async throws {
         let phone = try Phone(.make())
         let library = phone.library()
@@ -592,18 +983,18 @@ struct LibraryTests {
         #expect(phone.server.asked().isEmpty)
         var map = try #require(await library.map(of: "east"))
         #expect(map.hasNewer && map.files == old)
-        // During a hike there it comes, but isn't used.
+        // During a hike it only waits.
         await library.hikeBegan(in: ["east"])
         try await library.getMap(of: "east", onCellular: true)
         map = try #require(await library.rest()["east"])
-        #expect(map.files == old && map.download == .waitsForHike)
+        #expect(map.files == old && map.download == .waitsForHike && phone.server.asked().isEmpty)
         // Not even after the app was closed.
         let again = phone.library()
         _ = try await again.open(isHiking: true)
         #expect(await again.rest()["east"]?.files == old)
         #expect(FileManager.default.fileExists(atPath: old.basemap.path))
         await again.hikeEnded()
-        map = try #require(await again.map(of: "east"))
+        map = try #require(await again.rest()["east"])
         #expect(map.files != old && !map.hasNewer && map.download == nil)
         // A screen may still show the old one, so it goes with the next launch.
         #expect(FileManager.default.fileExists(atPath: old.basemap.path))
@@ -611,9 +1002,115 @@ struct LibraryTests {
         #expect(!FileManager.default.fileExists(atPath: old.basemap.path))
     }
 
+    /// Started without the map of its region, which waited for Wi-Fi. That comes back during the hike.
+    @Test(arguments: [false, true]) func aMapOnItsWayWaitsUntilTheHikeHasEnded(isClosed: Bool) async throws {
+        let phone = try Phone(.make())
+        var library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        try await library.getMap(of: "east", onCellular: false)
+        try await Task.sleep(for: .milliseconds(20))
+        await library.hikeBegan(in: ["east"])
+        if isClosed {
+            library = phone.library()
+            // The app was closed before iOS had been told to stop.
+            phone.server.set { ($0.goesOnWith, $0.isSlowToStop) = (["a map"], true) }
+            let server = phone.server
+            Task {
+                try await Task.sleep(for: .milliseconds(50))
+                server.set { $0.isSlowToStop = false }
+            }
+            _ = try await library.open(isHiking: true)
+            // The hike only goes on after that.
+            #expect(phone.server.state.withLock { $0.goesOnWith } == [])
+        }
+        phone.server.set { $0.isStuck = false }
+        // Whatever could make it go on, and one more that is asked for only now.
+        await library.appIsInFront(true)
+        await library.goOn()
+        for region in ["east", "west"] { try await library.getMap(of: region, onCellular: true) }
+        try await Task.sleep(for: .milliseconds(50))
+        let maps = await library.rest()
+        for region in ["east", "west"] {
+            #expect(maps[region]?.files == nil && maps[region]?.download == .waitsForHike)
+        }
+        #expect(phone.server.asked().isEmpty)
+        // iOS doesn't go on by itself either.
+        #expect(phone.server.state.withLock { $0.goesOnWith } == [])
+        // By itself after the hike, though nobody asks again.
+        await library.hikeEnded()
+        let after = await library.rest()
+        for region in ["east", "west"] { #expect(after[region]?.files != nil && after[region]?.download == nil) }
+        #expect(phone.server.asked().count == 4)
+    }
+
+    /// All of it but the last piece was here. The hike begins while iOS still has to be told to stop, and is a short one.
+    @Test func aDownloadGoesOnWithWhatHasComeBeforeTheHike() async throws {
+        let phone = try Phone(.make())
+        var store = phone.store
+        store.pieceSize = 1000
+        let library = Library(store: store, quick: phone.server, slow: phone.server)
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.piecesUntilStuck = 5 }
+        try await library.getMap(of: "east", onCellular: false)
+        while phone.server.state.withLock({ $0.asked.count }) < 5 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(20))
+        phone.server.set { ($0.isDeaf, $0.isSlowToStop) = (true, true) }
+        _ = phone.server.asked()
+        await library.hikeBegan(in: ["east"])
+        #expect(await library.map(of: "east")?.download == .waitsForHike)
+        await library.hikeEnded()
+        phone.server.set { ($0.isSlowToStop, $0.isDeaf, $0.piecesUntilStuck) = (false, false, .max) }
+        let map = try #require(await library.rest()["east"])
+        #expect(map.files != nil && map.download == nil)
+        #expect(phone.server.asked().count == 3)
+    }
+
+    @Test func aPausedDownloadStaysPausedAfterAHike() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        try await library.getMap(of: "east", onCellular: false)
+        await library.hikeBegan(in: ["east"])
+        try await library.pauseMap(of: "east")
+        phone.server.set { $0.isStuck = false }
+        await library.hikeEnded()
+        #expect(await library.rest()["east"]?.download == .paused(received: 0))
+        #expect(phone.server.asked().isEmpty)
+    }
+
+    /// Its files are only here once, so whoever has them must not remove them then.
+    @Test func aMapFromAnEarlierVersionIsNotTakenOverDuringAHike() async throws {
+        let edition = try MadeUpEdition.make()
+        let phone = try Phone(edition)
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        await library.hikeBegan(in: ["east"])
+        let folder = try temporaryFolder()
+        let files = ["basemap", "terrain"].map { folder.appending(path: $0) }
+        for file in files {
+            try #require(edition.files[edition.name("\(file.lastPathComponent)-east")]).write(to: file)
+        }
+        await #expect(throws: LibraryProblem.inUse) {
+            try await library.takeOver(basemap: files[0], terrain: files[1], as: "east")
+        }
+        #expect(await library.map(of: "east")?.files == nil)
+        await library.hikeEnded()
+        try await library.takeOver(basemap: files[0], terrain: files[1], as: "east")
+        #expect(await library.map(of: "east")?.files != nil)
+    }
+
     @Test func aMapTheHikeNeedsCannotBeDeleted() async throws {
         let phone = try Phone(.make())
         let library = phone.library()
+        // The files of the edition are kept for the hike too.
+        let edition = Set(
+            try AppIndex(signed: phone.server.state.withLock { $0.edition.index }, keys: [MadeUpEdition.key])
+                .stateFiles.map(\.sha256))
+        func maps() -> [String] {
+            phone.files("files").filter { !edition.contains($0.components(separatedBy: ".")[0]) }
+        }
         _ = try await library.open(isHiking: false)
         for region in ["east", "west"] { try await library.getMap(of: region, onCellular: false) }
         _ = await library.rest()
@@ -621,10 +1118,10 @@ struct LibraryTests {
         await #expect(throws: LibraryProblem.inUse) { try await library.deleteMap(of: "east") }
         #expect(await library.map(of: "east")?.files != nil)
         try await library.deleteMap(of: "west")
-        #expect(phone.files("files").count == 2)
+        #expect(maps().count == 2)
         await library.hikeEnded()
         try await library.deleteMap(of: "east")
-        #expect(phone.files("files").isEmpty)
+        #expect(maps().isEmpty)
         #expect(await library.map(of: "east")?.files == nil)
         // Its trails stay.
         #expect(try await library.edition?.hikes(in: "east").count == 2)
@@ -710,6 +1207,25 @@ struct LibraryTests {
         phone.server.set { $0.missing = Set($0.edition.files.keys) }
         try await library.getMap(of: west, onCellular: false)
         guard case .failed(.missing, _) = await library.rest()[west]?.download else { return #expect(Bool(false)) }
+    }
+
+    /// Nobody has asked for the newer edition then, but every screen has to show its closures.
+    @Test func aScreenIsToldOfAnEditionThatAMapBringsIn() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        var editions = await library.editions().makeAsyncIterator()
+        #expect(await editions.next()?.number == 1)
+        phone.server.set { state in
+            state.edition = try! .make {
+                $0.number = 2
+                $0.maps["east"] = 2
+                $0.closed = ["a"]
+            }
+        }
+        try await library.getMap(of: "east", onCellular: false)
+        let edition = await editions.next()
+        #expect(edition?.number == 2 && edition?.hikes[0].access.status == .closed)
     }
 
     @Test func aFullPhoneIsNoticedBeforeAnythingIsFetched() async throws {

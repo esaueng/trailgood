@@ -109,6 +109,10 @@ letter: "Start hike". No exclamation marks.
 | Dirt path | Dirt Natural |
 | The maps we checked don't agree here | Sources disagree |
 | Not known | N/A, or leaving it out |
+| The map isn't on this iPhone yet | Region not installed, no offline data |
+| Get the map, 46 MB | Download pack |
+| Waiting for Wi-Fi, Waiting for a connection | Queued, pending |
+| Closures read on December 26 | Last sync, data version |
 
 **Numbers**
 
@@ -135,15 +139,22 @@ Never stronger than the data, and always with who said it and when. It is the fi
 | Outside its season | Out of season | **Out of season.** The listed season is April 1 to November 30. | !, Care |
 | No source reports closures | Closures unknown | **Closures unknown.** None of our sources reports closures for this trail. Look at the sign at the start. | ?, Care |
 | Nothing listed | | **No closure listed.** Read from the Michigan DNR on December 26. That doesn't mean it is open: posted signs come first. | None |
+| Nothing listed, read more than 7 days ago | | **Closures are old.** Last read from the Michigan DNR on December 16. None was listed then, but something may have closed since. Connect to the internet to get new ones. | !, Care |
 
 - If two are true, the one higher up is the title, and the other is still said.
 - If we can't show a closure or a reroute on the map, say "We can't show where on the map", and show no walk and no
   directions, on the phone or the watch.
+- **Always say when the closures were read:** on Find, on each hike and in Settings. After 7 days they are old. The data
+  is read twice a day, so a phone that is behind by a week has had no connection for that long, and a week is enough for
+  a storm or a hunt to close a trail.
+- Old closures are a warning on Find, with "Look for new ones" and what came of it, and on the hike, and starting asks
+  first. A closure that is listed stays the title, however old it is, with "That is long ago, so more may have closed
+  since." Old never turns a closure off, and never says that a trail is open.
 - "No closure listed" never gets a tick or green. Both would say "open".
 - The reason stays close to the agency's own words. Never guess how long a closure lasts.
 
 **On a route** the notice is about that route, by the same rules, and only of the trails it uses. When it is opened and
-again right before the hike it is laid on the trails and closures of the pack that is on the phone then.
+again right before the hike it is laid on the newest trails and closures on the phone.
 
 | The data says | In a list | On the route | Sign and color |
 |---|---|---|---|
@@ -243,6 +254,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
 
 - The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
   screen. Another button has an outline. On the watch the main button is as wide as the screen.
+- A button that says what the app is doing, such as "Finding you", can't be tapped but has to be read: its words are Ink
+  and never dimmed, and the main button is then filled with Mist.
 - **The three numbers** are how far you have walked, for how long, and how far it is back. On a walk to follow they are
   how far is left, how long that takes, and about when you are done: "2.4 mi left", "1¼ h to go, about", "3:45 PM finish,
   about". When the climb isn't known, it says "on level ground".
@@ -251,6 +264,12 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   are now. Also on the way back, as the walk is not what matters then, and at the end.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
   With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
+- **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under the
+  three numbers, `!` in Care and "Closures are old, last read on December 17." in Ink. It never takes the place of a
+  warning or a direction and never covers the map, which gives it the room. It doesn't move, buzz or come back, and
+  VoiceOver reads it after the numbers without announcing it. Where no source reports closures, nothing is said. The
+  watch has the same line under its two numbers, on the page of the buttons. On its face every line takes room from a
+  direction or a warning.
 - Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
   taps: a break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
@@ -272,6 +291,24 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   on what lies on the map.
 - Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
 - The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
+- **The first start goes straight to Find.** No question, no region to choose and no prompt. All trails of Michigan are
+  there. From far out each is a dot on the map of the state, and a red one is closed. A tap from there only looks closer.
+- **A hike whose map isn't on the phone** shows on the coarse map of the state. Under the map a quiet block says "The map
+  isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The same
+  block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
+  changes in place.
+- **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
+  What went wrong is said in words, with "Try again". During a hike a map on its way waits, and goes on by itself after it.
+- **Starting without the map** asks once: what is missing without it, and that it can't be had during the hike.
+  Getting the map is the main button, "Start without it" is the other.
+- **Maps,** in Settings, lists every region: its counties, how many trails, how large it is and what can be done. Those on
+  the phone come first, and nothing changes its place while the page is open. Deleting asks first, and says what stays.
+- A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
+  and one sentence says so. On the watch too.
+- New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
+  the finger for them.
+- **Building a route from Find** first asks where: on the map of the state, or in the list with a search field. "Another
+  trail" goes back to that until something is built.
 - Settings also has "Save hikes to Apple Health", off at first. It is never shown as on while Apple Health doesn't allow
   it. Then a notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and
   don't use its icon.
@@ -280,7 +317,7 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the rest.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
-  from A to Z.
+  from A to Z: by the first letter of the name, without the signs before it. Numbers come after Z.
 - On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
   is a dot.
 
@@ -305,14 +342,18 @@ color of what is happening: Go, `#FFC12E` or Stop.
 
 | On the watch | |
 |---|---|
-| Trails | The nearest first, or by name until the watch may know where you are. At a trailhead that trail is on top with "Start hike" under it. |
+| Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
+| All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
-| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, and what is wrong with the workout, if anything. |
+| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, and what is wrong with the workout, if anything. |
 | Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
 
+- "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
+  watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
+  and the list doesn't move under the finger for them.
 - The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
   part is on a red line of its own, and the number gets smaller to make room.
 - The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which
@@ -362,7 +403,7 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 
 - A trail system where the data marks no walk has all its trails drawn as the walk. If something there is closed and we
   can't show where, they are all drawn as other trails.
-- Height lines need contour data, which the pack doesn't have yet. Until then the hills are lightly shaded.
+- Height lines need contour data, which our maps don't have yet. Until then the hills are lightly shaded.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
@@ -398,5 +439,5 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 | Is the map easier when up is the way you walk, or north? | The three hikers |
 | Can the amber line and the names be read in full sun? | A walk outside with a real phone |
 | Can the two warnings be told apart on the wrist? The watch only offers Apple's own taps, so they are built from those. | The Apple Watch trial |
+| Is a week right for "Closures are old"? | The first invited testers, and how often a closure is news |
 | Can the clock be read on the amber face? watchOS draws it white, and an app can't change that. | The Apple Watch trial |
-| How old may closures be before we warn, and with which words? | Step 3 of the roadmap |

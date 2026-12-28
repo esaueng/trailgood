@@ -15,7 +15,7 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensOfARoute() throws {
         for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
-            let app = XCUIApplication()
+            let app = try appWithTrails()
             app.launchArguments = [
                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
             ]
@@ -67,12 +67,15 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensOnTheTrail() throws {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        // With old closures, as that is one line more.
+        let app = try appWithTrails(daysOld: 10)
+        let old = app.staticTexts["old-closures"]
         app.launch()
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
-        startHike(in: app)
+        startHike(in: app, withOldClosures: true)
         stand(at: Self.onTrail, until: "On the trail", in: app)
+        XCTAssertTrue(old.label.hasPrefix("Closures are old, last read on "), old.label)
         walk(Array(Self.trail.dropLast(2)))
         for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
             app.terminate()
@@ -81,11 +84,17 @@ final class AccessibilityUITests: XCTestCase {
             ]
             app.launch()
             stand(at: Self.trail[9], until: "On the trail", in: app)
+            // The hike goes on after a restart, and says it still.
+            XCTAssertTrue(old.exists)
             app.buttons["Way back"].tap()
             sleep(1)
+            keepPicture(of: app, "On the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Way back, \(colors), \(textSize)")
             stand(at: Self.offTrail, until: "Off the trail", in: app)
             sleep(1)
+            // It takes no warning's place.
+            XCTAssertTrue(old.exists && app.staticTexts["status-line"].exists)
+            keepPicture(of: app, "Off the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Off the trail, \(colors), \(textSize)")
             app.buttons["Keep hiking"].tap()
             app.buttons["Pause or end"].tap()
@@ -101,8 +110,132 @@ final class AccessibilityUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    /// While the app looks for the hiker, on Find and at the start of a hike. Runs before the others, as they leave a
+    /// place behind.
+    func testFindingYou() throws {
+        XCUIDevice.shared.location = nil
+        let app = try appWithTrails()
+        takeLocationAway(from: app)
+        let finding = app.buttons["Finding you"]
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20))
+            let show = app.buttons["Show the nearest first"]
+            if (textSize, colors) == ("L", "light") {
+                XCTAssertTrue(show.waitForExistence(timeout: 5))
+                show.tap()
+                let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+                XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+                prompt.tap()
+            }
+            guard finding.waitForExistence(timeout: 5) else {
+                throw XCTSkip("The simulator still knows a location from before. This needs one that never had any.")
+            }
+            XCTAssertFalse(finding.isEnabled)
+            sleep(1)
+            keepPicture(of: app, "Find while finding you, \(colors), \(textSize)")
+            try audit(app, "Find while finding you, \(colors), \(textSize)")
+
+            // Only for some seconds, and going back stops it.
+            open("Norway Ridge Pathway", in: app)
+            XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
+            app.buttons["Start hike"].tap()
+            XCTAssertTrue(finding.waitForExistence(timeout: 2))
+            keepPicture(of: app, "Start while finding you, \(colors), \(textSize)")
+            try app.performAccessibilityAudit(for: .contrast) { $0.element?.label != "Finding you" }
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    private func keepPicture(of app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
+
+    /// Everything about the maps of the regions and the age of the closures.
+    func testScreensOfTheMaps() throws { try auditMaps("L", "light") }
+
+    func testScreensOfTheMapsInDarkColors() throws { try auditMaps("L", "dark") }
+
+    func testScreensOfTheMapsWithTheLargestText() throws { try auditMaps("AccessibilityXXXL", "light") }
+
+    private func auditMaps(_ textSize: String, _ colors: String) throws {
+        var edition = try TestEdition(daysOld: 10)
+        addTeardownBlock { @MainActor [edition] in edition.remove() }
+        edition.pause = 60_000
+        try edition.set("cellular", true)
+        // At this trail, so that nothing says that it is too far away.
+        place((45.163724, -84.462977))
+        let app = edition.app([
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+        ])
+        app.launch()
+        func check(_ screen: String, isSheet: Bool = false) throws {
+            sleep(1)
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)", isSheet: isSheet)
+        }
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        sleep(1)
+        try check("Find with old closures")
+
+        open("Shingle Mill Pathway", in: app)
+        XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForExistence(timeout: 5))
+        try check("Trail without its map")
+        app.buttons["Start hike"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))
+        try check("Old closures before the start", isSheet: true)
+        pressInSheet("Start hike", in: app)
+        let without = app.buttons["Start without it"]
+        XCTAssertTrue(without.waitForExistence(timeout: 5))
+        try check("No map before the start", isSheet: true)
+        pressInSheet("Get the map", in: app)
+        XCTAssertTrue(app.buttons["Use cellular now"].waitForExistence(timeout: 10))
+        try check("Map waits for Wi-Fi")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Find"].firstMatch.tap()
+        app.buttons["Settings"].tap()
+        let maps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Maps, '")).firstMatch
+        XCTAssertTrue(maps.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !maps.isHittable || maps.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        try check("Settings")
+        maps.tap()
+        XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
+        try check("Maps")
+        let delete = app.buttons["Delete"].firstMatch
+        // In small steps, as the page forgets what is above it.
+        for _ in 0..<15 where !delete.exists || delete.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        try check("Maps, further down")
+        delete.tap()
+        XCTAssertTrue(app.buttons["Keep it"].waitForExistence(timeout: 5))
+        try check("Delete a map", isSheet: true)
+        app.terminate()
+    }
+
+    /// With the largest text the buttons of a sheet are below its words. The page behind it can have the same button.
+    private func pressInSheet(_ name: String, in app: XCUIApplication) {
+        let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name))
+        let last = { buttons.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY < app.frame.maxY } }
+        for _ in 0..<6 where last() == nil { app.scrollViews.allElementsBoundByIndex.last?.swipeUp() }
+        guard let button = last() else { return XCTFail("No “\(name)” to tap") }
+        button.tap()
+    }
+
     private func auditScreens(textSize: String, colors: String = "light") throws {
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize, "-colors", colors]
         app.launch()
         let search = app.buttons["Search"].firstMatch
@@ -131,13 +264,17 @@ final class AccessibilityUITests: XCTestCase {
     private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the tabs or the main button are only hard to read there.
         var under = [app.tabBars.firstMatch, app.buttons["Find another trail"], app.buttons["Done"]]
-        if !isSheet { under.append(app.buttons["Save route"]) }
+        if !isSheet {
+            under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
+                app.buttons[$0].firstMatch
+            }
+        }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
         var covered = words.map(\.frame).count { $0.maxY > end && $0.minY < end + 90 }
-        try app.performAccessibilityAudit { issue in
+        func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
             if isSheet, issue.auditType == .textClipped { return true }
             guard let element = issue.element else {
                 covered -= 1
@@ -162,6 +299,11 @@ final class AccessibilityUITests: XCTestCase {
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
+        }
+        // The contrast first and by itself: the check with other text sizes moves the page, and the colors are then
+        // looked for where the words no longer are.
+        for types in [.contrast, .all.subtracting(.contrast)] as [XCUIAccessibilityAuditType] {
+            try app.performAccessibilityAudit(for: types) { isFine($0) }
         }
     }
 }

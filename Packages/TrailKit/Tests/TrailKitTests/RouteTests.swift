@@ -145,6 +145,21 @@ struct RouteBuilderTests {
         }
     }
 
+    /// On the trail the app says so, also where one of the trails has nobody who reports closures.
+    @Test func aRouteKnowsHowOldItsClosuresAre() {
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        var (old, newer, unknown) = (hike("a", [west]), hike("b", [north]), hike("c", [middle], status: .unknown))
+        (old.access.asOf, newer.access.asOf) = (read, read + 86_400)
+        unknown.access.asOf = nil
+        let network = TrailNetwork(hikes: [old, newer, unknown])
+        let mixed = network.plan(route(west + middle.reversed().dropFirst()))
+        #expect(Set(mixed.along.map(\.id)) == ["a", "c"])
+        #expect(mixed.hike.access.status == .unknown && mixed.hike.access.asOf == read)
+        #expect(mixed.hike.access.age(at: read + ClosureAge.limit + 60).isOld)
+        #expect(network.plan(route(west + north.reversed().dropFirst())).hike.access.asOf == read)
+        #expect(network.plan(route(middle)).hike.access.asOf == nil)
+    }
+
     /// Two hikes draw the trail in the middle of the square a few feet apart.
     @Test(arguments: [2.0, 6]) func aClosureCountsForEveryCopyOfATrail(apart: Double) {
         let copy = [at(0, 200), at(20, 200 + apart), at(380, 200 + apart), at(400, 200)]

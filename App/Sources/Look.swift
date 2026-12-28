@@ -66,6 +66,8 @@ extension Font {
 
 /// The one main button of a screen.
 struct MainButton: ButtonStyle {
+    /// It says what the app is doing, such as "Finding you". That is there to be read, so it isn't dimmed.
+    var isBusy = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -73,9 +75,9 @@ struct MainButton: ButtonStyle {
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 14).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 64)
-            .foregroundStyle(.onLake)
-            .background(.lake, in: .rect(cornerRadius: 18))
-            .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.5)
+            .foregroundStyle(isBusy ? Color.ink : .onLake)
+            .background(isBusy ? Color.mist : .lake, in: .rect(cornerRadius: 18))
+            .opacity(configuration.isPressed ? 0.8 : isEnabled || isBusy ? 1 : 0.5)
     }
 }
 
@@ -119,6 +121,13 @@ extension ButtonStyle where Self == QuietButton {
 
 extension ButtonStyle where Self == OutlineButton {
     static var outline: OutlineButton { OutlineButton() }
+}
+
+/// Words in a page that can be tapped. They set their own color, and unlike `.plain` this never dims them.
+struct WordsButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
+    }
 }
 
 /// The one button on a map.

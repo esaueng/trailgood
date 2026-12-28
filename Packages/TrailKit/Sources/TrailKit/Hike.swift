@@ -82,7 +82,7 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var dogs: String?
     /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
     public var route: Route?
-    /// Whose map shows it. Nil in a pack, which is one region.
+    /// Whose map shows it.
     public var region: Region.ID?
     /// Only what a list and the map of the state need: its line is drawn roughly, and parking and sources are left out.
     /// Nobody can be led along it. `Edition.hike` has all of it.
@@ -100,8 +100,21 @@ public struct Hike: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// Nobody is led anywhere on it: it is closed, or a part of it is and nobody can say which. Known of an outline too.
+    public var isShut: Bool { access.status == .closed || hasUnplacedClosure }
+
     /// Whether the app may lead anyone there. Not to a closed hike, and not where the start could be the closed part.
-    public var givesDirections: Bool { access.status != .closed && !hasUnplacedClosure && !isOutline }
+    public var givesDirections: Bool { !isShut && !isOutline }
+
+    /// Whether the same is listed as closed here as on `other`, whenever that was read.
+    public func hasSameClosures(as other: Hike) -> Bool {
+        func same(_ access: Access) -> Access {
+            var access = access
+            access.asOf = nil
+            return access
+        }
+        return same(access) == same(other.access) && Set(sections) == Set(other.sections)
+    }
 
     public func lines(_ kind: Section.Kind) -> [[Coordinate]] {
         sections.filter { $0.kind == kind }.flatMap(\.lines)

@@ -7,7 +7,7 @@ final class SmoothUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
     func testFindIsAsItWasAfterAHike() throws {
-        let app = launched()
+        let app = try launched()
         // The map stays where the hiker has moved it, and the list where they have scrolled it.
         drag(in: app, from: CGVector(dx: 0.4, dy: 0.25), to: CGVector(dx: 0.6, dy: 0.33))
         drag(in: app, from: CGVector(dx: 0.6, dy: 0.8), to: CGVector(dx: 0.6, dy: 0.55))
@@ -31,7 +31,7 @@ final class SmoothUITests: XCTestCase {
     }
 
     func testMapsOfTheListAreThereAtOnce() throws {
-        let app = launched()
+        let app = try launched()
         let first = try rowInTheMiddle(of: app)
         waitForTheMap(of: first)
         for _ in 0..<2 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.85), to: CGVector(dx: 0.6, dy: 0.5)) }
@@ -46,8 +46,8 @@ final class SmoothUITests: XCTestCase {
         XCTAssertTrue(hasMap(first))
     }
 
-    private func launched() -> XCUIApplication {
-        let app = XCUIApplication()
+    private func launched() throws -> XCUIApplication {
+        let app = try appWithTrails()
         app.launchArguments = ["-colors", "light"]
         app.launch()
         endAnyHike(in: app)

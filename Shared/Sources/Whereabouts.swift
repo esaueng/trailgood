@@ -20,7 +20,11 @@ final class Whereabouts {
     }
 
     static var isAllowed: Bool {
-        [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
+        #if DEBUG
+            // A test can't take back what was allowed once.
+            if UserDefaults.standard.bool(forKey: "withoutLocation") { return false }
+        #endif
+        return [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
     }
 
     /// Finds the hiker once. The question whether the app may only comes up with `asking`.

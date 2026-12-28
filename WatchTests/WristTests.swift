@@ -9,13 +9,9 @@ import WaterKit
 /// The face says less than the band on the phone, but nothing about a closed trail may be lost by that.
 @MainActor
 struct WristTests {
-    private static let pack: OfflinePack? = Bundle.main.resourceURL.flatMap {
-        try? OfflinePack.openTrails(in: $0.appending(path: "Trails", directoryHint: .isDirectory))
-    }
-
     /// Walks along every line of a hike, now and then beside it, and looks at every face on the way.
-    private func walk(_ id: Hike.ID, _ look: (Guidance, Double?) -> Void) throws {
-        let hike = try #require(Self.pack?.hikes.first { $0.id == id })
+    private func walk(_ id: Hike.ID, _ look: (Guidance, Double?) -> Void) async throws {
+        let hike = try await hikeInTheApp(id)
         let graph = TrailGraph(hike: hike)
         for line in hike.lines.prefix(12) {
             for wantsWayBack in [false, true] {
@@ -42,10 +38,10 @@ struct WristTests {
     }
 
     @Test(arguments: ["high-country-pathway", "chippewa-hills-pathway", "cedar-run-nature-trail"])
-    func whatThePhoneSaysAboutAClosureTheWatchSaysToo(id: Hike.ID) throws {
+    func whatThePhoneSaysAboutAClosureTheWatchSaysToo(id: Hike.ID) async throws {
         var faces = 0
         var closed = 0
-        try walk(id) { guidance, facing in
+        try await walk(id) { guidance, facing in
             let band = BandText(guidance, nil)
             let wrist = WristText(guidance, nil, facing: facing)
             faces += 1
@@ -64,10 +60,10 @@ struct WristTests {
     }
 
     /// On the smallest watch and with the largest text, everything a face says is in sight without scrolling.
-    @Test func nothingIsCutOffOnTheSmallestWatch() throws {
+    @Test func nothingIsCutOffOnTheSmallestWatch() async throws {
         var faces: [WristText] = []
         for id in ["high-country-pathway", "cedar-run-nature-trail"] {
-            try walk(id) { guidance, facing in
+            try await walk(id) { guidance, facing in
                 let face = WristText(guidance, nil, facing: facing)
                 if !faces.contains(where: { $0.title == face.title && $0.note == face.note && $0.closed == face.closed }
                 ) {

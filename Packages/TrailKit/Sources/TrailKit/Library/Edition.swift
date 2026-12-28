@@ -13,12 +13,14 @@ public final class Edition: Sendable {
     public let hikes: [Hike]
     /// Who made the data and the maps.
     public let attribution: String
-    /// The coarse map of the whole state, for MapLibre.
-    public let overview: URL
+    /// The coarse map of the whole state, for MapLibre. Nil on the watch, which draws its own.
+    public let overview: URL?
 
     let index: AppIndex
+    /// Where each hike is in `hikes`.
+    private let places: [Hike.ID: Int]
     private let closures: ClosureList
-    private let store: LibraryStore
+    let store: LibraryStore
     private let loader = Loader()
 
     /// Reads the catalog and the closures. The hikes of a region are read when they are needed.
@@ -28,12 +30,14 @@ public final class Edition: Sendable {
             do { return try JSONDecoder().decode(type, from: data) } catch { throw .damaged(file.name) }
         }
         let closures = try decode(ClosureList.self, index.closures)
-        guard let overview = store.url(of: index.overview) else { throw .damaged(index.overview.name) }
+        for file in store.files(of: index) where store.url(of: file) == nil { throw .damaged(file.name) }
         (number, published, regions) = (index.edition, index.published, index.regions)
         read = closures.read.compactMapValues { Date(timestamp: $0) }
         hikes = try decode(Catalog.self, index.catalog).hikes.map { closures.applied(to: $0.hike) }
+        places = Dictionary(hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
         attribution = String(decoding: try store.read(index.attribution), as: UTF8.self)
-        (self.overview, self.index, self.closures, self.store) = (overview, index, closures, store)
+        (self.index, self.closures, self.store) = (index, closures, store)
+        overview = store.files(of: index).contains(index.overview) ? store.url(of: index.overview) : nil
     }
 
     public func region(_ id: Region.ID) -> Region? { regions.first { $0.id == id } }
@@ -44,10 +48,25 @@ public final class Edition: Sendable {
         return try await loader.hikes(of: region.id) { try self.readHikes(of: region) }
     }
 
+    /// A hike as in `hikes`.
+    public func outline(_ id: Hike.ID) -> Hike? { places[id].map { hikes[$0] } }
+
     /// A hike in full, such as the one an outline stands for or a recording is on. Nil when this edition hasn't got it.
     public func hike(_ id: Hike.ID) async throws -> Hike? {
-        guard let region = hikes.first(where: { $0.id == id })?.region else { return nil }
+        guard let region = outline(id)?.region else { return nil }
+        // All of a large region takes more memory for a moment than an app on a watch may have.
+        if store.isOnWatch { return try await readHike(id, of: region) }
         return try await hikes(in: region).first { $0.id == id }
+    }
+
+    @concurrent
+    private func readHike(_ id: Hike.ID, of region: Region.ID) async throws -> Hike? {
+        guard let region = self.region(region) else { throw LibraryProblem.noRegion }
+        // It is in the catalog, so it has to be here.
+        guard let feature = try RegionTrails.feature(id, in: store.read(region.trails)) else {
+            throw LibraryProblem.damaged(region.trails.name)
+        }
+        return full(feature, in: region)
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -61,8 +80,36 @@ public final class Edition: Sendable {
         let near = Set(
             hikes.filter { around.meets(Bounds($0.lines.joined() + [$0.mark].compactMap(\.self)), margin: margin) }
                 .map(\.id))
+        return try await network(of: near)
+    }
+
+    /// The trails along a line anywhere in the state, such as a saved route, to see whether it can be walked. As far to its
+    /// sides as `TrailNetwork.plan` looks.
+    public func network(along line: [Coordinate]) async throws -> TrailNetwork {
+        let near = await Self.hikes(hikes, along: line)
+        return try await network(of: near)
+    }
+
+    @concurrent
+    private static func hikes(_ hikes: [Hike], along line: [Coordinate]) async -> Set<Hike.ID> {
+        let around = Bounds(line)
+        let margin = TrailNetwork.area + outlineMargin
+        let near = hikes.filter { around.meets(Bounds($0.lines.joined()), margin: margin) }
+        // The area around a line across the state, as one from a file can be, is all of the state.
+        guard max(around.north - around.south, around.east - around.west) > longestDay else {
+            return Set(near.map(\.id))
+        }
+        let corridor = Corridor(line)
+        return Set(near.filter { $0.lines.contains(where: corridor.meets) }.map(\.id))
+    }
+
+    /// Degrees. No route that can be walked in a day is longer than this from one end to the other.
+    private static let longestDay = 0.5
+
+    private func network(of near: Set<Hike.ID>) async throws -> TrailNetwork {
+        let wanted = Set(near.compactMap { outline($0)?.region })
         var full: [Hike] = []
-        for region in regions where hikes.contains(where: { $0.region == region.id && near.contains($0.id) }) {
+        for region in regions where wanted.contains(region.id) {
             full += try await hikes(in: region.id).filter { near.contains($0.id) }
         }
         return await Self.join(full)
@@ -80,11 +127,13 @@ public final class Edition: Sendable {
         guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
             throw .damaged(region.trails.name)
         }
-        return trails.features.map { feature in
-            var hike = closures.applied(to: feature.hike)
-            hike.region = region.id
-            return hike
-        }
+        return trails.features.map { full($0, in: region) }
+    }
+
+    private func full(_ feature: HikeCollection.Feature, in region: Region) -> Hike {
+        var hike = closures.applied(to: feature.hike)
+        hike.region = region.id
+        return hike
     }
 
     /// Reads all of it once, before it takes the place of one that works. The signature says who made it, and not that

@@ -56,7 +56,7 @@ final class HikeSession: Identifiable {
     var farAway: Double?
     /// Set when fixes are not reaching storage, such as when the phone is full.
     private(set) var saveProblem: String?
-    /// The hike goes on with a newer pack, in which the route it began with can't be walked.
+    /// The hike goes on with newer trails, in which the route it began with can't be walked.
     var routeProblem: String? {
         recording.route != nil && hike.route == nil
             ? "Your route can’t be followed any more: a part of it is closed, or its trail is gone." : nil
@@ -80,9 +80,14 @@ final class HikeSession: Identifiable {
     /// For a hike that has just started.
     private var tooFarCheck: TooFarCheck?
 
-    /// - Parameter isThere: The hiker is known to be near enough to start.
-    static func start(_ hike: Hike, isThere: Bool, store: HikeStore) async throws -> HikeSession {
-        let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970)
+    /// - Parameters:
+    ///   - edition: The one the hike is from. Only with that it can go on after the app was closed.
+    ///   - isThere: The hiker is known to be near enough to start.
+    static func start(
+        _ hike: Hike, from edition: Edition, isThere: Bool, store: HikeStore
+    ) async throws -> HikeSession {
+        let recording = HikeRecording(
+            hike: hike, startedAt: Date.now.timeIntervalSince1970, edition: edition.number)
         try store.save(recording)
         do {
             let (writer, tracker) = try await prepare(recording, hike: hike, store: store)

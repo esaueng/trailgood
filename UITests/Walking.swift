@@ -107,8 +107,17 @@ extension XCTestCase {
     }
 
     /// From the hike's screen to the one on the trail, while standing at one of its ends.
-    func startHike(in app: XCUIApplication) {
+    func startHike(in app: XCUIApplication, withoutItsMap: Bool = false, withOldClosures: Bool = false) {
         app.buttons["Start hike"].tap()
+        if withOldClosures {
+            // The sheet that warns has the same button as the page behind it.
+            XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))
+            app.buttons.matching(identifier: "Start hike").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        }
+        if withoutItsMap {
+            XCTAssertTrue(app.buttons["Start without it"].waitForExistence(timeout: 5))
+            app.buttons["Start without it"].tap()
+        }
         // Only the first time.
         if app.buttons["Allow and start"].waitForExistence(timeout: 2) { app.buttons["Allow and start"].tap() }
         let status = app.staticTexts["status"]

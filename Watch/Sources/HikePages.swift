@@ -148,6 +148,14 @@ struct HikePages: View {
                     figure(Units.time(session.recording.duration(at: Date.now.timeIntervalSince1970)), "time")
                 }
                 .padding(.top, 4)
+                if let text = session.hike.oldClosures() {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        MarkSign(mark: "!", color: .care)
+                        Text(text).font(.words).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("old-closures")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let problem = model.healthProblem {
                     Text(problem).font(.words).foregroundStyle(.care).frame(maxWidth: .infinity, alignment: .leading)
                 }

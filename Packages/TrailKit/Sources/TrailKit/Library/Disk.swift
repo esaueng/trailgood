@@ -8,12 +8,15 @@ import Foundation
 struct Disk: Sendable {
     /// Throws to stop the change that comes next.
     var willChange: @Sendable () throws -> Void = {}
+    /// The same for all but removing, which a full disk still allows. It doesn't allow renaming.
+    var willWrite: @Sendable () throws -> Void = {}
 
     private var files: FileManager { .default }
 
     func makeFolder(_ url: URL) throws {
         guard !files.fileExists(atPath: url.path) else { return }
         try willChange()
+        try willWrite()
         try files.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
@@ -22,6 +25,7 @@ struct Disk: Sendable {
         var (url, values) = (url, URLResourceValues())
         guard try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true else { return }
         try willChange()
+        try willWrite()
         values.isExcludedFromBackup = true
         try url.setResourceValues(values)
     }
@@ -29,6 +33,7 @@ struct Disk: Sendable {
     func write(_ data: Data, to url: URL) throws {
         let next = url.appendingPathExtension("new")
         try willChange()
+        try willWrite()
         try data.write(to: next)
         try secure(next)
         try rename(next, to: url)
@@ -37,16 +42,24 @@ struct Disk: Sendable {
     /// In place of what is there.
     func rename(_ from: URL, to: URL) throws {
         try willChange()
+        try willWrite()
         guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
     func copy(_ from: URL, to: URL) throws {
-        let next = to.appendingPathExtension("new")
-        try remove(next)
-        try willChange()
-        try files.copyItem(at: from, to: next)
-        try secure(next)
-        try rename(next, to: to)
+        // A hike can begin while an update copies the same file.
+        let next = to.appendingPathExtension("\(UUID()).new")
+        do {
+            try willChange()
+            try willWrite()
+            // Takes no room and no time where the disk can share what is in both.
+            try files.copyItem(at: from, to: next)
+            try secure(next)
+            try rename(next, to: to)
+        } catch {
+            try? remove(next)
+            throw error
+        }
     }
 
     func remove(_ url: URL) throws {
@@ -58,6 +71,7 @@ struct Disk: Sendable {
     /// Writes `piece` into `whole` from `offset` on, and forgets what was there behind that.
     func append(_ piece: URL, to whole: URL, at offset: Int) throws {
         try willChange()
+        try willWrite()
         if !files.fileExists(atPath: whole.path) { try Data().write(to: whole) }
         let (source, target) = (try FileHandle(forReadingFrom: piece), try FileHandle(forWritingTo: whole))
         defer {
@@ -67,6 +81,25 @@ struct Disk: Sendable {
         try target.truncate(atOffset: UInt64(offset))
         try target.seek(toOffset: UInt64(offset))
         while let part = try source.read(upToCount: Self.block), !part.isEmpty { try target.write(contentsOf: part) }
+        try target.synchronize()
+    }
+
+    /// Writes the next `bytes` of `source` to a new file, or as many as there are.
+    func write(_ bytes: Int, from source: FileHandle, to url: URL) throws {
+        try willChange()
+        try willWrite()
+        try Data().write(to: url)
+        let target = try FileHandle(forWritingTo: url)
+        defer { try? target.close() }
+        var left = bytes
+        while left > 0,
+            try autoreleasepool(invoking: {
+                guard let part = try source.read(upToCount: min(left, Self.block)), !part.isEmpty else { return false }
+                try target.write(contentsOf: part)
+                left -= part.count
+                return true
+            })
+        {}
         try target.synchronize()
     }
 
@@ -127,4 +160,8 @@ struct FreeSpace: Sendable {
         // What is missing, as that is what the hiker has to free.
         if free < needed + kept { throw .noSpace(needed + kept - free) }
     }
+}
+
+extension Sequence<UInt8> {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }

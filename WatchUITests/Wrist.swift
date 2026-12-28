@@ -22,9 +22,13 @@ extension XCTestCase {
         ]
     }
 
-    /// - Parameter largeText: The largest text a watch has in its settings.
-    func launch(_ extra: [String] = [], largeText: Bool = false) -> XCUIApplication {
+    /// - Parameters:
+    ///   - largeText: The largest text a watch has in its settings.
+    ///   - edition: Other trails than those in the app. Not for a hike that has to go on after the app was killed, as watchOS
+    ///     then starts it without them.
+    func launch(_ extra: [String] = [], largeText: Bool = false, with edition: TestEdition? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        edition?.use(in: app)
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
         app.launchArguments =
             extra
@@ -102,13 +106,19 @@ extension XCTestCase {
     }
 
     /// Scrolls down a little at a time until it can be tapped.
+    /// - Parameter isFar: It is some screens down.
     /// - Returns: The one that can. A question can lie over a button with the same words.
     @discardableResult
-    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication) -> XCUIElement {
+    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication, isFar: Bool = false) -> XCUIElement {
+        // In a list it only exists once it is near.
+        if isFar { for _ in 0..<25 where !elements.firstMatch.exists { app.swipeUp(velocity: .fast) } }
         let window = app.windows.firstMatch
         let screen = window.frame
         for _ in 0..<20 {
-            let found = elements.allElementsBoundByIndex.first { $0.isHittable && $0.frame.midY < screen.maxY - 20 }
+            // One that is outside the screen, or goes away at that moment, can't be asked if it can be tapped.
+            let found = elements.allElementsBoundByIndex.first {
+                $0.exists && $0.frame.intersects(screen) && $0.frame.midY < screen.maxY - 20 && $0.isHittable
+            }
             if let found { return found }
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(
                 forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),

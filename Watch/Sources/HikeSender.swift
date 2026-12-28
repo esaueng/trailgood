@@ -3,8 +3,11 @@ import Observation
 import TrailKit
 import WatchConnectivity
 
-/// Sends finished hikes to the iPhone, whenever that is near again, and deletes each one here once the iPhone has said
-/// that it is saved there. `HikeOutbox` decides when.
+/// All that goes between the watch and the iPhone.
+///
+/// Sends finished hikes there, whenever it is near again, and deletes each one here once the iPhone has said that it is
+/// saved there. `HikeOutbox` decides when. The other way come newer trails and closures: this keeps them, and says which
+/// the watch has.
 @MainActor @Observable
 final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
@@ -30,9 +33,18 @@ final class HikeSender: NSObject {
     /// Hikes whose workout may still come. Each waits for that, but not forever, so that the iPhone learns of both
     /// together. The others don't wait.
     private var held: Set<UUID> = []
+    /// Where newer trails go. It checks them.
+    nonisolated private let trails: Library
+    /// The trails on the watch, until the system has taken the word.
+    private var word: EditionWord?
+    /// The watch asks for nothing during a hike, so what still waited to be said isn't said any more. After the hike it says
+    /// what it has then.
+    var isHiking = false { didSet { if isHiking { word = nil } } }
+    /// Newer trails have come from the iPhone, and are kept.
+    var onTrails: (() -> Void)?
 
-    init(store: HikeStore, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard) {
-        (self.store, self.link, self.defaults) = (store, link, defaults)
+    init(store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard) {
+        (self.store, self.trails, self.link, self.defaults) = (store, trails, link, defaults)
         super.init()
     }
 
@@ -63,6 +75,7 @@ final class HikeSender: NSObject {
         let kept = finished()
         waiting = kept.count
         guard link.isActive else { return }
+        if let word, link.say(word) { self.word = nil }
         let now = Date.now.timeIntervalSince1970
         let plan = plan(for: kept, isNear: link.isNear, now: now)
         for hike in plan.cancel { link.takeBack(hike) }
@@ -120,7 +133,14 @@ final class HikeSender: NSObject {
         link.tell([HikeLink.hike: hike.uuidString, HikeLink.workout: workout.uuidString])
     }
 
-    /// The iPhone's answer can wake the app. It stays awake until that is dealt with.
+    /// Which trails the watch has, for the iPhone to know what to send. Waits until the system is ready.
+    func say(_ word: EditionWord) {
+        // The library can have given it just before the hike began.
+        guard !isHiking else { return }
+        self.word = link.isActive && link.say(word) ? nil : word
+    }
+
+    /// What the iPhone sends can wake the app. It stays awake until that is dealt with.
     func takeAnswers() async {
         activate()
         for _ in 0..<20 where WCSession.default.activationState != .activated || WCSession.default.hasContentPending {
@@ -144,6 +164,12 @@ extension HikeSender: WCSessionDelegate {
         guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
         let workout = HikeLink.id(HikeLink.workout, in: info)
         Task { @MainActor in isSaved(id, with: workout) }
+    }
+
+    /// The file is gone when this returns, so it is kept right here.
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        guard file.metadata?[HikeLink.edition] != nil, (try? trails.keep(parcel: file.fileURL)) != nil else { return }
+        Task { @MainActor in onTrails?() }
     }
 
     nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {

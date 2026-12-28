@@ -2,13 +2,12 @@ import MapLibre
 import SwiftUI
 import TrailKit
 
-/// All trails, the closed ones marked, and the route so far. A tap tells the place and how far, m, a finger is out.
+/// The trails around a hike, the closed ones marked, and the route so far. A tap tells the place and how far, m, a finger is out.
 struct BuildMap: UIViewRepresentable {
     let builder: RouteBuilder
-    let pack: [Hike]
-    let folder: OfflinePack?
+    let ground: Ground
     /// What to show first.
-    let hike: Hike?
+    let hike: Hike
     let plan: RoutePlan?
     let place: Coordinate?
     /// Too much is on the map to tell one trail from another, so a tap looks closer.
@@ -48,18 +47,18 @@ struct BuildMap: UIViewRepresentable {
         coordinator.draw()
     }
 
-    /// The route so far, else the hike, else the hikes near the hiker.
+    /// The route so far, else the hike.
     private var first: MLNCoordinateBounds? {
         if let plan { return MLNCoordinateBounds(around: plan.route.line) }
         if builder.isRoute { return MLNCoordinateBounds(around: builder.line) }
-        if let hike { return MLNCoordinateBounds(around: hike.lines.joined()) }
-        return .near(place, of: pack)
+        return MLNCoordinateBounds(around: hike.lines.joined())
     }
 
     @MainActor
     final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
         var parent: BuildMap
         private var isDark = false
+        private var ground: Ground?
         private var fitted = CGSize.zero
         private var isMoved = false
         private var isGliding = false
@@ -76,14 +75,14 @@ struct BuildMap: UIViewRepresentable {
         init(_ parent: BuildMap) { self.parent = parent }
 
         func useStyle(on map: MLNMapView, dark: Bool) {
-            guard isDark != dark else { return }
+            guard isDark != dark || ground != parent.ground else { return }
             (route, start, end, me) = (nil, nil, nil, nil)
             map.styleURL = styleURL(dark: dark)
         }
 
         func styleURL(dark: Bool) -> URL? {
-            isDark = dark
-            return parent.folder.flatMap { MapStyle.url(of: $0, dark: dark) }
+            (isDark, ground) = (dark, parent.ground)
+            return MapStyle.url(of: parent.ground, dark: dark)
         }
 
         /// Until the hiker moves it or taps: the words below the map change its height all the time.
@@ -157,7 +156,7 @@ struct BuildMap: UIViewRepresentable {
                 if let names { style.insertLayer(layer, below: names) } else { style.addLayer(layer) }
             }
             // The names of the hikes while the map is too far out for those of the trails.
-            let hikes = source("hikes", MapLook.names(parent.pack))
+            let hikes = source("hikes", MapLook.names(network.hikes))
             let labels = MapLook.words("hike-names", hikes, "", dark: isDark)
             labels.text = NSExpression(forKeyPath: "name")
             labels.maximumZoomLevel = 12.5
@@ -168,7 +167,7 @@ struct BuildMap: UIViewRepresentable {
             style.addLayer(MapLook.symbols("closed-signs", source("middles", middles), image: "closed-sign"))
             style.setImage(MapLook.parkingSign, forName: "parking-sign")
             let parking = MapLook.symbols(
-                "parking-signs", source("parking", MapLook.points(parent.pack.flatMap(\.parking).map(\.coordinate))),
+                "parking-signs", source("parking", MapLook.points(network.hikes.flatMap(\.parking).map(\.coordinate))),
                 image: "parking-sign")
             parking.minimumZoomLevel = 11
             style.addLayer(parking)
@@ -219,11 +218,11 @@ struct BuildMap: UIViewRepresentable {
 extension MLNCoordinateBounds {
     /// The hiker and the nearest hikes, or all of them when none is near.
     static func near(_ place: Coordinate?, of hikes: [Hike]) -> MLNCoordinateBounds? {
-        let starts = hikes.compactMap(\.start)
-        guard let place else { return MLNCoordinateBounds(around: starts) }
-        let nearest = starts.map { ($0, place.distance(to: $0)) }.sorted { $0.1 < $1.1 }.prefix(12)
+        let marks = hikes.compactMap { $0.mark ?? $0.start }
+        guard let place else { return MLNCoordinateBounds(around: marks) }
+        let nearest = marks.map { ($0, place.distance(to: $0)) }.sorted { $0.1 < $1.1 }.prefix(12)
         // Farther away than 100 km the map doesn't start at the hiker.
-        guard let closest = nearest.first, closest.1 < 100_000 else { return MLNCoordinateBounds(around: starts) }
+        guard let closest = nearest.first, closest.1 < 100_000 else { return MLNCoordinateBounds(around: marks) }
         return MLNCoordinateBounds(around: [place] + nearest.map(\.0))
     }
 }

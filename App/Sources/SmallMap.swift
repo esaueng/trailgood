@@ -5,8 +5,9 @@ import TrailKit
 /// A hike as a small picture of its own map: the walk in green, or where the hiker walked in blue.
 struct SmallMap: View {
     let subject: SmallMaps.Subject
-    let pack: OfflinePack
+    let edition: Edition
 
+    @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var scale
 
@@ -15,7 +16,8 @@ struct SmallMap: View {
         GeometryReader { space in
             Picture(
                 request: SmallMaps.Request(
-                    subject: subject, pack: pack, size: space.size, scale: scale, dark: colorScheme == .dark))
+                    subject: subject, ground: model.maps.ground(for: subject.regions, in: edition),
+                    edition: edition.number, size: space.size, scale: scale, dark: colorScheme == .dark))
         }
         .accessibilityHidden(true)
     }
@@ -39,44 +41,52 @@ struct SmallMap: View {
 
 /// Draws the small maps one after the other, first those on screen, and keeps them.
 ///
-/// Those of the pack's hikes are the same for everyone, so they are also kept as files, for the next time the app opens.
+/// Those of the state's hikes are the same for everyone, so the last few hundred are also kept as files, for the next time
+/// the app opens.
 /// Those of the hiker's own hikes and routes show where they were or want to go. They are never written anywhere.
 @MainActor
 final class SmallMaps {
     enum Subject {
         case hike(Hike)
         case route(RoutePlan)
-        /// Where the hiker walked, on the trails of a hike when the pack still has it. `read` reads the recording.
+        /// Where the hiker walked, on the trails of a hike when the data still has it. `read` reads the recording.
         case walked(HikeRecording.ID, on: Hike?, read: @MainActor () async -> [[Coordinate]])
+
+        var regions: Set<Region.ID> {
+            switch self {
+            case .hike(let hike): Set([hike.region].compactMap(\.self))
+            case .route(let plan): plan.regions
+            case .walked(_, let hike, _): Set([hike?.region].compactMap(\.self))
+            }
+        }
     }
 
     struct Request {
         let subject: Subject
-        let pack: OfflinePack
+        let ground: Ground
         let size: CGSize
         let scale: Double
         let dark: Bool
-        /// Two with the same key look the same. The pack is a part of it, as closures come with that.
+        /// Two with the same key look the same.
         let key: String
 
-        init(subject: Subject, pack: OfflinePack, size: CGSize, scale: Double, dark: Bool) {
-            (self.subject, self.pack, self.size, self.scale, self.dark) = (subject, pack, size, scale, dark)
-            let what =
+        @MainActor
+        init(subject: Subject, ground: Ground, edition: Int, size: CGSize, scale: Double, dark: Bool) {
+            (self.subject, self.ground, self.size, self.scale, self.dark) = (subject, ground, size, scale, dark)
+            let look = "\(Int(size.width))x\(Int(size.height))@\(Int(scale))-\(dark ? "dark" : "light")"
+            key =
                 switch subject {
-                case .hike(let hike): "hike \(hike.id)"
-                case .route(let plan): "route \(plan.id) \(plan.route.line.hashValue)"
-                case .walked(let id, _, _): SmallMaps.walked(id)
+                case .hike(let hike): "\(SmallMaps.shared.digest(of: hike, on: ground, edition: edition))-\(look)"
+                case .route(let plan):
+                    "route \(plan.id) \(plan.route.line.hashValue) \(edition) \(ground.name) \(look)"
+                case .walked(let id, _, _): "\(SmallMaps.walked(id)) \(edition) \(ground.name) \(look)"
                 }
-            key = "\(what) \(size.width)x\(size.height)@\(scale) \(dark) \(pack.folder.lastPathComponent)"
         }
 
-        /// Only of a hike of the pack.
+        /// Only of a hike of the state.
         fileprivate var file: URL? {
-            guard case .hike(let hike) = subject,
-                let name = hike.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-            else { return nil }
-            let look = "\(Int(size.width))x\(Int(size.height))@\(Int(scale))-\(dark ? "dark" : "light")"
-            return SmallMaps.folder(of: pack).appending(path: "\(name)-\(look).png")
+            guard case .hike = subject else { return nil }
+            return SmallMaps.folder.appending(path: "\(key).png")
         }
     }
 
@@ -93,7 +103,7 @@ final class SmallMaps {
     static let shared = SmallMaps()
     /// In the lists, points.
     static let row = CGSize(width: 68, height: 68)
-    /// Bytes. A screen of My hikes has about 5 MB.
+    /// Bytes: about 380 rows. A screen of My hikes has about 5 MB.
     private static let most = 64_000_000
 
     private var images: [String: (image: UIImage, bytes: Int, used: Int)] = [:]
@@ -126,6 +136,7 @@ final class SmallMaps {
         guard let image = images[request.key]?.image else { return nil }
         uses += 1
         images[request.key]?.used = uses
+        use(request.file)
         return image
     }
 
@@ -155,31 +166,86 @@ final class SmallMaps {
 
     private nonisolated static let root = URL.cachesDirectory.appending(path: "SmallMaps", directoryHint: .isDirectory)
 
-    /// Another pack can have other closures, and another build of the app can draw differently.
-    private nonisolated static func folder(of pack: OfflinePack) -> URL {
+    /// Another build of the app can draw differently.
+    private nonisolated static let folder = {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        return root.appending(path: "\(pack.folder.lastPathComponent)-\(build)-1", directoryHint: .isDirectory)
-    }
+        return root.appending(path: "\(build)-2", directoryHint: .isDirectory)
+    }()
 
-    /// Reads those of an earlier time before the first list is on screen, and removes those of other packs.
-    func open(_ pack: OfflinePack, scale: Double, dark: Bool) async {
-        let requests = pack.hikes.map {
-            Request(subject: .hike($0), pack: pack, size: Self.row, scale: scale, dark: dark)
-        }
-        let files = requests.compactMap { request in request.file.map { (key: request.key, file: $0) } }
-        for (key, image) in await Self.read(files, scale: scale, of: pack) { keep(image, for: key) }
+    /// As many as this stay, about 5 MB, and this many are there before the first list is.
+    private nonisolated static let (mostFiles, mostAtOnce) = (400, 40)
+
+    /// Reads those used last before the first list is on screen, and removes those not used for long.
+    func open(scale: Double) async {
+        for (key, image) in await Self.readLast(scale: scale) { keep(image, for: key) }
     }
 
     @concurrent
-    private static func read(
-        _ files: [(key: String, file: URL)], scale: Double, of pack: OfflinePack
-    ) async -> [(String, UIImage)] {
-        let mine = folder(of: pack).lastPathComponent
-        for old in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        where old.lastPathComponent != mine {
-            try? FileManager.default.removeItem(at: old)
+    private static func readLast(scale: Double) async -> [(String, UIImage)] {
+        let files = FileManager.default
+        for old in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        where old.lastPathComponent != folder.lastPathComponent { try? files.removeItem(at: old) }
+        let used =
+            ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]))
+            ?? [])
+            .map { file in
+                (
+                    file: file,
+                    at: (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                        ?? .distantPast
+                )
+            }.sorted { $0.at > $1.at }
+        for old in used.dropFirst(mostFiles) { try? files.removeItem(at: old.file) }
+        return used.prefix(mostAtOnce).compactMap { used in
+            image(in: used.file, scale: scale).map { (used.file.deletingPathExtension().lastPathComponent, $0) }
         }
-        return files.compactMap { key, file in image(in: file, scale: scale).map { (key, $0) } }
+    }
+
+    /// Which files were used since the app has opened.
+    private var usedFiles: Set<String> = []
+
+    /// Notes that this one was used now, so that others go first.
+    private func use(_ file: URL?) {
+        guard let file, usedFiles.insert(file.lastPathComponent).inserted else { return }
+        Task(priority: .utility) { @concurrent in
+            try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path)
+        }
+    }
+
+    // MARK: Which picture it is
+
+    private var digests: [Hike.ID: (edition: Int, ground: String, digest: String)] = [:]
+
+    /// The same as long as the picture is, also the next time the app opens. So a newer edition, which comes twice a day,
+    /// only draws the few again that have changed.
+    private func digest(of hike: Hike, on ground: Ground, edition: Int) -> String {
+        let ground = ground.name
+        if let known = digests[hike.id], known.edition == edition, known.ground == ground { return known.digest }
+        // FNV-1a. Swift's own hash is another one each time the app runs.
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func add(_ value: UInt64) { hash = (hash ^ value) &* 0x100_0000_01b3 }
+        func add(_ text: String) { for byte in text.utf8 { add(UInt64(byte)) } }
+        func add(_ lines: [[Coordinate]]) {
+            for line in lines {
+                add(UInt64(line.count))
+                for point in line {
+                    add(UInt64(bitPattern: Int64(point.latitude * 1e5)))
+                    add(UInt64(bitPattern: Int64(point.longitude * 1e5)))
+                }
+            }
+        }
+        add(hike.id)
+        add(ground)
+        add(hike.access.status.rawValue)
+        add(hike.hasUnplacedClosure ? 1 : 0)
+        add(hike.lines)
+        for section in hike.sections {
+            add(section.kind.rawValue)
+            add(section.lines)
+        }
+        let digest = String(hash, radix: 16)
+        digests[hike.id] = (edition, ground, digest)
+        return digest
     }
 
     /// Ready to be shown, so that the main thread doesn't have to unpack it.
@@ -216,12 +282,12 @@ final class SmallMaps {
         }
     }
 
-    /// Draws the rows of these hikes when nothing on screen waits for its map.
-    func drawAhead(_ hikes: [Hike], of pack: OfflinePack, scale: Double, dark: Bool) {
-        for hike in hikes {
-            let request = Request(subject: .hike(hike), pack: pack, size: Self.row, scale: scale, dark: dark)
-            if images[request.key] == nil { job(for: request).isAhead = true }
-        }
+    /// Draws the rows that come next in a list when nothing on screen waits for its map, and no longer those that were next
+    /// before.
+    func drawAhead(_ requests: [Request]) {
+        for job in jobs { job.isAhead = false }
+        for request in requests where images[request.key] == nil { job(for: request).isAhead = true }
+        dropUnwanted()
         drawNext()
     }
 
@@ -284,7 +350,7 @@ final class SmallMaps {
         let sketch = await Self.sketch(request)
         // The phone can have been locked while the recording or the file was read, and a locked one doesn't give all.
         guard Self.isInFront, timesLeft == before else { throw Left() }
-        guard let bounds = sketch.bounds, let url = MapStyle.url(of: request.pack, dark: request.dark, detail: detail)
+        guard let bounds = sketch.bounds, let url = MapStyle.url(of: request.ground, dark: request.dark, detail: detail)
         else { return nil }
 
         let options = MLNMapSnapshotOptions(styleURL: url, camera: MLNMapCamera(), size: size)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The map style with the places of the unpacked map and the bundled fonts filled in.
+/// The map style with the places of the maps on this iPhone and the bundled fonts filled in.
 @MainActor
 enum MapStyle {
     /// How much a map shows. The small ones in lists only have the ground, and under 90 points no roads either. On the
@@ -18,34 +18,72 @@ enum MapStyle {
         }
     }
 
-    private static var urls: [String: URL] = [:]
+    private struct Key: Hashable {
+        var ground: Ground
+        var dark: Bool
+        var detail: Detail
+    }
 
-    static func url(pack: URL, dark: Bool, detail: Detail = .full) throws -> URL {
-        let name = "style-\(dark ? "dark" : "light")"
-        let file = "\(name)-\(detail.rawValue)"
-        if let url = urls[file] { return url }
+    private static var urls: [Key: URL] = [:]
+
+    /// Nil only when the app is damaged.
+    static func url(of ground: Ground, dark: Bool, detail: Detail = .full) -> URL? {
+        let key = Key(ground: ground, dark: dark, detail: detail)
+        if let url = urls[key] { return url }
+        do {
+            // Written once each time the app runs: iOS moves the app's folders on every update.
+            let url = URL.temporaryDirectory.appending(path: "style-\(urls.count).json")
+            try JSONSerialization.data(withJSONObject: style(key)).write(to: url, options: .atomic)
+            urls[key] = url
+            return url
+        } catch {
+            assertionFailure("No map style: \(error)")
+            return nil
+        }
+    }
+
+    private static func style(_ key: Key) throws -> [String: Any] {
         guard let assets = Bundle.main.url(forResource: "MapAssets", withExtension: nil) else {
             throw CocoaError(.fileNoSuchFile)
         }
-        func text(_ folder: URL) -> String {
-            let string = folder.absoluteString
-            return string.hasSuffix("/") ? String(string.dropLast()) : string
-        }
-        let filled = try String(contentsOf: assets.appending(path: "\(name).json"), encoding: .utf8)
-            .replacing("{PACK}", with: text(pack)).replacing("{ASSETS}", with: text(assets))
-        guard var style = try JSONSerialization.jsonObject(with: Data(filled.utf8)) as? [String: Any],
-            let layers = style["layers"] as? [[String: Any]]
+        let folder = assets.absoluteString
+        let text = try String(
+            contentsOf: assets.appending(path: "style-\(key.dark ? "dark" : "light").json"), encoding: .utf8
+        ).replacing("{ASSETS}", with: folder.hasSuffix("/") ? String(folder.dropLast()) : folder)
+        guard var style = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+            let layers = style["layers"] as? [[String: Any]], let sources = style["sources"] as? [String: [String: Any]]
         else { throw CocoaError(.fileReadCorruptFile) }
-        style["layers"] = layers.filter { layer in
-            let id = layer["id"] as? String ?? ""
-            return !detail.without.contains { id.hasPrefix($0) }
+
+        // The coarse map of the state has no hills.
+        let maps: [(basemap: URL, terrain: URL?)] =
+            (key.ground.hasGaps ? [key.ground.overview].compactMap(\.self).map { ($0, nil) } : [])
+            + key.ground.maps.map { ($0.basemap, $0.terrain) }
+        /// The first map has the ids of the style, as nearly always it is the only one.
+        func name(_ id: String, _ map: Int) -> String { map == 0 ? id : "\(id)-\(map)" }
+        var filled: [String: [String: Any]] = [:]
+        for (index, map) in maps.enumerated() {
+            for (id, source) in sources {
+                guard var url = source["url"] as? String else { continue }
+                if url.contains("{TERRAIN}") {
+                    guard let terrain = map.terrain else { continue }
+                    url = url.replacing("{TERRAIN}", with: terrain.absoluteString)
+                }
+                url = url.replacing("{BASEMAP}", with: map.basemap.absoluteString)
+                filled[name(id, index)] = source.merging(["url": url]) { $1 }
+            }
         }
-        // Written once each time the app runs: iOS moves the app's folders on every update.
-        if detail == .trail { style["layers"] = (style["layers"] as? [[String: Any]])?.map(withLargerName) }
-        let url = URL.temporaryDirectory.appending(path: "\(file).json")
-        try JSONSerialization.data(withJSONObject: style).write(to: url, options: .atomic)
-        urls[file] = url
-        return url
+        style["sources"] = filled
+        // Layer by layer, so that the ground of one map doesn't hide the roads of the other where they overlap.
+        style["layers"] = layers.flatMap { layer -> [[String: Any]] in
+            let id = layer["id"] as? String ?? ""
+            if key.detail.without.contains(where: id.hasPrefix) { return [] }
+            let layer = key.detail == .trail ? withLargerName(layer) : layer
+            guard let source = layer["source"] as? String else { return [layer] }
+            return maps.indices.filter { filled[name(source, $0)] != nil }.map {
+                layer.merging(["id": name(id, $0), "source": name(source, $0)]) { $1 }
+            }
+        }
+        return style
     }
 
     /// At least 14 points, to be read while walking.

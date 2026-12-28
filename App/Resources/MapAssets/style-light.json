@@ -5,16 +5,16 @@
  "sources": {
   "basemap": {
    "type": "vector",
-   "url": "pmtiles://{PACK}/basemap.pmtiles"
+   "url": "pmtiles://{BASEMAP}"
   },
   "wide": {
    "type": "vector",
-   "url": "pmtiles://{PACK}/basemap.pmtiles",
+   "url": "pmtiles://{BASEMAP}",
    "maxzoom": 7
   },
   "terrain": {
    "type": "raster-dem",
-   "url": "pmtiles://{PACK}/terrain.pmtiles",
+   "url": "pmtiles://{TERRAIN}",
    "encoding": "terrarium",
    "tileSize": 512
   }

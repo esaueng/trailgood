@@ -19,6 +19,24 @@ extension NearbyList {
     }
 }
 
+@Test func theOrderGoesByTheFirstLetterAndNumbersComeAfterZ() {
+    let names = [
+        "7-11 Loop", "Zeeland Trail", ".38 Special", "Écorse River Trail", "(North) Park trails", "a loop",
+        "“Old” Mill Trail", "1.21 Mile Loop", "Marsh Trail",
+    ]
+    let hikes = names.map { name in
+        var hike = testHike([[at(0, 0), at(100, 0)]])
+        hike.name = name
+        return hike
+    }
+    let sorted = hikes.sorted(from: nil).map(\.hike.name)
+    #expect(
+        sorted == [
+            "a loop", "Écorse River Trail", "Marsh Trail", "(North) Park trails", "“Old” Mill Trail", "Zeeland Trail",
+            "1.21 Mile Loop", "7-11 Loop", ".38 Special",
+        ])
+}
+
 @Test func hikesAreByNameUntilTheHikerIsFound() {
     var list = list(from: nil)
     #expect(list.ids == ["middle", "east", "west"])
@@ -66,4 +84,53 @@ extension NearbyList {
     #expect(list.ids == ["middle", "west", "east"])
     list.settle(at: .furtherDown)
     #expect(list.ids == ["east", "middle", "west"])
+}
+
+@Test func aClosureFromNewerDataIsSeenAtOnce() {
+    var newer = hikes
+    newer[0].access.status = .closed
+    let place = at(-100, 0)
+    var list = list(from: place)
+    list.renew(newer.sorted(from: place), from: place, at: .moving)
+    #expect(list.hikes[0].hike.access.status == .unknown)
+    list.settle(at: .furtherDown)
+    #expect(list.ids == ["west", "middle", "east"] && list.hikes[0].hike.access.status == .closed)
+}
+
+@Test func newHikesWaitForTheTopOfTheList() {
+    var another = testHike([[at(1000, 0), at(1100, 0)]])
+    (another.id, another.name) = ("another", "0")
+    // One has gone from the data, which can't stay.
+    let newer = [another] + hikes.dropLast()
+    for place in [nil, at(-100, 0)] as [Coordinate?] {
+        var list = list(from: place)
+        list.renew(newer.sorted(from: place), from: place, at: .furtherDown)
+        #expect(list.ids == (place == nil ? ["middle", "west"] : ["west", "middle"]))
+        // The hiker is found, or has walked a few steps, meanwhile.
+        list.offer(newer.sorted(from: at(-90, 0)), from: at(-90, 0), at: .furtherDown)
+        #expect(list.hikes.count == 2 && list.hikes.allSatisfy { ($0.away == nil) == (place == nil) })
+        list.settle(at: .atTop)
+        #expect(list.ids == ["west", "another", "middle"])
+    }
+}
+
+/// The map is drawn anew by this. Its hikes stay the same ones, and only later show what the newer edition says.
+@Test func aPinChangesWhenItsTrailCloses() {
+    let marked = hikes.map { hike in
+        var hike = hike
+        hike.mark = hike.lines[0][0]
+        return hike
+    }
+    var newer = marked
+    newer[0].access.status = .closed
+    let place = at(-100, 0)
+    var list = NearbyList(marked.sorted(from: place), from: place)
+    func pins() -> [AreaPin] { list.hikes.compactMap { AreaPin($0.hike) } }
+    let before = pins()
+    #expect(before.map(\.id) == ["west", "middle", "east"] && !before[0].isClosed)
+    list.renew(newer.sorted(from: place), from: place, at: .moving)
+    #expect(pins() == before)
+    list.settle(at: .furtherDown)
+    #expect(pins() != before && pins()[0].isClosed)
+    #expect(pins().map(\.id) == before.map(\.id))
 }

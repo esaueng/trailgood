@@ -36,9 +36,9 @@ struct TrailGoodWatchApp: App {
                 // Also on its way off the screen: watchOS only wakes the app for hikes that wait while it isn't in front.
                 .onChange(of: phase) { if phase != .inactive { Task { await delegate.model.sendWaiting() } } }
         }
-        .backgroundTask(.watchConnectivity) { await delegate.model.sender.takeAnswers() }
+        .backgroundTask(.watchConnectivity) { await delegate.model.takeFromPhone() }
         .backgroundTask(.appRefresh(HikeSender.refresh)) {
-            await delegate.model.sender.takeAnswers()
+            await delegate.model.takeFromPhone()
             await delegate.model.sendWaiting()
         }
     }
@@ -61,11 +61,11 @@ private struct RootView: View {
                     }
                     .font(.words).foregroundStyle(.ink)
                 }
-            case .ready(let pack):
+            case .ready(let edition):
                 if let session = model.session {
                     HikePages(session: session).id(session.id)
                 } else {
-                    StartView(pack: pack)
+                    StartView(edition: edition, nearby: model.nearby)
                 }
             }
         }

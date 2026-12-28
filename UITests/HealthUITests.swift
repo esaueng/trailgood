@@ -7,14 +7,16 @@ final class HealthUITests: XCTestCase {
 
     /// Off again: with it on, the question before deleting has other answers, and the other tests don't expect those.
     override func tearDown() async throws {
-        let app = XCUIApplication()
+        let edition = try TestEdition()
+        defer { edition.remove() }
+        let app = edition.app()
         app.terminate()
         app.launch()
         turnOff(in: app)
     }
 
-    func testSaysSoWhenAppleHealthIsRefused() {
-        let app = launchUnasked()
+    func testSaysSoWhenAppleHealthIsRefused() throws {
+        let app = try launchUnasked()
         openSettings(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         XCTAssertEqual(health.value as? String, "0")
@@ -37,8 +39,8 @@ final class HealthUITests: XCTestCase {
         XCTAssertEqual(health.value as? String, "0")
     }
 
-    func testAddsFinishedHikesAndRemovesOne() {
-        let app = launchUnasked()
+    func testAddsFinishedHikesAndRemovesOne() throws {
+        let app = try launchUnasked()
         // Finished with the switch off, so it isn't there.
         hike(in: app)
         openTheLastHike(in: app)
@@ -79,8 +81,8 @@ final class HealthUITests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
     }
 
-    func testSavesAHikeWhenItEndsAndCanLeaveItThere() {
-        let app = launchUnasked()
+    func testSavesAHikeWhenItEndsAndCanLeaveItThere() throws {
+        let app = try launchUnasked()
         openSettings(in: app)
         turn(app.switches["Save hikes to Apple Health"])
         answer(allow: true, in: app)
@@ -94,9 +96,9 @@ final class HealthUITests: XCTestCase {
     // MARK: Steps
 
     /// With the switch off, and Apple Health never asked.
-    private func launchUnasked() -> XCUIApplication {
+    private func launchUnasked() throws -> XCUIApplication {
         place(Self.onTrail)
-        let app = XCUIApplication()
+        let app = try appWithTrails()
         app.launch()
         turnOff(in: app)
         app.terminate()

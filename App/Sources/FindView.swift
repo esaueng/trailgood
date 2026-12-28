@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// The hikes of the pack on a map and in a list, the nearest first once the app knows where the hiker is.
+/// All hikes of the state on a map and in a list, the nearest first once the app knows where the hiker is.
 struct FindView: View {
     enum Filter: String, CaseIterable {
         case hour = "Under 1 hour"
@@ -21,7 +21,7 @@ struct FindView: View {
     /// How much of the screen the tabs take, with what is below them.
     private static let tabs = 83.0
 
-    let pack: OfflinePack
+    let edition: Edition
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var filter: Filter?
@@ -29,9 +29,9 @@ struct FindView: View {
     @State private var draft: RouteDraft?
     @State private var list: NearbyList
 
-    init(pack: OfflinePack, nearby: NearbyList) {
-        self.pack = pack
-        _list = State(initialValue: nearby)
+    init(edition: Edition, nearby: AppModel.Order) {
+        self.edition = edition
+        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
     }
 
     var body: some View {
@@ -45,7 +45,7 @@ struct FindView: View {
                 let high = screen * (textSize.isAccessibilitySize ? 0.185 : 0.342)
                 VStack(spacing: -26) {
                     AreaMapView(
-                        hikes: hikes.map(\.hike), pack: pack, place: model.whereabouts.place,
+                        hikes: hikes, edition: edition, place: model.whereabouts.place,
                         insets: UIEdgeInsets(top: space.safeAreaInsets.top + 20, left: 34, bottom: 52, right: 34)
                     ) { path = [$0.id] }
                     .overlay(alignment: .bottomTrailing) { MapCredit().padding(.bottom, 26) }
@@ -71,7 +71,7 @@ struct FindView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Find")
             .navigationDestination(for: Hike.ID.self) { id in
-                if let hike = pack.hike(id) { HikeView(hike: hike, pack: pack) { path = [] } }
+                HikeView(id: id, edition: edition) { path = [] }
             }
         }
         .buildsRoute($draft)
@@ -80,21 +80,21 @@ struct FindView: View {
     private func rows(_ hikes: [Nearby]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                FindHeading(pack: pack, isNearestFirst: list.place != nil).padding(.top, 20)
+                FindHeading(edition: edition, isNearestFirst: list.place != nil).padding(.top, 20)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { chips }
                     VStack(alignment: .leading, spacing: 8) { chips }
                 }
                 .padding(.top, 12).padding(.bottom, 4)
                 if hikes.isEmpty {
-                    Text("None of the trails here fit that.").foregroundStyle(.ink).padding(.vertical, 20)
+                    Text("None of the trails fit that.").foregroundStyle(.ink).padding(.vertical, 20)
                 }
-                HikeRows(hikes: hikes, pack: pack)
+                HikeRows(hikes: hikes, edition: edition)
             }
             .padding(.horizontal, 18)
         }
         // The heading and the filters are above the first one.
-        .keepsStill($list, top: 120)
+        .keepsStill($list, showing: edition, top: 120)
     }
 
     private var chips: some View {
@@ -121,7 +121,7 @@ struct FindView: View {
 /// What the list of Find shows, and how to have the nearest first. A view of its own, so that looking for the hiker
 /// changes nothing else.
 private struct FindHeading: View {
-    let pack: OfflinePack
+    let edition: Edition
     /// As the hikes below it stand now, which can be a moment after the hiker was found.
     let isNearestFirst: Bool
     @Environment(AppModel.self) private var model
@@ -134,7 +134,7 @@ private struct FindHeading: View {
                     .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 NavigationLink {
-                    SettingsView(pack: pack)
+                    SettingsView(edition: edition)
                 } label: {
                     Image(systemName: "gearshape").font(.title2).foregroundStyle(.lake)
                         .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
@@ -144,7 +144,7 @@ private struct FindHeading: View {
             if isNearestFirst {
                 Text("Nearest first").foregroundStyle(.soft)
             } else {
-                Text("Northeast Michigan, from A to Z").foregroundStyle(.soft)
+                Text("All of Michigan, from A to Z").foregroundStyle(.soft)
                 if let issue = whereabouts.issue {
                     IssueText(issue: issue).padding(.top, 10)
                 } else {
@@ -152,20 +152,75 @@ private struct FindHeading: View {
                         Task { await whereabouts.look(asking: true) }
                     } label: {
                         Label(whereabouts.isLooking ? "Finding you" : "Show the nearest first", systemImage: "location")
-                            .font(.heading).foregroundStyle(.lake).frame(minHeight: 44)
-                            .contentShape(.rect)
+                            .font(.heading).foregroundStyle(whereabouts.isLooking ? Color.ink : .lake)
+                            .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(WordsButton())
                     .disabled(whereabouts.isLooking)
                 }
             }
+            ClosuresRead(edition: edition)
         }
+    }
+}
+
+/// When the closures were read, and what to do when that is long ago. For all trails at once, so that a list needn't say it
+/// on every row.
+struct ClosuresRead: View {
+    let edition: Edition
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if edition.closureAge(at: .now).isOld {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    MarkSign(mark: "!", color: .care)
+                    Text("Closures are old").font(.heading).foregroundStyle(.care)
+                }
+                Text(
+                    "Last read on \(Units.day(edition.closuresRead)). Trails may have closed since. \(NoticeText.getNew)"
+                )
+                .foregroundStyle(.ink)
+                LookAgain()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(.careGround, in: .rect(cornerRadius: 18))
+            .padding(.top, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("old-closures")
+        } else {
+            Text("Closures read on \(Units.day(edition.closuresRead))").foregroundStyle(.soft)
+        }
+    }
+}
+
+/// Looks for newer trails and closures now, and says what went wrong.
+struct LookAgain: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch model.look {
+        case .failed(let reason): Text(reason).fontWeight(.semibold).foregroundStyle(.ink)
+        case .isNewest: Text("These are the newest there are.").foregroundStyle(.ink)
+        case .idle, .looking: EmptyView()
+        }
+        Button(model.look == .looking ? "Looking" : "Look for new ones") { Task { await model.update() } }
+            .buttonStyle(ChipButton()).disabled(model.look == .looking)
     }
 }
 
 /// Shows a new order of the hikes only when it moves nothing under the finger (`NearbyList`).
 private struct KeepsStill: ViewModifier {
+    /// What decides whether there is something new to show.
+    private struct Version: Equatable {
+        var edition: Int
+        var place: Coordinate?
+    }
+
     @Binding var list: NearbyList
+    /// The edition the list has shown first.
+    @State var edition: Int
     /// How far the list can be scrolled with its first hike still in sight, points.
     let top: Double
     @Environment(AppModel.self) private var model
@@ -182,38 +237,52 @@ private struct KeepsStill: ViewModifier {
             } action: {
                 isAtTop = $1
             }
-            .onChange(of: model.nearby.place, initial: true) {
-                if let place = model.nearby.place { list.offer(model.nearby.hikes, from: place, at: moment) }
+            .onChange(of: Version(edition: model.nearby.edition, place: model.nearby.place), initial: true) {
+                let new = model.nearby
+                if new.edition != edition {
+                    edition = new.edition
+                    list.renew(new.hikes, from: new.place, at: moment)
+                } else if let place = new.place {
+                    list.offer(new.hikes, from: place, at: moment)
+                }
             }
             .onChange(of: moment) { list.settle(at: moment) }
     }
 }
 
 extension View {
-    fileprivate func keepsStill(_ list: Binding<NearbyList>, top: Double) -> some View {
-        modifier(KeepsStill(list: list, top: top))
+    fileprivate func keepsStill(_ list: Binding<NearbyList>, showing edition: Edition, top: Double) -> some View {
+        modifier(KeepsStill(list: list, edition: edition.number, top: top))
     }
 }
 
-/// All hikes by name or park, and the hiker's own routes.
+/// All hikes by name, park or region, and the hiker's own routes.
 struct SearchView: View {
-    let pack: OfflinePack
+    /// What was found for which words.
+    private struct Found: Equatable {
+        var text = ""
+        var version = 0
+        var hikes: [Nearby] = []
+
+        static func == (a: Found, b: Found) -> Bool { a.text == b.text && a.version == b.version }
+    }
+
+    let edition: Edition
     let findAnother: () -> Void
     @Environment(AppModel.self) private var model
     @State private var search = ""
     @State private var path: [Hike.ID] = []
     @State private var list: NearbyList
+    @State private var found = Found()
 
-    init(pack: OfflinePack, nearby: NearbyList, findAnother: @escaping () -> Void) {
-        (self.pack, self.findAnother) = (pack, findAnother)
-        _list = State(initialValue: nearby)
+    init(edition: Edition, nearby: AppModel.Order, findAnother: @escaping () -> Void) {
+        (self.edition, self.findAnother) = (edition, findAnother)
+        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
     }
 
     var body: some View {
-        let hikes = list.hikes.filter {
-            search.isEmpty || $0.hike.name.localizedStandardContains(search)
-                || $0.hike.place.localizedStandardContains(search)
-        }
+        // The last ones stay for the moment it takes to find those for one more letter.
+        let hikes = search.isEmpty ? list.hikes : found.hikes
         let routes = model.routes.filter { search.isEmpty || $0.route.name.localizedStandardContains(search) }
         let isEmpty = hikes.isEmpty && routes.isEmpty
         NavigationStack(path: $path) {
@@ -225,76 +294,112 @@ struct SearchView: View {
                             Button {
                                 model.show(.route(plan.id))
                             } label: {
-                                RouteRow(plan: plan, pack: pack)
+                                RouteRow(plan: plan, edition: edition)
                             }
                             .buttonStyle(.plain)
                             Rectangle().fill(.rule).frame(height: 1)
                         }
                     }
-                    HikeRows(hikes: hikes, pack: pack)
+                    HikeRows(hikes: hikes, edition: edition)
                     if !isEmpty { SmallMapsCredit() }
                 }
                 .padding(.horizontal, 18)
             }
             // The first one begins at the top, with this much space above its words.
-            .keepsStill($list, top: 13)
+            .keepsStill($list, showing: edition, top: 13)
             .background(.paper)
             .overlay {
                 if isEmpty {
-                    if model.hasReadRoutes { ContentUnavailableView.search(text: search) } else { ProgressView() }
+                    if model.hasReadRoutes, found.text == search {
+                        ContentUnavailableView.search(text: search)
+                    } else {
+                        ProgressView()
+                    }
                 }
             }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Hike.ID.self) { id in
-                if let hike = pack.hike(id) {
-                    HikeView(hike: hike, pack: pack) {
-                        (path, search) = ([], "")
-                        findAnother()
-                    }
+                HikeView(id: id, edition: edition) {
+                    (path, search) = ([], "")
+                    findAnother()
                 }
             }
         }
         .searchable(text: $search, prompt: "Trail, park or route")
+        .task(id: Found(text: search, version: version)) { await find() }
         .task { await model.hurryRoutes() }
+    }
+
+    /// Another one once the words of all hikes are ready, a moment after the app has opened.
+    private var version: Int { model.search == nil ? -1 : list.version }
+
+    private func find() async {
+        let wanted = Found(text: search, version: version)
+        guard let words = model.search else { return }
+        guard !wanted.text.isEmpty else { return found = wanted }
+        let hikes = await Self.find(wanted.text, in: list.hikes, with: words)
+        if !Task.isCancelled { found = Found(text: wanted.text, version: wanted.version, hikes: hikes) }
+    }
+
+    @concurrent
+    private static func find(_ text: String, in hikes: [Nearby], with words: HikeSearch) async -> [Nearby] {
+        words.find(text, in: hikes)
     }
 }
 
-extension OfflinePack {
-    func hike(_ id: Hike.ID) -> Hike? { hikes.first { $0.id == id } }
-}
-
 private struct HikeRows: View {
+    /// How many maps are drawn before their rows are there. A screen has six.
+    private static let ahead = 10
+
     let hikes: [Nearby]
-    let pack: OfflinePack
+    let edition: Edition
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var scale
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        ForEach(hikes) { near in
-            NavigationLink(value: near.id) { HikeRow(near: near, pack: pack) }
+        ForEach(hikes) { near in row(near).onAppear { drawAhead(after: near.id) } }
+    }
+
+    private func row(_ near: Nearby) -> some View {
+        VStack(spacing: 0) {
+            NavigationLink(value: near.id) { HikeRow(near: near, edition: edition) }
                 .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
+    }
+
+    private func drawAhead(after id: Hike.ID) {
+        guard !textSize.isAccessibilitySize, let index = hikes.firstIndex(where: { $0.id == id }) else { return }
+        SmallMaps.shared.drawAhead(
+            hikes[min(index + 1, hikes.count)..<min(index + 1 + Self.ahead, hikes.count)].map { near in
+                let subject = SmallMaps.Subject.hike(near.hike)
+                return SmallMaps.Request(
+                    subject: subject, ground: model.maps.ground(for: subject.regions, in: edition),
+                    edition: edition.number, size: SmallMaps.row, scale: scale, dark: colorScheme == .dark)
+            })
     }
 }
 
 private struct HikeRow: View {
     let near: Nearby
-    let pack: OfflinePack
+    let edition: Edition
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let hike = near.hike
         HStack(spacing: 12) {
             if !textSize.isAccessibilitySize {
-                SmallMap(subject: .hike(hike), pack: pack)
+                SmallMap(subject: .hike(hike), edition: edition)
                     .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
                     .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(hike.name).font(.heading).foregroundStyle(.ink)
                 Text(hike.summary).fontWeight(.semibold).foregroundStyle(.ink)
-                Text(near.awayText ?? hike.place)
-                    .foregroundStyle(.soft)
+                Text(near.whereText).foregroundStyle(.soft)
                 NoticeFlag(notice: NoticeText(hike))
             }
             .font(.callout)
@@ -346,14 +451,25 @@ struct NoticeSign: View {
 
     var body: some View {
         if let mark = notice.mark {
-            Text(mark)
-                .font(.custom("NationalPark-ExtraBold", size: 14, relativeTo: .body)).foregroundStyle(.paper)
-                .frame(width: size, height: size)
-                .background(notice.color, in: .rect(cornerRadius: 6))
-                .accessibilityHidden(true)
+            MarkSign(mark: mark, color: notice.color)
         } else if notice.tone == .stop {
             Sign.closed.image.frame(width: size + 2, height: size + 2).foregroundStyle(notice.color)
         }
+    }
+}
+
+/// "!" or "?" on a colored square.
+struct MarkSign: View {
+    let mark: String
+    let color: Color
+    @ScaledMetric private var size = 20
+
+    var body: some View {
+        Text(mark)
+            .font(.custom("NationalPark-ExtraBold", size: 14, relativeTo: .body)).foregroundStyle(.paper)
+            .frame(width: size, height: size)
+            .background(color, in: .rect(cornerRadius: 6))
+            .accessibilityHidden(true)
     }
 }
 

@@ -55,7 +55,7 @@ struct PowerCutTests {
         try edition.check()
         #expect(edition.hikes.map(\.id) == (edition.number == 1 ? ["a", "b", "c"] : ["a", "b", "c", "d"]))
         #expect(edition.hikes[0].access.status == (edition.number == 1 ? .noClosureListed : .closed))
-        #expect(try Data(contentsOf: edition.overview) == Data("coarse map".utf8))
+        #expect(try Data(contentsOf: #require(edition.overview)) == Data("coarse map".utf8))
         guard let files = await library.map(of: "east")?.files else { return Seen(edition: edition.number) }
         let maps = [try first.get(), try second.get()].map {
             [$0.files[$0.name("basemap-east")]!, $0.files[$0.name("terrain-east")]!]
@@ -129,15 +129,29 @@ struct PowerCutTests {
     }
 
     @Test func duringAHikeAndAtItsEnd() async throws {
-        try await cut(before: Seen(edition: 1, map: 1), after: Seen(edition: 2, map: 2), getFirstMap) { phone, disk in
+        try await cut(before: Seen(edition: 1, map: 1), after: Seen(edition: 2, map: 1), getFirstMap) { phone, disk in
             let library = Self.library(phone, disk)
             _ = try await library.open(isHiking: false)
             await library.hikeBegan(in: ["east"])
-            _ = try? await library.update()
-            try? await library.getMap(of: "east", onCellular: true)
-            _ = await library.rest()
+            _ = try? await library.getUpdate()
             #expect(await library.edition?.number == 1)
             await library.hikeEnded()
+        }
+    }
+
+    @Test func whileANewerMapWaitsForTheEndOfAHike() async throws {
+        try await cut(before: Seen(edition: 2, map: 1), after: Seen(edition: 2, map: 2)) { phone in
+            try await getFirstMap(phone)
+            let library = Self.library(phone)
+            _ = try await library.open(isHiking: false)
+            _ = try await library.update()
+        } _: { phone, disk in
+            let library = Self.library(phone, disk)
+            _ = try await library.open(isHiking: false)
+            await library.hikeBegan(in: ["east"])
+            try? await library.getMap(of: "east", onCellular: true)
+            await library.hikeEnded()
+            _ = await library.rest()
         }
     }
 

@@ -1,7 +1,5 @@
 import ProjectDescription
 
-/// The hikes, closures and lines of the pack, without its map. The watch draws its own.
-let trails = ["manifest.json", "hikes.geojson", "closures.geojson", "ATTRIBUTION.txt"]
 let fonts: Plist.Value = ["NationalPark-SemiBold.ttf", "NationalPark-Bold.ttf", "NationalPark-ExtraBold.ttf"]
 
 let project = Project(
@@ -64,7 +62,8 @@ let project = Project(
                 "Shared/Resources/Signs.xcassets",
                 "Shared/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),
-                "Pack/northeast-michigan.zip",
+                // From scripts/get-pack.sh.
+                .folderReference(path: "Pack/Trails"),
             ],
             entitlements: .dictionary(["com.apple.developer.healthkit": true]),
             dependencies: [
@@ -102,21 +101,11 @@ let project = Project(
                 "Watch/Resources/PrivacyInfo.xcprivacy",
                 "Shared/Resources/Signs.xcassets",
                 "Shared/Resources/Fonts/*.ttf",
+                // The same trails, without the coarse map: the watch draws its own.
+                .folderReference(path: "Pack/Watch/Trails"),
             ],
             entitlements: .dictionary(["com.apple.developer.healthkit": true]),
             scripts: [
-                .post(
-                    script: """
-                        set -e
-                        to="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Trails"
-                        mkdir -p "$to"
-                        unzip -o -q "$SRCROOT/Pack/northeast-michigan.zip" \(trails.joined(separator: " ")) -d "$to"
-                        """,
-                    name: "Trails of the pack",
-                    inputPaths: ["$(SRCROOT)/Pack/northeast-michigan.zip"],
-                    outputPaths: trails.map {
-                        "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Trails/\($0)"
-                    }),
                 .post(
                     script: "\"$SRCROOT/scripts/check-watch-offline.sh\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"",
                     name: "Nothing that could use a connection",
@@ -133,7 +122,7 @@ let project = Project(
             product: .unitTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchTests/**"],
+            sources: ["WatchTests/**", "UITests/TestEdition.swift"],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodWatchUITests",
@@ -141,7 +130,7 @@ let project = Project(
             product: .uiTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.uitests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchUITests/**", "UITests/Walking.swift"],
+            sources: ["WatchUITests/**", "UITests/Walking.swift", "UITests/TestEdition.swift"],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodUITests",

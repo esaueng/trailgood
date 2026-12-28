@@ -1,0 +1,192 @@
+import CryptoKit
+import XCTest
+
+/// The published trails, with closures that a test chooses, signed with a key of its own. The app reads them from this
+/// computer, so no test needs a connection, and none changes when a trail closes. `scripts/get-pack.sh --maps` gets them.
+@MainActor
+struct TestEdition {
+    /// The two regions whose maps are there.
+    static let northeast = "northeast-michigan"
+    static let straits = "straits"
+
+    /// What can be downloaded. A file named `offline` or `cellular` in it says what connection there is.
+    let folder: URL
+    /// What the app brings along. The same, unless a test makes it older.
+    let inApp: URL
+    private let root: URL
+    private let key = Curve25519.Signing.PrivateKey()
+    var publicKey: String { key.publicKey.rawRepresentation.base64EncodedString() }
+    /// The maps that are on the iPhone from the start.
+    var maps: [String] = [northeast]
+    /// Before each piece of a file, ms.
+    var pause = 0
+
+    private static let pack = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Pack", directoryHint: .isDirectory)
+
+    /// - Parameters:
+    ///   - daysOld: How long ago the closures were read.
+    ///   - daysOldInApp: The same for those that come with the app, when they are to be older.
+    ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
+    init(daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil) throws {
+        let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
+        folder = test.appending(path: "Published", directoryHint: .isDirectory)
+        root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
+        inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
+        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true)
+        if let daysOldInApp {
+            try write(to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap)
+        }
+    }
+
+    /// An app that uses these trails, and has none of an earlier start.
+    func app(_ arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        use(in: app)
+        return app
+    }
+
+    func use(in app: XCUIApplication) {
+        app.launchEnvironment = [
+            "TRAILS_FROM": folder.path, "TRAILS_IN_APP": inApp.path, "TRAILS_ROOT": root.path,
+            "TRAILS_KEY": publicKey,
+            "TRAILS_MAPS": maps.joined(separator: " "), "TRAILS_PAUSE": "\(pause)",
+        ]
+    }
+
+    /// Whether there is a connection, or only cellular, from now on.
+    func set(_ connection: String, _ isOn: Bool) throws {
+        let mark = folder.appending(path: connection)
+        if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
+    /// The next version of `app` comes with the published trails, and those from before are gone.
+    func updateWithoutTheOldTrails(_ app: XCUIApplication) throws {
+        try FileManager.default.removeItem(at: root)
+        app.launchEnvironment["TRAILS_IN_APP"] = folder.path
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+
+    // MARK: Making it
+
+    private func write(
+        to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil
+    ) throws {
+        let files = FileManager.default
+        let trails = Self.pack.appending(path: "Trails")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard files.fileExists(atPath: trails.path), files.fileExists(atPath: Self.pack.appending(path: "Maps").path)
+        else {
+            throw NSError(
+                domain: "TestEdition", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Run scripts/get-pack.sh --maps first"])
+        }
+        for from in [trails] + (withMaps ? [Self.pack.appending(path: "Maps")] : []) {
+            // On this Mac a copy takes no space.
+            for file in try files.contentsOfDirectory(at: from, includingPropertiesForKeys: nil) {
+                try files.copyItem(at: file, to: folder.appending(path: file.lastPathComponent))
+            }
+        }
+        let index = folder.appending(path: "index-1.json")
+        let envelope = try Self.object(Data(contentsOf: index))
+        let old = try XCTUnwrap((envelope["payload"] as? String).flatMap { Data(base64Encoded: $0) })
+        var payload = try Self.object(old)
+        let name = try XCTUnwrap((payload["closures"] as? [String: Any])?["name"] as? String)
+        let closures = try Self.closures(
+            from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld)
+        let hash = SHA256.hash(data: closures).map { String(format: "%02x", $0) }.joined()
+        let file = "closures-\(hash.prefix(16)).json"
+        try closures.write(to: folder.appending(path: file))
+        payload["closures"] = ["name": file, "bytes": closures.count, "sha256": hash]
+        payload["edition"] = try XCTUnwrap(payload["edition"] as? Int) + number
+        payload["published"] = Self.time(daysOld: daysOld)
+        payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
+            guard let replacedMap, region["id"] as? String == replacedMap, var map = region["basemap"] as? [String: Any]
+            else { return region }
+            (map["name"], map["sha256"]) = ("basemap-replaced.pmtiles", String(repeating: "0", count: 64))
+            return region.merging(["basemap": map]) { $1 }
+        }
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let signed: [String: Any] = [
+            "payload": data.base64EncodedString(),
+            "signatures": [["key": "test", "ed25519": try key.signature(for: data).base64EncodedString()]],
+        ]
+        try JSONSerialization.data(withJSONObject: signed).write(to: index)
+    }
+
+    /// One trail is closed and one partly, whatever the state says today.
+    private static func closures(from data: Data, daysOld: Double) throws -> Data {
+        var all = try object(data)
+        let time = time(daysOld: daysOld)
+        all["read"] = (all["read"] as? [String: Any])?.mapValues { _ in time }
+        var hikes = try XCTUnwrap(all["hikes"] as? [String: [String: Any]])
+        func set(_ id: String, _ status: String, miles: Double, reason: String, sections: [[String: Any]]) {
+            hikes[id] = [
+                "access": [
+                    "status": status, "closed_miles": miles, "sections_placed": true, "reasons": [reason], "notes": [],
+                    "season": NSNull(), "as_of": time, "barred": false,
+                ], "sections": sections,
+            ]
+        }
+        set(
+            "chippewa-hills-pathway", "closed", miles: 11.59, reason: "Temporarily Closed Due To Timber Harvest",
+            sections: [])
+        let bridge = "Temporarily Closed Due To Bridge Maintenance Or Repair"
+        set(
+            "high-country-pathway", "partly_closed", miles: 0.29, reason: bridge,
+            sections: [["kind": "closed", "status": bridge, "note": "", "on_route": true, "lines": [closedPart]]])
+        for id in ["cedar-run-nature-trail", "norway-ridge-pathway"] {
+            hikes[id] = [
+                "access": [
+                    "status": "no_closure_listed", "closed_miles": 0, "sections_placed": NSNull(), "reasons": [],
+                    "notes": [], "season": NSNull(), "as_of": time, "barred": false,
+                ], "sections": [],
+            ]
+        }
+        for (id, var hike) in hikes {
+            guard var access = hike["access"] as? [String: Any], access["as_of"] is String else { continue }
+            access["as_of"] = time
+            hike["access"] = access
+            hikes[id] = hike
+        }
+        all["hikes"] = hikes
+        return try JSONSerialization.data(withJSONObject: all)
+    }
+
+    /// At the bridge over the Black River.
+    private static let closedPart: [[Double]] = [
+        [-84.37804, 45.114162], [-84.377393, 45.114272], [-84.37705, 45.114374], [-84.377023, 45.11452],
+        [-84.377041, 45.114724], [-84.376967, 45.114894], [-84.376915, 45.11507], [-84.376943, 45.11517],
+        [-84.376967, 45.115332], [-84.376982, 45.115507], [-84.376949, 45.115595], [-84.376987, 45.115684],
+        [-84.377033, 45.115768], [-84.377046, 45.115865], [-84.377108, 45.115937], [-84.377097, 45.116025],
+        [-84.377153, 45.116104], [-84.377123, 45.116187], [-84.377107, 45.116362], [-84.377053, 45.116529],
+        [-84.37708, 45.116707], [-84.377112, 45.116789], [-84.377174, 45.116872], [-84.377099, 45.116945],
+        [-84.377178, 45.117012], [-84.377285, 45.117047], [-84.377372, 45.117115], [-84.377422, 45.1172],
+        [-84.377444, 45.117287], [-84.377537, 45.117328], [-84.377718, 45.117509],
+    ]
+
+    private static func object(_ data: Data) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private static func time(daysOld: Double) -> String {
+        Date.now.addingTimeInterval(-daysOld * 86_400).formatted(.iso8601)
+    }
+
+    /// Without the ten bytes in front and the eight behind, a gzip file is what Foundation calls zlib.
+    private static func unzipped(_ data: Data) throws -> Data {
+        try (data.dropFirst(10).dropLast(8) as NSData).decompressed(using: .zlib) as Data
+    }
+}
+
+extension XCTestCase {
+    /// Trails as they are published, with the map of Northeast Michigan on the iPhone, in an app that isn't running yet.
+    @MainActor
+    func appWithTrails(_ arguments: [String] = [], daysOld: Double = 0) throws -> XCUIApplication {
+        let edition = try TestEdition(daysOld: daysOld)
+        addTeardownBlock { @MainActor in edition.remove() }
+        return edition.app(arguments)
+    }
+}
