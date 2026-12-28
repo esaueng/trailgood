@@ -1,75 +1,106 @@
 import SwiftUI
 import TrailKit
 
-/// The screen during a hike, and what was saved once it is over.
+/// The sheet during a hike: three numbers and two buttons, and pulled up how high it goes, how long it takes and what is
+/// ahead. What is happening now is over the map, in `HikeBand`.
 struct FollowView: View {
-    let session: HikeSession
-    let edition: Edition
-    /// The hiker has seen what was saved.
-    let onDone: () -> Void
-
-    var body: some View {
-        if session.isSaved {
-            JustSavedView(recording: session.recording, edition: edition, onDone: onDone)
-        } else {
-            TrailView(session: session, edition: edition)
-        }
-    }
-}
-
-/// The band, the map, three numbers and two buttons.
-private struct TrailView: View {
     @Bindable var session: HikeSession
     let edition: Edition
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
-    @State private var shown = HikeMapView.Shown.me
     @State private var asksIfTiny = false
+    @State private var kept = Kept<Now>()
+    @State private var keptMore = Kept<More>()
+
+    /// All that changes with every step.
+    private struct Now {
+        var figures: [HikeFigures.Figure]
+        var problems: [String]
+        var oldClosures: String?
+        var scene: MapScene
+        var camera: MapCamera
+
+        @MainActor init(_ session: HikeSession) {
+            let (hike, tracker, guidance) = (session.hike, session.tracker, session.guidance)
+            figures = session.figures().all
+            problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
+            oldClosures = hike.oldClosures()
+            scene = MapScene(
+                trails: .init(without: [hike.id]),
+                walk: MapScene.Walk(
+                    hike: hike, walked: tracker.path,
+                    back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead),
+                you: tracker.lastFix.map { MapScene.You(place: $0.coordinate, facing: session.facing) },
+                isOnTrail: true,
+                label:
+                    "\(hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+            )
+            camera =
+                tracker.lastFix != nil
+                ? .following(turns: MapModel.turnsWithMe.value)
+                : MapArea(around: hike.lines.joined()).map(MapCamera.around) ?? .free
+        }
+    }
+
+    /// What is only in sight once the sheet is pulled up.
+    private struct More {
+        var elevation: (profile: ElevationProfile, here: Double, total: Double)?
+        var climbLeft: Double?
+        var times: HikeTimes
+        var upcoming: [Upcoming]
+        var forecastMade: Date?
+
+        @MainActor init(_ session: HikeSession) {
+            if case .onRoute(let place) = session.guidance.now, let (profile, here) = session.elevation {
+                elevation = (profile, here, place.total)
+            }
+            climbLeft = session.climbLeft
+            times = session.times()
+            upcoming = session.upcoming()
+            // Without rain in the list nobody may take it for a promise that it stays dry.
+            if upcoming.contains(where: { $0.kind == .rain || $0.kind == .thunder }) {
+                forecastMade = session.weather?.forecast?.made
+            }
+        }
+    }
 
     var body: some View {
-        let isPaused = session.recording.isPaused
-        let text =
-            session.issue.flatMap { isPaused ? nil : BandText($0) } ?? BandText(session.guidance, session.estimate)
-        GeometryReader { space in
-            VStack(spacing: 0) {
-                if textSize.isAccessibilitySize {
-                    // The words need the room, so the map moves below them.
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            band(text, space)
-                            map.frame(height: space.size.height * 0.45)
-                            figures
-                            oldClosures
-                        }
-                        .background(.paper)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                } else {
-                    band(text, space)
-                    map
-                    figures
-                    oldClosures
+        let isSeen = phase != .background
+        let sheet = model.frame.sheet
+        let now = kept.value(isSeen: isSeen) { Now(session) }
+        let more = keptMore.value(isSeen: isSeen && (sheet.stop > .low || sheet.isDragged)) { More(session) }
+        SheetPage {
+            HikeNumbers(figures: now.figures).padding(.top, 4)
+            ForEach(now.problems, id: \.self) { problem in
+                Text(problem).fontWeight(.semibold).foregroundStyle(.care)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.careGround, in: .rect(cornerRadius: 16)).padding(.top, 10)
+            }
+            if let text = now.oldClosures { oldClosures(text) }
+            Color.clear.frame(height: 8)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                if let (profile, here, total) = more.elevation {
+                    HikeElevation(profile: profile, here: here, total: total, climbLeft: more.climbLeft)
                 }
-                dock(isPaused: isPaused)
+                time(more.times)
+                if !more.upcoming.isEmpty { ahead(more) }
             }
+            .padding(.top, 6)
+            .opacity(model.frame.isPutAway ? 0 : 1)
+        } buttons: {
+            buttons
         }
-        .background {
-            VStack(spacing: 0) {
-                text.tone.ground
-                Color.paper
-            }
-            .ignoresSafeArea()
-        }
-        .onChange(of: text.title) {
-            AccessibilityNotification.Announcement("\(text.title). \(text.line ?? "")").post()
-        }
+        .onMap(now.scene, now.camera)
         .onChange(of: phase, initial: true) {
             session.watch(phase == .active)
             if phase != .active { session.flush() }
         }
         .onDisappear { session.watch(false) }
+        // That it isn't being saved has to be seen.
+        .onChange(of: session.saveProblem) { if session.saveProblem != nil { model.frame.isPutAway = false } }
         .sheet(
             isPresented: Binding {
                 session.farAway != nil
@@ -78,159 +109,115 @@ private struct TrailView: View {
             }
         ) { farSheet }
         .sheet(isPresented: $asksIfTiny) { tinySheet }
-        .interactiveDismissDisabled()
-    }
-
-    // MARK: The band
-
-    private func band(_ text: BandText, _ space: GeometryProxy) -> some View {
-        VStack(spacing: 0) {
-            Band(text: text, isSmall: space.size.height < 640)
-            ForEach([session.saveProblem, session.routeProblem].compactMap(\.self), id: \.self) { problem in
-                Text(problem).fontWeight(.semibold).foregroundStyle(.care)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(.careGround)
-            }
-        }
-    }
-
-    // MARK: The map
-
-    private var map: some View {
-        let tracker = session.tracker
-        let guidance = session.guidance
-        return HikeMapView(
-            hike: session.hike, ground: model.maps.ground(for: model.sessionRegions, in: edition), walked: tracker.path,
-            me: tracker.lastFix.map { HikeMapView.Me(place: $0.coordinate, facing: session.facing) },
-            back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead, isOnTrail: true,
-            shown: $shown,
-            insets: .zero
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
-        )
-        .overlay(alignment: .bottomTrailing) { MapCredit() }
-        .overlay(alignment: .topTrailing) {
-            if tracker.lastFix != nil {
-                Button(shown == .me ? "Whole map" : "Follow me") { shown = shown == .me ? .whole : .me }
-                    .buttonStyle(OnMapButton())
-                    .padding(12)
-            }
-        }
-    }
-
-    // MARK: Numbers
-
-    private var figures: some View {
-        let columns = textSize.isAccessibilitySize ? 1 : 3
-        return LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading), count: columns),
-            alignment: .leading, spacing: 12
-        ) {
-            if case .onRoute(let place) = session.guidance.now { figuresAlong(place) } else { figuresOfHike }
-        }
-        .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 2)
-        .background(.paper)
-    }
-
-    @ViewBuilder private var figuresOfHike: some View {
-        figure(Units.long(session.tracker.distance), "hiked")
-        TimelineView(.periodic(from: .now, by: 5)) { context in
-            let time = session.recording.duration(at: context.date.timeIntervalSince1970)
-            figure(
-                Units.time(time), "time",
-                read: Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes], width: .wide)))
-        }
-        let back = session.guidance.wayBack
-        figure(back.map { Units.short($0.length) } ?? "–", "back", read: back == nil ? "Not known" : nil)
     }
 
     /// Under the numbers, so that it takes nothing from what is happening now. It stays there, and says nothing by itself.
-    @ViewBuilder private var oldClosures: some View {
-        if let text = session.hike.oldClosures() {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                MarkSign(mark: "!", color: .care)
-                Text(text).font(.subheadline).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("old-closures")
+    private func oldClosures(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            MarkSign(mark: "!", color: .care)
+            Text(text).font(.subheadline).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("old-closures")
+        }
+        .padding(.top, 10)
+    }
+
+    // MARK: Pulled up
+
+    private func time(_ times: HikeTimes) -> some View {
+        PageBlock(title: "Time") {
+            Text([times.toGo, times.range].compactMap(\.self).joined(separator: ", "))
+                .font(.subheadline).foregroundStyle(.soft)
+        } content: {
+            Pair {
+                SmallFigure(value: times.walked, name: "walking so far")
+                SmallFigure(
+                    value: times.average ?? "–", name: "average, \(Units.paceName)",
+                    spoken: "\(times.averageSpoken ?? "Not known"), average")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.top, 10)
-            .background(.paper)
         }
     }
 
-    /// How far it still is on a walk, and about when it is done.
-    @ViewBuilder private func figuresAlong(_ place: HikeTracker.Place) -> some View {
-        let estimate = session.estimate
-        let hours = estimate.map { $0.time / 3600 }
-        figure(Units.short(place.left), "left")
-        figure(
-            hours.map { Units.duration(hours: $0, brief: true) } ?? "–",
-            place.isClimbKnown ? "to go, about" : "to go, about, on level ground",
-            read: hours.map { Units.duration(hours: $0) } ?? "Not known")
-        figure(
-            estimate.map { Units.clock($0.finish) } ?? "–", "finish, about", read: estimate == nil ? "Not known" : nil)
-    }
-
-    private func figure(_ value: String, _ name: String, read: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value).font(.figure).monospacedDigit().foregroundStyle(.ink)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .accessibilityLabel(read ?? value)
-            Text(name).font(.subheadline).foregroundStyle(.soft)
+    private func ahead(_ more: More) -> some View {
+        PageBlock(title: "Ahead") {
+            if let made = more.forecastMade {
+                Text("Forecast from \(Units.hour(made, seenAt: .now))").font(.subheadline).foregroundStyle(.soft)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(more.upcoming) { next in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: next.symbol).foregroundStyle(.soft).frame(width: 26).accessibilityHidden(true)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(next.title).font(.heading)
+                                Spacer(minLength: 8)
+                                Text(next.time).foregroundStyle(.soft)
+                            }
+                            VStack(alignment: .leading) {
+                                Text(next.title).font(.heading)
+                                Text(next.time).foregroundStyle(.soft)
+                            }
+                        }
+                    }
+                    .foregroundStyle(.ink)
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Buttons
 
-    private func dock(isPaused: Bool) -> some View {
-        let layout =
-            textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            if isPaused {
+    @ViewBuilder private var buttons: some View {
+        if session.recording.isPaused {
+            SideBySide {
                 Button("Keep hiking") { session.goOn() }.buttonStyle(.main)
+            } other: {
                 endButton.buttonStyle(.outline)
-            } else if session.issue != nil {
+            }
+        } else if session.issue != nil {
+            SideBySide {
                 Button("Open Settings") {
                     if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
                 }
                 .buttonStyle(.main)
+            } other: {
                 pauseButton
-            } else {
-                switch session.guidance.now {
-                case .back, .routeEnd:
+            }
+        } else {
+            switch session.guidance.now {
+            case .back, .routeEnd:
+                SideBySide {
                     endButton.buttonStyle(.main)
+                } other: {
                     Button("Walk on") { session.walkOn() }.buttonStyle(.outline)
-                case .driving:
-                    endButton.buttonStyle(.main)
-                default:
-                    if session.wantsWayBack, session.guidance.wayBack != nil {
+                }
+            case .driving:
+                endButton.buttonStyle(.main)
+            default:
+                if session.wantsWayBack, session.guidance.wayBack != nil {
+                    SideBySide {
                         Button("Keep hiking") { session.lead(back: false) }.buttonStyle(.main)
-                    } else if session.guidance.offersWayBack {
-                        Button("Way back") { session.lead(back: true) }.buttonStyle(.main)
+                    } other: {
+                        pauseButton
                     }
+                } else if session.guidance.offersWayBack {
+                    SideBySide {
+                        Button("Way back") { session.lead(back: true) }.buttonStyle(.main)
+                    } other: {
+                        pauseButton
+                    }
+                } else {
                     pauseButton
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background(.paper)
     }
 
-    private var pauseButton: some View {
-        Button("Pause or end") { session.pause() }.buttonStyle(.outline)
-    }
+    private var pauseButton: some View { Button("Pause") { session.pause() }.buttonStyle(.outline) }
 
     private var endButton: some View {
-        Button("End hike") {
-            if session.isTiny { asksIfTiny = true } else { session.end() }
-        }
+        Button("End hike") { if session.isTiny { asksIfTiny = true } else { model.end(session) } }
     }
 
     // MARK: Questions
@@ -262,36 +249,91 @@ private struct TrailView: View {
     }
 }
 
-/// What is happening now, to be read at a glance.
-private struct Band: View {
-    let text: BandText
-    let isSmall: Bool
+/// The three numbers. Each stays where it is while they change, and rolls to its new value.
+private struct HikeNumbers: View {
+    let figures: [HikeFigures.Figure]
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let layout =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(Columns(shares: [0.29, 0.38, 0.33]))
+        layout {
+            // By their place, as what they are changes too.
+            ForEach(Array(figures.enumerated()), id: \.offset) { _, figure in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(figure.value).font(.figure).monospacedDigit().foregroundStyle(.ink)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                    Text(figure.name).font(.subheadline).foregroundStyle(.soft).fixedSize(
+                        horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(figure.spoken)
+                .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: figures)
+    }
+}
+
+/// Next to each other, each with its share of the width.
+private struct Columns: Layout {
+    let shares: [Double]
+    private static let gap = 8.0
+
+    private func width(_ index: Int, of whole: Double) -> Double {
+        (whole - Self.gap * Double(shares.count - 1)) * (index < shares.count ? shares[index] : 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let whole = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 340, height: 0)).width
+        let heights = subviews.enumerated().map { index, view in
+            view.sizeThatFits(ProposedViewSize(width: width(index, of: whole), height: nil)).height
+        }
+        return CGSize(width: whole, height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (index, view) in subviews.enumerated() {
+            let width = width(index, of: bounds.width)
+            view.place(
+                at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + Self.gap
+        }
+    }
+}
+
+/// Two numbers next to each other, or one under the other with large text.
+private struct Pair<Content: View>: View {
+    @ViewBuilder var content: Content
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let isLarge = textSize.isAccessibilitySize
         let layout =
-            isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
-        let size = isSmall ? 66.0 : 84
-        layout {
-            if let sign = text.sign {
-                sign.image.frame(width: size, height: size).rotationEffect(.degrees(text.turn))
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(text.title).font(.now).accessibilityAddTraits(.isHeader).accessibilityIdentifier("status")
-                    .fixedSize(horizontal: false, vertical: true)
-                if let line = text.line {
-                    Text(line).font(.line).accessibilityIdentifier("status-line")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout { content.frame(maxWidth: .infinity, alignment: .leading) }
+    }
+}
+
+private struct SmallFigure: View {
+    let value: String
+    let name: String
+    var spoken: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(.smallFigure).monospacedDigit().foregroundStyle(.ink)
+            Text(name).font(.subheadline).foregroundStyle(.soft)
         }
-        // A direction must never be cut short, and each text needs to be told so itself.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: isSmall ? 104 : 128, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, isSmall ? 10 : 12)
-        .foregroundStyle(text.tone.words)
-        .background(text.tone.ground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken ?? "\(Units.spoken(value)), \(name)")
+        .accessibilityAddTraits(.isStaticText)
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// The map, the sheet over it and the bar over both. Everything the app shows but the screen of a hike is in here.
+/// The map, the sheet over it and the bar over both. Everything the app shows is in here.
 struct FrameView: View {
     let edition: Edition
     @Environment(AppModel.self) private var model
@@ -12,7 +12,8 @@ struct FrameView: View {
     @State private var showsCredit = false
 
     private var frame: Frame { model.frame }
-    private var isPage: Bool { !frame.pages.isEmpty }
+    /// Something is on top of the tabs, and the bar isn't there.
+    private var isPage: Bool { !frame.pages.isEmpty || frame.isHiking }
 
     var body: some View {
         GeometryReader { space in
@@ -25,6 +26,10 @@ struct FrameView: View {
                 map(tops)
                 UnderClock(height: space.safeAreaInsets.top - 12).frame(maxHeight: .infinity, alignment: .top)
                 corner(tops)
+                if let session = model.session, frame.isHiking {
+                    // Read out before anything else.
+                    HikeBand(session: session, tops: tops).id(session.id).accessibilitySortPriority(1)
+                }
                 Under(frame: frame, tops: tops) { showsCredit = true }
                 TheSheet(frame: frame, tops: tops, bar: bar + Bar.height) { screens }
                 if frame.tab == .find, !isPage { Trailhead(edition: edition, bottom: tops.bar + 8) }
@@ -40,6 +45,8 @@ struct FrameView: View {
         .onChange(of: reduceMotion, initial: true) { frame.sheet.isCalm = reduceMotion }
         .onChange(of: textSize, initial: true) { frame.sheet.opensTall = textSize.isAccessibilitySize }
         .onChange(of: frame.tab, initial: true) { visited.insert(frame.tab) }
+        // During a hike the numbers can be pulled up from where they are alone.
+        .onChange(of: frame.sheet.stop) { if frame.isHiking, frame.sheet.stop > .low { frame.isPutAway = false } }
         .onChange(of: model.whereabouts.place, initial: true) { frame.map.place = model.whereabouts.place }
         .onAppear {
             frame.map.onTrail = { id in
@@ -52,6 +59,7 @@ struct FrameView: View {
             }
             frame.map.onBareMap = { _ in
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.36)) { frame.isPutAway.toggle() }
+                if frame.isHiking, frame.isPutAway { frame.sheet.settle(at: .low) }
             }
         }
         .sheet(isPresented: $showsCredit) { CreditSheet(edition: edition) { showsCredit = false } }
@@ -67,6 +75,14 @@ struct FrameView: View {
     }
 
     private func heights(_ tops: Tops) -> SheetModel.Heights {
+        if frame.isHiking {
+            // What is happening now stays in sight over the sheet at its tallest.
+            let tall = tops.screen - max(frame.band.bottom, tops.status + 44) - 10
+            let half = min(tops.screen * 0.6, tall - 20)
+            let numbers = frame.lowPage - frame.lowDock + max(tops.home - 16, 0)
+            return SheetModel.Heights(
+                low: min(max(frame.isPutAway ? numbers : frame.lowPage, 60), half - 20), half: half, tall: tall)
+        }
         let tall = tops.screen - tops.status - 2
         let share = isPage ? 0.64 : frame.tab == .plan ? 0.6 : 0.56
         let half = min(tops.screen * share, tall)
@@ -97,27 +113,42 @@ struct FrameView: View {
         let covered = tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
         return TheMap(
             map: frame.map, sheet: frame.sheet, edition: edition, ground: model.maps.ground(of: edition),
-            covered: UIEdgeInsets(top: tops.status, left: 0, bottom: covered, right: 0), scene: frame.map.scene,
+            covered: UIEdgeInsets(
+                top: max(tops.status, frame.band.bottom), left: 0, bottom: covered, right: 0), scene: frame.map.scene,
             place: frame.map.place
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(frame.map.scene.label)
-        .accessibilityIdentifier("map")
+        // Hidden in any other way, MapLibre’s own "Map, zoom 17x" was still there.
+        .accessibilityRepresentation { EmptyView() }
+        .overlay {
+            // Under the band, which is read out first: of two in the same place a finger finds the one that comes later.
+            Color.clear.allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(frame.map.scene.label)
+                .accessibilityIdentifier("map")
+                .padding(.top, frame.band.bottom)
+        }
     }
 
     private func corner(_ tops: Tops) -> some View {
         let whereabouts = model.whereabouts
         return Corner(frame: frame, tops: tops) {
-            MapCorner(
-                map: frame.map,
-                rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
-                locate: locate, isLooking: whereabouts.isLooking,
-                asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
-                whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
-                    ? { frame.map.frameAgain() } : nil,
-                list: frame.drawing == nil
-                    ? nil : { frame.sheet.settle(at: frame.sheet.stop == .low ? frame.sheet.opening : .low) },
-                showsList: frame.sheet.stop != .low)
+            if let session = model.session, frame.isHiking {
+                MapCorner(
+                    map: frame.map, isOnTrail: true, locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
+                    whole: frame.map.isMoved
+                        ? MapArea(around: session.hike.lines.joined()).map { area in { frame.map.go(to: area) } } : nil)
+            } else {
+                MapCorner(
+                    map: frame.map,
+                    rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
+                    locate: locate, isLooking: whereabouts.isLooking,
+                    asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
+                    whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
+                        ? { frame.map.frameAgain() } : nil,
+                    list: frame.drawing == nil
+                        ? nil : { frame.sheet.settle(at: frame.sheet.stop == .low ? frame.sheet.opening : .low) },
+                    showsList: frame.sheet.stop != .low)
+            }
         }
     }
 
@@ -147,13 +178,20 @@ struct FrameView: View {
                 .screen(isOpen)
             }
             ForEach(Array(frame.pages.enumerated()), id: \.offset) { index, page in
-                PageView(page: page, edition: edition).id(page).screen(index == frame.pages.count - 1)
+                PageView(page: page, edition: edition).id(page)
+                    .screen(index == frame.pages.count - 1 && !frame.isHiking)
+                    .transformEnvironment(\.sheetRoom) { $0.bar = 0 }
+                    .transition(.opacity)
+            }
+            if let session = model.session, frame.isHiking {
+                FollowView(session: session, edition: edition).id(session.id).screen(true)
                     .transformEnvironment(\.sheetRoom) { $0.bar = 0 }
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: frame.tab)
         .animation(.easeOut(duration: 0.2), value: frame.pages)
+        .animation(.easeOut(duration: 0.2), value: frame.isHiking)
     }
 }
 
@@ -176,6 +214,9 @@ struct PageView: View {
         case .walked(let recording):
             // It can have come into Apple Health since it was opened.
             SavedHikeView(recording: model.recordings.first { $0.id == recording.id } ?? recording, edition: edition)
+        case .saved(let recording):
+            SavedHikeView(
+                recording: model.recordings.first { $0.id == recording.id } ?? recording, edition: edition, isNew: true)
         case .route(let id):
             if let edition, let plan = model.routes.first(where: { $0.id == id }) {
                 RouteView(plan: plan, edition: edition)
@@ -198,14 +239,19 @@ private struct Corner<Things: View>: View {
     let tops: FrameView.Tops
     @ViewBuilder let things: Things
 
+    /// The compass, and the credit under it.
+    private var hikeRoom: Double? {
+        frame.isHiking ? (frame.band.isWide ? frame.band.bottom : tops.status) + 84 : nil
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if !frame.isPutAway {
-                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen))
+                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen, room: hikeRoom))
                     .transition(.opacity)
             }
         }
-        .padding(.top, tops.status + 2).padding(.trailing, 6)
+        .padding(.top, frame.band.isWide ? frame.band.bottom + 4 : tops.status + 2).padding(.trailing, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }
@@ -221,8 +267,12 @@ private struct Under: View {
         let isAway = frame.isPutAway
         let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
-            .offset(y: -max(isAway ? 0 : frame.sheet.height, floor) - 10)
-            .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))
+            // During a hike the numbers are still there.
+            .offset(y: -max(isAway && !frame.isHiking ? 0 : frame.sheet.height, floor) - 10)
+            .modifier(
+                FadesUnder(
+                    sheet: isAway ? nil : frame.sheet, screen: tops.screen,
+                    room: frame.isHiking ? frame.band.bottom + 56 : nil))
     }
 }
 
@@ -230,9 +280,13 @@ private struct Under: View {
 private struct FadesUnder: ViewModifier {
     let sheet: SheetModel?
     let screen: Double
+    /// How far down it goes with the sheet at its highest, points from the top. During a hike the band is there too, and
+    /// with the largest text there can be hardly any map between the two.
+    var room: Double?
 
     func body(content: Content) -> some View {
-        let share = (0.8 - (sheet?.height ?? 0) / screen) / 0.08
+        let height = sheet?.height ?? 0
+        let share = min((0.8 - height / screen) / 0.08, room.map { (screen - height - $0) / 12 + 1 } ?? 1)
         // Not there at all when nobody can see it.
         if share > 0 { content.opacity(min(share, 1)) }
     }
@@ -245,7 +299,7 @@ private struct RidesUp: ViewModifier {
 
     func body(content: Content) -> some View {
         let sheet = frame.sheet
-        content.offset(y: sheet.heights.tall - (frame.isPutAway ? -30 : sheet.height))
+        content.offset(y: sheet.heights.tall - (frame.isPutAway && !frame.isHiking ? -30 : sheet.height))
     }
 }
 
@@ -264,7 +318,8 @@ private struct TheSheet<Screens: View>: View {
 
     var body: some View {
         let sheet = frame.sheet
-        let isHidden = frame.isPutAway || sheet.stop == .low && !sheet.isDragged && sheet.heights.low == 0
+        let isHidden =
+            frame.isPutAway && !frame.isHiking || sheet.stop == .low && !sheet.isDragged && sheet.heights.low == 0
         // Whoever goes through it element by element gets only what is in sight, and scrolling brings the rest.
         let fits = hasVoiceOver || hasSwitchControl
         let room = fits ? sheet.heights[max(sheet.stop, .half)] : sheet.heights.tall
@@ -317,7 +372,7 @@ private struct Bottom: View {
 
     var body: some View {
         let isLow = frame.sheet.stop == .low
-        let isAway = !frame.pages.isEmpty || frame.isPutAway
+        let isAway = !frame.pages.isEmpty || frame.isPutAway || frame.isHiking
         ZStack(alignment: .bottom) {
             if !isAway {
                 ZStack(alignment: .bottom) {

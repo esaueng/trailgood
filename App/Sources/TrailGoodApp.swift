@@ -64,7 +64,6 @@ struct RootView: View {
     }
 
     @ViewBuilder private var content: some View {
-        @Bindable var model = model
         switch model.state {
         case .opening:
             OpeningView()
@@ -73,12 +72,6 @@ struct RootView: View {
         case .ready(let edition):
             FrameView(edition: edition)
                 .tint(.lake)
-                .fullScreenCover(item: $model.session) {
-                    FollowView(session: $0, edition: edition) {
-                        model.frame.go(to: .hikes)
-                        model.close()
-                    }
-                }
                 .modifier(Alerts())
                 .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
                 .task(id: model.whereabouts.place) { await model.sortHikes() }

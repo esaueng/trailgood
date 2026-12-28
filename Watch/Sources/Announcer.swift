@@ -5,6 +5,8 @@ enum ThisDevice {
     static let name = "Apple Watch"
     /// How often to look whether GPS is lost and it has got later. Rarer than on the phone, for the battery.
     static let tick = Duration.seconds(5)
+    /// With the wrist down the face is still there.
+    static let unseenTick: Duration? = nil
 
     /// How much is left, 0 to 1. Nil while it charges, or when watchOS doesn't say.
     @MainActor static var battery: Double? {

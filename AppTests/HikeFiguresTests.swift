@@ -30,11 +30,13 @@ struct HikeFiguresTests {
         return tracker
     }
 
-    private func figures(_ tracker: HikeTracker, wantsWayBack: Bool = false, at now: Double) -> [HikeFigures.Figure] {
+    private func figures(
+        _ tracker: HikeTracker, wantsWayBack: Bool = false, isLocated: Bool = true, at now: Double
+    ) -> [HikeFigures.Figure] {
         let guidance = Guidance(tracker, on: Self.hike, facing: 0, wantsWayBack: wantsWayBack, walksOn: false)
         let estimate = guidance.forecast.map { Estimate($0, at: now) }
         return Units.$inTest.withValue(UnitsTests.miles) {
-            HikeFigures(guidance, estimate, tracker, duration: now).all
+            HikeFigures(guidance, estimate, tracker, duration: now, isLocated: isLocated).all
         }
     }
 
@@ -77,6 +79,74 @@ struct HikeFiguresTests {
         #expect(all[2].value == "–" && all[2].spoken == "Not known, your pace, a mile" && all[0].name == "left")
     }
 
+    /// The location was turned off on the way. What was left then can be long gone.
+    @Test func withoutTheLocationNothingIsGuessed() throws {
+        let tracker = try walked(1600)
+        for wantsWayBack in [false, true] {
+            let all = figures(tracker, wantsWayBack: wantsWayBack, isLocated: false, at: 1600)
+            #expect(all.map(\.name) == ["hiked", "time", "back"])
+        }
+    }
+
+    // MARK: The small sign
+
+    private func sign(
+        _ tracker: HikeTracker, on hike: Hike = Self.hike, wantsWayBack: Bool = false, walksOn: Bool = false,
+        caution: Caution? = nil
+    ) -> SmallSign? {
+        var guidance = Guidance(tracker, on: hike, facing: 0, wantsWayBack: wantsWayBack, walksOn: walksOn)
+        guidance.caution = caution
+        return Units.$inTest.withValue(UnitsTests.miles) { SmallSign(guidance, BandText(guidance, nil)) }
+    }
+
+    @Test func whileAllIsWellTheSignIsSmall() throws {
+        let along = try #require(sign(try walked(1600)))
+        #expect(along.title == "On the trail" && along.text.map(plain) == "1.0 of 3.5 mi")
+        #expect(!along.isHigh && !along.leads)
+        let start = sign(try walked(0))
+        #expect(start?.text == "You’re at the start")
+        // Without a walk the numbers on the sheet say all there is.
+        let free = try #require(sign(try walked(1600, hasCourse: false)))
+        #expect(free.title == "On the trail" && free.text == nil)
+        let back = try #require(sign(try walked(1600), wantsWayBack: true))
+        #expect(back.title == "Turn around" && back.text == "Follow the yellow line" && back.leads && back.isHigh)
+    }
+
+    @Test func whatMattersIsNeverSmall() throws {
+        let tracker = try walked(1600)
+        var paused = tracker
+        paused.pause(at: 1601)
+        #expect(sign(paused) == nil)
+        #expect(sign(tracker, caution: .battery(0.2, back: nil)) == nil)
+        // Nobody has seen the hiker yet, or for a while.
+        #expect(sign(HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0)) == nil)
+        var lost = tracker
+        _ = lost.tick(at: 1700)
+        #expect(sign(lost) == nil)
+        // The end of the walk asks for something.
+        let end = sign(try walked(5558))
+        #expect(end == nil)
+    }
+
+    /// A closed part 300 m ahead, and one that nobody can place.
+    @Test func aClosureIsNeverSmall() throws {
+        let part = [Coordinate(latitude: 45 + 1900 / 111_195, longitude: -83.5), Self.line[1]]
+        var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line], closed: [part]), startedAt: 0)
+        for second in stride(from: 0.0, through: 1880, by: 2) {
+            tracker.ingest(
+                GPSFix(
+                    t: second, latitude: 45 + second / 111_195, longitude: -83.5, horizontalAccuracy: 5, speed: 1,
+                    course: 0))
+        }
+        #expect(sign(tracker) == nil)
+        var hike = Self.hike
+        hike.access.status = .partlyClosed
+        let near = sign(try walked(1600), on: hike)
+        #expect(hike.hasUnplacedClosure && near == nil)
+    }
+
+    // MARK: The time
+
     @Test func theTimeSaysHowSureItIs() throws {
         let forecast = TimeForecast(walking: 2400, breaks: 0, shortest: 2150, longest: 2650, isClimbKnown: true)
         let times = Units.$inTest.withValue(UnitsTests.miles) {
@@ -85,9 +155,11 @@ struct HikeFiguresTests {
                 at: 0)
         }
         #expect(times.toGo.map(plain) == "40 min to go" && times.range.map(plain) == "35 to 45 min")
-        #expect(times.walked == "1:35" && times.average == nil)
-        let none = HikeTimes(nil, try walked(1600), duration: 60, at: 0)
-        #expect(none.toGo == nil && none.range == nil && none.average != nil)
+        #expect(plain(times.walked) == "1 h 35 min" && times.average == nil)
+        let tracker = try walked(1600)
+        let none = Units.$inTest.withValue(UnitsTests.miles) { HikeTimes(nil, tracker, duration: 60, at: 0) }
+        #expect(none.toGo == nil && none.range == nil && none.average == "26:45")
+        #expect(none.averageSpoken == "26 minutes 45 seconds a mile")
     }
 
     // MARK: What is ahead

@@ -87,7 +87,8 @@ extension XCTestCase {
     func pullUp(all: Bool = false, in app: XCUIApplication) {
         let start = app.buttons["tab-find"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(
-            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -app.frame.height * (all ? 0.8 : 0.42))),
+            forDuration: 0.05,
+            thenDragTo: start.withOffset(CGVector(dx: 0, dy: -app.frame.height * (all ? 0.8 : 0.42))),
             withVelocity: .default, thenHoldForDuration: 0.3)
         XCTAssertTrue(sheet(in: app).waitForExistence(timeout: 5))
         sleep(1)
@@ -245,7 +246,7 @@ extension XCTestCase {
         // Once the map is open, so is the hike.
         _ = app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
-        if app.buttons["Pause or end"].exists { app.buttons["Pause or end"].tap() }
+        if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
         app.buttons["End hike"].tap()
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()

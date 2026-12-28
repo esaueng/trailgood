@@ -62,7 +62,7 @@ final class RouteUITests: XCTestCase {
         launchToHike(app)
         stand(at: Self.trail[7], until: "On your route", or: onIt, in: app)
         walk(Array(Self.trail[7...]))
-        app.buttons["Pause or end"].tap()
+        app.buttons["Pause"].tap()
         app.buttons["End hike"].tap()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
@@ -110,11 +110,17 @@ final class RouteUITests: XCTestCase {
         let line = app.staticTexts["status-line"]
         XCTAssertEqual(app.staticTexts["status"].label, "On your route")
         XCTAssertTrue(line.label.hasSuffix("along it."), line.label)
-        for name in ["left", "to go, about, on level ground", "finish, about"] {
+        for name in ["left", "finish, about, on level ground"] {
             let shown = figure(name, in: app)
             XCTAssertTrue(shown.exists, name)
             XCTAssertFalse(shown.label.contains("Not known"), shown.label)
         }
+
+        // That is a dash until the hiker has walked for a while.
+        XCTAssertTrue(figure("your pace, a mile", in: app).exists)
+        sheet(in: app).tap()
+        let toGo = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'min to go'")).firstMatch
+        XCTAssertTrue(toGo.waitForExistence(timeout: 5))
 
         // After the app was killed it is as far along as before.
         let left = figure("left", in: app).label
@@ -123,18 +129,22 @@ final class RouteUITests: XCTestCase {
         stand(at: Self.trail[8], until: "On your route", in: app)
         XCTAssertEqual(figure("left", in: app).label, left)
 
+        // Whatever else is said about it.
+        let finish = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'finish, about'")).firstMatch
+        XCTAssertTrue(finish.exists)
+
         // No guess where it would be wrong: off the trail, during a break, and on the way back.
         stand(at: Self.offTrail, until: "Off the trail", in: app)
-        XCTAssertFalse(figure("finish, about", in: app).exists)
+        XCTAssertFalse(finish.exists)
         XCTAssertTrue(figure("hiked", in: app).exists)
         stand(at: Self.trail[8], until: "On your route", in: app)
         app.buttons["Way back"].tap()
         XCTAssertTrue(app.buttons["Keep hiking"].waitForExistence(timeout: 5))
-        XCTAssertFalse(figure("finish, about", in: app).exists)
+        XCTAssertFalse(finish.exists)
         app.buttons["Keep hiking"].tap()
-        app.buttons["Pause or end"].tap()
+        app.buttons["Pause"].tap()
         stand(at: Self.trail[8], until: "Paused", in: app)
-        XCTAssertFalse(figure("finish, about", in: app).exists)
+        XCTAssertFalse(finish.exists)
         app.buttons["Keep hiking"].tap()
         stand(at: Self.trail[8], until: "On your route", in: app)
         walk(Array(Self.trail[8...]))

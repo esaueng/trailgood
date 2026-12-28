@@ -57,11 +57,21 @@ struct MapScene: Equatable {
         }
     }
 
+    /// The hiker during a hike.
+    struct You: Equatable {
+        var place: Coordinate
+        /// Degrees true. Nil when the phone doesn't know.
+        var facing: Double?
+    }
+
     var trails: Trails? = Trails()
     /// Routes that can be walked, all alike.
     var routes: [[Coordinate]] = []
     var walk: Walk?
     var drawing: Drawing?
+    var you: You?
+    /// During a hike the way back and closed parts lie over the names, those are larger, and a tap opens no other trail.
+    var isOnTrail = false
     /// A place on the walk, such as the one under the finger on the elevation.
     var spot: Coordinate?
     /// One step of the rain map, under the trails.
@@ -78,6 +88,10 @@ enum MapCamera: Equatable {
     case around(MapArea)
     /// Right where it is, whatever the sheet does: a finger is on it.
     case here
+    /// With the hiker, until they move it. The way they face is up, or north.
+    case following(turns: Bool)
+
+    var isFollowing: Bool { if case .following = self { true } else { false } }
 }
 
 /// A part of the world, with north up.
@@ -204,7 +218,25 @@ final class MapModel {
         host?.follow(camera)
     }
 
+    /// During a hike the map turns with the hiker, or north stays up. Kept for the next one.
+    static let turnsWithMe = Setting<Bool>("turnsWithMe") { true }
+
     func turnNorth() { host?.turnNorth() }
+
+    /// The compass during a hike: between north up and the way the hiker walks.
+    func turn() {
+        // Someone who looks elsewhere stays there.
+        if isMoved { return turnNorth() }
+        if Self.turnsWithMe.value {
+            Self.turnsWithMe.value = false
+        } else if abs(direction) > 1 {
+            // Turned by hand.
+            frameAgain()
+        } else {
+            Self.turnsWithMe.value = true
+        }
+    }
+
     func goToPlace() { if let place { host?.go(to: place) } }
     func go(to area: MapArea) { host?.go(to: area) }
     /// So close that one trail can be told from another.

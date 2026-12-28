@@ -98,6 +98,9 @@ final class HikeSession: Identifiable {
     private var service: CLServiceSession?
     private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
+    /// Someone looks at the screen.
+    @ObservationIgnored private var isWatched = false
+    @ObservationIgnored private var guidedAt = -Double.infinity
     /// For a hike that has just started.
     private var tooFarCheck: TooFarCheck?
 
@@ -168,7 +171,9 @@ final class HikeSession: Identifiable {
 
     /// Left, finish and pace, or what is sure when nobody can say how far it still is.
     func figures(at now: Date = .now) -> HikeFigures {
-        HikeFigures(guidance, estimate, tracker, duration: recording.duration(at: now.timeIntervalSince1970))
+        HikeFigures(
+            guidance, estimate, tracker, duration: recording.duration(at: now.timeIntervalSince1970),
+            isLocated: issue == nil)
     }
 
     func times(at now: Date = .now) -> HikeTimes {
@@ -319,7 +324,8 @@ final class HikeSession: Identifiable {
         if !recording.isPaused { locate() }
         ticks = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: ThisDevice.tick, tolerance: ThisDevice.tick / 4)
+                let tick = self.flatMap { $0.isWatched ? nil : ThisDevice.unseenTick } ?? ThisDevice.tick
+                try? await Task.sleep(for: tick, tolerance: tick / 4)
                 guard !Task.isCancelled, let self else { return }
                 self.tick()
             }
@@ -329,7 +335,10 @@ final class HikeSession: Identifiable {
 
     /// The compass only runs while someone looks at the screen.
     func watch(_ isSeen: Bool) {
+        isWatched = isSeen
         guard isSeen, !isEnded else { return compass.stop() }
+        // Nothing on the screen may be from while it was off.
+        guide()
         compass.start { [weak self] in
             // Walking, GPS knows better which way the hiker goes.
             guard let self, !self.tracker.isWalking else { return }
@@ -377,9 +386,15 @@ final class HikeSession: Identifiable {
             if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }
         tracker.setStill(update.stationary)
-        guide()
+        if mustGuide { guide() }
         // Led back to the start of a walk that goes on from there.
         if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
+    }
+
+    /// With the screen off nobody reads it, and every warning works it out for itself. Then it is only kept in step.
+    private var mustGuide: Bool {
+        guard !isWatched, let every = ThisDevice.unseenTick else { return true }
+        return Date.now.timeIntervalSince1970 - guidedAt >= Double(every.components.seconds)
     }
 
     private func tick() {
@@ -396,6 +411,7 @@ final class HikeSession: Identifiable {
     }
 
     private func guide() {
+        guidedAt = Date.now.timeIntervalSince1970
         if !tracker.isBackAtStart, !tracker.isAtEnd { walksOn = false }
         facing = recording.isPaused ? nil : tracker.isWalking ? tracker.heading : compass.direction
         guidance = guidance(facing: facing)

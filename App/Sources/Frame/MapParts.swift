@@ -236,15 +236,14 @@ final class RainPart: MapPart {
 /// One hike or route: the walk, what is closed on it, its parking, and where the hiker walked. Loud where the others are
 /// quiet.
 final class WalkPart: MapPart {
-    /// The way back and closed parts lie over the names.
-    private let isOnTrail: Bool
     /// Draws the walk of a hike that was just opened from its beginning to its end.
     private var pen: Pen?
     private var opened: Hike.ID?
     private var sources: [String: MLNShapeSource] = [:]
+    /// Closed parts once more, over the names. Only there during a hike.
+    private var closedOnTop: [MLNLineStyleLayer] = []
     private var drawn: MapScene.Walk?
-
-    init(isOnTrail: Bool = false) { self.isOnTrail = isOnTrail }
+    private var isOnTrail = false
 
     func add(to style: MapLayers) {
         let isDark = style.isDark
@@ -256,15 +255,19 @@ final class WalkPart: MapPart {
         }
 
         // Under the names, so they stay readable. On the trail no name may hide the way back or a closed part.
-        let looks: [(String, MapLook.Line, isOverNames: Bool)] = [
-            ("other", .other, false), ("unknown", .unknown, false), ("walk", .walk, false), ("walked", .walked, false),
+        let looks: [(String, MapLook.Line)] = [
+            ("other", .other), ("unknown", .unknown), ("walk", .walk), ("walked", .walked),
             // Above it: there and back, the same ground is both.
-            ("ahead", .walk, false), ("back", .back, isOnTrail), ("closed", .closed, isOnTrail),
+            ("ahead", .walk), ("closed", .closed),
         ]
-        for (id, look, isOverNames) in looks {
-            for layer in MapLook.layers(id, source(id), look, dark: isDark) {
-                if isOverNames { style.add(layer) } else { style.addUnderNames(layer) }
-            }
+        for (id, look) in looks {
+            for layer in MapLook.layers(id, source(id), look, dark: isDark) { style.addUnderNames(layer) }
+        }
+        for layer in MapLook.layers("back", source("back"), .back, dark: isDark) { style.add(layer) }
+        closedOnTop = sources["closed"].map { MapLook.layers("closed-on-top", $0, .closed, dark: isDark) } ?? []
+        for layer in closedOnTop {
+            layer.isVisible = isOnTrail
+            style.add(layer)
         }
 
         // It looks like the rest of the walk, so words say which it is.
@@ -284,9 +287,15 @@ final class WalkPart: MapPart {
         draw(now)
     }
 
-    func draw(_ scene: MapScene) { draw(scene.walk) }
+    func draw(_ scene: MapScene) {
+        if isOnTrail != scene.isOnTrail {
+            isOnTrail = scene.isOnTrail
+            for layer in closedOnTop { layer.isVisible = isOnTrail }
+        }
+        draw(scene.walk)
+    }
 
-    func draw(_ walk: MapScene.Walk?) {
+    private func draw(_ walk: MapScene.Walk?) {
         guard !sources.isEmpty else { return drawn = walk }
         guard drawn != walk else { return }
         let (old, new) = (drawn ?? .init(), walk ?? .init())
@@ -398,7 +407,7 @@ final class SpotPart: MapPart {
 /// Nothing to see: it takes the room of the scale and of the credit, so that no name lies under them.
 final class QuietPart: MapPart {
     private var source: MLNShapeSource?
-    private var places: [Coordinate] = []
+    private(set) var places: [Coordinate] = []
 
     func add(to style: MapLayers) {
         let source = style.source("quiet")

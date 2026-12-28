@@ -4,6 +4,8 @@ import TrailKit
 /// What stands on the map itself, without boxes: the compass and buttons in the upper right corner.
 struct MapCorner: View {
     let map: MapModel
+    /// The map is with the hiker, and the compass changes what is up.
+    var isOnTrail = false
     /// Opens the rain map, on Find.
     var rain: (() -> Void)?
     let locate: () -> Void
@@ -16,13 +18,21 @@ struct MapCorner: View {
     var list: (() -> Void)?
     var showsList = false
 
+    private var turnsWithMe: Bool { MapModel.turnsWithMe.value && !map.isMoved }
+
     var body: some View {
         VStack(spacing: 2) {
-            Button { map.turnNorth() } label: { CompassFace(direction: map.direction) }
-                .buttonStyle(OnMapCircle(hasGround: false))
-                .accessibilityLabel("Compass")
-                .accessibilityValue(map.direction == 0 ? "North is up" : "Turned")
-                .accessibilityHint("Turns north up")
+            Button {
+                if isOnTrail { map.turn() } else { map.turnNorth() }
+            } label: {
+                CompassFace(direction: map.direction)
+            }
+            .buttonStyle(OnMapCircle(hasGround: false))
+            .accessibilityLabel("Compass")
+            .accessibilityValue(
+                isOnTrail && turnsWithMe ? "The way you walk is up" : map.direction == 0 ? "North is up" : "Turned"
+            )
+            .accessibilityHint(isOnTrail && !turnsWithMe ? "Turns the way you walk up" : "Turns north up")
             if let list {
                 Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
                     .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")

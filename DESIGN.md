@@ -419,10 +419,12 @@ sheet and the camera. The map itself is never a new one.
   a small sign on the map: the tick, "On the trail" and "0.6 of 2.1 mi". Everything amber, red or ink is the large band
   across the top, over the status bar, and so is anything about a closure. A warning comes at once, and only goes when
   it is over. "Keep going" and "Turn around" are the small sign, with "Follow the yellow line", as long as nothing is
-  wrong.
+  wrong. "You're back" and "End of the walk" are large, as they ask for something.
 - **The sheet at its lowest has three numbers:** what is left, when you are done, and your pace: "1.5 mi left", "12:15
   PM finish, about", "25:45 your pace, a mile". On the way back they are "0.7 mi back", "11:55 AM there, about" and your
-  pace. Then the two buttons. A tap on the bare map leaves only the numbers.
+  pace. Then the two buttons. A tap on the bare map leaves only the numbers, and the small sign while that leads back.
+- **The map goes along with you,** you a little below the middle, so that there is more to see of what comes. Once a finger
+  has moved it, it stays there, and the button to go to where you are is under the compass, with the one for all of it.
 - They change to how far you have walked, for how long, and how far it is back whenever we can't say how far it still
   is, instead of guessing: off the route or the trail, near or on a closed part, without GPS, during a break, and after
   a break or a restart until GPS says where you are now. Also where there is no walk to follow, and at its end. When the
@@ -442,7 +444,8 @@ sheet and the camera. The map itself is never a new one.
   warning or a direction and never covers the map. It doesn't move, buzz or come back, and VoiceOver reads it after the
   numbers without announcing it. Where no source reports closures, nothing is said. The watch has the same line under
   its two numbers, on the page of the buttons. On its face every line takes room from a direction or a warning.
-- With the largest text sizes the numbers scroll away under the band's words, and the buttons stay.
+- With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
+  map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
 - After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
   pace mile by mile, and what the app has learned from it. Under 330 ft and ten minutes it asks first, "You've hardly
   left", as that was most likely started by accident. Then nothing is saved.

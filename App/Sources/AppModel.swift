@@ -34,6 +34,7 @@ final class AppModel {
     var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
+            frame.beginHike()
             session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1) }
         }
     }
@@ -371,10 +372,22 @@ final class AppModel {
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
-        close()
+        close(saved: nil)
     }
 
-    func close() {
+    /// Ends and saves the hike, and opens its page. When it can't be saved the hike stays, and its screen says why.
+    func end(_ session: HikeSession) {
+        guard session.end() else { return }
+        let recording = session.recording
+        // What is on the map already stays there. A drive home isn't part of the hike, so with one it is read again.
+        if session.tracker.end(at: recording.endedAt ?? .infinity).distance == session.tracker.distance {
+            walked[recording.id] = session.tracker.path.filter { $0.count >= 2 }
+        }
+        close(saved: recording)
+    }
+
+    private func close(saved: HikeRecording?) {
+        frame.endHike(saved)
         session = nil
         reload()
         Task {
@@ -440,7 +453,8 @@ final class AppModel {
     /// the app starts again. What is in them is in `HikeStore.Export.text`. It takes a moment: each recording is read.
     func exportHikes() async throws -> HikeStore.Export { try await Self.export(from: store) }
 
-    private nonisolated static let exports = URL.temporaryDirectory.appending(path: "Hikes", directoryHint: .isDirectory)
+    private nonisolated static let exports = URL.temporaryDirectory.appending(
+        path: "Hikes", directoryHint: .isDirectory)
 
     @concurrent
     private static func export(from store: HikeStore) async throws -> HikeStore.Export {

@@ -50,12 +50,19 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                     .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
                     .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
+                    .transition(.offset(y: buttonsHeight + 40))
             }
         }
-        .onChange(of: low, initial: true) { if let low { model.frame.lowPage = low } }
+        .onChange(of: low, initial: true) {
+            if let low { (model.frame.lowPage, model.frame.lowDock) = (low, buttonsHeight) }
+        }
     }
 
-    private var showsButtons: Bool { hasButtons && Buttons.self != EmptyView.self }
+    /// During a hike a tap on the map leaves only the numbers. Buttons that are only moved away or hidden could still be
+    /// reached with VoiceOver.
+    private var showsButtons: Bool {
+        hasButtons && Buttons.self != EmptyView.self && !(model.frame.isHiking && model.frame.isPutAway)
+    }
 
     /// Nil until all of it is measured: SwiftUI passes on only the first of two changes in the same moment.
     private var low: Double? {
@@ -102,8 +109,12 @@ struct PageTitle<More: View>: View {
     }
 
     private func close(_ sign: String, _ label: String) -> some View {
-        Button { model.frame.close() } label: { Image(systemName: sign) }
-            .buttonStyle(CircleButton()).accessibilityLabel(label)
+        Button {
+            model.frame.close()
+        } label: {
+            Image(systemName: sign)
+        }
+        .buttonStyle(CircleButton()).accessibilityLabel(label)
     }
 }
 

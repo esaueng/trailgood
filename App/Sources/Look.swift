@@ -47,6 +47,7 @@ extension ShapeStyle where Self == Color {
     static var stopGround: Color { Color(uiColor: .stopGround) }
     static var care: Color { Color(uiColor: .care) }
     static var careGround: Color { Color(uiColor: .careGround) }
+    static var you: Color { Color(uiColor: .you) }
     static var ink: Color { Color(uiColor: .ink) }
     static var soft: Color { Color(uiColor: .soft) }
     static var paper: Color { Color(uiColor: .paper) }
@@ -68,6 +69,9 @@ extension Font {
     /// What is happening now, during a hike, and the line under it.
     static let now = Font.custom("NationalPark-ExtraBold", size: 34, relativeTo: .largeTitle)
     static let line = Font.custom("NationalPark-SemiBold", size: 20, relativeTo: .title3)
+    /// The same while all is well, in the small sign on the map.
+    static let sign = Font.custom("NationalPark-ExtraBold", size: 17, relativeTo: .headline)
+    static let signLine = Font.custom("NationalPark-SemiBold", size: 15, relativeTo: .subheadline)
     /// Headings, and names in lists.
     static let heading = Font.custom("NationalPark-Bold", size: 19, relativeTo: .headline)
 }
@@ -135,20 +139,6 @@ extension ButtonStyle where Self == OutlineButton {
 struct WordsButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-/// The one button on a map.
-struct OnMapButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.heading).foregroundStyle(.ink)
-            .padding(.horizontal, 17).frame(minHeight: 50)
-            .background(.paper, in: .capsule)
-            .overlay { Capsule().strokeBorder(.rule) }
-            .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
-            .contentShape(.capsule)
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
