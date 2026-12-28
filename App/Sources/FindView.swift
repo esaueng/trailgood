@@ -297,15 +297,21 @@ private struct SearchField: View {
 
 private struct FilterChip: ButtonStyle {
     var isOn = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout)).lineLimit(1).fixedSize()
-            .padding(.horizontal, 15).frame(minHeight: 44)
+            .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout))
+            // With the largest text "All of Michigan" is wider than the smallest iPhone.
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
+            .padding(.horizontal, 15).padding(.vertical, textSize.isAccessibilitySize ? 4 : 0).frame(minHeight: 44)
             .foregroundStyle(isOn ? Color.onLake : .ink)
-            .background(isOn ? Color.lake : .clear, in: .capsule)
-            .overlay { Capsule().strokeBorder(isOn ? Color.lake : .soft.opacity(0.55), lineWidth: 1.5) }
-            .contentShape(.capsule)
+            .background(isOn ? Color.lake : .clear, in: .rect(cornerRadius: 30))
+            .overlay {
+                RoundedRectangle(cornerRadius: 30).strokeBorder(isOn ? Color.lake : .soft.opacity(0.55), lineWidth: 1.5)
+            }
+            .contentShape(.rect(cornerRadius: 30))
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
