@@ -336,8 +336,8 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Dark"].waitForExistence(timeout: 5))
         XCTAssertLessThan(brightness(), 0.5)
-        app.buttons["Same as the iPhone"].tap()
-        XCTAssertTrue(app.buttons["Same as the iPhone"].isSelected)
+        app.buttons["Automatic"].tap()
+        XCTAssertTrue(app.buttons["Automatic"].isSelected)
     }
 
     /// Of the whole screen, from 0 to 1.

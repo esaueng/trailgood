@@ -17,7 +17,7 @@ final class HealthUITests: XCTestCase {
 
     func testSaysSoWhenAppleHealthIsRefused() throws {
         let app = try launchUnasked()
-        openSettings(in: app)
+        openHealth(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         XCTAssertEqual(health.value as? String, "0")
         turn(health)
@@ -34,7 +34,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertFalse(addButton(in: app).exists)
         app.terminate()
         launchToHike(app)
-        openSettings(in: app)
+        openHealth(in: app)
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
         XCTAssertEqual(health.value as? String, "0")
     }
@@ -51,7 +51,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete"].waitForNonExistence(timeout: 5))
 
         closePages(in: app)
-        openSettings(in: app)
+        openHealth(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         turn(health)
         answer(allow: true, in: app)
@@ -66,7 +66,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertFalse(add.exists)
         app.terminate()
         launchToHike(app)
-        openSettings(in: app)
+        openHealth(in: app)
         XCTAssertTrue(health.waitForExistence(timeout: 5))
         XCTAssertEqual(health.value as? String, "1")
         XCTAssertFalse(add.waitForExistence(timeout: 2))
@@ -80,7 +80,7 @@ final class HealthUITests: XCTestCase {
 
     func testSavesAHikeWhenItEndsAndCanLeaveItThere() throws {
         let app = try launchUnasked()
-        openSettings(in: app)
+        openHealth(in: app)
         turn(app.switches["Save hikes to Apple Health"])
         answer(allow: true, in: app)
         hike(in: app)
@@ -107,23 +107,16 @@ final class HealthUITests: XCTestCase {
 
     private func turnOff(in app: XCUIApplication) {
         endAnyHike(in: app)
-        openSettings(in: app)
+        openHealth(in: app)
         let health = app.switches["Save hikes to Apple Health"]
         XCTAssertTrue(health.waitForExistence(timeout: 5))
         if health.value as? String == "1" { turn(health) }
         XCTAssertTrue(health.wait(for: \.isOff, toEqual: true, timeout: 5))
     }
 
-    private func openSettings(in app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
-        go(to: "hikes", in: app)
-        app.buttons["Settings"].tap()
-        XCTAssertTrue(app.staticTexts["Apple Health"].waitForExistence(timeout: 5))
-    }
-
-    /// The words of the switch don't turn it.
-    private func turn(_ health: XCUIElement) {
-        health.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    private func openHealth(in app: XCUIApplication) {
+        openSettings("Apple Health", in: app)
+        XCTAssertTrue(app.switches["Save hikes to Apple Health"].waitForExistence(timeout: 5))
     }
 
     /// Apple's screen lies in the app, but says of its buttons that something covers them.
