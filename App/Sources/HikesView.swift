@@ -15,10 +15,16 @@ struct HikesView: View {
         let hikes = model.recordings
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Hikes").font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    if edition != nil { settings }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        title
+                        Spacer(minLength: 8)
+                        if edition != nil { settings }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        title
+                        if edition != nil { settings }
+                    }
                 }
                 .padding(.top, 2)
                 if hikes.isEmpty {
@@ -41,6 +47,10 @@ struct HikesView: View {
         }
         .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
         .onMap(MapScene())
+    }
+
+    private var title: some View {
+        Text("Hikes").font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
     }
 
     private var settings: some View {

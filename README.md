@@ -17,8 +17,9 @@ the [roadmap](ROADMAP.md).
 - Gets newer trails and closures by itself when you open it, never during a hike. Every file has to be signed by the data
   project and is checked before it is used. When something goes wrong, the last good ones stay.
 - Says when the closures were read, and warns when that is more than 7 days ago.
-- Shows the hikes on a map and in a list, the nearest first if you let it see where you are, with closures and how long
-  a walk takes.
+- Shows the trails on one map, and in a list of what is on that map or of what you search for, with closures and how long
+  a walk takes. Filters show only short ones, loops, hilly or flat ones. Keeps trails for later on the phone.
+- Offers to start right away when it finds you at the start of a trail.
 - Says whether something is closed before anything else about a hike, who said so and when. A closed hike can't be
   started.
 - Follows a hike: one band of color with a sign says how it is going, readable at arm's length. Below it are the map,
@@ -45,7 +46,7 @@ the [roadmap](ROADMAP.md).
 **On Apple Watch**, with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
 trailhead, one large sign that says whether you are on the trail and which way leads back, a drawn map, and a tap on the
 wrist when you leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a
-hiking workout if you allow that, and goes to My hikes on the iPhone by itself. Health only puts the heart rate and
+hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health only puts the heart rate and
 distance into a workout that the app may read, so on the watch TrailGood asks for those two. It never reads them itself.
 Its list has the nearest trails, and all others by region and park or county. Newer trails and closures come from the
 iPhone, only the files that the watch doesn't have, once the watch app was opened for the first time. The watch checks
@@ -101,6 +102,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | Path | What's there |
 |---|---|
 | `App/` | The iPhone app (SwiftUI, MapLibre) |
+| `App/Sources/Frame/` | What every screen of the iPhone app is on: the one map, the sheet over it and the bar. `MapModel.swift` says how a screen tells what it wants to show, and `MapParts.swift` how something new gets on the map. |
 | `Watch/` | The watch app (SwiftUI, HealthKit) |
 | `Shared/` | What both apps use: a hike being followed, its words and warnings, colors, signs and fonts |
 | `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording, weather and daylight. No UI. |
@@ -141,7 +143,7 @@ warn once) are the model for the off-trail warning.
 - When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
   can't. Apple doesn't say whether it may.
 - The watch has no routes of your own and no search yet, and its map only has the trails, no roads or water.
-- When the iPhone and the watch both record the same hike, both are kept. My hikes shows two, and so does Apple Health if
+- When the iPhone and the watch both record the same hike, both are kept. Hikes shows two, and so does Apple Health if
   you let both save there.
 
 What comes next is in the [roadmap](ROADMAP.md).

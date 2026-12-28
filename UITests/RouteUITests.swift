@@ -295,7 +295,9 @@ final class RouteUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))
                 scroll(to: app.buttons["Delete this hike"], in: app)
                 app.buttons["Delete this hike"].tap()
-                app.buttons["Delete"].tap()
+                // After the tests of Apple Health it can be there too, and then there are two ways to delete it.
+                let (delete, here) = (app.buttons["Delete"], app.buttons["Delete only here"])
+                if delete.waitForExistence(timeout: 2) { delete.tap() } else { here.tap() }
                 XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 5))
             }
             app.scrollViews.firstMatch.swipeUp()
