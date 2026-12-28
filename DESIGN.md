@@ -231,9 +231,10 @@ below it says otherwise, the rule wins.
 - **The way back is shown only when one is known that stays clear of every closed part.** Then no warning takes it away:
   its button, its line on the map and its distance stay, also under a red band. With "Turn around" they are there on the
   phone without being asked for. On the watch the red face says "turn around", and the way back is on its map, one tap
-  away. When there is none, say "We know no way back that avoids the closed part" and show no direction. The map still
-  shows where you walked. That is always so on the closed part of a trail that is open elsewhere, and when we can't
-  place a closure. Where nothing is closed, say "We know no way back along the trail".
+  away. When there is none, say "We know no way back that avoids the closed part" and show no direction. On the face of
+  the watch that is "We know no way back around it", as more wouldn't fit. The map still shows where you walked. That is
+  always so on the closed part of a trail that is open elsewhere, and when we can't place a closure. Where nothing is
+  closed, say "We know no way back along the trail".
 - Going straight over a junction that a closed trail also comes to, or crosses, is not walking on it. So the way back may
   do that. It never uses any length of the closed trail, not even a footbridge of a few feet. Where the map only shows
   two trails that stop short on either side of a closed one, there is no way across.

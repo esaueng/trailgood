@@ -341,7 +341,11 @@ extension XCTestCase {
         // Once the map is open, so is the hike.
         _ = app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
-        if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
+        // A question of the system can take the first tap.
+        for _ in 0..<3 where !app.buttons["End hike"].exists {
+            if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
+            _ = app.buttons["End hike"].waitForExistence(timeout: 2)
+        }
         app.buttons["End hike"].tap()
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()

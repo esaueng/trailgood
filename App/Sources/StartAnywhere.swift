@@ -18,6 +18,8 @@ struct StartAnywhere: View {
         button
             .disabled(starting != nil)
             .accessibilityIdentifier("start-anywhere")
+            // Nothing starts once the hiker has gone somewhere else.
+            .onDisappear { starting?.cancel() }
             .sheet(item: $ask) { ask in
                 switch ask {
                 case .noMap:
@@ -73,7 +75,7 @@ struct StartAnywhere: View {
         model.whereabouts.place.map { model.maps.missing(model.regions(near: $0)) } ?? []
     }
 
-    /// One thing after the other.
+    /// One thing after the other, and nothing more once the hiker has gone somewhere else.
     private func run(_ steps: @escaping () async -> Void) {
         guard starting == nil else { return }
         starting = Task {
@@ -85,6 +87,7 @@ struct StartAnywhere: View {
     private func start() {
         run {
             await model.whereabouts.lookBriefly()
+            if Task.isCancelled { return }
             if missing.isEmpty { await askForPermission() } else { ask = .noMap }
         }
     }
@@ -99,8 +102,13 @@ struct StartAnywhere: View {
     }
 
     private func askForPermission() async {
-        if await PermissionSheet.hasToAsk() { ask = .permission } else { await begin() }
+        let hasToAsk = await PermissionSheet.hasToAsk()
+        if Task.isCancelled { return }
+        if hasToAsk { ask = .permission } else { await begin() }
     }
 
-    private func begin() async { await model.start(.withoutTrail(named: HikeSession.noName)) }
+    private func begin() async {
+        if Task.isCancelled { return }
+        await model.start(.withoutTrail(named: HikeSession.noName))
+    }
 }

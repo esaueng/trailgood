@@ -118,6 +118,8 @@ final class WatchHikeUITests: XCTestCase {
         picture("whole-map-without-a-trail")
         turnPage(app, down: false)
         turnPage(app, down: false)
+        // Far enough to be worth saving.
+        walk(Self.trail[3...7].reversed())
         tap("Pause or end", in: app)
         tap("End hike", in: app)
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))

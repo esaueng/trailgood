@@ -92,7 +92,6 @@ final class StartAnywhereUITests: XCTestCase {
         keepPicture(of: app, "Near a closed part without a trail")
         stand(at: (45.1162, -84.37712), until: "This part is closed", in: app)
         keepPicture(of: app, "On a closed part without a trail")
-        app.buttons["Pause"].tap()
-        app.buttons["End hike"].tap()
+        end(in: app)
     }
 }
