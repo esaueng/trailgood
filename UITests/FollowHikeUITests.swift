@@ -164,7 +164,8 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(figure("left", in: app).isHittable)
         XCTAssertFalse(status.exists || compass.exists)
         keepPicture(of: app, "Only the numbers")
-        map.tap()
+        // Also where the hiker is on it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5) && status.waitForExistence(timeout: 5))
         // So does a warning, over all of the width.
         map.tap()

@@ -31,6 +31,9 @@ final class GivenLocation: NSObject, @preconcurrency MLNLocationManager {
 final class YouView: MLNUserLocationAnnotationView {
     private let arrow = UIImageView(image: UIImage(named: "you"))
     private let dot = UIView(frame: CGRect(x: 0, y: 0, width: 25, height: 25))
+    /// A tap on it is one on the map, and MapLibre would keep it for itself: it looks for it in here.
+    private let nothing = CALayer()
+    override var hitTestLayer: CALayer? { nothing }
 
     override init(annotation: MLNAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
