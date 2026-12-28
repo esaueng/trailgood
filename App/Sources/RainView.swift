@@ -54,7 +54,7 @@ private struct RainPage: View {
     @State private var isTouched = false
     @Environment(AppModel.self) private var model
     @Environment(\.isOpen) private var isOpen
-    @Environment(\.sheetRoom) private var room
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
@@ -71,12 +71,15 @@ private struct RainPage: View {
         let steps = forecasts.rainSteps(at: now)
         let index = index(in: steps)
         SheetPage {
-            Group {
-                if steps.isEmpty { nothing } else { controls(steps, index) }
-            }
-            .padding(.bottom, max(room.home - 12, 0))
+            if steps.isEmpty { nothing } else { said(steps, index) }
         } content: {
             if !steps.isEmpty { explanation(steps) }
+        } buttons: {
+            if steps.isEmpty {
+                LookForWeather().frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                controls(steps, index)
+            }
         }
         .onMap(MapScene(spot: mark, rain: picture, label: label(steps)), view.area.map(MapCamera.around) ?? .free)
         .task(id: Wish(step: steps.isEmpty ? nil : steps[index], made: forecasts.weather?.rain?.made, isDark: isDark)) {
@@ -116,9 +119,10 @@ private struct RainPage: View {
         if index + 1 < steps.count { _ = await forecasts.picture(of: steps[index + 1], isDark: isDark) }
     }
 
-    /// Plays once by itself, after the hiker has seen how it is now. Not for whoever wants no motion, or has it read out.
+    /// Plays once by itself, after the hiker has seen how it is now. Not for whoever wants no motion or has it read
+    /// out, nor with text so large that the words take more or less room each time.
     private func begin() async {
-        guard !reduceMotion, !hasVoiceOver, !hasSwitchControl else { return }
+        guard !reduceMotion, !textSize.isAccessibilitySize, !hasVoiceOver, !hasSwitchControl else { return }
         try? await Task.sleep(for: .seconds(1.8))
         if !Task.isCancelled, !isTouched, isOpen { isPlaying = true }
     }
@@ -162,39 +166,48 @@ private struct RainPage: View {
         return "Rain map, \(picture.step.title). \(words)"
     }
 
-    private func controls(_ steps: [RainStep], _ index: Int) -> some View {
-        // The words and the time are always of the same picture. The title can have changed since, at midnight.
-        let title = steps.first { $0.frame == picture?.step.frame }?.title ?? steps[index].title
+    /// The words and the time are always of the same picture. The title can have changed since, at midnight.
+    private func title(_ steps: [RainStep], _ index: Int) -> String {
+        steps.first { $0.frame == picture?.step.frame }?.title ?? steps[index].title
+    }
+
+    private func said(_ steps: [RainStep], _ index: Int) -> some View {
+        let title = title(steps, index)
+        let isCalm = reduceMotion || textSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: 0) {
             PageTitle(title: title, text: words ?? "Getting the rain map")
-                .contentTransition(reduceMotion ? .identity : .numericText())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: title)
+                .contentTransition(isCalm ? .identity : .numericText())
+                .animation(isCalm ? nil : .easeOut(duration: 0.25), value: title)
                 .accessibilityIdentifier("rain-title")
-            HStack(spacing: 14) {
-                Button {
-                    (isTouched, isPlaying) = (true, !isPlaying)
-                } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(.onLake).frame(width: 58, height: 58).background(.lake, in: .circle)
-                }
-                .buttonStyle(WordsButton())
-                .accessibilityLabel(isPlaying ? "Pause" : "Play")
-                if steps.count > 1 {
-                    Slider(
-                        value: Binding { Double(index) } set: {
-                            (isTouched, isPlaying) = (true, false)
-                            chosen = steps[min(max(Int($0.rounded()), 0), steps.count - 1)].frame
-                        }, in: 0...Double(steps.count - 1), step: 1
-                    )
-                    .tint(.lake)
-                    .accessibilityLabel("Time")
-                    .accessibilityValue([title, words].compactMap(\.self).joined(separator: ". "))
-                    .accessibilityIdentifier("rain-time")
-                }
-            }
-            .padding(.top, 10)
             RainLegend().padding(.top, 10)
-            from(steps[index]).padding(.top, 8)
+            from(steps[index]).padding(.top, 8).padding(.bottom, 12)
+        }
+    }
+
+    /// On the edge of the screen, so that they stay under the finger when the words over them take more room.
+    private func controls(_ steps: [RainStep], _ index: Int) -> some View {
+        let title = title(steps, index)
+        return HStack(spacing: 14) {
+            Button {
+                (isTouched, isPlaying) = (true, !isPlaying)
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.onLake).frame(width: 58, height: 58).background(.lake, in: .circle)
+            }
+            .buttonStyle(WordsButton())
+            .accessibilityLabel(isPlaying ? "Pause" : "Play")
+            if steps.count > 1 {
+                Slider(
+                    value: Binding { Double(index) } set: {
+                        (isTouched, isPlaying) = (true, false)
+                        chosen = steps[min(max(Int($0.rounded()), 0), steps.count - 1)].frame
+                    }, in: 0...Double(steps.count - 1), step: 1
+                )
+                .tint(.lake)
+                .accessibilityLabel("Time")
+                .accessibilityValue([title, words].compactMap(\.self).joined(separator: ". "))
+                .accessibilityIdentifier("rain-time")
+            }
         }
     }
 
@@ -248,7 +261,6 @@ private struct RainPage: View {
                 Text("No rain map on this iPhone yet. TrailGood gets it when you open it with a connection.")
                     .foregroundStyle(.ink)
             }
-            LookForWeather()
         }
         .padding(.bottom, 12)
     }

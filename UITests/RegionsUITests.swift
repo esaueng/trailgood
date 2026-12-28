@@ -107,6 +107,8 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
         pullUp(in: app)
         XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 5))
+        // At half the height the bar covers it.
+        showTheList(in: app)
         app.buttons["Look for new ones"].tap()
         XCTAssertTrue(text("There’s no connection right now.", in: app).waitForExistence(timeout: 5))
         // The data can be late too.

@@ -347,16 +347,18 @@ sheet and the camera. The map itself is never a new one.
 - Closing a trail goes back to the list where it was, and the map to where it was.
 - Old closures are a warning over the list, with "Look for new ones" and what came of it.
 - The weather is for the middle of the map, and says so under it, with from when it is: "Forecast from 10 AM, for the
-  middle of this map". A tap on it opens the rain map.
+  middle of this map". A tap on it opens the rain map. With a word in the search field it isn't there: the list
+  is then not of this map.
 
 ### The rain map
 
 - It opens from the button on the map, from the weather on Find and from a trail's page, and the X goes back there. The map
   glides out to about 150 miles across, as rain is seen from farther out than a trail.
-- The sheet stays low. On it are the time, "Radar, 2:10 PM" or "4 PM", what it says for that time, a button to play it
-  and a slider within reach of the thumb, what the colors mean, and "Forecast from 10 AM. Made from NOAA data."
-- It plays once by itself and stops at the last hour. A tap or the slider stops it before. With Reduce Motion or VoiceOver
-  it only plays when asked. The slider reads out the time and what it says.
+- The sheet stays low. On it are the time, "Radar, 2:10 PM" or "4 PM", what it says for that time,
+  what the colors mean, and "Forecast from 10 AM. Made from NOAA data." The button to play it and the slider are at the
+  bottom, within reach of the thumb, and stay there when the words change.
+- It plays once by itself and stops at the last hour. A tap or the slider stops it before. With Reduce Motion, VoiceOver
+  or the largest text sizes it only plays when asked. The slider reads out the time and what it says.
 - Without a signal it is the one from the last time, and says from when. When none of its hours is left, or there never
   was one, it says that, with "Look for newer weather" and what came of it.
 

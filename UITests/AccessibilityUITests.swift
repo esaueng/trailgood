@@ -312,8 +312,9 @@ final class AccessibilityUITests: XCTestCase {
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
         // The check of the contrast can't always name such words, but there are never more of them than are there.
+        // One can be gone by the time it is asked for its place.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
-        var covered = words.map(\.frame).count { $0.maxY > end && $0.minY < end + 90 }
+        var covered = words.compactMap { try? $0.snapshot().frame }.count { $0.maxY > end && $0.minY < end + 90 }
         let onMap = app.descendants(matching: .any)["scale"].firstMatch
         let scale = onMap.exists ? onMap.frame.insetBy(dx: -1, dy: -1) : .null
         let strip = app.descendants(matching: .any)["trailhead"].firstMatch
@@ -335,6 +336,8 @@ final class AccessibilityUITests: XCTestCase {
             }
             if element.frame.maxY > end { return true }
             if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top { return true }
+            // The filters go on beyond the side of the screen. Of one at the edge there is too little to measure.
+            if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end { return true }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.
