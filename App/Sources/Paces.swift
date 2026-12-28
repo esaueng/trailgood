@@ -17,6 +17,7 @@ final class Paces {
         folder: URL.applicationSupportDirectory.appending(path: "Pace", directoryHint: .isDirectory))
     private let hikes: HikeStore
     private var learning: Task<Void, Never>?
+    private var changing: Task<Void, Never>?
     /// How often it was read. Only the last reading counts, as an earlier one can end after it.
     private var readings = 0
 
@@ -41,7 +42,14 @@ final class Paces {
     /// "Forget what you learned". The hikes stay, and what was set by hand does too.
     func forget() { change { try $0.forget($1) } }
 
-    private func change(_ change: @escaping Change) { Task { await make(change) } }
+    /// One after the other, so that the last one set is the one that is saved. None waits for the hikes to be read.
+    private func change(_ change: @escaping Change) {
+        let before = changing
+        changing = Task {
+            await before?.value
+            await make(change)
+        }
+    }
 
     private typealias Change = @Sendable (PaceStore, HikeStore) throws -> Void
 
