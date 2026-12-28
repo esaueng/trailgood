@@ -19,6 +19,8 @@ struct Shade: Hashable {
     static let soft = Shade(0x3C5155, 0xBACACC)
     static let paper = Shade(0xFFFFFF, 0x0B1B1F)
     static let mist = Shade(0xE9F2F1, 0x172B30)
+    /// How likely rain is. Violet as on the rain map.
+    static let rain = Shade(0x4A3FAE, 0xB3A9FF)
     static let rule = Shade(0xCBD9D8, 0x33494F)
 
     /// The way back on the map, and the amber band.

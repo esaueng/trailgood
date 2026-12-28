@@ -15,6 +15,7 @@ extension UIColor {
     static let soft = of(.soft)
     static let paper = of(.paper)
     static let mist = of(.mist)
+    static let rain = of(.rain)
     static let rule = of(.rule)
 
     convenience init(hex: Int) {
@@ -50,6 +51,7 @@ extension ShapeStyle where Self == Color {
     static var soft: Color { Color(uiColor: .soft) }
     static var paper: Color { Color(uiColor: .paper) }
     static var mist: Color { Color(uiColor: .mist) }
+    static var rain: Color { Color(uiColor: .rain) }
     static var rule: Color { Color(uiColor: .rule) }
 }
 

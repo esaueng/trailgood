@@ -105,8 +105,7 @@ struct FrameView: View {
         return Corner(frame: frame, tops: tops) {
             MapCorner(
                 map: frame.map,
-                // The rain map goes here, once there is one: `isPage || frame.tab != .find ? nil : { … }`.
-                rain: nil,
+                rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
                 locate: locate, isLooking: whereabouts.isLooking,
                 asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
                 whole: isPage && frame.map.isMoved && frame.map.camera != .free ? { frame.map.frameAgain() } : nil)
@@ -178,6 +177,7 @@ struct PageView: View {
             }
         case .settings: if let edition { SettingsView(edition: edition) }
         case .maps: if let edition { MapsView(edition: edition) }
+        case .rain(let spot): RainView(spot: spot, sight: model.frame.map.sight)
         }
     }
 }

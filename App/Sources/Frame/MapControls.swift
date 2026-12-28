@@ -4,7 +4,7 @@ import TrailKit
 /// What stands on the map itself, without boxes: the compass and buttons in the upper right corner.
 struct MapCorner: View {
     let map: MapModel
-    /// The place for the rain map, on Find. Nothing is there until there is weather.
+    /// Opens the rain map, on Find.
     var rain: (() -> Void)?
     let locate: () -> Void
     var isLooking = false

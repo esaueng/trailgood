@@ -13,6 +13,8 @@ final class Frame {
         /// A route from a file, not saved yet.
         case opened
         case settings, maps
+        /// The rain map, for a place or for where the hiker is.
+        case rain(RainSpot?)
     }
 
     private(set) var tab = Tab.find

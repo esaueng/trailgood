@@ -53,9 +53,10 @@ about it.
 | Go | `#0F5233` | `#7BE0AB` | The walk on the map |
 | Stop | `#941210` | `#FF9A90` | Closed. Also deleting something for good. Nothing else is red. |
 | Stop ground | `#FBE6E2` | `#431512` | Behind a closure |
-| Care | `#6B4300` | `#FFD27A` | Rerouted, out of season, closures unknown |
+| Care | `#6B4300` | `#FFD27A` | Rerouted, out of season, closures unknown, an official weather alert, dark before you're back, an old forecast |
 | Care ground | `#FDEECB` | `#3A2A08` | Behind those |
 | You | `#0A47A9` | `#7DB4FF` | Where you have walked |
+| Rain | `#4A3FAE` | `#B3A9FF` | How likely rain is, in the hours of the weather |
 | Ink | `#0F2226` | `#F1F6F4` | Words |
 | Soft | `#3C5155` | `#BACACC` | Less important words |
 | Paper | `#FFFFFF` | `#0B1B1F` | The background |
@@ -293,8 +294,11 @@ sheet and the camera. The map itself is never a new one.
   In meters 50, 100, 200 and 500 m, and 1, 2, 5, 10, 20, 50 and 100 km, with a time from 500 m to 2 km.
 - **What the rain map says** is "Heavy rain where you are" or "Dry where you are" for the time that is chosen, and of the
   radar also when it saw that: "Dry where you are, seen at 2:10 PM". Where no radar reaches it says "Not known where you
-  are" and has a gray veil. Violet is rain, pink is rain with snow or ice, and blue is snow. More is darker on a light map
-  and brighter on a dark one. "Made from NOAA data" stands with it.
+  are" and has a gray veil. Opened from a trail it is about that: "Dry at Norway Ridge Pathway". Without the location it
+  is about the middle of the map, which then has a ring: "Dry at the ring on the map".
+- **Its colors:** violet is rain, copper is rain with snow or ice, and blue is snow. More is darker on a light map and
+  brighter on a dark one. Copper and not pink, as pink and the blue of snow look the same to whoever doesn't see red and
+  green. The rain lies under the trails and the names.
 - **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
   the map.
 - A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
@@ -342,11 +346,25 @@ sheet and the camera. The map itself is never a new one.
   on this map. The nearest:".
 - Closing a trail goes back to the list where it was, and the map to where it was.
 - Old closures are a warning over the list, with "Look for new ones" and what came of it.
+- The weather is for the middle of the map, and says so under it, with from when it is: "Forecast from 10 AM, for the
+  middle of this map". A tap on it opens the rain map.
+
+### The rain map
+
+- It opens from the button on the map, from the weather on Find and from a trail's page, and the X goes back there. The map
+  glides out to about 150 miles across, as rain is seen from farther out than a trail.
+- The sheet stays low. On it are the time, "Radar, 2:10 PM" or "4 PM", what it says for that time, a button to play it
+  and a slider within reach of the thumb, what the colors mean, and "Forecast from 10 AM. Made from NOAA data."
+- It plays once by itself and stops at the last hour. A tap or the slider stops it before. With Reduce Motion or VoiceOver
+  it only plays when asked. The slider reads out the time and what it says.
+- Without a signal it is the one from the last time, and says from when. When none of its hours is left, or there never
+  was one, it says that, with "Look for newer weather" and what came of it.
 
 ### A trail
 
-- From top to bottom: its name and place; three numbers; the notice about closures; the block for a map that isn't on
-  the iPhone yet; elevation; weather; daylight; good to know; sources. The main button is "Start hike", and "Directions"
+- From top to bottom: its name and place; three numbers; the notice about closures; what else to know before setting out,
+  on Care ground: an official alert for the time of the hike, and "Dark before you're back"; the block for a map that isn't
+  on the iPhone yet; elevation; weather; daylight; good to know; sources. The main button is "Start hike", and "Directions"
   next to it.
 - The three numbers are time, distance and climb: "1 hour" with "about, for you" under it, "2.1 mi" with "loop", "310
   ft" with "up in all". Until something is known about the hiker's pace, it says "about". What isn't known says "Not
@@ -355,13 +373,15 @@ sheet and the camera. The map itself is never a new one.
   along it shows the height and how far that is, and a dot on the map shows where. The heights are estimated from a
   model, so say "about" when it is read out. Say nothing about a part whose height isn't known, and leave a gap there.
 - **Weather** is for the time the hike would take from now: "41°, rain from about 3 PM, while you're out." Then hour by
-  hour. It always says from when it is: "Forecast from 10 AM", and when that is old. An official alert stands over it,
-  in its own words, with who said it.
+  hour, those of the hike on Mist. It always says from when it is: "Forecast from 10 AM", and when that is old. An
+  official alert stands over it, in its own words, with who said it. Of a long one the first lines show, with "Read all of
+  it". The notice at the top has only its name and when it holds. Without a time for the hike it is for the next 12 hours.
 - The line says "rain from about 3 PM" when rain is at least as likely as not, and "rain possible around 3 PM" from a
   chance of 20% on. Thunder is "possible" from 30% on. Below that it is about the sky: "41°, partly cloudy". It never says
   that it stays dry, nor that there are no alerts, as there can always be newer ones than the phone has.
 - **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
-  it is a notice on Care ground.
+  the notice at the top says so, "Dark before you're back", with how long the walk takes. Once it is dark, this block is
+  on Care ground: "It's dark now. It gets light at about 7:40 AM."
 - The bookmark next to the close button keeps the trail for later. It is then in Plan.
 
 ### Plan
