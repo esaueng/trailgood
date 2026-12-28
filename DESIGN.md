@@ -213,7 +213,8 @@ below it says otherwise, the rule wins.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
-- The way back gets a time from a quarter mile on. Before that the distance says enough.
+- The way back gets a time from a quarter mile on. Before that the distance says enough. When its climb isn't known, it is
+  "About 35 min on level ground, there at about 2:35 PM."
 - **A walk to follow** is a route of your own, or the walk of a hike that has only one: a loop, there and back, or one
   way. There the band says "On the trail" as everywhere, with "1.2 of 3.6 mi along it", and at its end "End of the
   walk". A trail system has no walk to follow, and neither has a hike with a closed part. Its total is never shown as
