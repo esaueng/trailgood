@@ -48,6 +48,8 @@ public final class EditionSender {
 
     /// `edition` is the one the phone uses now.
     public func offer(_ edition: Edition) async {
+        // Two can come at almost the same time, in either order.
+        guard edition.number >= self.edition?.number ?? 0 else { return }
         self.edition = edition
         await look()
     }

@@ -72,8 +72,9 @@ struct StartView: View {
 
     private func hereCard(_ near: Nearby) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            // Without the place, so that the button is in sight.
             NavigationLink(value: Step.hike(near.id)) {
-                HikeRow(hike: near.hike, whereText: near.whereText, isLarge: true)
+                HikeRow(hike: near.hike, whereText: near.awayText, isLarge: true)
             }
             .buttonStyle(.plain)
             if near.hike.access.status != .closed { StartButton(hike: near.hike) }

@@ -407,8 +407,11 @@ struct EditionSenderTests {
 
     @Test func aWatchThatLacksMoreThanItSaidGetsThatToo() async throws {
         try await watch.open()
-        try await sender.offer(edition(closed()))
-        watch.word?.files.removeFirst()
+        let newer = try closed()
+        try await sender.offer(edition(newer))
+        // One that both editions have.
+        let lost = watch.word?.files.first { newer.name("attribution").contains($0.prefix(16)) }
+        try watch.word?.files.remove(#require(lost))
         await sender.look()
         #expect(watch.sent == 2 && watch.onTheWay.count == 1)
         // What it needs is in that one, also once it says that it needs less.
@@ -460,6 +463,15 @@ struct EditionSenderTests {
         try await watch.receive(from: sender)
         #expect(await watch.library.edition?.number == 3)
         #expect(watch.filesForThePhone == ["sent.json"])
+    }
+
+    @Test func anOlderEditionThatComesLateIsNotSent() async throws {
+        try await watch.open()
+        try await sender.offer(edition(closed(3)))
+        try await sender.offer(edition(closed(2)))
+        #expect(watch.sent == 1)
+        try await watch.receive(from: sender)
+        #expect(await watch.library.edition?.number == 3 && watch.sent == 1)
     }
 
     @Test func theWordOfTheWatchCanBeSent() throws {

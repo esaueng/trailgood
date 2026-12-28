@@ -160,7 +160,9 @@ struct LibraryStore: Sendable {
         try disk.excludeFromBackups(root)
         try disk.makeFolder(parcelsFolder)
         let name = "\(Int(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
-        try disk.rename(parcel, to: parcelsFolder.appending(path: name))
+        let place = parcelsFolder.appending(path: name)
+        // Nobody says that the system's place is on the same disk as ours.
+        do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
     }
 
     /// Puts what is in a parcel with the other files. Each is checked against `index`, which was in the parcel too.
