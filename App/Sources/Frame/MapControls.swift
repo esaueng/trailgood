@@ -4,6 +4,8 @@ import TrailKit
 /// What stands on the map itself, without boxes: the compass and buttons in the upper right corner.
 struct MapCorner: View {
     let map: MapModel
+    /// The map is with the hiker, and the compass changes what is up.
+    var isOnTrail = false
     /// The place for the rain map, on Find. Nothing is there until there is weather.
     var rain: (() -> Void)?
     let locate: () -> Void
@@ -13,13 +15,21 @@ struct MapCorner: View {
     /// Back to all of what a page is about, once a finger has moved the map away from it.
     var whole: (() -> Void)?
 
+    private var turnsWithMe: Bool { MapModel.turnsWithMe.value && !map.isMoved }
+
     var body: some View {
         VStack(spacing: 2) {
-            Button { map.turnNorth() } label: { CompassFace(direction: map.direction) }
-                .buttonStyle(OnMapCircle(hasGround: false))
-                .accessibilityLabel("Compass")
-                .accessibilityValue(map.direction == 0 ? "North is up" : "Turned")
-                .accessibilityHint("Turns north up")
+            Button {
+                if isOnTrail { map.turn() } else { map.turnNorth() }
+            } label: {
+                CompassFace(direction: map.direction)
+            }
+            .buttonStyle(OnMapCircle(hasGround: false))
+            .accessibilityLabel("Compass")
+            .accessibilityValue(
+                isOnTrail && turnsWithMe ? "The way you walk is up" : map.direction == 0 ? "North is up" : "Turned"
+            )
+            .accessibilityHint(isOnTrail && !turnsWithMe ? "Turns the way you walk up" : "Turns north up")
             if let rain {
                 Button(action: rain) { Image(systemName: "cloud.rain") }.buttonStyle(OnMapCircle())
                     .accessibilityLabel("Rain map")

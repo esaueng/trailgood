@@ -53,7 +53,14 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private var isDark = false
     private var ground: Ground?
     var isCalm = false
-    var covered = UIEdgeInsets.zero { didSet { if covered != oldValue { rest() } } }
+    var covered = UIEdgeInsets.zero {
+        didSet {
+            guard covered != oldValue else { return }
+            rest()
+            // Under a band that has come or gone.
+            if covered.top != oldValue.top { stayWithMe() }
+        }
+    }
 
     let trails: TrailsPart
     private let quiet = QuietPart()
@@ -61,6 +68,13 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private let parts: [any MapPart]
     private var me: MLNShapeSource?
     private var drawnPlace: Coordinate?
+    /// Where the hiker is during a hike. MapLibre keeps the map with them.
+    private let location = GivenLocation()
+    /// How often the map has set off to the hiker. Only the last time counts.
+    private var tracks = 0
+    /// The names of the map itself and of the trails that are smaller at home than on the trail.
+    private var smallNames: [(layer: MLNSymbolStyleLayer, size: Double)] = []
+    private var hasLargeNames = false
 
     /// Where the hiker left the map before a screen moved it.
     private var kept: MapPose?
@@ -98,6 +112,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         view.minimumZoomLevel = 4
         view.allowsTilting = false
         view.isSilent = true
+        view.locationManager = location
         view.onResize = { [weak self] _ in self?.begin() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap))
         for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
@@ -123,12 +138,33 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         let me = layers.source("me")
         layers.add(MapLook.dot(me))
         (self.me, drawnPlace) = (me, nil)
+        hasLargeNames = false
+        smallNames = style.layers.compactMap { layer in
+            guard let layer = layer as? MLNSymbolStyleLayer, let size = layer.textFontSize,
+                size.expressionType == .constantValue, let size = (size.constantValue as? NSNumber)?.doubleValue,
+                size < Self.onTrail
+            else { return nil }
+            return (layer, size)
+        }
         draw(map.scene, place: map.place)
     }
 
+    /// How large names are at least, to be read while walking.
+    private static let onTrail = 14.0
+
     func draw(_ scene: MapScene, place: Coordinate?) {
+        if scene.you != location.me { location.me = scene.you }
+        if let view, view.showsUserLocation != (scene.you != nil) { view.showsUserLocation = scene.you != nil }
         guard let me else { return }
         for part in parts { part.draw(scene) }
+        if hasLargeNames != scene.isOnTrail {
+            hasLargeNames = scene.isOnTrail
+            for (layer, size) in smallNames {
+                layer.textFontSize = NSExpression(forConstantValue: hasLargeNames ? Self.onTrail : size)
+            }
+        }
+        // During a hike there is only the one that follows it.
+        let place = scene.isOnTrail ? nil : place
         guard place != drawnPlace else { return }
         drawnPlace = place
         me.shape = place.map { MapLook.points([$0]) }
@@ -195,17 +231,22 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         let isFirst = begun == nil
         begun = now
         sheetCover = sheetCover ?? coverOfSheet
-        guard isUntouched, map.camera == .free,
+        guard isUntouched, isFirst || map.camera == .free,
             let bounds = MLNCoordinateBounds.near(map.place, of: edition.hikes)
         else { return }
         move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
-        if isFirst { rest() }
+        if isFirst {
+            rest()
+            // The app was opened in the middle of a hike.
+            if map.camera != .free { follow(map.camera) }
+        }
     }
 
     func follow(_ camera: MapCamera) {
         guard view != nil else { return }
         switch camera {
         case .free:
+            letGo()
             guard let kept else { return }
             self.kept = nil
             isReturning = true
@@ -217,8 +258,54 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             // Opened again on the way back, it is still that place to go back to.
             if kept == nil, !isReturning { kept = pose }
             isReturning = false
+            letGo()
             move(to: pose(around: area))
+        case .following:
+            if kept == nil, !isReturning { kept = pose }
+            isReturning = false
+            goToMe(closer: true)
         }
+    }
+
+    // MARK: With the hiker
+
+    /// Glides to the hiker, and from then on the map stays with them.
+    /// - Parameter closer: So close that the trail around them can be followed. Otherwise as close as it is.
+    private func goToMe(closer: Bool) {
+        guard let view, case .following(let turns) = map.camera, let you = map.scene.you else { return }
+        letGo()
+        if location.me != you { location.me = you }
+        let zoom = closer && view.zoomLevel < 14 ? 15.4 : view.zoomLevel
+        let new = MapPose(middle: you.place, zoom: zoom, direction: turns ? you.facing ?? view.direction : 0)
+        let track = tracks
+        move(to: new.moved(by: CGPoint(x: view.bounds.midX - anchor.x, y: view.bounds.midY - anchor.y))) {
+            [weak self] in
+            guard let self, track == tracks else { return }
+            view.setUserTrackingMode(turns ? .followWithCourse : .follow, animated: false, completionHandler: nil)
+            // Enough for the pace of someone on foot. More would only cost battery.
+            view.preferredFramesPerSecond = MLNMapViewPreferredFramesPerSecond(rawValue: 60)
+        }
+    }
+
+    private func letGo() {
+        tracks += 1
+        view?.setUserTrackingMode(.none, animated: false, completionHandler: nil)
+        view?.preferredFramesPerSecond = .default
+    }
+
+    /// The part of the map that can be seen is another one now.
+    private func stayWithMe() { if map.camera.isFollowing, !map.isMoved, begun != nil { goToMe(closer: false) } }
+
+    /// Where the hiker is on the screen. With the way they walk up there is more of the map ahead of them than behind.
+    private var anchor: CGPoint {
+        guard case .following(turns: true) = map.camera else { return CGPoint(x: seen.midX, y: seen.midY) }
+        return CGPoint(x: seen.midX, y: seen.minY + seen.height * 0.66)
+    }
+
+    func mapViewUserLocationAnchorPoint(_ view: MLNMapView) -> CGPoint { anchor }
+
+    func mapView(_ view: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
+        annotation is MLNUserLocation ? YouView(annotation: annotation, reuseIdentifier: "you") : nil
     }
 
     func go(to area: MapArea) {
@@ -248,6 +335,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // On its way back the map goes to where it was with the sheet as it is now.
         guard old != new, begun != nil, !isReturning else { return }
         if case .around(let area) = map.camera, !map.isMoved { return move(to: pose(around: area)) }
+        if map.camera.isFollowing { return map.isMoved ? rest() : stayWithMe() }
         let (was, now) = (max(old, covered.bottom), max(new, covered.bottom))
         guard map.camera == .free, kept == nil, let pose else { return rest() }
         move(to: pose.moved(by: CGPoint(x: 0, y: (now - was) / 2)))
@@ -272,13 +360,23 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // Whoever moves the map is done with typing.
         view.window?.endEditing(true)
         (isUntouched, isReturning) = (false, false)
+        if map.camera.isFollowing {
+            // Under a finger it is as smooth as it can be.
+            view.preferredFramesPerSecond = .default
+            // Closer or turned, it is still with the hiker.
+            guard reason.contains(.gesturePan) else { return }
+            letGo()
+        }
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
     }
 
     func mapViewRegionIsChanging(_ view: MLNMapView) { tellScale() }
 
-    func mapView(_ view: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) { rest() }
+    func mapView(_ view: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        if view.userTrackingMode != .none { view.preferredFramesPerSecond = .init(rawValue: 60) }
+        rest()
+    }
 
     private func tellScale() {
         guard let pose else { return }
@@ -304,9 +402,19 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private func keepQuiet() {
         guard let view else { return }
         let y = seen.maxY - 20
+        let corners = [79, view.bounds.maxX - 79].map { CGPoint(x: $0, y: y) }
+        // With a hiker the map moves all the time, and a few points are nothing to work the names out again for.
+        if map.camera.isFollowing, quiet.places.count == corners.count,
+            zip(quiet.places, corners).allSatisfy({ place, corner in
+                let now = view.convert(place.location, toPointTo: view)
+                return hypot(now.x - corner.x, now.y - corner.y) < 12
+            })
+        {
+            return
+        }
         quiet.move(
-            to: [79, view.bounds.maxX - 79].map { x in
-                let place = view.convert(CGPoint(x: x, y: y), toCoordinateFrom: view)
+            to: corners.map { corner in
+                let place = view.convert(corner, toCoordinateFrom: view)
                 return Coordinate(latitude: place.latitude, longitude: place.longitude)
             })
     }
@@ -330,6 +438,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         let place = view.convert(finger, toCoordinateFrom: view)
         let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
+        // Nobody opens another trail in the middle of a hike.
+        if map.scene.isOnTrail { return map.onBareMap(coordinate) }
         let dots = hikes(TrailsPart.tappable)
         guard let nearest = dots.min(by: { $0.away < $1.away })?.id ?? hikes(TrailsPart.lines).first?.id else {
             return map.onBareMap(coordinate)

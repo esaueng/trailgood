@@ -154,7 +154,7 @@ final class HealthUITests: XCTestCase {
         startHike(in: app)
         stand(at: Self.onTrail, until: "On the trail", in: app)
         walk(Array(Self.trail))
-        app.buttons["Pause or end"].tap()
+        app.buttons["Pause"].tap()
         app.buttons["End hike"].tap()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()

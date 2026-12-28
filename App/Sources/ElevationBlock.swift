@@ -35,8 +35,35 @@ struct ElevationBlock: View {
 
     @concurrent
     private static func known(of hike: Hike) async -> Known? {
-        guard hike.heights != nil, let course = hike.course, let profile = hike.elevation(along: course) else { return nil }
+        guard hike.heights != nil, let course = hike.course, let profile = hike.elevation(along: course) else {
+            return nil
+        }
         return Known(profile: profile, course: course, points: profile.points(160))
+    }
+}
+
+/// The same during a hike: where the hiker is on it, and how much there still is to go up.
+struct HikeElevation: View {
+    /// As they walk it, from where they joined it.
+    let profile: ElevationProfile
+    /// m along it
+    let here: Double
+    /// As the page says it, m.
+    let total: Double
+    /// m. Nil when nobody knows.
+    let climbLeft: Double?
+    /// They stay the same from step to step.
+    @State private var points: [ElevationProfile.Point] = []
+
+    var body: some View {
+        PageBlock(title: "Elevation") {
+            if let climbLeft {
+                Text("\(Units.height(climbLeft)) still to go up").font(.subheadline).foregroundStyle(.soft)
+            }
+        } content: {
+            ElevationChart(profile: profile, points: points, total: total, here: here) { _ in }
+        }
+        .onChange(of: profile, initial: true) { points = profile.points(160) }
     }
 }
 
@@ -48,6 +75,8 @@ private struct ElevationChart: View {
     let points: [ElevationProfile.Point]
     /// As the page says it, m.
     let total: Double
+    /// Where the hiker is during a hike, m along the walk.
+    var here: Double?
     /// Where the finger is, m along the walk, or nil when it is lifted.
     let slide: (Double?) -> Void
 
@@ -57,6 +86,8 @@ private struct ElevationChart: View {
     @State private var width = 1.0
     /// Where VoiceOver has got to, in tenths of the way.
     @State private var tenth = 0
+
+    private static let line = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
 
     /// Over the line, for the name of the highest place.
     private static let top = 22.0
@@ -72,12 +103,15 @@ private struct ElevationChart: View {
             }
             .font(.footnote.weight(.semibold)).foregroundStyle(.soft)
         }
-        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { drawn = 1 } }
+        // Nothing draws itself during a hike.
+        .onAppear { withAnimation(reduceMotion || here != nil ? nil : .easeOut(duration: 0.4)) { drawn = 1 } }
         .onDisappear { slide(nil) }
         .sensoryFeedback(.selection, trigger: at.map { Int($0 / profile.length * 40) })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words)
-        .accessibilityValue(at.map(words) ?? "")
+        .accessibilityValue(
+            at.map(words) ?? here.map { "You’re at about \(height(profile.height(at: $0))), after \(far($0))" } ?? ""
+        )
         .accessibilityAdjustableAction { direction in
             tenth = min(max(tenth + (direction == .increment ? 1 : -1), 0), 10)
             move(to: Double(tenth) / 10 * profile.length)
@@ -88,7 +122,8 @@ private struct ElevationChart: View {
     private var chart: some View {
         ZStack(alignment: .topLeading) {
             area.fill(.go.opacity(0.16))
-            ridge.trim(from: 0, to: drawn).stroke(.go, style: .init(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            ridge.trim(from: 0, to: drawn).stroke(.go, style: Self.line)
+            if let here { walked(to: here) }
             if let at { finger(at) } else { peak }
         }
         .frame(height: Self.high)
@@ -132,6 +167,17 @@ private struct ElevationChart: View {
             path.addLine(to: CGPoint(x: width, y: Self.high))
             path.addLine(to: CGPoint(x: 0, y: Self.high))
             path.closeSubpath()
+        }
+    }
+
+    /// What the hiker has behind them is blue, as on the map.
+    private func walked(to here: Double) -> some View {
+        let you = place(here, height: profile.height(at: here))
+        return ZStack(alignment: .topLeading) {
+            Path { path in path.addLines(points.prefix { $0.distance < here }.map(place) + [you]) }
+                .stroke(.you, style: Self.line)
+            Circle().fill(Color(uiColor: MapLook.blue)).overlay { Circle().strokeBorder(.white, lineWidth: 2.5) }
+                .frame(width: 15, height: 15).position(you)
         }
     }
 

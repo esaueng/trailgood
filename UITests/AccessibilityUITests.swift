@@ -98,12 +98,12 @@ final class AccessibilityUITests: XCTestCase {
             keepPicture(of: app, "Off the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Off the trail, \(colors), \(textSize)")
             app.buttons["Keep hiking"].tap()
-            app.buttons["Pause or end"].tap()
+            app.buttons["Pause"].tap()
             sleep(1)
             try audit(app, "Paused, \(colors), \(textSize)")
             app.buttons["Keep hiking"].tap()
         }
-        app.buttons["Pause or end"].tap()
+        app.buttons["Pause"].tap()
         app.buttons["End hike"].tap()
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
         sleep(1)
@@ -262,7 +262,9 @@ final class AccessibilityUITests: XCTestCase {
     /// - Parameter isSheet: iOS draws a sheet a little smaller than it is, and the check then takes all its words for cut.
     private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the bar or the main button are only hard to read there.
-        var under = [app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"]]
+        var under = [
+            app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"],
+        ]
         if !isSheet {
             under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
                 app.buttons[$0].firstMatch

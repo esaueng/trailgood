@@ -3,15 +3,14 @@ import Foundation
 /// The map style with the places of the maps on this iPhone and the bundled fonts filled in.
 @MainActor
 enum MapStyle {
-    /// How much a map shows. The small ones in lists only have the ground, and under 90 points no roads either. On the
-    /// trail the names are larger.
+    /// How much a map shows. The small ones in lists only have the ground, and under 90 points no roads either.
     enum Detail: String {
-        case full, trail, small, tiny
+        case full, small, tiny
 
         /// Starts of the ids of the layers left out, which `scripts/make-style.mjs` gives them.
         var without: [String] {
             switch self {
-            case .full, .trail: []
+            case .full: []
             case .small: ["name-", "hills", "way-"]
             case .tiny: ["name-", "hills", "way-", "road"]
             }
@@ -71,7 +70,9 @@ enum MapStyle {
                 url = url.replacing("{BASEMAP}", with: map.basemap.absoluteString)
                 filled[name(id, index)] = source.merging(["url": url]) { $1 }
                 // From farther out its tiles reach over the edge of the region, and would lie on its neighbors.
-                if key.ground.isState, index > 0, source["maxzoom"] == nil { filled[name(id, index)]?["minzoom"] = near }
+                if key.ground.isState, index > 0, source["maxzoom"] == nil {
+                    filled[name(id, index)]?["minzoom"] = near
+                }
             }
         }
         style["sources"] = filled
@@ -79,7 +80,6 @@ enum MapStyle {
             layers.compactMap { layer in
                 let id = layer["id"] as? String ?? ""
                 if key.detail.without.contains(where: id.hasPrefix) { return nil }
-                let layer = key.detail == .trail ? withLargerName(layer) : layer
                 // The land is under all of them, once.
                 guard let source = layer["source"] as? String else { return map == 0 ? layer : nil }
                 guard filled[name(source, map)] != nil else { return nil }
@@ -126,14 +126,5 @@ enum MapStyle {
                 "minzoom": near, "paint": ["fill-color": color, "fill-antialias": false],
             ]
         ]
-    }
-
-    /// At least 14 points, to be read while walking.
-    private static func withLargerName(_ layer: [String: Any]) -> [String: Any] {
-        guard var layout = layer["layout"] as? [String: Any], let size = layout["text-size"] as? Double else {
-            return layer
-        }
-        layout["text-size"] = max(size, 14)
-        return layer.merging(["layout": layout]) { $1 }
     }
 }

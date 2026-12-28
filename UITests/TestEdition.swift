@@ -32,12 +32,13 @@ struct TestEdition {
     ///   - daysOld: How long ago the closures were read.
     ///   - daysOldInApp: The same for those that come with the app, when they are to be older.
     ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
-    init(daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil) throws {
+    ///   - hilly: Trails of Northeast Michigan that get heights, made up. The published ones can still be without any.
+    init(daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = []) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
-        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true)
+        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly)
         if let daysOldInApp {
             try write(to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap)
         }
@@ -79,7 +80,8 @@ struct TestEdition {
     // MARK: Making it
 
     private func write(
-        to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil
+        to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
+        hilly: Set<String> = []
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -103,10 +105,7 @@ struct TestEdition {
         let name = try XCTUnwrap((payload["closures"] as? [String: Any])?["name"] as? String)
         let closures = try Self.closures(
             from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld)
-        let hash = SHA256.hash(data: closures).map { String(format: "%02x", $0) }.joined()
-        let file = "closures-\(hash.prefix(16)).json"
-        try closures.write(to: folder.appending(path: file))
-        payload["closures"] = ["name": file, "bytes": closures.count, "sha256": hash]
+        payload["closures"] = try Self.add(closures, named: "closures", to: folder)
         payload["edition"] = try XCTUnwrap(payload["edition"] as? Int) + number
         payload["published"] = Self.time(daysOld: daysOld)
         payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
@@ -115,12 +114,82 @@ struct TestEdition {
             (map["name"], map["sha256"]) = ("basemap-replaced.pmtiles", String(repeating: "0", count: 64))
             return region.merging(["basemap": map]) { $1 }
         }
+        if !hilly.isEmpty {
+            payload["regions"] = try (payload["regions"] as? [[String: Any]])?.map { region in
+                guard region["id"] as? String == Self.northeast, let trails = region["trails"] as? [String: Any],
+                    let name = trails["name"] as? String
+                else { return region }
+                let data = try Self.trails(
+                    from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), hilly: hilly)
+                return region.merging(["trails": try Self.add(data, named: "trails", to: folder)]) { $1 }
+            }
+        }
         let data = try JSONSerialization.data(withJSONObject: payload)
         let signed: [String: Any] = [
             "payload": data.base64EncodedString(),
             "signatures": [["key": "test", "ed25519": try key.signature(for: data).base64EncodedString()]],
         ]
         try JSONSerialization.data(withJSONObject: signed).write(to: index)
+    }
+
+    /// Puts a file with what is new among the published ones, and says what the index has to.
+    private static func add(_ data: Data, named name: String, to folder: URL) throws -> [String: Any] {
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let file = "\(name)-\(hash.prefix(16)).json"
+        try data.write(to: folder.appending(path: file))
+        return ["name": file, "bytes": data.count, "sha256": hash]
+    }
+
+    /// With heights every 20 m along the lines of these trails, in the short form of the data. They hang on the place alone,
+    /// so lines that meet have the same height there.
+    private static func trails(from data: Data, hilly: Set<String>) throws -> Data {
+        var all = try object(data)
+        var heights: [String: String] = [:]
+        for trail in try XCTUnwrap(all["features"] as? [[String: Any]]) {
+            guard let id = trail["id"] as? String, hilly.contains(id) else { continue }
+            let geometry = try XCTUnwrap(trail["geometry"] as? [String: Any])
+            let lines = try XCTUnwrap(geometry["coordinates"] as? [[[Double]]])
+            heights[id] = lines.map { short(places(along: $0).map(height)) }.joined(separator: " ")
+        }
+        XCTAssertEqual(heights.count, hilly.count)
+        all["heights"] = heights
+        return try JSONSerialization.data(withJSONObject: all)
+    }
+
+    /// Hills of about 60 ft, half a mile from one to the next. In half metres.
+    private static func height(at place: [Double]) -> Int {
+        Int((380 + 18 * sin(place[1] * 900) + 12 * cos(place[0] * 1100)).rounded())
+    }
+
+    private static func places(along line: [[Double]]) -> [[Double]] {
+        var offsets = [0.0]
+        for (a, b) in zip(line, line.dropFirst()) {
+            let east = (b[0] - a[0]) * 111_195 * cos(a[1] * .pi / 180)
+            offsets.append(offsets[offsets.count - 1] + hypot((b[1] - a[1]) * 111_195, east))
+        }
+        let steps = max(1, Int((offsets[offsets.count - 1] / 20).rounded()))
+        var part = 0
+        return (0...steps).map { step in
+            let offset = offsets[offsets.count - 1] * Double(step) / Double(steps)
+            while part < line.count - 2, offsets[part + 1] < offset { part += 1 }
+            let share = (offset - offsets[part]) / max(offsets[part + 1] - offsets[part], 0.001)
+            return zip(line[part], line[part + 1]).map { $0 + ($1 - $0) * share }
+        }
+    }
+
+    /// Each as the difference to the one before, five bits a letter.
+    private static func short(_ heights: [Int]) -> String {
+        var (text, last) = ("", 0)
+        for height in heights {
+            var value = height < last ? ~((height - last) << 1) : (height - last) << 1
+            last = height
+            while value >= 0x20 {
+                text.unicodeScalars.append(UnicodeScalar(UInt8(value & 0x1F | 0x20) + 63))
+                value >>= 5
+            }
+            text.unicodeScalars.append(UnicodeScalar(UInt8(value) + 63))
+        }
+        return text
     }
 
     /// One trail is closed and one partly, whatever the state says today.
@@ -191,8 +260,10 @@ struct TestEdition {
 extension XCTestCase {
     /// Trails as they are published, with the map of Northeast Michigan on the iPhone, in an app that isn't running yet.
     @MainActor
-    func appWithTrails(_ arguments: [String] = [], daysOld: Double = 0) throws -> XCUIApplication {
-        let edition = try TestEdition(daysOld: daysOld)
+    func appWithTrails(
+        _ arguments: [String] = [], daysOld: Double = 0, hilly: Set<String> = []
+    ) throws -> XCUIApplication {
+        let edition = try TestEdition(daysOld: daysOld, hilly: hilly)
         addTeardownBlock { @MainActor in edition.remove() }
         return edition.app(arguments)
     }

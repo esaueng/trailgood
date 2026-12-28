@@ -9,6 +9,8 @@ final class Frame {
     enum Page: Hashable {
         case hike(Hike.ID)
         case walked(HikeRecording)
+        /// The same right after the hike.
+        case saved(HikeRecording)
         case route(Route.ID)
         /// A route from a file, not saved yet.
         case opened
@@ -19,8 +21,24 @@ final class Frame {
     private(set) var pages: [Page] = []
     /// Only the map is there, after a tap on it.
     var isPutAway = false
-    /// How high the open page is at its lowest: its name, its numbers and its buttons.
+    /// How high the open page is at its lowest: its name, its numbers and its buttons. What of it are the buttons.
     var lowPage = 240.0
+    var lowDock = 0.0
+
+    /// What is happening now, over the map during a hike.
+    struct Band: Equatable {
+        /// Its lower edge, points from the top of the screen.
+        var bottom = 0.0
+        /// It is as wide as the screen, and what is in the corner goes under it.
+        var isWide = false
+    }
+    var band = Band()
+    /// A hike is under way. Its screen is over all the others until it ends, whatever opens under it meanwhile.
+    private(set) var isHiking = false
+    /// Something else was opened during the hike, such as a route from a file. It is shown after it.
+    private var hasNew = false
+    /// How high the sheet is again after the hike.
+    @ObservationIgnored private var stopUnder = SheetModel.Stop.low
     /// What Find has, for the bar.
     var found = ""
     /// The row "You're at the start" is over the bar.
@@ -41,16 +59,17 @@ final class Frame {
     /// Goes there from wherever the hiker is.
     func show(_ tab: Tab, _ pages: [Page], at stop: SheetModel.Stop? = nil) {
         (self.tab, self.pages, isPutAway) = (tab, pages, false)
-        stops = pages.map { _ in .half }
-        sheet.settle(at: stop ?? (tab == .hikes && pages.isEmpty ? .tall : sheet.opening))
+        stops = pages.map { _ in tab == .hikes ? .tall : .half }
+        hasNew = isHiking
+        settle(at: stop ?? (tab == .hikes && pages.isEmpty ? .tall : sheet.opening))
     }
 
     func open(_ page: Page, at stop: SheetModel.Stop? = nil) {
         guard pages.last != page else { return }
-        stops.append(sheet.stop)
+        stops.append(isHiking ? stopUnder : sheet.stop)
         pages.append(page)
         isPutAway = false
-        sheet.settle(at: stop ?? sheet.opening)
+        settle(at: stop ?? sheet.opening)
     }
 
     /// Another one in the place of the one that is open, such as after a tap on its dot.
@@ -64,6 +83,30 @@ final class Frame {
         guard !pages.isEmpty else { return }
         pages.removeLast()
         isPutAway = false
-        sheet.settle(at: stops.popLast() ?? .half)
+        settle(at: stops.popLast() ?? .half)
+    }
+
+    /// During a hike the sheet is the hike's.
+    private func settle(at stop: SheetModel.Stop) {
+        if isHiking { stopUnder = stop } else { sheet.settle(at: stop) }
+    }
+
+    // MARK: A hike
+
+    func beginHike() {
+        guard !isHiking else { return }
+        (isHiking, isPutAway, hasNew, stopUnder) = (true, false, false, sheet.stop)
+        sheet.settle(at: sheet.opensTall ? .tall : .low)
+    }
+
+    /// - Parameter saved: What is left of it. Nil when it wasn't kept, and then all is as before.
+    func endHike(_ saved: HikeRecording?) {
+        guard isHiking else { return }
+        (isHiking, isPutAway, band) = (false, false, Band())
+        if let saved {
+            if hasNew { open(.saved(saved)) } else { show(.hikes, [.saved(saved)]) }
+        } else {
+            sheet.settle(at: stopUnder)
+        }
     }
 }
