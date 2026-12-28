@@ -57,14 +57,45 @@ final class ForecastGrid: Sendable {
         guard head.kind == "forecast", (2...4096).contains(head.nx), (2...4096).contains(head.ny),
             (1...64).contains(head.tile), head.d_lat > 0, head.d_lon > 0, head.tiles.count == across * up,
             Field.allCases.allSatisfy({ $0.isOptional || found[$0] != nil }),
-            head.fields.allSatisfy({ field in
-                field.from.count == field.to.count && !field.from.isEmpty
-                    && zip(field.from, field.to).allSatisfy { $0 <= $1 } && field.from == field.from.sorted()
-                    && (field.levels != nil || field.names != nil || field.step != nil && field.zero != nil)
-            })
+            Self.fits(found.mapValues { head.fields[$0] })
         else { throw .damaged(url.lastPathComponent) }
         positions = found
         run = Date(timeIntervalSince1970: Double(head.run))
+    }
+
+    /// The fields fit together, so that whoever looks up a place finds a value of each for every time. A signature says who made a
+    /// file, and not that it was made without a mistake.
+    private static func fits(_ fields: [Field: Head.Field]) -> Bool {
+        func areAlike(_ names: [Field]) -> Bool {
+            names.allSatisfy { fields[$0]?.from == fields[names[0]]?.from && fields[$0]?.to == fields[names[0]]?.to }
+        }
+        /// One moment after the other.
+        func areMoments(_ field: Head.Field) -> Bool {
+            field.from == field.to && zip(field.from, field.from.dropFirst()).allSatisfy(<)
+        }
+        /// Times that follow each other without a gap, from the first moment to the last.
+        func areSpans(_ field: Head.Field, over moments: Head.Field) -> Bool {
+            zip(field.from, field.to).allSatisfy(<) && zip(field.to, field.from.dropFirst()).allSatisfy(==)
+                && field.from[0] <= moments.from[0] && field.to.last! >= moments.from.last!
+        }
+        for (name, field) in fields {
+            guard !field.from.isEmpty, field.from.count == field.to.count else { return false }
+            switch name {
+            case .kind, .fog: guard field.names?.isEmpty == false else { return false }
+            default:
+                guard field.levels.map({ !$0.isEmpty }) ?? (field.step != nil && field.zero != nil) else {
+                    return false
+                }
+            }
+        }
+        guard let moments = fields[.temperature], let chance = fields[.chance], let thunder = fields[.thunder] else {
+            return false
+        }
+        return areAlike([.temperature, .feels, .wind, .gust, .clouds]) && areMoments(moments) && moments.from.count > 1
+            && areAlike([.chance, .water, .snow, .kind]) && areSpans(chance, over: moments)
+            && areSpans(thunder, over: moments) && fields[.fog].map(areMoments) ?? true
+            && fields[.high].map { zip($0.from, $0.to).allSatisfy(<) && zip($0.to, $0.from.dropFirst()).allSatisfy(<=) }
+                ?? true
     }
 
     /// The times of a field. For a moment both ends are the same.

@@ -95,6 +95,25 @@ import WaterKit
         }
     }
 
+    /// The hiker asks right after setting off, while what came by itself is still being stopped.
+    @Test func askingDoesNotJoinWhatIsBeingStopped() async throws {
+        let phone = try WeatherPhone(MadeUpWeather())
+        phone.server.set { ($0.isStuck, $0.isDeaf) = (true, true) }
+        let library = phone.library()
+        async let update = library.update()
+        while await library.waiting < 1 { try await Task.sleep(for: .milliseconds(1)) }
+        await library.hikeBegan()
+        async let asked = library.update(asked: true)
+        async let second = library.update(asked: true)
+        try await Task.sleep(for: .milliseconds(30))
+        phone.server.set { ($0.isStuck, $0.isDeaf) = (false, false) }
+        let answers = [try await asked, try await second]
+        for answer in answers { #expect(try new(answer).number == 1) }
+        guard case .waitsForHike = try await update else { return #expect(Bool(false)) }
+        #expect(await library.weather?.number == 1)
+        #expect(phone.files("parts").isEmpty && phone.files("files").count == 3)
+    }
+
     @Test func whatCannotBeTrustedIsNotUsed() async throws {
         let phone = try WeatherPhone(MadeUpWeather())
         let library = phone.library()
@@ -168,6 +187,44 @@ import WaterKit
         await #expect(throws: LibraryProblem.damaged("\(broken.sha256).grid")) { try await library.update(asked: true) }
         #expect(await library.weather?.number == 2)
         #expect(await phone.library().open()?.number == 2)
+    }
+
+    /// Signed and whole, but its fields don't fit together. Looking up a place in it would end the app.
+    @Test(arguments: ForecastGrid.Field.allCases.filter { ![.high, .fog].contains($0) })
+    func aForecastWithAFieldThatIsTooShortIsRefused(_ field: ForecastGrid.Field) async throws {
+        let phone = try WeatherPhone(MadeUpWeather())
+        let library = phone.library()
+        _ = try await library.update()
+        try phone.serve {
+            $0.edition = 2
+            $0.short = field.rawValue
+        }
+        await #expect(throws: LibraryProblem.self) { try await library.update(asked: true) }
+        #expect(await library.weather?.number == 1)
+        #expect(await phone.library().open()?.number == 1)
+    }
+
+    @Test func aForecastWhoseHeadIsWrongIsRefused() async throws {
+        func change(_ name: String, _ key: String, _ value: Any?) -> (inout [[String: Any]]) -> Void {
+            { fields in fields[fields.firstIndex { $0["name"] as? String == name }!][key] = value }
+        }
+        let backwards = Array(MadeUpWeather.hours.reversed())
+        let twice = [1] + MadeUpWeather.hours.dropLast()
+        let spans = MadeUpWeather.spans.map(\.0)
+        for (number, wrong) in [
+            change("kind", "names", nil), change("fog", "names", nil), change("kind", "names", [String]()),
+            change("wind", "step", nil), change("water", "levels", [Double]()), change("temperature", "from", twice),
+            change("gust", "from", backwards), change("chance", "to", spans), change("thunder", "to", spans),
+            change("high", "to", [0, 24, 48]), change("clouds", "to", MadeUpWeather.hours.map { $0 + 1 }),
+            change("wind", "from", MadeUpWeather.hours.map { $0 + 1 }), change("snow", "from", spans.map { $0 - 1 }),
+            change("water", "delta", ["wind"]), { $0.removeAll { $0["name"] as? String == "gust" } },
+        ].enumerated() {
+            let phone = try WeatherPhone(MadeUpWeather())
+            try phone.serve { $0.changeFields = wrong }
+            let library = phone.library()
+            await #expect(throws: LibraryProblem.self, "\(number)") { try await library.update() }
+            #expect(await library.weather == nil)
+        }
     }
 
     /// Damaged on the phone itself: then there is none until it comes again.

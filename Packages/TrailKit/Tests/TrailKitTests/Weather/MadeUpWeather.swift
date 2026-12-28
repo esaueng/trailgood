@@ -35,6 +35,10 @@ struct MadeUpWeather {
     /// Without these.
     var missing: Set<Weather.Part> = []
     var change: (inout [String: Any]) -> Void = { _ in }
+    /// This field has one time less than it should, and is otherwise whole.
+    var short: String?
+    /// Changes what the head says about the fields.
+    var changeFields: (inout [[String: Any]]) -> Void = { _ in }
 
     static let kinds = ["none", "rain", "snow", "mix", "ice"]
     /// Every hour, and then every third.
@@ -68,20 +72,22 @@ struct MadeUpWeather {
                 content += Data(repeating: UInt8(names.firstIndex(of: value(time.0))!), count: nx * ny)
             }
         }
-        let moments = Self.hours.map { ($0, $0) }
-        add("temperature", moments, step: 0.5, zero: -60, temperature)
-        add("feels", moments, step: 0.5, zero: -60, feels)
+        func moments(_ name: String) -> [(Int, Int)] { Self.hours.map { ($0, $0) }.dropLast(short == name ? 1 : 0) }
+        func spans(_ name: String) -> [(Int, Int)] { Self.spans.dropLast(short == name ? 1 : 0) }
+        add("temperature", moments("temperature"), step: 0.5, zero: -60, temperature)
+        add("feels", moments("feels"), step: 0.5, zero: -60, feels)
         // The daytimes: from 8 in the morning to 8 in the evening.
         add("high", [(0, 12), (24, 36), (48, 60)], step: 0.5, zero: -60, high)
-        add("wind", moments, step: 0.5, wind)
-        add("gust", moments, step: 0.5, gust)
-        add("clouds", moments, step: 10, clouds)
-        add("chance", Self.spans, step: 5, chance)
-        add("water", Self.spans, step: 0.5, water)
-        add("snow", Self.spans, step: 0.5, snow)
-        add("kind", Self.spans, names: Self.kinds, falls)
-        add("thunder", Self.spans, step: 5, thunder)
-        add("fog", moments.prefix(36).map(\.self), names: ["no", "yes"]) { isFoggy($0) ? "yes" : "no" }
+        add("wind", moments("wind"), step: 0.5, wind)
+        add("gust", moments("gust"), step: 0.5, gust)
+        add("clouds", moments("clouds"), step: 10, clouds)
+        add("chance", spans("chance"), step: 5, chance)
+        add("water", spans("water"), step: 0.5, water)
+        add("snow", spans("snow"), step: 0.5, snow)
+        add("kind", spans("kind"), names: Self.kinds, falls)
+        add("thunder", spans("thunder"), step: 5, thunder)
+        add("fog", moments("fog").prefix(36).map(\.self), names: ["no", "yes"]) { isFoggy($0) ? "yes" : "no" }
+        changeFields(&fields)
         let part = try Gzip.compress(content)
         return try Self.grid(
             [

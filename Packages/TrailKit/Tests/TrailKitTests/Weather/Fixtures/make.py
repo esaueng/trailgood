@@ -57,7 +57,9 @@ def main(folder: Path) -> None:
     counts = [{"at": f["at"], "counts": {str(k): int(n) for k, n in zip(*np.unique(p, return_counts=True), strict=True)}} for f, p in zip(head["frames"], frames, strict=True)]
     (HERE / "expected.json").write_text(json.dumps(values(small) | {"rain": counts}, separators=(",", ":")) + "\n")
     answer = json.loads((Path(forecast.__file__).parent.parent / "tests/alerts.json").read_text())
-    found = alerts.collect(answer, areas.kept(), datetime(2026, 12, 25, 15, 2, tzinfo=UTC))
+    # All three at once, as if none had been over or cancelled yet.
+    answer["features"] = [f for f in answer["features"] if f["properties"]["messageType"] != "Cancel"]
+    found = alerts.collect(answer, areas.kept(), datetime(2026, 12, 24, 7, 30, tzinfo=UTC))
     (HERE / "alerts.json.gz").write_bytes(gzip.compress(json.dumps(found, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
 
 

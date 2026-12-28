@@ -15,7 +15,7 @@ public struct RainMap: Sendable {
         /// Rain with snow, freezing rain or sleet.
         case lightMix, moderateMix, heavyMix
         case lightSnow, moderateSnow, heavySnow
-        /// No radar reaches there.
+        /// Nobody knows: no radar reaches there, or the source has no value.
         case unseen = 255
     }
 

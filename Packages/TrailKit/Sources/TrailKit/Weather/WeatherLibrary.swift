@@ -97,6 +97,11 @@ public actor WeatherLibrary {
     ///   enough.
     public func update(asked: Bool = false) async throws(LibraryProblem) -> Update {
         open()
+        // Nobody can join one that a hike has stopped, and until it has ended it still has the files.
+        while let task = updating, task.isCancelled {
+            _ = await task.result
+            if updating == task { updating = nil }
+        }
         if !asked {
             if isHiking { return .waitsForHike }
             let now = now()
