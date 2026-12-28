@@ -201,6 +201,39 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
     }
 
+    /// With VoiceOver a page is only as high as what is in sight of it, also with the sheet at its lowest.
+    func testPauseAndEndStayInSightWithVoiceOver() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        app.launchArguments += ["-asWithVoiceOver", "YES"]
+        launchToHike(app)
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        func isInSight(_ name: String) -> Bool {
+            let button = app.buttons[name]
+            return button.waitForExistence(timeout: 5) && button.isHittable && button.frame.maxY <= app.frame.maxY
+        }
+        XCTAssertEqual(sheet(in: app).value as? String, "Low")
+        XCTAssertTrue(isInSight("Pause"))
+        app.buttons["Pause"].tap()
+        XCTAssertTrue(isInSight("End hike") && isInSight("Keep hiking"))
+        for stop in ["Half", "Tall", "Low"] {
+            // Low is not among the stops of a tap in every state, so a finger brings it down.
+            if stop == "Low" { sheet(in: app).swipeDown(velocity: .fast) } else { sheet(in: app).tap() }
+            sleep(1)
+            if stop == "Low", sheet(in: app).value as? String != "Low" {
+                sheet(in: app).swipeDown(velocity: .fast)
+                sleep(1)
+            }
+            XCTAssertEqual(sheet(in: app).value as? String, stop)
+            XCTAssertTrue(isInSight("End hike") && isInSight("Keep hiking"), stop)
+        }
+        keepPicture(of: app, "Paused with VoiceOver")
+        endAnyHike(in: app)
+    }
+
     /// Off the trail that goes first, and what comes later is said under it.
     func testRainToComeIsToldDuringAHike() throws {
         let minute = Calendar.current.component(.minute, from: .now)

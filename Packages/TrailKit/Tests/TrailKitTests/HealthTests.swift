@@ -481,6 +481,19 @@ struct HealthSaverTests {
         #expect(await health.all.count == 1)
     }
 
+    /// One that the watch hands over while Apple Health is still busy with the others was never on the list to delete.
+    @Test func aHikeThatComesWhileAllAreDeletedStays() async throws {
+        let old = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        await health.duringRemoval { [store] in
+            guard let new = try? saveHike(in: store, startedAt: 10_000) else { return }
+            try? store.note(workoutOfWatch: UUID(), of: new.id)
+        }
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result == DeletedHikes(gone: [old.id]))
+        #expect(store.all().count == 1 && store.all().first?.healthWorkout != nil)
+    }
+
     @Test func deletingOnlyHereLeavesAppleHealthAlone() async throws {
         _ = try saveHike(in: store, startedAt: 0)
         _ = await saver.saveWaiting(since: 0)
@@ -591,12 +604,14 @@ private actor Health: HealthLibrary {
     private var hides = false
     private var meanwhile: (@Sendable () -> Void)?
     private var whileLooking: (@Sendable () async -> Void)?
+    private var whileRemoving: (@Sendable () -> Void)?
 
     func put(_ workout: UUID, for hike: HikeRecording.ID) { there.append((hike, workout)) }
     func fail(with obstacle: HealthObstacle?) { self.obstacle = obstacle }
     func refuse(_ hike: HikeRecording.ID) { refused = hike }
     func hideNext() { hides = true }
     func duringSave(_ action: @escaping @Sendable () -> Void) { meanwhile = action }
+    func duringRemoval(_ action: @escaping @Sendable () -> Void) { whileRemoving = action }
     func duringLookup(_ action: @escaping @Sendable () async -> Void) { whileLooking = action }
 
     func workouts(of hike: HikeRecording.ID) async throws -> [UUID] {
@@ -622,6 +637,7 @@ private actor Health: HealthLibrary {
     func remove(_ workout: UUID) async throws -> Bool {
         if let obstacle { throw obstacle }
         guard all.contains(workout) else { return false }
+        whileRemoving?()
         there.removeAll { $0.workout == workout }
         return true
     }

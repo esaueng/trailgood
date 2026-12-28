@@ -122,12 +122,13 @@ struct Upcoming: Identifiable, Hashable {
             let name = Forecast.name(of: rain.kinds)
             all.append(
                 .init(
-                    kind: .rain, at: rain.start, title: name.prefix(1).uppercased() + name.dropFirst(),
-                    time: "about \(Units.hour(rain.start))"))
+                    kind: .rain, at: rain.within.start, title: name.prefix(1).uppercased() + name.dropFirst(),
+                    time: Forecast.about(rain.within)))
         }
         if let thunder = weather?.forecast?.nextThunder(after: now, within: look) {
             all.append(
-                .init(kind: .thunder, at: thunder, title: "Thunder possible", time: "about \(Units.hour(thunder))"))
+                .init(
+                    kind: .thunder, at: thunder.start, title: "Thunder possible", time: Forecast.about(thunder)))
         }
         if let place, let sunset = Daylight(on: now, at: place)?.sunset, sunset > now {
             all.append(
@@ -144,6 +145,19 @@ struct Upcoming: Identifiable, Hashable {
 }
 
 extension Forecast {
+    /// One hour can be named. Of six nobody knows which.
+    static func isLong(_ time: DateInterval) -> Bool { time.duration > 5400 }
+
+    /// "at about 3 PM", or "between 3 PM and 9 PM" where the forecast only has several hours as one.
+    static func at(_ time: DateInterval) -> String {
+        isLong(time) ? "between \(Units.hour(time.start)) and \(Units.hour(time.end))" : "at about \(Units.hour(time.start))"
+    }
+
+    /// The same without "at", next to a name.
+    static func about(_ time: DateInterval) -> String {
+        isLong(time) ? at(time) : "about \(Units.hour(time.start))"
+    }
+
     /// "rain", as it is in the middle of a sentence.
     static func name(of kinds: Set<Precipitation.Kind>) -> String {
         if kinds.contains(.ice) { return kinds == [.ice] ? "ice or freezing rain" : "rain or ice" }

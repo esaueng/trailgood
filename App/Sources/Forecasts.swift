@@ -97,9 +97,11 @@ final class Forecasts {
         WeatherReport(weather, at: place, from: start, hike: hike, now: now)
     }
 
-    /// For a hike under way.
+    /// For a hike under way. Nil until what is here was read, and with nothing in it when there is none: the first that comes
+    /// then is news.
     func weather(at place: Coordinate, during time: DateInterval) async -> HikeWeather? {
-        await Self.look(weather, at: place, during: time)
+        guard hasOpened || weather != nil else { return nil }
+        return await Self.look(weather, at: place, during: time) ?? HikeWeather()
     }
 
     @concurrent

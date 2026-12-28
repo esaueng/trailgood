@@ -6,8 +6,9 @@ public enum Caution: Sendable, Hashable {
     /// It gets dark about when the hiker is back, or before. With how long the way back takes, s, when that is known.
     case dark(at: Date, back: Double?)
     /// Rain or snow is likely from then on, by a forecast made at that time.
-    case rain(at: Date, kinds: Set<Forecast.Precipitation.Kind>, made: Date, back: Double?)
-    case thunder(at: Date, made: Date, back: Double?)
+    /// Nobody knows when in that time it begins: an hour, or six of them later on.
+    case rain(within: DateInterval, kinds: Set<Forecast.Precipitation.Kind>, made: Date, back: Double?)
+    case thunder(within: DateInterval, made: Date, back: Double?)
     /// An official one, in its own words.
     case alert(WeatherAlert)
     /// How much is left, 0 to 1.
@@ -75,10 +76,16 @@ public struct Lookout: Sendable {
     private var rainTold: Date?
     private var thunderTold: Date?
     /// Those the hiker could see before the start, and those that were told.
-    private var knownAlerts: Set<WeatherAlert.ID>?
+    private var knownAlerts: Set<WeatherAlert.ID> = []
     private var full: (level: Double, at: Date)?
 
     public init() {}
+
+    /// The alerts that were on the phone when the hike began, which are on the page of the trail. Those that hold already aren't told
+    /// again. Any that come later are, also when there were none at all before.
+    public mutating func begin(with alerts: [WeatherAlert], at time: Date) {
+        knownAlerts.formUnion(alerts.filter { $0.from <= time }.map(\.id))
+    }
 
     /// What to tell now: one thing, the most urgent. The others come with the next looks. Ask only while nothing else is being
     /// said.
@@ -86,7 +93,6 @@ public struct Lookout: Sendable {
     /// - Parameter kinds: Those the hiker wants.
     public mutating func look(_ now: Now, for kinds: Set<Caution.Kind>) -> Caution? {
         noteBattery(now)
-        if knownAlerts == nil { knownAlerts = now.alerts.map { Set($0.filter { $0.from <= now.time }.map(\.id)) } }
         if kinds.contains(.weather), let storm = alert(now) ?? thunder(now) { return storm }
         if kinds.contains(.dark), let dark = dark(now) { return dark }
         if kinds.contains(.battery), let battery = battery(now) { return battery }
@@ -128,19 +134,19 @@ public struct Lookout: Sendable {
 
     private mutating func rain(_ now: Now) -> Caution? {
         guard let forecast = forecast(now), let rain = forecast.nextRain(after: now.time, within: Self.ahead),
-            isOut(at: rain.start, now), !Self.isSame(rain.start, rainTold)
+            isOut(at: rain.within.start, now), !Self.isSame(rain.within.start, rainTold)
         else { return nil }
-        rainTold = rain.start
-        return .rain(at: rain.start, kinds: rain.kinds, made: forecast.made, back: now.back?.time)
+        rainTold = rain.within.start
+        return .rain(within: rain.within, kinds: rain.kinds, made: forecast.made, back: now.back?.time)
     }
 
     private mutating func thunder(_ now: Now) -> Caution? {
-        guard let forecast = forecast(now), let start = forecast.nextThunder(after: now.time, within: Self.ahead),
-            isOut(at: start, now), !Self.isSame(start, thunderTold)
+        guard let forecast = forecast(now), let thunder = forecast.nextThunder(after: now.time, within: Self.ahead),
+            isOut(at: thunder.start, now), !Self.isSame(thunder.start, thunderTold)
         else { return nil }
         // Nobody needs to hear of the rain in it too.
-        (thunderTold, rainTold) = (start, start)
-        return .thunder(at: start, made: forecast.made, back: now.back?.time)
+        (thunderTold, rainTold) = (thunder.start, thunder.start)
+        return .thunder(within: thunder, made: forecast.made, back: now.back?.time)
     }
 
     private static func isSame(_ start: Date, _ told: Date?) -> Bool {
@@ -150,12 +156,12 @@ public struct Lookout: Sendable {
     /// Only the severe ones. The others are on the page of the trail.
     private mutating func alert(_ now: Now) -> Caution? {
         let next = now.alerts?.first { alert in
-            [.extreme, .severe].contains(alert.severity) && knownAlerts?.contains(alert.id) == false
+            [.extreme, .severe].contains(alert.severity) && !knownAlerts.contains(alert.id)
                 && alert.lastKnown > now.time && alert.from <= now.time.addingTimeInterval(Self.ahead)
                 && isOut(at: alert.from, now) && alert.covers(now.place)
         }
         guard let next else { return nil }
-        knownAlerts?.insert(next.id)
+        knownAlerts.insert(next.id)
         return .alert(next)
     }
 

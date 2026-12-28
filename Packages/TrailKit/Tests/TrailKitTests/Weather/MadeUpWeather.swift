@@ -39,6 +39,8 @@ struct MadeUpWeather {
     var short: String?
     /// Changes what the head says about the fields.
     var changeFields: (inout [[String: Any]]) -> Void = { _ in }
+    /// Changes the rest of the head of the forecast.
+    var changeHead: (inout [String: Any]) -> Void = { _ in }
 
     static let kinds = ["none", "rain", "snow", "mix", "ice"]
     /// Every hour, and then every third.
@@ -89,12 +91,12 @@ struct MadeUpWeather {
         add("fog", moments("fog").prefix(36).map(\.self), names: ["no", "yes"]) { isFoggy($0) ? "yes" : "no" }
         changeFields(&fields)
         let part = try Gzip.compress(content)
-        return try Self.grid(
-            [
-                "format": 1, "kind": "forecast", "run": Int(Self.run.timeIntervalSince1970), "west": -84, "south": 44.5,
-                "d_lon": 0.5, "d_lat": 0.5, "nx": nx, "ny": ny, "tile": 16, "fields": fields,
-                "tiles": [[0, part.count]],
-            ], part)
+        var head: [String: Any] = [
+            "format": 1, "kind": "forecast", "run": Int(Self.run.timeIntervalSince1970), "west": -84, "south": 44.5,
+            "d_lon": 0.5, "d_lat": 0.5, "nx": nx, "ny": ny, "tile": 16, "fields": fields, "tiles": [[0, part.count]],
+        ]
+        changeHead(&head)
+        return try Self.grid(head, part)
     }
 
     /// A radar picture from an hour and 5 minutes after the run, and one for each hour from 1 to 4.

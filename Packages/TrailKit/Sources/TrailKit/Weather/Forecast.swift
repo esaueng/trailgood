@@ -143,22 +143,24 @@ public struct Forecast: Sendable, Hashable {
             thunder: thunder.max { $0.value < $1.value }, hours: hours)
     }
 
-    /// When rain or snow is likely to begin, and what may fall. Nil when none is within so long, s, and while it is already
+    /// The hour, or few hours, in which rain or snow is likely to begin, and what may fall. Nil when none is within so long, s, and while it is already
     /// likely now: then it doesn't begin.
     public func nextRain(
         after now: Date, within: TimeInterval
-    ) -> (start: Date, kinds: Set<Precipitation.Kind>)? {
+    ) -> (within: DateInterval, kinds: Set<Precipitation.Kind>)? {
         let time = DateInterval(start: now, duration: within)
-        guard let outlook = outlook(for: time), let first = outlook.wet.first, first.start > now else { return nil }
+        guard let outlook = outlook(for: time), let first = outlook.wet.first, first.start > now,
+            let begins = rain.first(where: { $0.chance >= Self.likely && $0.during.overlap(with: first) > 0 })?.during
+        else { return nil }
         let kinds = rain.filter { $0.chance >= Self.likely && $0.during.overlap(with: first) > 0 }.compactMap(\.kind)
-        return (first.start, Set(kinds))
+        return (begins, Set(kinds))
     }
 
     /// The same for thunder, from the chance on that counts for it.
-    public func nextThunder(after now: Date, within: TimeInterval) -> Date? {
+    public func nextThunder(after now: Date, within: TimeInterval) -> DateInterval? {
         let end = now.addingTimeInterval(within)
         let first = thunder.first { $0.value >= Self.thunderCounts && $0.during.end > now }
-        return first.flatMap { $0.during.start > now && $0.during.start < end ? $0.during.start : nil }
+        return first.flatMap { $0.during.start > now && $0.during.start < end ? $0.during : nil }
     }
 
     private func sample(at time: Date) -> Sample? {

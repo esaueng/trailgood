@@ -86,6 +86,13 @@ struct LibraryStore: Sendable {
         return contents
     }
 
+    /// Whether all of them are here and still what the index says. It reads them, so not for maps.
+    func isWhole(_ files: [AppFile]) -> Bool {
+        files.allSatisfy { file in
+            url(of: file).flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }?.isFile(file) == true
+        }
+    }
+
     /// What this device needs of an edition: everything but the maps of the regions.
     func files(of index: AppIndex) -> [AppFile] { isOnWatch ? index.trailFiles : index.stateFiles }
 

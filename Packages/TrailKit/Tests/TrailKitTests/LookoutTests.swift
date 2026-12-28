@@ -77,11 +77,11 @@ struct LookoutTests {
         // Back at the car by then.
         #expect(lookout.look(now(4.1, end: takes(30)), for: all) == nil)
         #expect(lookout.look(now(4.1), for: [.dark, .battery]) == nil)
-        guard case .rain(let at, let kinds, let made, _)? = lookout.look(now(4.1), for: all) else {
+        guard case .rain(let within, let kinds, let made, _)? = lookout.look(now(4.1), for: all) else {
             Issue.record("No rain")
             return
         }
-        #expect(at == MadeUpWeather.hour(5) && kinds == [.rain] && made == forecast.made)
+        #expect(within == MadeUpWeather.time(5, 6) && kinds == [.rain] && made == forecast.made)
         #expect(lookout.look(now(4.5), for: all) == nil && lookout.look(now(5.5), for: all) == nil)
     }
 
@@ -93,7 +93,7 @@ struct LookoutTests {
         }
         var lookout = Lookout()
         let now = Lookout.Now(time: MadeUpWeather.hour(4.5), place: place, out: 0, forecast: forecast)
-        #expect(lookout.look(now, for: all) == .thunder(at: MadeUpWeather.hour(5), made: forecast.made, back: nil))
+        #expect(lookout.look(now, for: all) == .thunder(within: MadeUpWeather.time(5, 6), made: forecast.made, back: nil))
         #expect(lookout.look(now, for: all) == nil)
     }
 
@@ -122,7 +122,7 @@ struct LookoutTests {
         func now(_ hour: Double, _ alerts: [WeatherAlert]?) -> Lookout.Now {
             .init(time: MadeUpWeather.hour(hour), place: place, out: 0, alerts: alerts)
         }
-        // Reading them from the phone takes a moment, and what holds then is not new.
+        lookout.begin(with: alerts, at: MadeUpWeather.hour(2))
         #expect(lookout.look(now(2, nil), for: all) == nil && lookout.look(now(2, alerts), for: all) == nil)
         guard case .alert(let told)? = lookout.look(now(3.5, alerts), for: all) else {
             Issue.record("No alert")
@@ -130,6 +130,22 @@ struct LookoutTests {
         }
         #expect(told.id == "storm")
         #expect(lookout.look(now(4, alerts), for: all) == nil)
+    }
+
+    /// The first weather this phone ever got came during the hike, so nobody has seen its alerts.
+    @Test func anAlertThatIsNewOnThePhoneIsToldThoughItHoldsAlready() async throws {
+        let weather = try await MadeUpWeather.weather {
+            $0.alerts = [MadeUpWeather.alert("storm", "Tornado Warning", "Extreme", from: 1, to: 9, placed: false)]
+        }
+        let alerts = try #require(weather.alerts(at: place, during: MadeUpWeather.time(2, 9)))
+        var lookout = Lookout()
+        lookout.begin(with: [], at: MadeUpWeather.hour(1))
+        let now = Lookout.Now(time: MadeUpWeather.hour(2), place: place, out: 0, alerts: alerts)
+        guard case .alert(let told)? = lookout.look(now, for: all) else {
+            Issue.record("No alert")
+            return
+        }
+        #expect(told.id == "storm" && lookout.look(now, for: all) == nil)
     }
 
     // MARK: Battery

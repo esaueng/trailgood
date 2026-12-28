@@ -29,7 +29,6 @@ final class RouteDrawing {
     private(set) var builder: RouteBuilder?
     /// Nil until there is something to save.
     private(set) var soFar: SoFar?
-    private(set) var isReading = false
     private(set) var isUnreadable = false
     private(set) var refusal: RefusalText?
     /// The trail to start on, as chosen in the list.
@@ -40,20 +39,16 @@ final class RouteDrawing {
     var asksToLeave = false
 
     private var waiting: Tap?
-    /// How often the trails were read: only the last reading counts.
-    @ObservationIgnored private var readings = 0
+    private var trails = TrailsAround()
+    var isReading: Bool { trails.isReading }
     /// The reading that `builder` is from.
     private var reading = 0
-    /// The middle of the trails that are there, when they are those around a place.
-    @ObservationIgnored private var middle: Coordinate?
     /// The route as it was before any change, and how many places it goes over.
     @ObservationIgnored private var first: (line: [Coordinate], stops: Int) = ([], 0)
     @ObservationIgnored private var leave: () -> Void = {}
     @ObservationIgnored private unowned let model: AppModel
 
-    /// The trails that are read reach 20 miles, so this far from their middle, m, they are all there for a day's walk.
-    private static let near = 8_000.0
-    /// The reach of those trails, m.
+    /// The reach of the trails that are read, m.
     private static let farthest = 32_000.0
     /// From farther out than this, m for each point, nobody taps a trail next.
     private static let closeEnough = 60.0
@@ -94,29 +89,29 @@ final class RouteDrawing {
     /// The hiker looks at this part of the map now.
     func look(at place: Coordinate, metres: Double) {
         // On its way to a trail from the list the map still shows another place.
-        guard plan == nil, listed == nil, isEmpty, metres <= Self.closeEnough, !isNear(place) else { return }
+        guard plan == nil, listed == nil, isEmpty, metres <= Self.closeEnough, !trails.has(place),
+            !trails.isGetting(place)
+        else { return }
         readAround(place)
     }
 
-    /// The trails around there are read, or on their way.
-    private func isNear(_ place: Coordinate) -> Bool {
-        if let middle { return middle.distance(to: place) <= Self.near }
-        return listed.map { $0.distance(from: place) <= Self.near } ?? false
+    /// The place is at the trail from the list, whose trails are there or on their way.
+    private func isListed(_ place: Coordinate) -> Bool {
+        listed.map { TrailsAround.isNear($0.distance(from: place)) } ?? false
     }
 
     private func readAround(_ place: Coordinate) {
-        (middle, listed) = (place, nil)
-        read { [model] in await model.builder(around: place) }
+        listed = nil
+        read(around: place) { [model] in await model.builder(around: place) }
     }
 
-    private func read(_ make: @escaping () async -> RouteBuilder?) {
-        readings += 1
-        let reading = readings
-        (isReading, isUnreadable) = (true, false)
+    private func read(around place: Coordinate? = nil, _ make: @escaping () async -> RouteBuilder?) {
+        let reading = trails.ask(for: place)
+        isUnreadable = false
         Task {
             let new = await make()
-            guard reading == readings else { return }
-            (builder, isReading, isUnreadable) = (new, false, new == nil)
+            guard trails.came(reading, isSomethingDrawn: !isEmpty) else { return }
+            (builder, isUnreadable) = (new, new == nil)
             self.reading = reading
             settle()
             first = (soFar?.line ?? [], new?.stops.count ?? 0)
@@ -129,16 +124,16 @@ final class RouteDrawing {
 
     /// From the list.
     func choose(_ hike: Hike) {
-        (builder, soFar, refusal, waiting, middle, listed) = (nil, nil, nil, nil, nil, hike)
+        (builder, soFar, refusal, waiting, listed) = (nil, nil, nil, nil, hike)
+        trails.forget()
         read { [model] in await model.builder(around: hike, changing: nil) }
         show(hike.lines.joined())
     }
 
     /// Nothing is drawn yet, and the hiker wants to do it somewhere else.
     func chooseAnother() {
-        // What is read now isn't wanted any more.
-        readings += 1
-        (builder, refusal, middle, listed, isReading, isUnreadable) = (nil, nil, nil, nil, false, false)
+        trails.forget()
+        (builder, refusal, listed, isUnreadable) = (nil, nil, nil, false)
     }
 
     // MARK: Changing it
@@ -153,9 +148,12 @@ final class RouteDrawing {
             return
         }
         let tap = Tap(place: place, reach: reach)
-        if builder != nil, !isEmpty || isNear(place) { return add(tap) }
+        if builder != nil, !isEmpty || trails.has(place) || isListed(place) {
+            waiting = nil
+            return add(tap)
+        }
         waiting = tap
-        if plan == nil, !isReading || !isNear(place) { readAround(place) }
+        if plan == nil, !isReading || !trails.isGetting(place) && !isListed(place) { readAround(place) }
     }
 
     private func add(_ tap: Tap) {

@@ -25,7 +25,12 @@ final class Frame {
     }
 
     private(set) var tab = Tab.find
-    private(set) var pages: [Page] = []
+    private(set) var pages: [Page] = [] {
+        didSet {
+            // Whoever leaves the page before it is ready doesn't want to start any more, now or the next time.
+            if let hike = startsAtOnce, pages.last != .hike(hike) { startsAtOnce = nil }
+        }
+    }
     /// Only the map is there, after a tap on it.
     var isPutAway = false
     /// How high the open page is at its lowest: its name, its numbers and its buttons. What of it are the buttons.

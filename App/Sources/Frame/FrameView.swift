@@ -330,13 +330,25 @@ private struct TheSheet<Screens: View>: View {
     /// It has gone down all the way, and isn't there for anyone.
     @State private var isGone = true
 
+    /// A UI test can't turn VoiceOver on.
+    private static var isTested: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "asWithVoiceOver")
+        #else
+            false
+        #endif
+    }
+
     var body: some View {
         let sheet = frame.sheet
         let isHidden =
             frame.isPutAway && !frame.isHiking || sheet.stop == .low && !sheet.isDragged && sheet.heights.low == 0
         // Whoever goes through it element by element gets only what is in sight, and scrolling brings the rest.
-        let fits = hasVoiceOver || hasSwitchControl
-        let room = fits ? sheet.heights[max(sheet.stop, .half)] : sheet.heights.tall
+        let fits = hasVoiceOver || hasSwitchControl || Self.isTested
+        // At its lowest too, or its buttons would be below the screen. Behind the bar nothing of it is in sight.
+        let low = sheet.heights.low
+        let room =
+            !fits ? sheet.heights.tall : sheet.stop == .low && low > 0 ? low : sheet.heights[max(sheet.stop, .half)]
         VStack(spacing: 0) {
             if isHidden, isGone { Color.clear.frame(height: 20) } else { SheetHandle(sheet: sheet) }
             screens

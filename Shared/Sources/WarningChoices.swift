@@ -50,9 +50,9 @@ extension Caution {
     var title: String {
         switch self {
         case .dark(let at, _): "Dark at about \(Self.clock(at))"
-        case .rain(let at, let kinds, _, _):
-            "\(Self.capital(Forecast.name(of: kinds))) at about \(Units.hour(at))"
-        case .thunder(let at, _, _): "Thunder possible at about \(Units.hour(at))"
+        case .rain(let within, let kinds, _, _):
+            "\(Self.capital(Forecast.name(of: kinds)))\(Forecast.isLong(within) ? " likely" : "") \(Forecast.at(within))"
+        case .thunder(let within, _, _): "Thunder possible \(Forecast.at(within))"
         case .alert(let alert): alert.event
         case .battery: "\(ThisDevice.name) battery is low"
         }
@@ -75,8 +75,14 @@ extension Caution {
     var brief: (title: String, number: String?) {
         switch self {
         case .dark(let at, _): ("Dark at about", Self.clock(at))
-        case .rain(let at, let kinds, _, _): ("\(Self.capital(Forecast.name(of: kinds))) at about", Units.hour(at))
-        case .thunder(let at, _, _): ("Thunder at about", Units.hour(at))
+        // One hour can be named. Of six nobody knows which, so it is only the number of the first.
+        case .rain(let within, let kinds, _, _):
+            (
+                "\(Self.capital(Forecast.name(of: kinds))) \(Forecast.isLong(within) ? "some time after" : "at about")",
+                Units.hour(within.start)
+            )
+        case .thunder(let within, _, _):
+            ("Thunder \(Forecast.isLong(within) ? "some time after" : "at about")", Units.hour(within.start))
         case .alert(let alert): (alert.event, nil)
         case .battery(let level, _): ("Battery low", Self.percent(level))
         }

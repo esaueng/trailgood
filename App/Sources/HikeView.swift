@@ -18,6 +18,10 @@ struct HikeView: View {
         }
         .task(id: edition.number) {
             last = edition.outline(id) ?? last
+            #if DEBUG
+                // A UI test leaves the page before that.
+                try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "trailWait")))
+            #endif
             if let hike = try? await edition.hike(id) { full = (hike, edition.number) }
         }
     }

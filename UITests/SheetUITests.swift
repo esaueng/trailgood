@@ -8,9 +8,12 @@ final class SheetUITests: XCTestCase {
 
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func launched(at place: Place? = nil, daysOld: Double = 0) throws -> XCUIApplication {
+    private func launched(
+        at place: Place? = nil, daysOld: Double = 0, arguments: [String] = []
+    ) throws -> XCUIApplication {
         if let place { self.place(place) }
         let app = try appWithTrails(daysOld: daysOld)
+        app.launchArguments += arguments
         allowWhatIsAsked()
         app.launch()
         endAnyHike(in: app)
@@ -240,6 +243,25 @@ final class SheetUITests: XCTestCase {
         if allow.waitForExistence(timeout: 2) { allow.tap() }
         XCTAssertTrue(app.staticTexts["status"].waitForExistence(timeout: 15))
         endAnyHike(in: app)
+    }
+
+    /// "Start" was for that moment. Whoever goes back, and later only reads about the trail, starts nothing.
+    func testLeavingThePageOfTheTrailheadStartsNothing() throws {
+        let app = try launched(at: Self.parking, arguments: ["-trailWait", "8"])
+        letItKnowWhere(app, at: Self.parking)
+        let start = app.buttons["Start Cedar Run Nature Trail"].firstMatch
+        XCTAssertTrue(start.waitForTheTrails())
+        start.tap()
+        let ready = app.buttons["Start hike"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 5))
+        XCTAssertFalse(ready.isEnabled, "All of the trail was there too soon for this test")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 5))
+        open("Cedar Run Nature Trail", in: app)
+        XCTAssertTrue(ready.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        sleep(3)
+        XCTAssertFalse(app.staticTexts["status"].exists || app.buttons["Allow and start"].exists)
+        XCTAssertTrue(ready.exists && ready.isEnabled)
     }
 
     /// Someone who has to read something first gets no "Start".

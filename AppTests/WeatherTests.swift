@@ -22,6 +22,19 @@ struct WeatherTests {
         return forecasts
     }
 
+    /// During a hike the first weather is news. Until it is known what is here, nothing is.
+    @Test func aHikeKnowsThatThereIsNoWeather() async throws {
+        let phone = try Phone { _ in }
+        defer { phone.remove() }
+        let forecasts = Forecasts(phone.library())
+        let time = DateInterval(start: Self.now, duration: 3600)
+        #expect(await forecasts.weather(at: Self.place, during: time) == nil)
+        await forecasts.open(isHiking: true)
+        #expect(await forecasts.weather(at: Self.place, during: time) == HikeWeather())
+        await forecasts.look(asked: true)
+        #expect(await forecasts.weather(at: Self.place, during: time)?.forecast != nil)
+    }
+
     private struct Phone {
         let root = URL.temporaryDirectory.appending(path: "Weather-\(UUID())", directoryHint: .isDirectory)
         let key = Curve25519.Signing.PrivateKey()

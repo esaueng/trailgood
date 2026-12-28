@@ -16,6 +16,7 @@ struct WarningTests {
         access: .init(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
         confidence: .unverified, issues: [], lines: [line])
     private let time = WeatherTests.hour(3)
+    private var hour: DateInterval { DateInterval(start: time, duration: 3600) }
 
     private func plain(_ text: String?) -> String? { text?.replacing("\u{00A0}", with: " ") }
     private func said<T>(_ make: () throws -> T) rethrows -> T {
@@ -49,7 +50,7 @@ struct WarningTests {
 
     @Test func offTheTrailGoesFirst() {
         said {
-            let caution = Caution.rain(at: time, kinds: [.rain], made: time, back: nil)
+            let caution = Caution.rain(within: hour, kinds: [.rain], made: time, back: nil)
             let band = BandText(guidance(aside: 100, caution), nil)
             #expect(band.title == "Off the trail" && band.line?.hasSuffix("\(caution.title).") == true)
         }
@@ -60,9 +61,14 @@ struct WarningTests {
             let dark = Caution.dark(at: time, back: 2100)
             #expect(dark.title.hasPrefix("Dark at about ") && plain(dark.line) == "The way back takes about 35 min.")
             #expect(Caution.dark(at: time, back: nil).line == "That’s in about as long as you’ve been out.")
-            let rain = Caution.rain(at: time, kinds: [.rain, .snow], made: time, back: nil)
+            let rain = Caution.rain(within: hour, kinds: [.rain, .snow], made: time, back: nil)
             #expect(rain.title.hasPrefix("Rain or snow at about ") && rain.line.hasPrefix("Forecast from "))
-            #expect(Caution.thunder(at: time, made: time, back: nil).title.hasPrefix("Thunder possible at about "))
+            #expect(Caution.thunder(within: hour, made: time, back: nil).title.hasPrefix("Thunder possible at about "))
+            // Later on the forecast has only one chance for six hours.
+            let long = DateInterval(start: time, duration: 6 * 3600)
+            let between = "between \(Units.hour(long.start)) and \(Units.hour(long.end))"
+            #expect(Caution.thunder(within: long, made: time, back: nil).title == "Thunder possible \(between)")
+            #expect(Caution.rain(within: long, kinds: [.rain], made: time, back: nil).title == "Rain likely \(between)")
         }
     }
 
@@ -88,7 +94,7 @@ struct WarningTests {
 
     @Test func eachKindHasItsOwnNotification() {
         let cautions: [Caution] = [
-            .dark(at: time, back: nil), .thunder(at: time, made: time, back: nil), .battery(0.1, back: nil),
+            .dark(at: time, back: nil), .thunder(within: hour, made: time, back: nil), .battery(0.1, back: nil),
         ]
         let ids = cautions.compactMap { Warning($0).notification?.identifier }
         #expect(Set(ids + ["closure", "hike", "try"]).count == 6)

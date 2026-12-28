@@ -227,6 +227,17 @@ import WaterKit
         }
     }
 
+    /// Working out how many tiles that makes would end the app.
+    @Test func aForecastWithAnImpossibleSizeIsRefused() async throws {
+        for (key, value) in [("nx", Int.max), ("ny", Int.max), ("nx", Int.min), ("tile", Int.max), ("tile", 0)] {
+            let phone = try WeatherPhone(MadeUpWeather())
+            try phone.serve { $0.changeHead = { $0[key] = value } }
+            let library = phone.library()
+            await #expect(throws: LibraryProblem.self, "\(key) \(value)") { try await library.update() }
+            #expect(await library.weather == nil)
+        }
+    }
+
     /// Damaged on the phone itself: then there is none until it comes again.
     @Test func whatWasLostComesAgain() async throws {
         let phone = try WeatherPhone(MadeUpWeather())
@@ -236,6 +247,21 @@ import WaterKit
         let library = phone.library()
         #expect(await library.open() == nil)
         #expect(try new(await library.update()).alerts != nil)
+    }
+
+    /// As long as before, and it can be read, but it isn't what was signed.
+    @Test func whatWasChangedOnThePhoneIsNotUsed() async throws {
+        for number in 0..<Weather.Part.allCases.count {
+            let phone = try WeatherPhone(MadeUpWeather())
+            _ = try await phone.library().update()
+            #expect(await phone.library().open() != nil)
+            let file = try phone.files("files").sorted()[number]
+            let url = phone.root.appending(path: "files/\(file)")
+            var data = try Data(contentsOf: url)
+            data[data.count - 1] ^= 1
+            try data.write(to: url)
+            #expect(await phone.library().open() == nil, "\(file)")
+        }
     }
 
     @Test func aWatchTakesOnlyWhatItNeeds() async throws {

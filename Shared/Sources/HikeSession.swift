@@ -47,7 +47,7 @@ final class HikeSession: Identifiable {
     private(set) var ahead: [[Coordinate]]?
     /// The heights along the walk, as it is drawn. Nil without a walk, and where they aren't known.
     private let heights: ElevationProfile?
-    /// The weather where the hiker is, from what is on the device. Nil when there is none, as on the watch.
+    /// The weather where the hiker is, from what is on the device. Nil until it is read, and always on the watch.
     private(set) var weather: HikeWeather?
     /// Looks it up. Set by whoever has weather.
     @ObservationIgnored var findWeather: (@MainActor (Coordinate, DateInterval) async -> HikeWeather?)? {
@@ -213,7 +213,10 @@ final class HikeSession: Identifiable {
         weatherLook?.cancel()
         weatherLook = Task { [weak self] in
             let found = await findWeather(place, DateInterval(start: now, duration: 12 * 3600))
-            if !Task.isCancelled { self?.weather = found }
+            guard let self, !Task.isCancelled else { return }
+            // What the hiker could read before the start. Newer weather only comes when they ask for it.
+            if weather == nil, let found { lookout.begin(with: found.alerts, at: now) }
+            weather = found
         }
     }
 

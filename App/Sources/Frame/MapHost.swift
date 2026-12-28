@@ -81,7 +81,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// Where the hiker left the map before a screen moved it.
     private var kept: MapPose?
     /// On its way back there. Until it is, nothing it shows counts, so that the list on Find stays as it was.
-    private var isReturning = false
+    private var returning: MapPose?
+    private var isReturning: Bool { returning != nil }
     /// The map shows what it does by itself, and so goes to the hiker once it is known where they are.
     private(set) var isUntouched = true
     private var begun: (size: CGSize, hasPlace: Bool)?
@@ -264,21 +265,21 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             // The sheet may have moved meanwhile, without the map.
             guard let kept else { return sheetSettled() }
             self.kept = nil
-            isReturning = true
+            returning = kept
             move(to: kept) { [weak self] in
-                self?.isReturning = false
+                self?.returning = nil
                 self?.rest()
             }
         case .around(let area):
             // Opened again on the way back, it is still that place to go back to.
             // Not where it glides to: the sheet of the new screen may have begun to move it already.
-            if kept == nil, !isReturning { kept = pose }
-            isReturning = false
+            if kept == nil { kept = returning ?? pose }
+            returning = nil
             letGo()
             move(to: pose(around: area))
         case .following:
-            if kept == nil, !isReturning { kept = pose }
-            isReturning = false
+            if kept == nil { kept = returning ?? pose }
+            returning = nil
             goToMe(closer: true)
         }
     }
@@ -392,7 +393,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         guard !reason.isDisjoint(with: Self.gestures) else { return }
         // Whoever moves the map is done with typing.
         view.window?.endEditing(true)
-        (isUntouched, isReturning, goal, target) = (false, false, nil, nil)
+        (isUntouched, returning, goal, target) = (false, nil, nil, nil)
         if map.camera.isFollowing {
             // Under a finger it is as smooth as it can be.
             view.preferredFramesPerSecond = .default

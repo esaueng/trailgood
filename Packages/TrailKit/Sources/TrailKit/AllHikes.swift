@@ -59,13 +59,15 @@ extension HikeStore {
 
     /// Deletes every saved hike, also one whose file is damaged and that is on no list.
     ///
-    /// - Parameter kept: These stay, whatever is wrong with them.
+    /// - Parameters:
+    ///   - these: Only those of them. Nil for all there are now.
+    ///   - kept: These stay, whatever is wrong with them.
     /// - Returns: What is gone, and what couldn't be deleted.
     public func deleteAll(
-        except kept: Set<HikeRecording.ID> = []
+        of these: Set<HikeRecording.ID>? = nil, except kept: Set<HikeRecording.ID> = []
     ) -> (gone: [HikeRecording.ID], left: [HikeRecording.ID]) {
         var (gone, left): ([HikeRecording.ID], [HikeRecording.ID]) = ([], [])
-        for id in savedOrDamaged() where !kept.contains(id) {
+        for id in savedOrDamaged() where !kept.contains(id) && these?.contains(id) != false {
             do {
                 try deleteFolder(of: id)
                 gone.append(id)
@@ -89,13 +91,14 @@ public struct DeletedHikes: Sendable, Equatable {
 }
 
 extension HealthSaver {
-    /// Deletes every saved hike.
+    /// Deletes every saved hike. One that comes from the watch meanwhile stays: nobody has seen it yet.
     ///
     /// - Parameters:
     ///   - alsoFromHealth: Their workouts go too, as far as this device may remove them.
     ///   - kept: Such as the one under way.
     public func deleteAll(alsoFromHealth: Bool, except kept: Set<HikeRecording.ID> = []) async -> DeletedHikes {
         var result = DeletedHikes()
+        let these = Set(store.savedOrDamaged())
         if alsoFromHealth {
             for hike in store.all() where hike.endedAt != nil && !kept.contains(hike.id) {
                 if let workout = hike.healthWorkout {
@@ -114,7 +117,7 @@ extension HealthSaver {
                 if (try? store.delete(hike, alsoFromHealth: true)) != nil { result.gone.append(hike.id) }
             }
         }
-        let rest = store.deleteAll(except: kept.union(result.leftForHealth))
+        let rest = store.deleteAll(of: these, except: kept.union(result.leftForHealth))
         result.gone += rest.gone
         result.left = rest.left
         return result

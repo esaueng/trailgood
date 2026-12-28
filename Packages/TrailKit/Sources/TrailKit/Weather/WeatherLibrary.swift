@@ -84,8 +84,8 @@ public actor WeatherLibrary {
         hasOpened = true
         if let signed = try? Data(contentsOf: pointer), let index = try? WeatherIndex(signed: signed, keys: store.keys)
         {
-            // Whatever is damaged comes again with the next update.
-            current = try? Weather(index, parts: parts, in: store)
+            // Whatever is damaged comes again with the next update. All of it is less than 1 MB, so reading it takes no time.
+            current = store.isWhole(files(of: index)) ? try? Weather(index, parts: parts, in: store) : nil
         }
         cleanUp()
         return current

@@ -74,8 +74,7 @@ struct WeatherReport: Sendable, Hashable {
     private static func words(_ outlook: Outlook) -> (String, isLater: Bool) {
         let start = outlook.during.start
         func isLater(_ time: DateInterval) -> Bool { time.start > start }
-        /// One hour can be named. Of six nobody knows which.
-        func isLong(_ time: DateInterval) -> Bool { time.duration > 5400 }
+        func isLong(_ time: DateInterval) -> Bool { Forecast.isLong(time) }
         func between(_ time: DateInterval) -> String {
             isLater(time) ? " between \(Units.hour(time.start)) and \(Units.hour(time.end))" : ""
         }
@@ -147,7 +146,7 @@ struct WeatherReport: Sendable, Hashable {
             let percent = Int((rain.chance * 100).rounded())
             let name = rain.chance >= Self.possible ? rain.kind.map { Forecast.name(of: [$0]) } : nil
             let long =
-                rain.during.duration > 5400
+                Forecast.isLong(rain.during)
                 ? " between \(Units.hour(rain.during.start)) and \(Units.hour(rain.during.end))" : ""
             let isDuringHike =
                 isForHike && hour.during.start < time.end && hour.during.end > time.start

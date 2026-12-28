@@ -229,6 +229,10 @@ below it says otherwise, the rule wins.
   - Dark means that one needs a lamp. It is told when the way back takes until then, with a quarter of an hour to spare,
     unless the walk ends before. When no way back is known, the time you've been out counts instead: "That's in about as
     long as you've been out." Who starts in the dark isn't told.
+  - Where the forecast has only one chance for six hours, it says so: "Thunder possible between 3 PM and 9 PM", never "at
+    about 3 PM".
+  - An alert that was on the phone before the start is on the trail's page, and isn't told again. One that comes with newer
+    weather is told, also if it holds already.
   - Rain, snow, thunder and severe official alerts are told an hour ahead, if you are still out then. They are from the
     last forecast on the phone, which never gets a new one during a hike, and after a day it says nothing. An alert has
     its own official name. One that held at the start was on the trail's page and isn't told again.

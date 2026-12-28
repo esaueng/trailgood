@@ -49,13 +49,16 @@ final class ForecastGrid: Sendable {
         head = try file.head(Head.self)
         let head = head
         guard head.format == 1 else { throw .newerFormat }
-        let across = head.tile > 0 ? (head.nx + head.tile - 1) / head.tile : 0
-        let up = head.tile > 0 ? (head.ny + head.tile - 1) / head.tile : 0
+        // Before anything is worked out with them: larger ones would end the app.
+        guard head.kind == "forecast", (2...4096).contains(head.nx), (2...4096).contains(head.ny),
+            (1...64).contains(head.tile)
+        else { throw .damaged(url.lastPathComponent) }
+        let across = (head.nx + head.tile - 1) / head.tile
+        let up = (head.ny + head.tile - 1) / head.tile
         let found = Dictionary(
             head.fields.enumerated().compactMap { number, field in Field(rawValue: field.name).map { ($0, number) } },
             uniquingKeysWith: { first, _ in first })
-        guard head.kind == "forecast", (2...4096).contains(head.nx), (2...4096).contains(head.ny),
-            (1...64).contains(head.tile), head.d_lat > 0, head.d_lon > 0, head.tiles.count == across * up,
+        guard head.d_lat > 0, head.d_lon > 0, head.tiles.count == across * up,
             Field.allCases.allSatisfy({ $0.isOptional || found[$0] != nil }),
             Self.fits(found.mapValues { head.fields[$0] })
         else { throw .damaged(url.lastPathComponent) }

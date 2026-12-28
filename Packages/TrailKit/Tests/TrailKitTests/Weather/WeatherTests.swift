@@ -295,13 +295,13 @@ struct NextRainTests {
         let forecast = try #require(
             try weather.forecast(at: MadeUpWeather.place, from: MadeUpWeather.hour(1), to: MadeUpWeather.hour(12)))
         func next(_ hours: Double, within: Double = 6) -> Date? {
-            forecast.nextRain(after: MadeUpWeather.hour(hours), within: within * 3600)?.start
+            forecast.nextRain(after: MadeUpWeather.hour(hours), within: within * 3600)?.within.start
         }
         #expect(next(1.5) == MadeUpWeather.hour(5) && next(1.5, within: 2) == nil)
         #expect(forecast.nextRain(after: MadeUpWeather.hour(2), within: 21600)?.kinds == [.rain, .snow])
         // It rains already, or no more.
         #expect(next(5.5) == nil && next(8) == nil)
-        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 21600) == MadeUpWeather.hour(4))
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 21600)?.start == MadeUpWeather.hour(4))
         #expect(forecast.nextThunder(after: MadeUpWeather.hour(4.5), within: 21600) == nil)
         #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 3600) == nil)
     }
