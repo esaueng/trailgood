@@ -216,15 +216,6 @@ extension Hike {
         case .needsReview: "The maps we checked don’t agree here"
         }
     }
-
-    /// The agency's own notes, without one that is only a part of another.
-    var notes: [String] {
-        access.notes.enumerated().filter { i, note in
-            !access.notes.enumerated().contains { j, other in
-                i != j && other.contains(note) && (other != note || j < i)
-            }
-        }.map(\.element)
-    }
 }
 
 extension Hike {
@@ -251,12 +242,17 @@ struct NoticeText {
     var asksFirst = false
 
     init(_ hike: Hike, on date: Date = .now) {
-        let read = hike.access.asOf.map { "Read from the Michigan DNR on \(Units.day($0))." }
+        let read = Self.read([hike]).map { "Read \($0)." }
         let seasons = hike.seasons.map { "\(Units.day($0.from)) to \(Units.day($0.to))" }.formatted(.list(type: .and))
         let season = hike.isOutOfSeason(on: date) ? "The listed season is \(seasons)." : nil
         let reasons = hike.access.reasons.map(Self.sentence)
         let unplaced = hike.hasUnplacedClosure ? "We can’t show where on the map." : nil
-        let unknown = "None of our sources reports closures for this trail."
+        // A note alone doesn't say whether this trail is closed.
+        let others = Hike.Access.Agency.allCases.filter { !hike.access.notes(of: $0).isEmpty }
+        let unknown =
+            others.isEmpty
+            ? "None of our sources reports closures for this trail."
+            : "None of our sources says whether this trail is closed, but \(Self.names(others)) \(others.count == 1 ? "has" : "have") a note on closures here."
         let isOld = hike.access.age(at: date).isOld
         // What is listed is still said, but it may not be all.
         let old = isOld ? Self.old : nil
@@ -281,13 +277,13 @@ struct NoticeText {
             text = all(reasons + ["Follow the signs there.", unplaced, read, old, season])
         case .outOfSeason:
             (title, brief, tone, mark) = ("Out of season", "Out of season", .care, "!")
-            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read, old]))
+            text = all([season, hike.access.status == .unknown ? unknown : "No closure is listed.", read, old])
         case .closuresUnknown:
             (title, brief, tone, mark) = ("Closures unknown", "Closures unknown", .care, "?")
-            text = "\(unknown) Look at the sign at the start."
+            text = all([unknown, "Look at the sign at the start.", read, old])
         case .noClosureListed where isOld:
             (title, brief, tone, mark) = ("Closures are old", nil, .care, "!")
-            let day = hike.access.asOf.map { "Last read from the Michigan DNR on \(Units.day($0)). " } ?? ""
+            let day = Self.read([hike]).map { "Last read \($0). " } ?? ""
             text =
                 "\(day)None was listed then, but something may have closed since. \(Self.getNew)"
         case .noClosureListed:
@@ -300,9 +296,9 @@ struct NoticeText {
     init(_ plan: RoutePlan, on date: Date = .now) {
         let reasons = plan.reasons.map(Self.sentence)
         let lastRead = plan.along.compactMap(\.access.asOf).min()
-        let read = lastRead.map {
-            let day = "Read from the Michigan DNR on \(Units.day($0))."
-            return ClosureAge(read: $0, now: date).isOld ? "\(day) \(Self.old)" : day
+        let read = Self.read(plan.along).map {
+            let isOld = lastRead.map { ClosureAge(read: $0, now: date).isOld } ?? false
+            return isOld ? "Read \($0). \(Self.old)" : "Read \($0)."
         }
         func all(_ parts: [String?]) -> String { parts.compactMap(\.self).joined(separator: " ") }
         let closed = plan.along.filter { $0.access.status == .partlyClosed }
@@ -351,6 +347,17 @@ struct NoticeText {
     }
 
     private static let old = "That is long ago, so more may have closed since."
+
+    /// "from the Michigan DNR on December 26", with the day of what was read longest ago. Nil when nobody was asked.
+    private static func read(_ hikes: [Hike]) -> String? {
+        guard let day = hikes.compactMap(\.access.asOf).min() else { return nil }
+        let agencies = Set(hikes.flatMap(\.access.readFrom))
+        return "from \(names(Hike.Access.Agency.allCases.filter(agencies.contains))) on \(Units.day(day))"
+    }
+
+    private static func names(_ agencies: [Hike.Access.Agency]) -> String {
+        agencies.map { "the \($0.rawValue)" }.formatted(.list(type: .and))
+    }
 
     /// What to do about old closures. The watch app can't connect to anything.
     #if os(watchOS)
