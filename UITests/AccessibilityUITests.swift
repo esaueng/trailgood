@@ -66,6 +66,8 @@ final class AccessibilityUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
             scroll(to: share, in: app)
             try audit(app, "End of a route, \(colors), \(textSize)")
+            // The audit tries larger text, which leaves the page elsewhere.
+            scroll(to: share, in: app)
             share.tap()
             XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
             sleep(1)

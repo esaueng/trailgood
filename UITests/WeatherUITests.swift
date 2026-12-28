@@ -173,7 +173,8 @@ final class WeatherUITests: XCTestCase {
         XCTAssertTrue(caution.waitForExistence(timeout: 10))
         let line = app.staticTexts["trail-weather-line"]
         scroll(to: line, in: app)
-        XCTAssertTrue(line.label.hasPrefix("39°, rain "), line.label)
+        // The rain begins in two hours, and this walk takes five minutes.
+        XCTAssertEqual(line.label, "39°, partly cloudy.")
     }
 
     func testOldWeatherSaysSo() throws {
