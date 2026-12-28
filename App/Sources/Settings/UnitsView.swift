@@ -34,17 +34,19 @@ struct UnitsView: View {
 
     /// Made up, so it is no trail's name that stands over it.
     private var example: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let row =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        // Not a lazy grid: VoiceOver would read only the first line.
+        return VStack(alignment: .leading, spacing: 12) {
             Text("A hike would look like this").fontWeight(.semibold)
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(.flexible(), alignment: .topLeading), count: textSize.isAccessibilitySize ? 1 : 2),
-                alignment: .leading, spacing: 12
-            ) {
-                Figure(value: Units.long(miles: 2.9), name: "loop")
-                Figure(value: Units.height(70), name: "up in all")
-                Figure(value: Units.pace(0.95), name: Units.paceName)
-                Figure(value: Units.temperature(18), name: "now")
+            row {
+                Figure(value: Units.long(miles: 2.9), name: "loop").frame(maxWidth: .infinity, alignment: .leading)
+                Figure(value: Units.height(70), name: "up in all").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            row {
+                Figure(value: Units.pace(0.95), name: Units.paceName).frame(maxWidth: .infinity, alignment: .leading)
+                Figure(value: Units.temperature(18), name: "now").frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .foregroundStyle(.ink)

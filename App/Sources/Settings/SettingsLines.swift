@@ -70,12 +70,15 @@ struct LineFace: View {
                 Image(systemName: sign).font(.system(size: 18, weight: .semibold)).foregroundStyle(.lake)
                     .frame(width: 24).accessibilityHidden(true)
             }
-            // The value goes under the name where both don't fit.
+            // The value goes under the name where both don't fit, and always with the largest text: next to it the words would
+            // have room for a few letters only.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    words.layoutPriority(1)
-                    Spacer(minLength: 0)
-                    if let value { Text(value).foregroundStyle(.soft).lineLimit(1).fixedSize() }
+                if !textSize.isAccessibilitySize {
+                    HStack(spacing: 10) {
+                        words.layoutPriority(1)
+                        Spacer(minLength: 0)
+                        if let value { Text(value).foregroundStyle(.soft).lineLimit(1).fixedSize() }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     words

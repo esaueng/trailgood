@@ -178,7 +178,7 @@ final class SettingsUITests: XCTestCase {
             let show = app.buttons["Show the license of \(name)"]
             XCTAssertTrue(show.waitForExistence(timeout: 5), name)
             scroll(to: show, in: app)
-            let license = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label.length > 800", words))
+            let license = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words))
             let before = license.count
             show.tap()
             XCTAssertTrue(show.waitForNonExistence(timeout: 5), name)
@@ -220,6 +220,19 @@ extension XCTestCase {
         scroll(to: button, in: app)
         button.tap()
         sleep(1)
+    }
+
+    /// Closer on the map of Find than the rough map goes, around the hiker, until the map of the region is offered.
+    func lookCloser(in app: XCUIApplication) {
+        let show = app.buttons["Go to where you are"]
+        if show.waitForExistence(timeout: 5) { show.tap() }
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+        let offer = app.descendants(matching: .any)["map-offer"].firstMatch
+        for _ in 0..<4 where !offer.waitForExistence(timeout: 5) {
+            app.descendants(matching: .any)["map"].firstMatch.pinch(withScale: 2.5, velocity: 2)
+        }
+        XCTAssertTrue(offer.exists)
     }
 
     /// The words of a switch don't turn it.

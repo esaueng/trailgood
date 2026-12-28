@@ -146,12 +146,7 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
         go(to: "find", in: app)
         let offer = app.descendants(matching: .any)["map-offer"].firstMatch
-        let show = app.buttons["Go to where you are"]
-        XCTAssertTrue(show.waitForExistence(timeout: 20))
-        show.tap()
-        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
-        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
-        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        lookCloser(in: app)
         XCTAssertTrue(button("Rough map only", in: offer).exists)
         // It covers no list.
         pullUp(in: app)

@@ -67,6 +67,9 @@ extension HikeYear {
         ["\(hikes) \(hikes == 1 ? "hike" : "hikes")", Units.long(distance), climb.map { "\(Units.height($0)) up" }]
             .compactMap(\.self).joined(separator: ", ")
     }
+
+    /// Over the hikes of a year before this one: "2025: 14 hikes, 52.3 mi, 6,200 ft up".
+    var summary: String { "\(year): \(text)" }
 }
 
 extension HikeStore.Export {
@@ -104,14 +107,6 @@ extension DeletedHikes {
             : "\(hikes(maybeInHealth)) may still be in Apple Health. If you see \(maybeInHealth == 1 ? "it" : "them") there, delete \(maybeInHealth == 1 ? "it" : "them") in the Health app."
         let all = [done, stuck, health, maybe].compactMap(\.self)
         return all.isEmpty ? "There was no hike to delete." : all.joined(separator: " ")
-    }
-}
-
-extension HikeYear {
-    /// "2025: 14 hikes, 52 mi, 6,200 ft up".
-    var summary: String {
-        let all = [hikes == 1 ? "1 hike" : "\(hikes) hikes", Units.far(distance), climb.map { "\(Units.height($0)) up" }]
-        return "\(year): \(all.compactMap(\.self).joined(separator: ", "))"
     }
 }
 
