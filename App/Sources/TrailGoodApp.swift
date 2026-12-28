@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         // iOS also starts the app in the background to hand over a hike from the watch.
+        watch.onWord = { [model] in await model.hear($0) }
+        watch.onParcel = { [model] in await model.companion.hear($0) }
+        watch.onReach = { [model] in model.companion.reachabilityChanged() }
+        model.onHikeOver = { [watch] in watch.settle($0) }
         watch.activate()
         model.onEdition = { [watch] in watch.offer($0) }
         model.paces.onChange = { [watch] in watch.send($0) }

@@ -49,7 +49,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// Who records it. Nil in a hike from before there were stretches.
     public var writer: HikeSide? { stretches?.last?.by }
 
-    mutating func beginStretch(by side: HikeSide, after fixes: Int) {
+    public mutating func beginStretch(by side: HikeSide, after fixes: Int) {
         let from = HikePosition(fixes: fixes, breaks: HikeOutline.breaks(in: pauses ?? []))
         // What was recorded before there were any is the same wherever it is.
         let before = stretches ?? (fixes > 0 ? [Stretch(id: id, by: side, from: .init(fixes: 0, breaks: 0))] : [])
@@ -103,6 +103,11 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         var part = HikeRecording(hike: .withoutTrail(named: ""), startedAt: time)
         part.pauses = pauses.filter { $0.to ?? .infinity > time }
         return part
+    }
+
+    /// The beginnings and ends of the breaks, in their order.
+    public var edges: [(at: Double, isPause: Bool)] {
+        (pauses ?? []).flatMap { pause in [(pause.from, true)] + (pause.to.map { [($0, false)] } ?? []) }
     }
 
     public struct Pause: Sendable, Hashable, Codable {
@@ -282,6 +287,15 @@ public struct HikeStore: Sendable {
         outline.over = .init(at: at, distance: recording.distance ?? 0, isDropped: true)
         let list = (gone().filter { $0.id != outline.id } + [outline]).suffix(100)
         try disk.write(JSONEncoder().encode(Array(list)), to: root.appending(path: Self.goneFile))
+    }
+
+    /// The watch keeps this hike as a workout and will say which, so the iPhone saves none itself until then.
+    public func expectWorkout(of id: HikeRecording.ID, until time: Double) {
+        _ = try? Self.changes.withLock { _ in
+            guard var recording = saved(id), recording.healthWorkout == nil else { return }
+            recording.workoutComesUntil = time
+            _ = try rewrite(recording)
+        }
     }
 
     /// The file from the watch that came while the hike still went on here.

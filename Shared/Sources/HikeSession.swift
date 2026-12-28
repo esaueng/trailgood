@@ -4,12 +4,31 @@ import Observation
 import TrailKit
 import WaterKit
 
-/// One hike being followed: takes fixes from Core Location, saves them and updates the tracker.
-/// The location handling follows MadeGood's `VoyageRecorder` and `LocationSource`.
+/// The other device, for a hike that is on both (`HikeCompanion`).
+@MainActor
+protocol HikePartner: AnyObject {
+    /// This device has recorded a fix.
+    func recorded(_ line: RawFormat.GPSLine)
+    /// A break has begun or ended, or the hike has got its name.
+    func changed(_ recording: HikeRecording)
+    /// The hiker wants this, and the other device records.
+    func ask(for kind: HikeWord.Order.Kind)
+    func lead(_ way: HikeWord.Way)
+    func isWatched(_ isWatched: Bool)
+    func found(_ around: Surroundings)
+    /// Tells the hiker, on one of the two devices or on both.
+    /// - Parameters:
+    ///   - what: The same on both devices for the same warning.
+    ///   - time: So is this.
+    func tell(_ warning: Warning, what: String, at time: Double)
+}
+
+/// One hike being followed: takes fixes from Core Location, saves them and updates the tracker. Or it takes them from the other
+/// device, when that records.
 @MainActor @Observable
 final class HikeSession: Identifiable {
     /// Something the hiker has to fix before location works.
-    enum Issue {
+    enum Issue: Sendable {
         case off, denied, approximate
 
         /// Nil when nothing is wrong.
@@ -38,6 +57,9 @@ final class HikeSession: Identifiable {
 
     let hike: Hike
     private(set) var recording: HikeRecording
+    /// The other device records, and this one shows and keeps what comes from there.
+    private(set) var isFollowing: Bool
+    @ObservationIgnored weak var partner: (any HikePartner)?
     private(set) var tracker: HikeTracker
     /// What to tell the hiker now.
     private(set) var guidance: Guidance
@@ -60,6 +82,8 @@ final class HikeSession: Identifiable {
         didSet { lookAround() }
     }
     @ObservationIgnored private var isLookingAround = false
+    @ObservationIgnored private var fromOther: Surroundings?
+    @ObservationIgnored private var isStill = false
     @ObservationIgnored private var weatherFrom: (place: Coordinate, at: Double)?
     @ObservationIgnored private var weatherLook: Task<Void, Never>?
     /// What goes up and down on the way back, how long that way was then, m, and whether it is being looked up.
@@ -85,7 +109,11 @@ final class HikeSession: Identifiable {
     nonisolated var id: UUID { sessionID }
     private nonisolated let sessionID: UUID
     private let store: HikeStore
-    private let writer: RawStreamWriter
+    @ObservationIgnored private var writer: RawStreamWriter
+    private let places: any PlaceSource
+    /// What had been recorded when the hike was opened, for `HikeCompanion`. Only until that has taken it.
+    @ObservationIgnored private var opened: [RawFormat.GPSLine]
+    @ObservationIgnored private var wayAt = -Double.infinity
     private let compass = Compass()
     /// The hiker is back at the start, or at the end of the walk, but goes on.
     private var walksOn = false
@@ -100,10 +128,7 @@ final class HikeSession: Identifiable {
     @ObservationIgnored private var lookedOutAt = -Double.infinity
     /// `recording` has changed and could not be saved yet.
     private var isUnsaved = false
-    private var updates: Task<Void, Never>?
     private var ticks: Task<Void, Never>?
-    private var service: CLServiceSession?
-    private var background: CLBackgroundActivitySession?
     private var lastFlush = Date.now.timeIntervalSince1970
     /// Someone looks at the screen.
     @ObservationIgnored private var isWatched = false
@@ -116,16 +141,18 @@ final class HikeSession: Identifiable {
     ///   - isThere: The hiker is known to be near enough to start.
     ///   - pace: How fast the hiker usually is. The hike keeps it, whatever is learned meanwhile.
     static func start(
-        _ hike: Hike, from edition: Edition, isThere: Bool, pace: PersonalPace, store: HikeStore
+        _ hike: Hike, from edition: Edition, isThere: Bool, pace: PersonalPace, store: HikeStore,
+        places: any PlaceSource = SystemPlaces()
     ) async throws -> HikeSession {
-        let recording = HikeRecording(
+        var recording = HikeRecording(
             hike: hike, startedAt: Date.now.timeIntervalSince1970, edition: edition.number, pace: pace)
+        recording.beginStretch(by: ThisDevice.side, after: 0)
         try store.save(recording)
         do {
-            let ready = try await prepare(recording, hike: hike, store: store)
+            let ready = try await prepare(recording, hike: hike, store: store, isNew: true)
             // The hiker can have gone back meanwhile.
             try Task.checkCancellation()
-            let session = HikeSession(hike: hike, recording: recording, ready, store: store)
+            let session = HikeSession(hike: hike, recording: recording, ready, store: store, places: places)
             if !hike.hasNoTrail {
                 session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt, wasThere: isThere)
             }
@@ -137,9 +164,27 @@ final class HikeSession: Identifiable {
         }
     }
 
-    static func resume(_ recording: HikeRecording, hike: Hike, store: HikeStore) async throws -> HikeSession {
+    static func resume(
+        _ recording: HikeRecording, hike: Hike, store: HikeStore, places: any PlaceSource = SystemPlaces()
+    ) async throws -> HikeSession {
+        var recording = recording
         let ready = try await prepare(recording, hike: hike, store: store)
-        let session = HikeSession(hike: hike, recording: recording, ready, store: store)
+        if recording.writer != ThisDevice.side.other {
+            // The other device can have heard of more than was still written here.
+            recording.beginStretch(by: ThisDevice.side, after: ready.lines.count)
+            try store.save(recording)
+        }
+        let session = HikeSession(hike: hike, recording: recording, ready, store: store, places: places)
+        session.begin()
+        return session
+    }
+
+    /// Shows a hike that the other device records.
+    static func follow(
+        _ copy: HikeCopy, on handed: HandedHike, store: HikeStore, places: any PlaceSource = SystemPlaces()
+    ) async throws -> HikeSession {
+        let ready = try await prepare(copy, on: handed, store: store)
+        let session = HikeSession(hike: handed.hike, recording: copy.recording, ready, store: store, places: places)
         session.begin()
         return session
     }
@@ -148,32 +193,167 @@ final class HikeSession: Identifiable {
         var writer: RawStreamWriter
         var tracker: HikeTracker
         var heights: ElevationProfile?
+        var lines: [RawFormat.GPSLine]
+        /// What the other device needs to follow it.
+        var paper: HikePaper?
+    }
+
+    @concurrent
+    private static func prepare(_ copy: HikeCopy, on handed: HandedHike, store: HikeStore) async throws -> Ready {
+        try store.take(copy)
+        try store.save(HikePaper(.hike, handed), of: copy.recording.id)
+        return try await prepare(copy.recording, hike: handed.hike, store: store)
     }
 
     /// Repairs and replays what was saved, off the main thread: a day's hike is tens of thousands of fixes.
     @concurrent
     private static func prepare(
-        _ recording: HikeRecording, hike: Hike, store: HikeStore
+        _ recording: HikeRecording, hike: Hike, store: HikeStore, isNew: Bool = false
     ) async throws -> Ready {
         let writer = try store.writer(for: recording)
+        let lines = try store.copy(of: recording).lines
+        // Without it the hike is only on this device, as on a full one.
+        let paper = isNew ? try? HikePaper(.hike, HandedHike(hike, recording)) : store.paper(of: recording.id)
+        if isNew, let paper { try? store.save(paper, of: recording.id) }
         let course = hike.course
         let heights = course.flatMap(hike.elevation(along:))
         var tracker = try store.tracker(
             of: recording, on: TrailGraph(hike: hike), along: course.map { $0.with(heights) })
-        tracker.resume(at: Date.now.timeIntervalSince1970)
-        return Ready(writer: writer, tracker: tracker, heights: heights)
+        let now = Date.now.timeIntervalSince1970
+        // What has just come from the other device isn't old.
+        if recording.writer != ThisDevice.side.other || now - (lines.last?.ts ?? 0) > freshFor { tracker.resume(at: now) }
+        return Ready(writer: writer, tracker: tracker, heights: heights, lines: lines, paper: paper)
     }
 
     private init(
-        hike: Hike, recording: HikeRecording, _ ready: Ready, store: HikeStore
+        hike: Hike, recording: HikeRecording, _ ready: Ready, store: HikeStore, places: any PlaceSource
     ) {
         self.hike = hike
         self.recording = recording
+        isFollowing = recording.writer == ThisDevice.side.other
+        (self.places, opened, paper) = (places, ready.lines, ready.paper)
         (tracker, writer, heights) = (ready.tracker, ready.writer, ready.heights)
         self.store = store
         guidance = Guidance(ready.tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
         ahead = ready.tracker.ahead
         sessionID = recording.id
+    }
+
+    // MARK: On two devices
+
+    /// A place from the other device that is older than this, s, says nothing of where the hiker is now.
+    private nonisolated static let freshFor = 90.0
+    /// What was noticed longer ago than this, s, isn't told any more: a long way can come at once.
+    private static let tellsFor = 60.0
+
+    /// All that was recorded until the hike was opened, for `HikeCompanion` to begin with.
+    @ObservationIgnored private(set) var paper: HikePaper?
+
+    func takeOpened() -> HikeCopy {
+        defer { opened = [] }
+        return HikeCopy(recording, lines: opened)
+    }
+
+    /// The other device has recorded this. The hike can have ended with it.
+    func append(_ lines: [RawFormat.GPSLine], _ recording: HikeRecording, _ live: HikeWord.Live?) {
+        guard isFollowing, !isEnded else { return }
+        let last = lines.last?.ts ?? live?.asOf ?? 0
+        var events: [HikeTracker.Event] = []
+        let isNew = self.recording != recording
+        // As when the hike is replayed, so that both have the same.
+        var edges = recording.edges.dropFirst(self.recording.edges.count)
+        func takeEdges(until time: Double) {
+            while let edge = edges.first, edge.isPause ? edge.at < time : edge.at <= time {
+                if edge.isPause { tracker.pause(at: edge.at) } else { tracker.goOn(at: edge.at) }
+                edges.removeFirst()
+            }
+        }
+        for line in lines {
+            takeEdges(until: line.ts)
+            writer.append(line)
+            let new = tracker.ingest(line.fix)
+            if last - line.ts <= Self.tellsFor { events += new }
+        }
+        takeEdges(until: .infinity)
+        self.recording = recording
+        if recording.endedAt != nil { return close() }
+        if let live {
+            if !recording.isPaused { events += tracker.tick(at: live.asOf) }
+            tracker.setStill(live.isStill)
+        }
+        if isNew { saveRecording() }
+        let ahead = tracker.ahead
+        if ahead != self.ahead { self.ahead = ahead }
+        lookAround()
+        let wasBack = guidance.now == .back
+        if !lines.isEmpty { guide() }
+        tell(events)
+        if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
+    }
+
+    /// The hike goes on as the other device has it.
+    func take(_ copy: HikeCopy) async throws {
+        isFollowing = true
+        stopLocating()
+        writer.flushAndWait()
+        let ready = try await Self.prepare(copy, on: hike, store: store)
+        recording = copy.recording
+        (tracker, writer) = (ready.tracker, ready.writer)
+        if recording.endedAt != nil { return close() }
+        ahead = tracker.ahead
+        guide()
+    }
+
+    @concurrent
+    private static func prepare(_ copy: HikeCopy, on hike: Hike, store: HikeStore) async throws -> Ready {
+        try store.take(copy)
+        return try await prepare(copy.recording, hike: hike, store: store)
+    }
+
+    /// There is no contact with the device that recorded, so this one goes on.
+    func takeOver(_ recording: HikeRecording) {
+        guard isFollowing, !isEnded else { return }
+        (self.recording, isFollowing) = (recording, false)
+        tracker.resume(at: Date.now.timeIntervalSince1970)
+        saveRecording()
+        if !recording.isPaused { locate() }
+        guide()
+    }
+
+    /// What was said on the other device.
+    func lead(_ way: HikeWord.Way) {
+        (wantsWayBack, walksOn, wayAt) = (way.wantsWayBack, way.walksOn, way.at)
+        guide()
+    }
+
+    /// The other device never has more than this one has on its disk.
+    func keepAll() { writer.flushAndWait() }
+
+    /// How it is here, for the other device.
+    var live: HikeWord.Live {
+        HikeWord.Live(
+            asOf: Date.now.timeIntervalSince1970, isStill: isStill, isBlind: issue != nil, isNotSaving: saveProblem != nil)
+    }
+
+    /// The hike is over, and all of it is here.
+    private func close() {
+        let isWritten = writer.flushAndWait()
+        saveRecording()
+        stop()
+        isSaved = isWritten && !isUnsaved
+    }
+
+    /// It is on both devices now. What was said before that has to be said again.
+    func isPartnerNew() {
+        if isWatched { partner?.isWatched(true) }
+        if let around, !isFollowing { partner?.found(around) }
+    }
+
+    /// The trails that the other device knows around the hiker are never left out here.
+    func add(_ other: Surroundings) {
+        fromOther = other
+        guard hike.hasNoTrail, let around else { return }
+        show(around)
     }
 
     // MARK: For the sheet
@@ -254,15 +434,22 @@ final class HikeSession: Identifiable {
             isLookingAround = false
             guard !isEnded, let found else { return }
             // Where it began.
-            if around == nil, recording.hikeName == Self.noName, let place = found.place {
+            if around == nil, !isFollowing, recording.hikeName == Self.noName, let place = found.place {
                 recording.hikeName = "\(Self.noName) near \(place)"
                 saveRecording()
+                partner?.changed(recording)
             }
-            around = found
-            let events = tracker.lookOut(on: found.graph)
-            guide()
-            tell(events)
+            partner?.found(found)
+            show(found)
         }
+    }
+
+    private func show(_ found: Surroundings) {
+        let found = fromOther.map(found.and) ?? found
+        around = found
+        let events = tracker.lookOut(on: found.graph)
+        guide()
+        tell(events)
     }
 
     /// The name of a hike without a trail, until it is known near which place it began.
@@ -280,17 +467,25 @@ final class HikeSession: Identifiable {
         // Whoever turns around has read it.
         if back { (caution, lookedOutAt) = (nil, -.infinity) }
         guide()
+        sayWay()
+    }
+
+    private func sayWay() {
+        wayAt = Date.now.timeIntervalSince1970
+        partner?.lead(.init(wantsWayBack: wantsWayBack, walksOn: walksOn, at: wayAt))
     }
 
     /// Back at the start, or at the end of the walk, the hike isn't over yet.
     func walkOn() {
         (walksOn, wantsWayBack) = (true, false)
         guide()
+        sayWay()
     }
 
     /// Nothing counts until `goOn`, and the phone stops looking where the hiker is.
     func pause() {
         guard !isEnded, !recording.isPaused else { return }
+        if isFollowing { return partner?.ask(for: .pause) ?? () }
         let now = Date.now.timeIntervalSince1970
         recording.pause(at: now)
         tracker.pause(at: now)
@@ -301,16 +496,19 @@ final class HikeSession: Identifiable {
         saveRecording()
         if !isWritten { saveProblem = Self.notSaving }
         guide()
+        partner?.changed(recording)
     }
 
     func goOn() {
         guard !isEnded, recording.isPaused else { return }
+        if isFollowing { return partner?.ask(for: .goOn) ?? () }
         let now = Date.now.timeIntervalSince1970
         recording.goOn(at: now)
         tracker.goOn(at: now)
         saveRecording()
         locate()
         guide()
+        partner?.changed(recording)
     }
 
     /// Too little to be worth keeping: most likely started by accident.
@@ -339,12 +537,15 @@ final class HikeSession: Identifiable {
     }
 
     /// Ends and saves the hike. False if it could not be saved: it stays open so nothing is lost.
+    /// - Parameters:
+    ///   - end: Where it was over, when that isn't here and now.
+    ///   - fixes: How many there are.
     @discardableResult
-    func end() -> Bool {
+    func end(at end: HikeTracker.End? = nil, fixes: Int? = nil) -> Bool {
         guard !isEnded else { return true }
-        let end = tracker.end(at: Date.now.timeIntervalSince1970)
+        let end = end ?? tracker.end(at: Date.now.timeIntervalSince1970)
         var ended = recording
-        ended.end(end)
+        ended.end(end, fixes: fixes)
         do {
             guard writer.flushAndWait() else { throw CocoaError(.fileWriteUnknown) }
             try store.save(ended)
@@ -355,6 +556,7 @@ final class HikeSession: Identifiable {
         recording = ended
         stop()
         isSaved = true
+        partner?.changed(recording)
         return true
     }
 
@@ -371,7 +573,7 @@ final class HikeSession: Identifiable {
 
     private func begin() {
         guide()
-        if !recording.isPaused { locate() }
+        if !recording.isPaused, !isFollowing { locate() }
         ticks = Task { [weak self] in
             while !Task.isCancelled {
                 let tick = self.flatMap { $0.isWatched ? nil : ThisDevice.unseenTick } ?? ThisDevice.tick
@@ -386,6 +588,7 @@ final class HikeSession: Identifiable {
     /// The compass only runs while someone looks at the screen.
     func watch(_ isSeen: Bool) {
         isWatched = isSeen
+        partner?.isWatched(isSeen && !isEnded)
         guard isSeen, !isEnded else { return compass.stop() }
         // Nothing on the screen may be from while it was off.
         guide()
@@ -397,36 +600,21 @@ final class HikeSession: Identifiable {
     }
 
     private func stopLocating() {
-        updates?.cancel()
-        background?.invalidate()
-        service?.invalidate()
+        places.stop()
         issue = nil
     }
 
-    private func locate() {
-        service = CLServiceSession(authorization: .whenInUse)
-        // Keeps fixes coming with the screen off.
-        background = CLBackgroundActivitySession()
-        updates = Task { [weak self] in
-            // The stream can end, for example when permission changes, so ask again until the hike ends.
-            while !Task.isCancelled {
-                do {
-                    for try await update in CLLocationUpdate.liveUpdates(.fitness) {
-                        guard !Task.isCancelled, let self else { return }
-                        self.receive(update)
-                    }
-                } catch {}
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-    }
+    private func locate() { places.start { [weak self] in self?.receive($0) } }
 
-    private func receive(_ update: CLLocationUpdate) {
-        issue = Issue(update)
+    private func receive(_ update: PlaceUpdate) {
+        guard !isFollowing, !isEnded else { return }
+        issue = update.issue
+        isStill = update.isStill
         let wasBack = guidance.now == .back
-        if let line = update.location.flatMap(Self.line) {
+        if let line = update.line {
             if recording.takes(line.fix) {
                 writer.append(line)
+                partner?.recorded(line)
                 let events = tracker.ingest(line.fix)
                 let ahead = tracker.ahead
                 if ahead != self.ahead { self.ahead = ahead }
@@ -436,7 +624,7 @@ final class HikeSession: Identifiable {
             // Also with a place too rough to follow the trail by.
             if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }
-        tracker.setStill(update.stationary)
+        tracker.setStill(update.isStill)
         if mustGuide { guide() }
         // Led back to the start of a walk that goes on from there.
         if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
@@ -450,7 +638,8 @@ final class HikeSession: Identifiable {
 
     private func tick() {
         let now = Date.now.timeIntervalSince1970
-        tell(tracker.tick(at: now))
+        // While the other device records, only that knows whether GPS is lost.
+        if !isFollowing { tell(tracker.tick(at: now)) }
         reckon(at: now)
         renewWeather(at: now)
         lookOut(at: now)
@@ -523,20 +712,6 @@ final class HikeSession: Identifiable {
         hike.elevation(along: line).map { Climb(up: $0.climb, down: $0.descent) }
     }
 
-    /// From MadeGood's `LocationSource.line(for:)`. Core Location reports invalid values as negative
-    /// numbers; they are left out.
-    private static func line(for location: CLLocation) -> RawFormat.GPSLine? {
-        guard location.horizontalAccuracy >= 0 else { return nil }
-        func valid(_ value: Double) -> Double? { value >= 0 && value.isFinite ? value : nil }
-        let hasAltitude = location.verticalAccuracy > 0
-        return RawFormat.GPSLine(
-            ts: location.timestamp.timeIntervalSince1970, lat: location.coordinate.latitude,
-            lon: location.coordinate.longitude, alt: hasAltitude ? location.altitude : nil,
-            hacc: location.horizontalAccuracy, vacc: hasAltitude ? location.verticalAccuracy : nil,
-            spd: valid(location.speed), spdacc: valid(location.speedAccuracy), crs: valid(location.course),
-            crsacc: valid(location.courseAccuracy))
-    }
-
     // MARK: Warnings
 
     private func tell(_ events: [HikeTracker.Event]) {
@@ -556,7 +731,13 @@ final class HikeSession: Identifiable {
         if event == .endOfRoute, guidance.now != .routeEnd { return }
         toldAt = Date.now.timeIntervalSince1970
         // Nobody knows which way a hiker faces when they read it.
-        Announcer.announce(Warning(event, guidance(facing: nil), estimate, on: hike))
+        announce(
+            Warning(event, guidance(facing: nil), estimate, on: hike), what: "\(event)",
+            at: tracker.lastFix?.t ?? recording.startedAt)
+    }
+
+    private func announce(_ warning: Warning, what: String, at time: Double) {
+        if let partner { partner.tell(warning, what: what, at: time) } else { Announcer.announce(warning) }
     }
 
     // MARK: What comes later
@@ -592,7 +773,7 @@ final class HikeSession: Identifiable {
         cautions.append(next)
         toldAt = now
         guide()
-        Announcer.announce(Warning(next))
+        announce(Warning(next), what: next.kind.rawValue, at: now)
     }
 
     private var mayTellCaution: Bool {

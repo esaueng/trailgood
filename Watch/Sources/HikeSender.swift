@@ -7,7 +7,7 @@ import WatchConnectivity
 ///
 /// Sends finished hikes there, whenever it is near again, and deletes each one here once the iPhone has said that it is
 /// saved there. `HikeOutbox` decides when. The other way come newer trails and closures: this keeps them, and says which
-/// the watch has.
+/// the watch has. What is said about a hike under way goes on to `HikeCompanion`.
 @MainActor @Observable
 final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
@@ -43,6 +43,11 @@ final class HikeSender: NSObject {
     var isHiking = false { didSet { if isHiking { word = nil } } }
     /// Newer trails have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
+
+    /// Something about the hike under way.
+    @ObservationIgnored var onWord: ((Data) async -> Void)?
+    /// The iPhone can be reached now, or can't any more.
+    @ObservationIgnored var onReach: (() -> Void)?
 
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
@@ -134,7 +139,7 @@ final class HikeSender: NSObject {
             sent[id] = nil
             return send()
         }
-        try? store.delete(recording)
+        try? store.delete(recording, isElsewhere: true)
         sent[id] = nil
         waiting = finished().count
     }
@@ -180,7 +185,12 @@ extension HikeSender: WCSessionDelegate {
         Task { @MainActor in
             take(word)
             send()
+            onReach?()
         }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessageData word: Data) {
+        Task { @MainActor in await onWord?(word) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
@@ -189,7 +199,11 @@ extension HikeSender: WCSessionDelegate {
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        if session.isReachable { Task { @MainActor in send() } }
+        let isNear = session.isReachable
+        Task { @MainActor in
+            if isNear { send() }
+            onReach?()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {

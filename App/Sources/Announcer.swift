@@ -1,8 +1,12 @@
 import AudioToolbox
+import TrailKit
 import UIKit
 import UserNotifications
 
 enum ThisDevice {
+    static let side = HikeSide.phone
+    /// The one a hike can be on as well.
+    static let other = "Apple Watch"
     static let name = "iPhone"
     /// How often to look whether GPS is lost and it has got later.
     static let tick = Duration.seconds(1)

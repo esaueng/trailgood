@@ -1,3 +1,4 @@
+import HealthKit
 import SwiftUI
 import TrailKit
 import UserNotifications
@@ -15,6 +16,9 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
 
     /// After a crash. `open` has everything to do with that already.
     func handleActiveWorkoutRecovery() { Task { await model.open() } }
+
+    /// A hike has started on the iPhone, which has opened the app for it.
+    func handle(_ workoutConfiguration: HKWorkoutConfiguration) { Task { await model.wake() } }
 }
 
 extension WatchDelegate: UNUserNotificationCenterDelegate {

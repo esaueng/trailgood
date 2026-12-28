@@ -1,0 +1,199 @@
+#if DEBUG
+    import Foundation
+    import TrailKit
+    import WaterKit
+
+    /// A stand-in for the other device and the link to it, for tests: a simulator has none, and a real one can't be made to lose
+    /// contact on time. It takes part in a hike just as the other app does, only without a screen.
+    @MainActor
+    final class OtherDevice: HikeWire {
+        private(set) var pair = HikePair(side: ThisDevice.side.other)
+        private(set) var hike: HikeCopy?
+        private(set) var saved: [HikeCopy] = []
+        private(set) var isRecording = false
+        private(set) var question: HikePair.LateEnd?
+        private(set) var wakes = 0
+        /// The words that came from the app.
+        private(set) var heard = 0
+        /// An older app doesn't know any of this.
+        var isOld = false
+        var isReachable = true
+        /// What becomes of each word that this device says: usually it arrives once.
+        var link: (Data) -> [Data] = { [$0] }
+        /// The app under test.
+        var app: ((Data) async -> Void)?
+        let now: () -> Double
+
+        init(now: @escaping () -> Double = { Date.now.timeIntervalSince1970 }) { self.now = now }
+
+        // MARK: The link
+
+        private var waiting: [Data] = []
+
+        func send(_ word: Data) {
+            guard isReachable, !isOld else { return }
+            waiting.append(word)
+        }
+
+        func wake() { wakes += 1 }
+
+        /// Both say all they have to say.
+        func talk() async {
+            for _ in 0..<20 {
+                let words = waiting
+                waiting = []
+                for data in words {
+                    heard += 1
+                    guard let word = try? HikeWord(encoded: data) else { continue }
+                    act(on: pair.hear(word, at: now()))
+                }
+                guard isReachable, !isOld, let app, let word = pair.speak(at: now()), let data = try? word.encoded()
+                else {
+                    if words.isEmpty, waiting.isEmpty { return }
+                    continue
+                }
+                for data in link(data) { await app(data) }
+            }
+        }
+
+        /// A second has passed.
+        func tick() async {
+            pair.live = .init(asOf: now())
+            act(on: pair.tick(at: now(), mayLocate: true))
+            await talk()
+        }
+
+        // MARK: The hiker there
+
+        func start(_ hike: Hike, edition: Int? = nil) throws {
+            var recording = HikeRecording(hike: hike, startedAt: now(), edition: edition, pace: .rule)
+            recording.beginStretch(by: pair.side, after: 0)
+            let copy = HikeCopy(recording, lines: [])
+            (self.hike, isRecording) = (copy, true)
+            pair.begin(copy, papers: [try HikePaper(.hike, HandedHike(hike, recording))], at: now())
+        }
+
+        func take(_ line: RawFormat.GPSLine) {
+            guard isRecording, let old = hike, old.recording.takes(line.fix) else { return }
+            hike = HikeCopy(old.recording, lines: old.lines + [line])
+            pair.add(line)
+        }
+
+        func press(_ kind: HikeWord.Order.Kind) {
+            if pair.isFollowing { act(on: pair.say(kind, at: now())) } else { act(kind) }
+        }
+
+        func tell(_ what: String, at time: Double) { pair.tell(what, at: time) }
+        func lead(back: Bool) { pair.lead(.init(wantsWayBack: back, walksOn: false, at: now())) }
+        func keep() { (question, _) = (nil, pair.keep()) }
+        func has(workout: Bool) { pair.hasWorkout = workout }
+
+        /// The app is closed there, and opened again.
+        func restart() {
+            pair = HikePair(side: pair.side)
+            guard var hike else { return }
+            if hike.recording.writer == pair.side { hike.recording.beginStretch(by: pair.side, after: hike.lines.count) }
+            self.hike = hike
+            pair.begin(hike, papers: [], at: now())
+        }
+
+        private func act(_ kind: HikeWord.Order.Kind) {
+            guard var hike else { return }
+            switch kind {
+            case .pause: hike.recording.pause(at: now())
+            case .goOn: hike.recording.goOn(at: now())
+            case .end: return end(at: now())
+            case .drop:
+                (self.hike, isRecording) = (nil, false)
+                return pair.drop(at: now())
+            }
+            self.hike = hike
+            pair.update(hike.recording)
+        }
+
+        private func end(at time: Double) {
+            guard var hike else { return }
+            hike.recording.end(hike.end(at: time), fixes: hike.lines.count)
+            saved.append(hike)
+            (self.hike, isRecording) = (nil, false)
+            pair.update(hike.recording)
+        }
+
+        private func act(on steps: [HikePair.Step]) {
+            for step in steps {
+                switch step {
+                case .follow(let copy, _): show(copy)
+                case .append(let lines, let recording, _):
+                    if let hike { show(HikeCopy(recording, lines: hike.lines + lines)) }
+                case .takeOver(let recording):
+                    if let hike { (self.hike, isRecording) = (HikeCopy(recording, lines: hike.lines), true) }
+                case .act(let kind): act(kind)
+                case .end(let time): end(at: time)
+                case .drop, .giveWay, .close: (hike, isRecording) = (nil, false)
+                case .ask(let end): question = end
+                case .lead, .askIfStillHiking, .resume, .around: break
+                }
+            }
+        }
+
+        private func show(_ copy: HikeCopy) {
+            isRecording = false
+            if copy.recording.endedAt == nil { return hike = copy }
+            hike = nil
+            saved.append(copy)
+        }
+
+        // MARK: In the app, for UI tests
+
+        /// `-otherDevice begins` for one that starts a hike shortly after the app has opened, and `-otherDevice follows` for one that
+        /// takes part in a hike that is started here. With `-otherLeaves 20` it is gone so many seconds after that.
+        static let inTheApp: OtherDevice? = {
+            guard let role = UserDefaults.standard.string(forKey: "otherDevice") else { return nil }
+            let device = OtherDevice()
+            device.play(begins: role == "begins")
+            return device
+        }()
+
+        /// The trail to walk there. Set by the app once its trails are open.
+        var trail: Hike?
+
+        private func play(begins: Bool) {
+            Task {
+                var (step, line): (Int, [Coordinate]) = (0, [])
+                while true {
+                    try? await Task.sleep(for: .seconds(1))
+                    if app == nil { continue }
+                    if begins, step == 0 {
+                        guard let trail, (try? start(trail)) != nil else { continue }
+                        line = trail.lines.first ?? []
+                    }
+                    if hike != nil || step > 0 { step += 1 }
+                    let leaves = UserDefaults.standard.double(forKey: "otherLeaves")
+                    if leaves > 0, step > Int(leaves) { isReachable = false }
+                    if isReachable, begins, let place = Self.place(on: line, after: Double(step) * 1.4) {
+                        take(
+                            RawFormat.GPSLine(
+                                ts: now(), lat: place.latitude, lon: place.longitude, alt: nil, hacc: 5, vacc: nil,
+                                spd: 1.4, spdacc: nil, crs: nil, crsacc: nil))
+                    }
+                    if isReachable { await tick() }
+                }
+            }
+        }
+
+        private static func place(on line: [Coordinate], after distance: Double) -> Coordinate? {
+            var left = distance
+            for (a, b) in zip(line, line.dropFirst()) {
+                let length = a.distance(to: b)
+                if left <= length, length > 0 {
+                    let share = left / length
+                    return Coordinate(
+                        latitude: a.latitude + share * (b.latitude - a.latitude),
+                        longitude: a.longitude + share * (b.longitude - a.longitude))
+                }
+                left -= length
+            }
+            return line.last
+        }
+    }
+#endif

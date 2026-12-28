@@ -68,6 +68,19 @@ struct HikePages: View {
         .sheet(item: $question) { ask($0) }
         .sheet(
             isPresented: Binding {
+                model.companion.lateEnd != nil
+            } set: {
+                // Put away without an answer the hike goes on: nothing is lost by that.
+                if !$0 { model.companion.answer(keeps: true) }
+            }
+        ) {
+            QuestionView(question: .endedThere(model.companion.lateEnd)) {
+                Button("Keep hiking") { model.companion.answer(keeps: true) }.buttonStyle(.main)
+                Button("End hike") { model.companion.answer(keeps: false) }.buttonStyle(.outline)
+            }
+        }
+        .sheet(
+            isPresented: Binding {
                 session.farAway != nil
             } set: {
                 if !$0 { session.farAway = nil }
@@ -99,6 +112,7 @@ struct HikePages: View {
                     .handGestureShortcut(.primaryAction)
             }
         }
+        .disabled(model.companion.isWaiting)
         .contentShape(.rect)
         .onTapGesture { if !isPaused, !asksToEnd { page = .map } }
         .background {
@@ -160,11 +174,23 @@ struct HikePages: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let line = model.companion.line {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: model.companion.isLineImportant ? "iphone.slash" : "iphone")
+                            .accessibilityHidden(true)
+                        Text(line).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.words).foregroundStyle(model.companion.isLineImportant ? .ink : .soft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("other-device")
+                }
                 if let problem = model.healthProblem {
                     Text(problem).font(.words).foregroundStyle(.care).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.horizontal, 4)
+            .disabled(model.companion.isWaiting)
         }
         .containerBackground(.black, for: .tabView)
     }

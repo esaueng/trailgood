@@ -23,6 +23,19 @@ protocol PhoneLink {
     func wake(at time: Date)
 }
 
+/// The way to the iPhone, for a hike that is on both. What is sent opens the app there in the background, also from a pocket.
+@MainActor
+final class PhoneWire: HikeWire {
+    var isReachable: Bool {
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
+    }
+
+    /// An older iPhone app takes no notice.
+    func send(_ word: Data) { WCSession.default.sendMessageData(word, replyHandler: nil) { _ in } }
+
+    func wake() {}
+}
+
 struct SystemLink: PhoneLink {
     private var session: WCSession { .default }
 

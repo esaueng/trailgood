@@ -23,6 +23,8 @@ public struct HikePair: Sendable {
         static let answerIn = 10.0
         /// Whatever the hiker does here is done by this device itself when the other one doesn't answer for so long.
         static let orderIn = 5.0
+        /// The same warning as on the other one is no further from it than this.
+        static let sameWarning = 60.0
         /// What wasn't answered is said again after these.
         static let again = [3.0, 6, 12, 30]
         /// After this long nobody knows whether they still hike.
@@ -148,9 +150,22 @@ public struct HikePair: Sendable {
     /// By the last word, Apple Health gets the hike from the other device.
     public var otherHasWorkout: Bool { theirs?.hasWorkout ?? false }
 
+    /// There may be something to say or to do later, also when nothing happens.
+    public var isBusy: Bool {
+        if mine.map({ $0.recording.endedAt == nil }) ?? false || incoming != nil || reading != nil { return true }
+        // Until the other one has heard how it ended, but not forever: its file or the next start says it too.
+        return (mine != nil || dropped != nil) && hasHeard && isUnheard && said.times < 20
+    }
+    /// Somebody waits for an answer, or for the hike to appear.
+    public var isInAHurry: Bool { order != nil || incoming != nil || reading != nil || theirs?.isWatched ?? false }
+    private var isUnheard: Bool { theirs?.heard != .init(run: run, state: state) }
+
+    /// What there is can't wait.
+    public mutating func hurry() { isDue = true }
+
     /// Whether the other one has given the same warning at about that time.
     public func hasTold(_ what: String, at time: Double) -> Bool {
-        theirs?.told.contains { $0.what == what && abs($0.at - time) <= 30 } ?? false
+        theirs?.told.contains { $0.what == what && abs($0.at - time) <= Times.sameWarning } ?? false
     }
 
     // MARK: What happens here
@@ -289,6 +304,20 @@ public struct HikePair: Sendable {
         }
         if let want = word.wants, papers.contains(where: { $0.tag.hash == want.hash }) { isDue = true }
         return steps
+    }
+
+    /// The file of a hike that has ended on the watch, while it still goes on here. It says the same as a word, with all fixes.
+    public mutating func hear(_ parcel: HikeParcel, at now: Double) -> [Step] {
+        guard let mine, mine.recording.id == parcel.recording.id, side == .phone else { return [] }
+        let copy = HikeCopy(parcel.recording, lines: HikeWord.unpack(parcel.gps) ?? [])
+        let (me, them) = (mine.outline, copy.outline)
+        var word = HikeWord(from: .watch, run: UUID())
+        (word.number, word.sentAt, word.state) = (1, now, 1)
+        word.hike = .init(outline: them, name: copy.recording.hikeName)
+        word.fixes = .init(end: them.end, from: 0, gps: parcel.gps)
+        word.walked = .init(against: me.end, distance: copy.walked(after: them.common(with: me).fixes))
+        word.hasWorkout = parcel.recording.healthWorkout != nil
+        return hear(word, at: now)
     }
 
     private mutating func take(_ order: HikeWord.Order, at now: Double) -> [Step] {
@@ -589,7 +618,6 @@ public struct HikePair: Sendable {
 
     private func hasToSay(at now: Double) -> Bool {
         let since = now - said.at
-        let isUnheard = theirs?.heard != .init(run: run, state: state)
         // Nobody is there yet to hear of nothing.
         let hasNews = mine != nil || dropped != nil || theirs != nil
         // Still to come: a part of the hike, or a paper.

@@ -512,6 +512,21 @@ struct AskView: View {
                 .buttonStyle(.main)
                 notNow
             }
+        case .permissionToFollow:
+            QuestionView(
+                question: StartQuestion(
+                    title: "This hike is on your iPhone too",
+                    texts: [
+                        "To tap your wrist with the screen off this watch needs a workout in Apple Health, and to go on without your iPhone it needs your location."
+                    ])
+            ) {
+                Button("Allow") {
+                    model.ask = nil
+                    Task { await model.allowToFollow() }
+                }
+                .buttonStyle(.main)
+                notNow
+            }
         }
     }
 

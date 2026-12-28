@@ -1,7 +1,11 @@
+import TrailKit
 import UserNotifications
 import WatchKit
 
 enum ThisDevice {
+    static let side = HikeSide.watch
+    /// The one a hike can be on as well.
+    static let other = "iPhone"
     static let name = "Apple Watch"
     /// How often to look whether GPS is lost and it has got later. Rarer than on the phone, for the battery.
     static let tick = Duration.seconds(5)

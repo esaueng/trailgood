@@ -17,11 +17,15 @@ struct FollowView: View {
     private struct Now {
         var figures: [HikeFigures.Figure]
         var problems: [String]
+        /// About the watch, when the hike is on both.
+        var other: String?
+        var isOtherImportant: Bool
         var oldClosures: String?
         var scene: MapScene
         var camera: MapCamera
 
-        @MainActor init(_ session: HikeSession) {
+        @MainActor init(_ session: HikeSession, _ companion: HikeCompanion) {
+            (other, isOtherImportant) = (companion.line, companion.isLineImportant)
             let (hike, tracker, guidance) = (session.hike, session.tracker, session.guidance)
             figures = session.figures().all
             problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
@@ -70,7 +74,7 @@ struct FollowView: View {
     var body: some View {
         let isSeen = phase != .background
         let sheet = model.frame.sheet
-        let now = kept.value(isSeen: isSeen) { Now(session) }
+        let now = kept.value(isSeen: isSeen) { Now(session, model.companion) }
         let more = keptMore.value(isSeen: isSeen && (sheet.stop > .low || sheet.isDragged)) { More(session) }
         SheetPage {
             HikeNumbers(figures: now.figures).padding(.top, 4)
@@ -80,6 +84,7 @@ struct FollowView: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.careGround, in: .rect(cornerRadius: 16)).padding(.top, 10)
             }
+            if let other = now.other { onWatch(other, isImportant: now.isOtherImportant) }
             if let text = now.oldClosures { oldClosures(text) }
             Color.clear.frame(height: 8)
         } content: {
@@ -110,7 +115,27 @@ struct FollowView: View {
                 if !$0 { session.farAway = nil }
             }
         ) { farSheet }
+        .sheet(
+            isPresented: Binding {
+                model.companion.lateEnd != nil
+            } set: {
+                // Put away without an answer the hike goes on: nothing is lost by that.
+                if !$0 { model.companion.answer(keeps: true) }
+            }
+        ) { lateSheet }
         .sheet(isPresented: $asksIfTiny) { tinySheet }
+    }
+
+    private func onWatch(_ text: String, isImportant: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: isImportant ? "applewatch.slash" : "applewatch").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline).foregroundStyle(isImportant ? .ink : .soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("other-device")
+        .padding(.top, 10)
     }
 
     /// Under the numbers, so that it takes nothing from what is happening now. It stays there, and says nothing by itself.
@@ -170,7 +195,10 @@ struct FollowView: View {
 
     // MARK: Buttons
 
-    @ViewBuilder private var buttons: some View {
+    /// While the watch hasn't answered yet, nothing can be said twice.
+    private var buttons: some View { choices.disabled(model.companion.isWaiting) }
+
+    @ViewBuilder private var choices: some View {
         if session.recording.isPaused {
             SideBySide {
                 Button("Keep hiking") { session.goOn() }.buttonStyle(.main)
@@ -232,6 +260,13 @@ struct FollowView: View {
             }
             .buttonStyle(.main)
             Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+        }
+    }
+
+    private var lateSheet: some View {
+        AskSheet(.endedThere(model.companion.lateEnd)) {
+            Button("Keep hiking") { model.companion.answer(keeps: true) }.buttonStyle(.main)
+            Button("End hike") { model.companion.answer(keeps: false) }.buttonStyle(.quiet)
         }
     }
 

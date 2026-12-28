@@ -143,6 +143,11 @@ public struct HikeCopy: Sendable {
         return HikeStore.replay(lines.map(\.fix), of: .part(from: first.ts, pauses: pauses)).distance
     }
 
+    /// Where the hike was at that time.
+    public func end(at time: Double) -> HikeTracker.End {
+        HikeStore.replay(lines.map(\.fix).filter { $0.t <= time }, of: recording).end(at: time)
+    }
+
     /// Whether a copy of the same hike from the other device is the one to keep. Both are over.
     func isReplaced(by other: HikeCopy, from side: HikeSide) -> Bool {
         let common = outline.common(with: other.outline).fixes

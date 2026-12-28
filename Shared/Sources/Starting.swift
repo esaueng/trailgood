@@ -26,6 +26,16 @@ struct StartQuestion {
             texts: ["Start the hike when you get there. Nothing is saved of this one."])
     }
 
+    /// The hike was ended on the other device, and the hiker has walked on with this one.
+    static func endedThere(_ end: HikePair.LateEnd?) -> StartQuestion {
+        let time = end.map { Date(timeIntervalSince1970: $0.at).formatted(date: .omitted, time: .shortened) }
+        return StartQuestion(
+            title: "Still hiking?",
+            texts: [
+                "This hike was \(end?.isDropped == true ? "stopped without saving" : "ended") on your \(ThisDevice.other)\(time.map { " at \($0)" } ?? ""), but you have walked on since."
+            ])
+    }
+
     /// Most likely started by accident.
     static func hardlyLeft(_ distance: Double) -> StartQuestion {
         StartQuestion(title: "You’ve hardly left", texts: ["\(Units.short(distance)) so far. Too little to save."])
