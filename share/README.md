@@ -171,7 +171,7 @@ They go to OpenRouter, Cloudflare and Google, so take only photos that may.
 
 | First measurements, with both models | Probably | At most |
 |---|---|---|
-| The 13 photos here | 1 cent | 5 cents |
+| The 13 photos here | 1 cent, as measured on December 28, 2026 | 5 cents |
 | 1,000 photos | $0.85 | $3.30 |
 
 **The photos in `photos/test-photos`** come from Wikimedia Commons, are in the public domain or CC0, and are made smaller.

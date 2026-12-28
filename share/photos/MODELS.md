@@ -1,7 +1,8 @@
 # Which model looks at the photos
 
-From the companies' own pages of December 28, 2026. The number in brackets leads to the page. Nothing was asked of any model yet, so
-**how well each does this job isn't known**. `measure.js` finds out ([README](../README.md#measuring)).
+From the companies' own pages of December 28, 2026. The number in brackets leads to the page. Both models were asked about 13 photos so
+far ([below](#what-the-first-13-photos-showed)), so **how well each does this job isn't known yet**. `measure.js` finds out
+([README](../README.md#measuring)).
 
 **Decided by the owner: Clef 2 first, Claude Haiku 5.5 as the backup, both through OpenRouter.** OpenRouter is a company that passes a
 question on to the company that runs the model. So two companies get each photo, and three if the backup is asked.
@@ -29,6 +30,24 @@ that is what counts for the limit. It takes 5.5% on top when credit is bought wi
 That is 196,000 bytes, though the same page says "about 300 KB". The smaller number is used here: 180,000 bytes, and the rest for the
 questions. A photo full of leaves gets down to about 1,000 px for that. If a test shows that 300 KB work, photos can be better
 (`PICTURE` in `picture.js`).
+
+## What the first 13 photos showed
+
+Measured on December 28, 2026 with the photos in `photos/test-photos`, for $0.0107 in all.
+
+| | Clef 2 | Claude Haiku 5.5 |
+|---|---|---|
+| Would have been shown, but shouldn't | None | None |
+| Refused or held, but was fine | None | None |
+| No answer | None | None |
+| "Unsure" about whether it shows a trail | 7 of 13 | None |
+| "Unsure" about anything else | 12 answers: person 3, home 3, papers 2, elsewhere 2, hate 1, advertising 1 | 2 answers, both about a child |
+| One photo | $0.0005, 0.5 s | $0.0003, 1.5 s |
+
+- **Everything works**: OpenRouter takes the requests as they are, with all they insist on, and both models answer each question.
+- **Clef is unsure far more often.** "Unsure" always sends the photo to a person. That is safe, but it means more work once not every photo
+  is looked at.
+- **13 photos can't show which is better**, and none of them shows anything indecent, a child, a number plate or papers.
 
 ## What each request insists on
 
