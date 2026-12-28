@@ -176,6 +176,25 @@ extension Hike {
             : "All trails here, \(Units.long(miles: trailMiles))"
     }
 
+    /// The first line of a row: "About 1¾ hours · 3.6 mi", or "11.6 mi of trails" where the data marks no walk.
+    func lengthLine(for pace: PersonalPace) -> String {
+        if let walk {
+            let length = Units.long(miles: walk.miles)
+            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" } ?? length
+        }
+        return shape == .oneWay
+            ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
+    }
+
+    /// The second one: "There and back, 700 ft up". Nil without a walk.
+    var kindLine: String? {
+        walk.map { walk in
+            let kind = walk.kind == .around ? "around the outside" : walk.kindText
+            let climb = walk.climbFeet.map { $0 < 30 ? "hardly any climb" : "\(Units.height(feet: $0)) up" }
+            return [kind.prefix(1).uppercased() + kind.dropFirst(), climb].compactMap(\.self).joined(separator: ", ")
+        }
+    }
+
     var isWarned: Bool { [.closed, .partlyClosed, .rerouted].contains(access.status) }
 
     var surfaceText: String {

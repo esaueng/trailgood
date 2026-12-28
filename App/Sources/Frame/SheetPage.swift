@@ -1,0 +1,125 @@
+import SwiftUI
+
+/// What a screen has to know about the sheet it is on. It doesn't change while the sheet moves.
+struct SheetRoom: Equatable {
+    var height = 0.0
+    /// The screen is as high as the sheet at its tallest, also while less of it is in sight.
+    var isWhole = true
+    /// Under the home indicator.
+    var home = 0.0
+    /// The upper edge of the bar, from the bottom of the screen. 0 without one.
+    var bar = 0.0
+}
+
+extension EnvironmentValues {
+    @Entry var sheetRoom = SheetRoom()
+}
+
+/// A screen on the sheet: content that scrolls once the sheet is at its tallest, and buttons that stay at the bottom of
+/// the screen. `lead` is what is in sight with the sheet at its lowest, together with the buttons.
+struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
+    @ViewBuilder var lead: Lead
+    @ViewBuilder var content: Content
+    @ViewBuilder var buttons: Buttons
+    @Environment(AppModel.self) private var model
+    @Environment(\.sheetRoom) private var room
+    @Environment(\.isOpen) private var isOpen
+    @State private var leadHeight = 0.0
+    @State private var buttonsHeight = 0.0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    lead.frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { leadHeight = $0 }
+                    content
+                }
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // What scrolls has to be hidden from within.
+                .accessibilityHidden(!isOpen)
+            }
+            .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
+            .frame(height: max(room.height, 0))
+            if Buttons.self != EmptyView.self {
+                Dock { buttons }
+                    .padding(.bottom, max(room.home - 12, 0))
+                    .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
+                    .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
+            }
+        }
+        .onChange(of: low, initial: true) { if let low { model.frame.lowPage = low } }
+    }
+
+    /// Nil until all of it is measured: SwiftUI passes on only the first of two changes in the same moment.
+    private var low: Double? {
+        let hasButtons = Buttons.self != EmptyView.self
+        guard isOpen, leadHeight > 0, !hasButtons || buttonsHeight > 0 else { return nil }
+        return leadHeight + buttonsHeight + 20
+    }
+}
+
+extension SheetPage where Buttons == EmptyView {
+    init(@ViewBuilder lead: () -> Lead, @ViewBuilder content: () -> Content) {
+        self.init(lead: lead, content: content, buttons: { EmptyView() })
+    }
+}
+
+/// Keeps the buttons at the bottom of the screen while the sheet they are on moves.
+private struct StaysDown: ViewModifier {
+    let sheet: SheetModel
+    let isWhole: Bool
+
+    func body(content: Content) -> some View { content.offset(y: isWhole ? sheet.height - sheet.heights.tall : 0) }
+}
+
+/// The name of a page and its close button, the X in the upper right corner.
+struct PageTitle<More: View>: View {
+    let title: String
+    var text: String?
+    /// Settings go back to where they came from, and are read as one thing.
+    var isUnder = false
+    @ViewBuilder var more: More
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .top, spacing: 4) {
+                if isUnder { close("chevron.backward", "Back to Settings").padding(.trailing, 8) }
+                Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                more
+                if !isUnder { close("xmark", "Close") }
+            }
+            if let text { Text(text).foregroundStyle(.soft) }
+        }
+        .padding(.top, 2)
+    }
+
+    private func close(_ sign: String, _ label: String) -> some View {
+        Button { model.frame.close() } label: { Image(systemName: sign) }
+            .buttonStyle(CircleButton()).accessibilityLabel(label)
+    }
+}
+
+extension PageTitle where More == EmptyView {
+    init(title: String, text: String? = nil, isUnder: Bool = false) {
+        self.init(title: title, text: text, isUnder: isUnder) { EmptyView() }
+    }
+}
+
+/// 40 points on a target of 44.
+struct CircleButton: ButtonStyle {
+    var hasGround = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold)).foregroundStyle(hasGround ? Color.ink : .lake)
+            .frame(width: 40, height: 40)
+            .background { if hasGround { Circle().fill(.mist) } }
+            .frame(width: 44, height: 44).contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}

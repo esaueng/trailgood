@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// Between the map of a hike and its name, while the map of a region isn't on this iPhone: gets it in one tap.
+/// Under the notice of a hike, while the map of a region isn't on this iPhone: gets it in one tap.
 struct MissingMaps: View {
     /// Those that the hike or route needs. A route over a border needs two.
     let regions: Set<Region.ID>
@@ -22,8 +22,9 @@ struct MissingMaps: View {
             }
             .foregroundStyle(.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            .background(.mist)
+            .padding(.horizontal, 14).padding(.vertical, 14)
+            .background(.mist, in: .rect(cornerRadius: 14))
+            .padding(.bottom, 14)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("missing-map")
         }
@@ -106,9 +107,10 @@ struct MapsView: View {
 
     var body: some View {
         let maps = model.maps
-        ScrollView {
+        SheetPage {
+            PageTitle(title: "Maps", isUnder: true)
+        } content: {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text("Maps").font(.name).accessibilityAddTraits(.isHeader)
                 Text(summary).font(.heading).padding(.top, 10).accessibilityIdentifier("map-space")
                 Text(
                     "The trails and closures of all Michigan are always on this iPhone. A map adds the paths, roads, water, woods and hills around them, and works with no signal."
@@ -141,12 +143,8 @@ struct MapsView: View {
                 }
             }
             .foregroundStyle(.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
         }
-        .background(.paper)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .onMap(MapScene())
         .onAppear { if first == nil { first = began(maps.regions) } }
         .sheet(item: $asksToDelete) { map in
             AskSheet(

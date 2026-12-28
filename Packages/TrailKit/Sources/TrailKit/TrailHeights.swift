@@ -279,8 +279,10 @@ public struct Relief: Sendable, Hashable {
 
     /// By the average grade. Our own words for it, as there is no standard: near Lake Erie it is under 1 %, in the hills
     /// northwest of Detroit 3 to 5 %, in the Porcupine Mountains 6 to 7 %, and on the steepest dunes and ridges about 9 %.
-    public var hilliness: Hilliness {
-        switch averageGrade {
+    public var hilliness: Hilliness { Self.hilliness(of: averageGrade) }
+
+    static func hilliness(of grade: Double) -> Hilliness {
+        switch grade {
         case ..<0.015: .flat
         case ..<0.035: .gentle
         case ..<0.08: .hilly

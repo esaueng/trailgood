@@ -47,6 +47,14 @@ extension Hike {
         return walk.flatMap { $0.miles <= Self.longestWalk ? $0 : nil }
     }
 
+    /// How hilly its walk is, by what it goes up and down for its length, in the same words as `Relief`. Nil when there is no
+    /// walk or nobody knows its climb. Quick, and also known for an outline.
+    public var hilliness: Relief.Hilliness? {
+        guard let walk, let climb = walk.climbFeet, walk.miles > 0 else { return nil }
+        // A walk that ends where it begins goes down as much as up.
+        return Relief.hilliness(of: 2 * climb / (walk.miles * 5280))
+    }
+
     /// Days of the year a trail is managed for walking, both included. It can go over New Year.
     public struct Season: Sendable, Hashable {
         public struct Day: Sendable, Hashable, Comparable {
@@ -125,6 +133,14 @@ extension Hike {
     public func parking(from place: Coordinate?) -> Parking? {
         guard let place else { return parking.first }
         return parking.min { place.distance(to: $0.coordinate) < place.distance(to: $1.coordinate) }
+    }
+
+    /// Whether someone at `place` stands where it begins: no farther than `reach`, m, from its parking, its mark, or an end
+    /// of its trail when it has only one. A trail system can be begun anywhere, but only these are places to begin.
+    public func begins(near place: Coordinate, within reach: Double) -> Bool {
+        var starts = parking.map(\.coordinate) + [mark, route?.line.first].compactMap(\.self)
+        if route == nil, lines.count == 1 { starts += [lines[0].first, lines[0].last].compactMap(\.self) }
+        return starts.contains { place.distance(to: $0) <= reach }
     }
 
     /// Where to mark the hike on a map, or to drive to where no parking is known: an end of the trail. Nil for an outline,

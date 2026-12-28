@@ -18,7 +18,8 @@ struct HikeFiguresTests {
 
     /// So many metres along a trail of 5.5 km, at 1 m/s.
     private func walked(_ metres: Double, hasCourse: Bool = true) throws -> HikeTracker {
-        let course = hasCourse ? try #require(RouteCourse(Self.line, kind: .oneWay)) : nil
+        let whole = RouteCourse(Self.line, kind: .oneWay)
+        let course = hasCourse ? try #require(whole) : nil
         var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0, course: course)
         for second in stride(from: 0, through: metres, by: 2) {
             tracker.ingest(

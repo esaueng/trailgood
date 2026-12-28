@@ -1,0 +1,342 @@
+import MapLibre
+import SwiftUI
+import TrailKit
+
+/// The map under all screens. There is one, made once: a new one would take a moment to show anything.
+struct TheMap: UIViewRepresentable {
+    let map: MapModel
+    let sheet: SheetModel
+    let edition: Edition
+    let ground: Ground
+    /// What of the map something else covers for good, but for the sheet: the status bar and the bar.
+    let covered: UIEdgeInsets
+    let scene: MapScene
+    let place: Coordinate?
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func makeCoordinator() -> MapHost {
+        MapHost(map, sheet, edition: edition, textSize: UIContentSizeCategory(textSize))
+    }
+
+    func makeUIView(context: Context) -> SizedMapView {
+        let host = context.coordinator
+        let view = SizedMapView(frame: .zero, styleURL: host.styleURL(of: ground, dark: colorScheme == .dark))
+        host.take(view)
+        return view
+    }
+
+    func updateUIView(_ view: SizedMapView, context: Context) {
+        let host = context.coordinator
+        host.isCalm = reduceMotion
+        host.covered = covered
+        host.useStyle(of: ground, dark: colorScheme == .dark)
+        host.use(edition)
+        host.trails.use(UIContentSizeCategory(textSize))
+        host.draw(scene, place: place)
+        host.begin()
+    }
+}
+
+@MainActor
+final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
+    /// Farther out than this a finger covers many trails, and a tap looks closer.
+    private static let near = 9.0
+    /// How long the map glides, s.
+    private static let glide = 0.4
+
+    private let map: MapModel
+    private let sheet: SheetModel
+    private weak var view: SizedMapView?
+    private var isDark = false
+    private var ground: Ground?
+    var isCalm = false
+    var covered = UIEdgeInsets.zero { didSet { if covered != oldValue { rest() } } }
+
+    let trails: TrailsPart
+    private let quiet = QuietPart()
+    /// From the bottom to the top.
+    private let parts: [any MapPart]
+    private var me: MLNShapeSource?
+    private var drawnPlace: Coordinate?
+
+    /// Where the hiker left the map before a screen moved it.
+    private var kept: MapPose?
+    /// On its way back there. Until it is, nothing it shows counts, so that the list on Find stays as it was.
+    private var isReturning = false
+    /// The map shows what it does by itself, and so goes to the hiker once it is known where they are.
+    private var isUntouched = true
+    private var begun: (size: CGSize, hasPlace: Bool)?
+    /// How much of the map the sheet covered when it last came to rest.
+    private var sheetCover: Double?
+
+    init(_ map: MapModel, _ sheet: SheetModel, edition: Edition, textSize: UIContentSizeCategory) {
+        (self.map, self.sheet) = (map, sheet)
+        self.edition = edition
+        trails = TrailsPart(edition, textSize: textSize)
+        parts = [trails, WalkPart(), SpotPart(), quiet]
+        super.init()
+        map.host = self
+        sheet.onSettle = { [weak self] in self?.sheetSettled() }
+    }
+
+    private var edition: Edition
+
+    func use(_ edition: Edition) {
+        self.edition = edition
+        trails.use(edition)
+    }
+
+    func take(_ view: SizedMapView) {
+        self.view = view
+        view.delegate = self
+        view.setUp()
+        view.compassView.isHidden = true
+        // All of Michigan fits on a small phone.
+        view.minimumZoomLevel = 4
+        view.allowsTilting = false
+        view.isSilent = true
+        view.onResize = { [weak self] _ in self?.begin() }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tap))
+        for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
+        view.addGestureRecognizer(tap)
+    }
+
+    // MARK: Its look
+
+    /// Also when the map of a region has come or is deleted: it changes in place.
+    func useStyle(of ground: Ground, dark: Bool) {
+        guard isDark != dark || self.ground != ground else { return }
+        view?.styleURL = styleURL(of: ground, dark: dark)
+    }
+
+    func styleURL(of ground: Ground, dark: Bool) -> URL? {
+        (isDark, self.ground, me) = (dark, ground, nil)
+        return MapStyle.url(of: ground, dark: dark)
+    }
+
+    func mapView(_ view: MLNMapView, didFinishLoading style: MLNStyle) {
+        let layers = MapLayers(style, isDark: isDark)
+        for part in parts { part.add(to: layers) }
+        let me = layers.source("me")
+        layers.add(MapLook.dot(me))
+        (self.me, drawnPlace) = (me, nil)
+        draw(map.scene, place: map.place)
+    }
+
+    func draw(_ scene: MapScene, place: Coordinate?) {
+        guard let me else { return }
+        for part in parts { part.draw(scene) }
+        guard place != drawnPlace else { return }
+        drawnPlace = place
+        me.shape = place.map { MapLook.points([$0]) }
+    }
+
+    // MARK: Where it is
+
+    /// As the camera is without the parts that are covered.
+    private var pose: MapPose? {
+        view.map {
+            let middle = $0.centerCoordinate
+            return MapPose(
+                middle: Coordinate(latitude: middle.latitude, longitude: middle.longitude), zoom: $0.zoomLevel,
+                direction: $0.direction)
+        }
+    }
+
+    /// The part that can be seen, once the sheet is at rest. A sheet at its tallest covers what it did at half, as nobody
+    /// looks at the map then.
+    private var seen: CGRect {
+        guard let view else { return .zero }
+        let low = max(coverOfSheet, covered.bottom)
+        return view.bounds.inset(by: UIEdgeInsets(top: covered.top, left: 0, bottom: low, right: 0))
+    }
+
+    private var coverOfSheet: Double { sheet.heights[min(sheet.stop, .half)] }
+
+    /// From the middle of the map to the middle of what can be seen of it.
+    private var shift: CGPoint {
+        guard let view else { return .zero }
+        return CGPoint(x: seen.midX - view.bounds.midX, y: seen.midY - view.bounds.midY)
+    }
+
+    private func move(to pose: MapPose, animated: Bool = true, then: (() -> Void)? = nil) {
+        guard let view else { return }
+        let center = pose.middle.location
+        guard animated, !isCalm, view.style != nil else {
+            view.setCenter(center, zoomLevel: pose.zoom, direction: pose.direction, animated: false)
+            then?()
+            return
+        }
+        let camera = MLNMapCamera(
+            lookingAtCenter: center,
+            altitude: MLNAltitudeForZoomLevel(pose.zoom, 0, center.latitude, view.bounds.size), pitch: 0,
+            heading: pose.direction)
+        view.setCamera(
+            camera, withDuration: Self.glide, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut),
+            completionHandler: then)
+    }
+
+    /// All of `area` in what can be seen, with room around it for the names and the buttons.
+    private func pose(around area: MapArea, closest: Double = 15.5) -> MapPose {
+        let room = seen.insetBy(dx: 46, dy: 0).inset(by: UIEdgeInsets(top: 34, left: 0, bottom: 52, right: 0))
+        let pose = MapPose(area, in: CGSize(width: max(room.width, 60), height: max(room.height, 60)), closest: closest)
+        guard let view else { return pose }
+        return pose.moved(by: CGPoint(x: view.bounds.midX - room.midX, y: view.bounds.midY - room.midY))
+    }
+
+    /// What the map shows first: the hiker and the nearest hikes, or all of Michigan.
+    func begin() {
+        guard let view, view.laidOutSize.width > 0, sheet.heights.tall > 0 else { return }
+        let now = (size: view.laidOutSize, hasPlace: map.place != nil)
+        if let begun, begun == now { return }
+        let isFirst = begun == nil
+        begun = now
+        sheetCover = sheetCover ?? coverOfSheet
+        guard isUntouched, map.camera == .free,
+            let bounds = MLNCoordinateBounds.near(map.place, of: edition.hikes)
+        else { return }
+        move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
+        if isFirst { rest() }
+    }
+
+    func follow(_ camera: MapCamera) {
+        guard view != nil else { return }
+        switch camera {
+        case .free:
+            guard let kept else { return }
+            self.kept = nil
+            isReturning = true
+            move(to: kept) { [weak self] in
+                self?.isReturning = false
+                self?.rest()
+            }
+        case .around(let area):
+            // Opened again on the way back, it is still that place to go back to.
+            if kept == nil, !isReturning { kept = pose }
+            isReturning = false
+            move(to: pose(around: area))
+        }
+    }
+
+    func go(to area: MapArea) {
+        isUntouched = false
+        move(to: pose(around: area, closest: 13))
+    }
+
+    func go(to place: Coordinate) {
+        isUntouched = false
+        guard let view else { return }
+        let new = MapPose(middle: place, zoom: max(view.zoomLevel, 11.6), direction: view.direction)
+        move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
+    }
+
+    func turnNorth() {
+        guard let pose, pose.direction != 0 else { return }
+        // Around the middle of what can be seen.
+        var new = pose.moved(by: shift)
+        new.direction = 0
+        move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
+    }
+
+    /// What was in the middle of what can be seen stays there, or all of what the screen is about is shown again.
+    private func sheetSettled() {
+        let (old, new) = (sheetCover ?? coverOfSheet, coverOfSheet)
+        sheetCover = new
+        // On its way back the map goes to where it was with the sheet as it is now.
+        guard old != new, begun != nil, !isReturning else { return }
+        if case .around(let area) = map.camera, !map.isMoved { return move(to: pose(around: area)) }
+        let (was, now) = (max(old, covered.bottom), max(new, covered.bottom))
+        guard map.camera == .free, kept == nil, let pose else { return rest() }
+        move(to: pose.moved(by: CGPoint(x: 0, y: (now - was) / 2)))
+    }
+
+    // MARK: What it tells
+
+    private static let gestures: MLNCameraChangeReason = [
+        .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
+    ]
+
+    /// Around Michigan the map is empty, and nobody finds back from there.
+    func mapView(
+        _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
+    ) -> Bool {
+        let (latitude, longitude) = (new.centerCoordinate.latitude, new.centerCoordinate.longitude)
+        return reason.isDisjoint(with: Self.gestures) || 41...49 ~= latitude && -91...(-82) ~= longitude
+    }
+
+    func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: Self.gestures) else { return }
+        // Whoever moves the map is done with typing.
+        view.window?.endEditing(true)
+        (isUntouched, isReturning) = (false, false)
+        // Told later, as this can arrive during a view update.
+        if !map.isMoved { Task { map.isMoved = true } }
+    }
+
+    func mapViewRegionIsChanging(_ view: MLNMapView) { tellScale() }
+
+    func mapView(_ view: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) { rest() }
+
+    private func tellScale() {
+        guard let pose else { return }
+        if map.direction != pose.direction { map.direction = pose.direction }
+        if abs(map.metres - pose.metres) > map.metres * 0.001 { map.metres = pose.metres }
+    }
+
+    /// Also when more or less of the map can be seen, or the hiker is somewhere else.
+    func rest() {
+        Task { [weak self] in
+            guard let self, let pose else { return }
+            tellScale()
+            keepQuiet()
+            let sight = MapSight(view: pose.moved(by: shift), size: seen.size)
+            let isOut = map.place.map { !sight.shows($0) } ?? false
+            if isOut != map.isPlaceOutOfSight { map.isPlaceOutOfSight = isOut }
+            guard map.camera == .free, !isReturning, map.sight.map({ !$0.isAsGoodAs(sight) }) ?? true else { return }
+            map.sight = sight
+        }
+    }
+
+    /// Where the scale and the credit stand now.
+    private func keepQuiet() {
+        guard let view else { return }
+        let y = seen.maxY - 20
+        quiet.move(
+            to: [79, view.bounds.maxX - 79].map { x in
+                let place = view.convert(CGPoint(x: x, y: y), toCoordinateFrom: view)
+                return Coordinate(latitude: place.latitude, longitude: place.longitude)
+            })
+    }
+
+    @objc private func tap(_ tap: UITapGestureRecognizer) {
+        // With VoiceOver a double tap on the map would land on whatever is in its middle.
+        guard let view, !UIAccessibility.isVoiceOverRunning else { return }
+        // Beside the keyboard a tap only takes that away.
+        if sheet.isTyping {
+            view.window?.endEditing(true)
+            return
+        }
+        let finger = tap.location(in: view)
+        let around = CGRect(x: finger.x - 22, y: finger.y - 22, width: 44, height: 44)
+        func hikes(_ layers: Set<String>) -> [(id: String, away: Double)] {
+            view.visibleFeatures(in: around, styleLayerIdentifiers: layers).compactMap { feature in
+                guard let id = feature.attribute(forKey: "id") as? String else { return nil }
+                let point = view.convert(feature.coordinate, toPointTo: view)
+                return (id, hypot(point.x - finger.x, point.y - finger.y))
+            }
+        }
+        let place = view.convert(finger, toCoordinateFrom: view)
+        let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
+        let dots = hikes(TrailsPart.tappable)
+        guard let nearest = dots.min(by: { $0.away < $1.away })?.id ?? hikes(TrailsPart.lines).first?.id else {
+            return map.onBareMap(coordinate)
+        }
+        guard view.zoomLevel < Self.near, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
+        isUntouched = false
+        let new = MapPose(middle: coordinate, zoom: min(view.zoomLevel + 2.5, Self.near + 1.2), direction: 0)
+        move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
+    }
+}

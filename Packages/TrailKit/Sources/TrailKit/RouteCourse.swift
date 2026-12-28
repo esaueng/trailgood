@@ -65,6 +65,8 @@ public struct RouteCourse: Sendable {
     /// As the hike's page says it, m.
     public var total: Double { length * scale }
     var isClosed: Bool { kind != .oneWay }
+    /// The place this far along the line, m, as `ElevationProfile` measures it.
+    public func place(at distance: Double) -> Coordinate { path.point(at: distance) }
 
     /// Two miles an hour.
     static let levelPace = 3600 / (2 * 1609.344)

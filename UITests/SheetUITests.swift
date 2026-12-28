@@ -1,0 +1,275 @@
+import XCTest
+
+/// The frame of the app: one map, the sheet over it, the bar, and Find on them.
+@MainActor
+final class SheetUITests: XCTestCase {
+    /// The parking of the Cedar Run Nature Trail.
+    private static let parking: Place = (44.646303, -83.296375)
+
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func launched(at place: Place? = nil, daysOld: Double = 0) throws -> XCUIApplication {
+        if let place { self.place(place) }
+        let app = try appWithTrails(daysOld: daysOld)
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "find", in: app)
+        return app
+    }
+
+    private func keepPicture(of app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
+
+    private func height(in app: XCUIApplication) -> String? { sheet(in: app).value as? String }
+
+    private func drag(in app: XCUIApplication, from: Double, to: Double, at x: Double = 0.5) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: to)),
+            withVelocity: .default, thenHoldForDuration: 0.3)
+        sleep(1)
+    }
+
+    func testTheSheetFollowsTheFinger() throws {
+        let app = try launched()
+        XCTAssertFalse(sheet(in: app).exists)
+        XCTAssertFalse(app.textFields["search"].exists)
+        pullUp(in: app)
+        XCTAssertEqual(height(in: app), "Half")
+        let half = sheet(in: app).frame.minY
+        XCTAssertEqual(half, app.frame.height * 0.44, accuracy: 12)
+
+        showAllOfMichigan(in: app)
+
+        // A finger on the list pulls the sheet up, and goes on with the list from there.
+        let heading = app.staticTexts["found"].firstMatch
+        let start = heading.frame.minY
+        drag(in: app, from: 0.75, to: 0.12)
+        XCTAssertEqual(height(in: app), "Tall")
+        let tall = sheet(in: app).frame.minY
+        XCTAssertLessThan(tall, app.frame.height * 0.1)
+        if heading.exists { XCTAssertLessThan(heading.frame.minY, start - (half - tall) - 20) }
+
+        // Back the same way: the list first, and then the sheet.
+        for _ in 0..<4 where height(in: app) == "Tall" { drag(in: app, from: 0.3, to: 0.7) }
+        XCTAssertEqual(height(in: app), "Half")
+        XCTAssertTrue(app.textFields["search"].isHittable)
+        drag(in: app, from: 0.6, to: 0.97)
+        XCTAssertFalse(sheet(in: app).exists)
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.label.hasPrefix("Find a trail, "))
+    }
+
+    /// Everything works without dragging.
+    func testTheHandleWorksWithTapsToo() throws {
+        let app = try launched()
+        app.buttons["tab-find"].firstMatch.tap()
+        XCTAssertTrue(sheet(in: app).waitForExistence(timeout: 5))
+        XCTAssertEqual(height(in: app), "Half")
+        sheet(in: app).tap()
+        XCTAssertTrue(sheet(in: app).wait(for: \.isTall, toEqual: true, timeout: 5))
+        sheet(in: app).tap()
+        XCTAssertTrue(sheet(in: app).waitForNonExistence(timeout: 5))
+    }
+
+    func testAPageOfATrailHasNoBarAndCloses() throws {
+        let app = try launched()
+        open("Norway Ridge Pathway", in: app)
+        sleep(1)
+        XCTAssertFalse(app.buttons["tab-find"].exists)
+        XCTAssertTrue(app.buttons["Start hike"].isHittable)
+        let directions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Directions to the '")).firstMatch
+        XCTAssertTrue(directions.isHittable)
+        // At its lowest there are the name, the numbers and the buttons.
+        drag(in: app, from: 0.4, to: 0.9)
+        XCTAssertEqual(height(in: app), "Low")
+        XCTAssertTrue(app.buttons["Start hike"].isHittable)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["search"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["search"].value as? String, "Norway Ridge Pathway")
+    }
+
+    /// Also when its name and numbers are higher than the screen, the way back stays in sight.
+    func testAPageWithTheLargestTextStaysInSight() throws {
+        let app = try appWithTrails()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        open("Norway Ridge Pathway", in: app)
+        sleep(1)
+        XCTAssertEqual(height(in: app), "Tall")
+        for _ in 0..<3 where height(in: app) != "Low" { 
+            sheet(in: app).tap()
+            sleep(1)
+        }
+        XCTAssertEqual(height(in: app), "Low")
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertLessThan(app.buttons["Close"].firstMatch.frame.maxY, app.buttons["Start hike"].frame.minY)
+    }
+
+    func testATapOnTheBareMapPutsTheRestAway() throws {
+        let app = try launched()
+        // In Lake Huron, where no trail is.
+        let water = CGVector(dx: 0.93, dy: 0.4)
+        XCTAssertTrue(app.buttons["Compass"].firstMatch.isHittable)
+        app.coordinate(withNormalizedOffset: water).tap()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Compass"].firstMatch.waitForNonExistence(timeout: 5))
+        // Whose map it is stays there.
+        XCTAssertTrue(app.buttons["© OpenStreetMap contributors. More about the map"].exists)
+        app.coordinate(withNormalizedOffset: water).tap()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Compass"].firstMatch.exists)
+    }
+
+    func testSearchesAllOfMichigan() throws {
+        let app = try launched()
+        search(for: "tahquamenon", in: app)
+        // The key "search" only takes the keyboard away.
+        app.typeText("\n")
+        let heading = app.staticTexts["found"].firstMatch
+        let isFound = NSPredicate(format: "label ENDSWITH 'in Michigan'")
+        wait(for: [XCTNSPredicateExpectation(predicate: isFound, object: heading)], timeout: 20)
+        let rows = app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'tahquamenon'"))
+        XCTAssertTrue(rows.firstMatch.exists)
+        // The bar says so too while the sheet is down.
+        app.buttons["tab-find"].firstMatch.tap()
+        XCTAssertTrue(sheet(in: app).waitForNonExistence(timeout: 5))
+        let find = app.buttons["tab-find"].firstMatch
+        XCTAssertTrue(find.label.contains("“tahquamenon”") && find.label.contains("in Michigan"), find.label)
+
+        search(for: "qqqq", in: app)
+        XCTAssertTrue(
+            app.staticTexts["No trail by that name. Try only a part of the name, or the place."].waitForTheTrails())
+        app.buttons["Clear"].tap()
+        let isMap = NSPredicate(format: "label ENDSWITH 'on this map'")
+        wait(for: [XCTNSPredicateExpectation(predicate: isMap, object: heading)], timeout: 10)
+    }
+
+    func testFiltersWhatIsOnTheMap() throws {
+        let app = try launched()
+        showAllOfMichigan(in: app)
+        XCTAssertEqual(height(in: app), "Half")
+        let heading = app.staticTexts["found"].firstMatch
+        func count() -> Int { Int(heading.label.filter(\.isNumber)) ?? 0 }
+        let all = count()
+        XCTAssertGreaterThan(all, 0)
+        let (short, loops) = (app.buttons["Under 2 hours"].firstMatch, app.buttons["Loops"].firstMatch)
+        short.tap()
+        XCTAssertTrue(short.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        sleep(1)
+        let some = count()
+        XCTAssertTrue(0 < some && some < all, "\(some) of \(all)")
+        // Several can be on.
+        loops.tap()
+        sleep(1)
+        XCTAssertTrue(short.isSelected && loops.isSelected)
+        let both = count()
+        XCTAssertTrue(0 < both && both < some, "\(both) of \(some)")
+        let rows = app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS 'mi,' AND label CONTAINS 'About '")).allElementsBoundByIndex
+        XCTAssertFalse(rows.isEmpty)
+        // They come back to where they began, on a loop or around a whole trail system.
+        for row in rows {
+            XCTAssertTrue(row.label.contains(", Loop") || row.label.contains(", Around the outside"), row.label)
+        }
+        drag(in: app, from: 0.6, to: 0.97)
+        let find = app.buttons["tab-find"].firstMatch
+        XCTAssertTrue(find.label.hasSuffix("Under 2 hours, Loops"), find.label)
+
+        pullUp(in: app)
+        short.tap()
+        loops.tap()
+        XCTAssertTrue(loops.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        sleep(1)
+        XCTAssertFalse(short.isSelected)
+        XCTAssertEqual(count(), all)
+    }
+
+    func testKeepsATrailForLater() throws {
+        let app = try launched()
+        open("Norway Ridge Pathway", in: app)
+        let keep = app.buttons["Keep for later"].firstMatch
+        // Kept by a run that failed.
+        if !keep.isSelected { keep.tap() }
+        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-plan"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "plan", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height * 0.85 { drag(in: app, from: 0.7, to: 0.4) }
+        row.tap()
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    func testStartsAtATrailhead() throws {
+        let app = try launched(at: Self.parking)
+        letItKnowWhere(app)
+        let start = app.buttons["Start Cedar Run Nature Trail"].firstMatch
+        XCTAssertTrue(start.waitForTheTrails())
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You’re at the start'")).firstMatch.exists)
+        keepPicture(of: app, "At a trailhead")
+        // Only with the sheet down.
+        pullUp(in: app)
+        XCTAssertFalse(start.exists)
+        drag(in: app, from: 0.6, to: 0.97)
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        if app.buttons["Allow and start"].waitForExistence(timeout: 3) { app.buttons["Allow and start"].tap() }
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["status"].waitForExistence(timeout: 15))
+        endAnyHike(in: app)
+    }
+
+    /// Someone who has to read something first gets no "Start".
+    func testAtATrailheadOldClosuresAreReadFirst() throws {
+        let app = try launched(at: Self.parking, daysOld: 10)
+        letItKnowWhere(app)
+        let look = app.buttons["Look at Cedar Run Nature Trail"].firstMatch
+        XCTAssertTrue(look.waitForTheTrails())
+        XCTAssertFalse(app.buttons["Start Cedar Run Nature Trail"].exists)
+        look.tap()
+        XCTAssertTrue(notice("Closures are old", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["status"].exists)
+    }
+
+    /// With the sheet down, the bar and what is on the map leave the map free.
+    func testTheMapStaysClear() throws {
+        let app = try launched()
+        let things = [
+            app.descendants(matching: .any)["bar"].firstMatch, app.descendants(matching: .any)["scale"].firstMatch,
+            app.buttons["Compass"].firstMatch, app.buttons["Go to where you are"].firstMatch,
+        ].filter(\.exists)
+        XCTAssertGreaterThanOrEqual(things.count, 3)
+        let covered = things.map { $0.frame.width * $0.frame.height }.reduce(0, +)
+        XCTAssertLessThan(covered / (app.frame.width * app.frame.height), 0.1)
+    }
+
+    /// The simulator can have taken the permission away in another test.
+    private func letItKnowWhere(_ app: XCUIApplication) {
+        let locate = app.buttons["Go to where you are"]
+        guard locate.waitForExistence(timeout: 3) else { return }
+        locate.tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+        for second in 0..<10 where locate.exists {
+            place((Self.parking.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.parking.longitude))
+            sleep(1)
+        }
+    }
+}
+
+extension XCUIElement {
+    fileprivate var isTall: Bool { value as? String == "Tall" }
+}

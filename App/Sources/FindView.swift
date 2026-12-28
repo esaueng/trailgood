@@ -1,166 +1,312 @@
 import SwiftUI
 import TrailKit
 
-/// All hikes of the state on a map and in a list, the nearest first once the app knows where the hiker is.
+/// The trails on the map, or those with a word in their name or place. In lists the map is always the filter.
 struct FindView: View {
     enum Filter: String, CaseIterable {
-        case hour = "Under 1 hour"
         case two = "Under 2 hours"
         case loops = "Loops"
+        case hilly = "Hilly"
+        case flat = "Flat"
 
-        func shows(_ hike: Hike) -> Bool {
-            guard let walk = hike.walk else { return false }
-            return switch self {
-            case .hour: walk.hours < 1
-            case .two: walk.hours < 2
-            case .loops: walk.isLoop
+        /// What isn't known fits nothing.
+        func shows(_ hike: Hike, for pace: PersonalPace) -> Bool {
+            switch self {
+            case .two: hike.walk.flatMap { pace.forecast(for: $0) }.map { $0.time < 2 * 3600 } ?? false
+            case .loops: hike.walk?.isLoop ?? false
+            case .hilly: [.hilly, .steep].contains(hike.hilliness)
+            case .flat: hike.hilliness == .flat
             }
         }
     }
 
-    /// How much of the screen the tabs take, with what is below them.
-    private static let tabs = 83.0
+    /// What decides what there is to show.
+    private struct Wish: Equatable {
+        var text = ""
+        var filters: Set<Filter> = []
+        var sight: MapSight?
+        var edition = 0
+        var pace = PersonalPace.rule
+        /// The words of all hikes are ready a moment after the app has opened.
+        var canSearch = false
+    }
+
+    private struct Found {
+        var hikes: [Nearby] = []
+        /// None of them is on the map, and these are the nearest ones.
+        var isElsewhere = false
+        /// Those with a dot, or nil for all of them.
+        var dots: Set<Hike.ID>?
+        /// For which words.
+        var text = ""
+        var isReady = false
+    }
 
     let edition: Edition
     @Environment(AppModel.self) private var model
+    @Environment(\.isOpen) private var isOpen
+    @Environment(\.sheetRoom) private var room
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var filter: Filter?
-    @State private var path: [Hike.ID] = []
-    @State private var draft: RouteDraft?
-    @State private var list: NearbyList
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var text = ""
+    @State private var filters: Set<Filter> = []
+    @State private var found = Found()
+    @State private var scroll = ScrollPosition(edge: .top)
+    @FocusState private var isTyping: Bool
 
-    init(edition: Edition, nearby: AppModel.Order) {
-        self.edition = edition
-        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
-    }
+    private var word: String { text.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        let hikes = list.hikes.filter { filter?.shows($0.hike) ?? true }
-        NavigationStack(path: $path) {
-            GeometryReader { space in
-                // Of the whole screen: without the tabs, as while a hike is open, there is more room for the page. If that
-                // changed it, the map and the list would jump on the way back.
-                let screen = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
-                // Large words need the room more than the map.
-                let high = screen * (textSize.isAccessibilitySize ? 0.185 : 0.342)
-                VStack(spacing: -26) {
-                    AreaMapView(
-                        hikes: hikes, edition: edition, place: model.whereabouts.place,
-                        insets: UIEdgeInsets(top: space.safeAreaInsets.top + 20, left: 34, bottom: 52, right: 34)
-                    ) { path = [$0.id] }
-                    .overlay(alignment: .bottomTrailing) { MapCredit().padding(.bottom, 26) }
-                    .overlay(alignment: .top) { UnderClock(height: space.safeAreaInsets.top) }
-                    .frame(height: high + 26 + space.safeAreaInsets.top)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Map of the trails. They are all in the list below.")
-                    .overlay(alignment: .topTrailing) {
-                        Button("Build a route") { draft = RouteDraft() }.buttonStyle(OnMapButton())
-                            .padding(.trailing, 12).padding(.top, space.safeAreaInsets.top + 4)
-                    }
-                    rows(hikes)
-                        .contentMargins(
-                            .bottom, max(space.safeAreaInsets.bottom, Self.tabs), for: .scrollContent
-                        )
-                        .background(.paper, in: .rect(topLeadingRadius: 26, topTrailingRadius: 26))
-                        .clipShape(.rect(topLeadingRadius: 26, topTrailingRadius: 26))
-                }
-                // The list goes on under the tabs.
-                .ignoresSafeArea()
-            }
-            .background(.paper)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Find")
-            .navigationDestination(for: Hike.ID.self) { id in
-                HikeView(id: id, edition: edition) { path = [] }
-            }
-        }
-        .buildsRoute($draft)
-    }
-
-    private func rows(_ hikes: [Nearby]) -> some View {
+        let routes = word.isEmpty ? [] : model.routes.filter { $0.route.name.localizedStandardContains(word) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                FindHeading(edition: edition, isNearestFirst: list.place != nil).padding(.top, 20)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { chips }
-                    VStack(alignment: .leading, spacing: 8) { chips }
+                SearchField(text: $text, isTyping: $isTyping)
+                if hasChips { chips.padding(.top, 12) }
+                if model.frame.asksForLocation, let issue = model.whereabouts.issue {
+                    IssueText(issue: issue).padding(.top, 12)
                 }
-                .padding(.top, 12).padding(.bottom, 4)
-                if hikes.isEmpty {
-                    Text("None of the trails fit that.").foregroundStyle(.ink).padding(.vertical, 20)
+                heading.padding(.top, 18)
+                WeatherLine(sight: model.frame.map.sight)
+                ClosuresRead(edition: edition)
+                ForEach(routes) { plan in
+                    Button { model.show(plan.id) } label: { RouteRow(plan: plan, edition: edition) }
+                        .buttonStyle(.plain)
+                    Rectangle().fill(.rule).frame(height: 1)
                 }
-                HikeRows(hikes: hikes, edition: edition)
+                if found.isReady, found.hikes.isEmpty, routes.isEmpty {
+                    // One of the hiker's own routes can still be it.
+                    if word.isEmpty || model.hasReadRoutes { nothing } else { ProgressView().padding(.top, 16) }
+                }
+                HikeRows(hikes: found.hikes, edition: edition)
+                if !found.hikes.isEmpty { SmallMapsCredit() }
             }
             .padding(.horizontal, 18)
+            .accessibilityHidden(!isOpen)
         }
-        // The heading and the filters are above the first one.
-        .keepsStill($list, showing: edition, top: 120)
+        .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
+        .scrollPosition($scroll)
+        .scrollDismissesKeyboard(.immediately)
+        // Another word is another list, which begins at its top. The same list stays where it is.
+        .onChange(of: word) { scroll.scrollTo(edge: .top) }
+        .onChange(of: model.frame.wantsToType) { scroll.scrollTo(edge: .top) }
+        .onMap(MapScene(trails: .init(only: found.dots)))
+        .task(id: isOpen ? wish : nil) { await find() }
+        .task { await model.hurryRoutes() }
+        .onChange(of: barText, initial: true) { model.frame.found = barText }
+        .onChange(of: model.frame.wantsToType) { isTyping = true }
+        // Under the keyboard there is no room for a list at half.
+        .onChange(of: word.isEmpty) { if isTyping, !word.isEmpty { model.frame.sheet.settle(at: .tall) } }
+        .onChange(of: isOpen) {
+            guard !isOpen else { return }
+            isTyping = false
+            // The focus alone sometimes left the keyboard over the page that has opened.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .onChange(of: isTyping) { model.frame.sheet.isTyping = isTyping }
+        .onChange(of: model.frame.sheet.stop) { if model.frame.sheet.stop == .low { isTyping = false } }
+        .onChange(of: model.frame.asksForLocation) {
+            if model.frame.asksForLocation { model.frame.sheet.settle(at: model.frame.sheet.opening) }
+        }
     }
 
-    private var chips: some View {
-        ForEach(Filter.allCases, id: \.self) { chip in
-            let isOn = filter == chip
-            Button {
-                filter = isOn ? nil : chip
-            } label: {
-                Text(chip.rawValue)
-                    .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout)).lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 12).frame(minHeight: 44)
-                    .foregroundStyle(isOn ? Color.paper : .ink)
-                    .background(isOn ? Color.ink : .clear, in: .capsule)
-                    .overlay { Capsule().strokeBorder(isOn ? Color.ink : .soft, lineWidth: 1.5) }
-                    .contentShape(.capsule)
+    // MARK: Words
+
+    private func trails(_ count: Int) -> String { "\(count.formatted()) \(count == 1 ? "trail" : "trails")" }
+
+    private var title: String {
+        guard found.isReady else { return "Trails" }
+        if !found.text.isEmpty { return "\(trails(found.hikes.count)) in Michigan" }
+        return found.isElsewhere ? "None on this map" : "\(trails(found.hikes.count)) on this map"
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("found")
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: title)
+            if found.isReady, found.isElsewhere, !found.hikes.isEmpty { Text("The nearest:").foregroundStyle(.soft) }
+        }
+    }
+
+    private var nothing: some View {
+        Text(
+            found.text.isEmpty
+                ? "None of the trails fit that."
+                : filters.isEmpty
+                    ? "No trail by that name. Try only a part of the name, or the place."
+                    : "No trail by that name fits the filters."
+        )
+        .foregroundStyle(.ink).padding(.vertical, 16)
+    }
+
+    /// Under "Find a trail" in the bar.
+    private var barText: String {
+        guard found.isReady else { return "All of Michigan" }
+        let which = Filter.allCases.filter(filters.contains).map(\.rawValue)
+        if !found.text.isEmpty {
+            return (["“\(found.text)”, \(found.hikes.count.formatted()) in Michigan"] + which).joined(separator: ", ")
+        }
+        let count = found.isElsewhere ? "None on this map" : "\(found.hikes.count.formatted()) on this map"
+        return ([count] + which).joined(separator: ", ")
+    }
+
+    // MARK: Filters
+
+    /// With the largest text they would leave no room above the keyboard for what is found. Those that are on stay.
+    private var hasChips: Bool {
+        !textSize.isAccessibilitySize || !filters.isEmpty || !isTyping && word.isEmpty
+    }
+
+    @ViewBuilder private var chips: some View {
+        if textSize.isAccessibilitySize {
+            Flow(spacing: 8) { allChips }
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) { allChips }.padding(.horizontal, 18).padding(.vertical, 1)
+                    .accessibilityHidden(!isOpen)
             }
-            .buttonStyle(.plain)
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, -18)
+        }
+    }
+
+    @ViewBuilder private var allChips: some View {
+        Button("Near me", action: goNear).buttonStyle(FilterChip())
+        ForEach(Filter.allCases, id: \.self) { filter in
+            let isOn = filters.contains(filter)
+            Button(filter.rawValue) {
+                // What it does is under the keyboard.
+                isTyping = false
+                if isOn { filters.remove(filter) } else { filters.insert(filter) }
+            }
+            .buttonStyle(FilterChip(isOn: isOn))
             .accessibilityAddTraits(isOn ? .isSelected : [])
         }
+        Button("All of Michigan") {
+            isTyping = false
+            if let area = MapArea(around: edition.hikes.compactMap(\.mark)) { model.frame.map.go(to: area) }
+        }
+        .buttonStyle(FilterChip())
+    }
+
+    private func goNear() {
+        isTyping = false
+        Task {
+            if model.whereabouts.place == nil { await model.whereabouts.look(asking: true) }
+            guard let bounds = MapArea.near(model.whereabouts.place, of: edition.hikes) else {
+                return model.frame.asksForLocation = model.whereabouts.issue != nil
+            }
+            model.frame.asksForLocation = false
+            model.frame.map.place = model.whereabouts.place
+            model.frame.map.go(to: bounds)
+        }
+    }
+
+    // MARK: Finding
+
+    private var wish: Wish {
+        // With a word it is all of Michigan, wherever the map is.
+        Wish(
+            text: word, filters: filters, sight: word.isEmpty ? model.frame.map.sight : nil, edition: edition.number,
+            pace: model.paces.pace, canSearch: model.search != nil)
+    }
+
+    private func find() async {
+        guard isOpen else { return }
+        let wish = wish
+        guard !wish.text.isEmpty || wish.sight != nil, wish.text.isEmpty || wish.canSearch else { return }
+        let new = await Self.find(wish, among: model.nearby.hikes, in: edition, with: model.search)
+        if !Task.isCancelled { found = new }
+    }
+
+    /// How many are shown when none is on the map.
+    private nonisolated static let nearest = 5
+
+    @concurrent
+    private static func find(
+        _ wish: Wish, among sorted: [Nearby], in edition: Edition, with search: HikeSearch?
+    ) async -> Found {
+        func fits(_ hike: Hike) -> Bool { wish.filters.allSatisfy { $0.shows(hike, for: wish.pace) } }
+        if !wish.text.isEmpty {
+            let hikes = (search?.find(wish.text, in: sorted) ?? []).filter { fits($0.hike) }
+            return Found(hikes: hikes, dots: Set(hikes.map(\.id)), text: wish.text, isReady: true)
+        }
+        guard let sight = wish.sight else { return Found() }
+        let fitting = wish.filters.isEmpty ? edition.hikes : edition.hikes.filter(fits)
+        let middle = sight.view.middle
+        // By how far it is on the map, which is what the hiker sees.
+        let byDistance = fitting.compactMap { hike in
+            hike.mark.map { (hike: hike, offset: sight.view.offset(to: $0), mark: $0) }
+        }.map { (hike: $0.hike, away: hypot($0.offset.x, $0.offset.y), isSeen: sight.shows($0.mark), mark: $0.mark) }
+            .sorted { ($0.away, $0.hike.id) < ($1.away, $1.hike.id) }
+        let seen = byDistance.filter(\.isSeen)
+        let shown = seen.isEmpty ? Array(byDistance.prefix(nearest)) : seen
+        return Found(
+            hikes: shown.map { Nearby(hike: $0.hike, away: middle.distance(to: $0.mark)) }, isElsewhere: seen.isEmpty,
+            dots: wish.filters.isEmpty ? nil : Set(fitting.map(\.id)), isReady: true)
     }
 }
 
-/// What the list of Find shows, and how to have the nearest first. A view of its own, so that looking for the hiker
-/// changes nothing else.
-private struct FindHeading: View {
-    let edition: Edition
-    /// As the hikes below it stand now, which can be a moment after the hiker was found.
-    let isNearestFirst: Bool
-    @Environment(AppModel.self) private var model
+extension MapArea {
+    /// The hiker and the trails around them. Nil when nobody knows where that is.
+    static func near(_ place: Coordinate?, of hikes: [Hike]) -> MapArea? {
+        guard let place else { return nil }
+        let nearest = hikes.compactMap(\.mark).map { ($0, place.distance(to: $0)) }.sorted { $0.1 < $1.1 }.prefix(12)
+        // Far from all of them it is the place that was asked for.
+        return MapArea(around: [place] + nearest.filter { $0.1 < 100_000 }.map(\.0))
+    }
+}
+
+private struct SearchField: View {
+    @Binding var text: String
+    @FocusState.Binding var isTyping: Bool
 
     var body: some View {
-        let whereabouts = model.whereabouts
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top) {
-                Text(isNearestFirst ? "Trails near you" : "Trails")
-                    .font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                NavigationLink {
-                    SettingsView(edition: edition)
-                } label: {
-                    Image(systemName: "gearshape").font(.title2).foregroundStyle(.lake)
-                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityLabel("Settings")
-            }
-            if isNearestFirst {
-                Text("Nearest first").foregroundStyle(.soft)
-            } else {
-                Text("All of Michigan, from A to Z").foregroundStyle(.soft)
-                if let issue = whereabouts.issue {
-                    IssueText(issue: issue).padding(.top, 10)
-                } else {
-                    Button {
-                        Task { await whereabouts.look(asking: true) }
-                    } label: {
-                        Label(whereabouts.isLooking ? "Finding you" : "Show the nearest first", systemImage: "location")
-                            .font(.heading).foregroundStyle(whereabouts.isLooking ? Color.ink : .lake)
-                            .frame(minHeight: 44)
+        HStack(spacing: 10) {
+            Image("find").resizable().frame(width: 22, height: 22).foregroundStyle(.soft).accessibilityHidden(true)
+            TextField("Name or place", text: $text, prompt: Text(verbatim: ""))
+                .background(alignment: .leading) {
+                    // The prompt of a field is cut short with large text, and this one gets smaller.
+                    if text.isEmpty {
+                        Text("Name or place").foregroundStyle(.soft).lineLimit(1).minimumScaleFactor(0.4)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(WordsButton())
-                    .disabled(whereabouts.isLooking)
                 }
+                .font(.custom("NationalPark-Bold", size: 18, relativeTo: .body)).foregroundStyle(.ink)
+                .focused($isTyping).submitLabel(.search).autocorrectionDisabled()
+                .accessibilityLabel("Name or place").accessibilityIdentifier("search")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    isTyping = true
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.soft)
+                        .frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Clear")
             }
-            ClosuresRead(edition: edition)
         }
+        .padding(.leading, 14).padding(.trailing, 4).frame(minHeight: 50)
+        .background(.mist, in: .rect(cornerRadius: 25))
+        .overlay { RoundedRectangle(cornerRadius: 25).strokeBorder(.lake, lineWidth: isTyping ? 2 : 0) }
+        .contentShape(.rect(cornerRadius: 25))
+        .onTapGesture { isTyping = true }
+    }
+}
+
+private struct FilterChip: ButtonStyle {
+    var isOn = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout)).lineLimit(1).fixedSize()
+            .padding(.horizontal, 15).frame(minHeight: 44)
+            .foregroundStyle(isOn ? Color.onLake : .ink)
+            .background(isOn ? Color.lake : .clear, in: .capsule)
+            .overlay { Capsule().strokeBorder(isOn ? Color.lake : .soft.opacity(0.55), lineWidth: 1.5) }
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -168,7 +314,6 @@ private struct FindHeading: View {
 /// on every row.
 struct ClosuresRead: View {
     let edition: Edition
-    @Environment(AppModel.self) private var model
 
     var body: some View {
         if edition.closureAge(at: .now).isOld {
@@ -210,145 +355,8 @@ struct LookAgain: View {
     }
 }
 
-/// Shows a new order of the hikes only when it moves nothing under the finger (`NearbyList`).
-private struct KeepsStill: ViewModifier {
-    /// What decides whether there is something new to show.
-    private struct Version: Equatable {
-        var edition: Int
-        var place: Coordinate?
-    }
-
-    @Binding var list: NearbyList
-    /// The edition the list has shown first.
-    @State var edition: Int
-    /// How far the list can be scrolled with its first hike still in sight, points.
-    let top: Double
-    @Environment(AppModel.self) private var model
-    @State private var isMoving = false
-    @State private var isAtTop = true
-
-    private var moment: NearbyList.Moment { isMoving ? .moving : isAtTop ? .atTop : .furtherDown }
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollPhaseChange { _, phase in isMoving = phase != .idle }
-            .onScrollGeometryChange(for: Bool.self) {
-                $0.contentOffset.y + $0.contentInsets.top < top
-            } action: {
-                isAtTop = $1
-            }
-            .onChange(of: Version(edition: model.nearby.edition, place: model.nearby.place), initial: true) {
-                let new = model.nearby
-                if new.edition != edition {
-                    edition = new.edition
-                    list.renew(new.hikes, from: new.place, at: moment)
-                } else if let place = new.place {
-                    list.offer(new.hikes, from: place, at: moment)
-                }
-            }
-            .onChange(of: moment) { list.settle(at: moment) }
-    }
-}
-
-extension View {
-    fileprivate func keepsStill(_ list: Binding<NearbyList>, showing edition: Edition, top: Double) -> some View {
-        modifier(KeepsStill(list: list, edition: edition.number, top: top))
-    }
-}
-
-/// All hikes by name, park or region, and the hiker's own routes.
-struct SearchView: View {
-    /// What was found for which words.
-    private struct Found: Equatable {
-        var text = ""
-        var version = 0
-        var hikes: [Nearby] = []
-
-        static func == (a: Found, b: Found) -> Bool { a.text == b.text && a.version == b.version }
-    }
-
-    let edition: Edition
-    let findAnother: () -> Void
-    @Environment(AppModel.self) private var model
-    @State private var search = ""
-    @State private var path: [Hike.ID] = []
-    @State private var list: NearbyList
-    @State private var found = Found()
-
-    init(edition: Edition, nearby: AppModel.Order, findAnother: @escaping () -> Void) {
-        (self.edition, self.findAnother) = (edition, findAnother)
-        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
-    }
-
-    var body: some View {
-        // The last ones stay for the moment it takes to find those for one more letter.
-        let hikes = search.isEmpty ? list.hikes : found.hikes
-        let routes = model.routes.filter { search.isEmpty || $0.route.name.localizedStandardContains(search) }
-        let isEmpty = hikes.isEmpty && routes.isEmpty
-        NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    // Only what was searched for goes before the hikes.
-                    if !search.isEmpty {
-                        ForEach(routes) { plan in
-                            Button {
-                                model.show(.route(plan.id))
-                            } label: {
-                                RouteRow(plan: plan, edition: edition)
-                            }
-                            .buttonStyle(.plain)
-                            Rectangle().fill(.rule).frame(height: 1)
-                        }
-                    }
-                    HikeRows(hikes: hikes, edition: edition)
-                    if !isEmpty { SmallMapsCredit() }
-                }
-                .padding(.horizontal, 18)
-            }
-            // The first one begins at the top, with this much space above its words.
-            .keepsStill($list, showing: edition, top: 13)
-            .background(.paper)
-            .overlay {
-                if isEmpty {
-                    if model.hasReadRoutes, found.text == search {
-                        ContentUnavailableView.search(text: search)
-                    } else {
-                        ProgressView()
-                    }
-                }
-            }
-            .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Hike.ID.self) { id in
-                HikeView(id: id, edition: edition) {
-                    (path, search) = ([], "")
-                    findAnother()
-                }
-            }
-        }
-        .searchable(text: $search, prompt: "Trail, park or route")
-        .task(id: Found(text: search, version: version)) { await find() }
-        .task { await model.hurryRoutes() }
-    }
-
-    /// Another one once the words of all hikes are ready, a moment after the app has opened.
-    private var version: Int { model.search == nil ? -1 : list.version }
-
-    private func find() async {
-        let wanted = Found(text: search, version: version)
-        guard let words = model.search else { return }
-        guard !wanted.text.isEmpty else { return found = wanted }
-        let hikes = await Self.find(wanted.text, in: list.hikes, with: words)
-        if !Task.isCancelled { found = Found(text: wanted.text, version: wanted.version, hikes: hikes) }
-    }
-
-    @concurrent
-    private static func find(_ text: String, in hikes: [Nearby], with words: HikeSearch) async -> [Nearby] {
-        words.find(text, in: hikes)
-    }
-}
-
-private struct HikeRows: View {
+/// Trails with their small maps, which open the trail.
+struct HikeRows: View {
     /// How many maps are drawn before their rows are there. A screen has six.
     private static let ahead = 10
 
@@ -365,7 +373,7 @@ private struct HikeRows: View {
 
     private func row(_ near: Nearby) -> some View {
         VStack(spacing: 0) {
-            NavigationLink(value: near.id) { HikeRow(near: near, edition: edition) }
+            Button { model.frame.open(.hike(near.id)) } label: { HikeRow(hike: near.hike, edition: edition) }
                 .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
@@ -384,28 +392,30 @@ private struct HikeRows: View {
 }
 
 private struct HikeRow: View {
-    let near: Nearby
+    let hike: Hike
     let edition: Edition
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let hike = near.hike
-        HStack(spacing: 12) {
-            if !textSize.isAccessibilitySize {
+        let isLarge = textSize.isAccessibilitySize
+        HStack(spacing: 14) {
+            if !isLarge {
                 SmallMap(subject: .hike(hike), edition: edition)
                     .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
                     .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(hike.name).font(.heading).foregroundStyle(.ink)
-                Text(hike.summary).fontWeight(.semibold).foregroundStyle(.ink)
-                Text(near.whereText).foregroundStyle(.soft)
+                Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 2)
+                Text(hike.lengthLine(for: model.paces.pace)).fontWeight(.semibold).foregroundStyle(.ink)
+                if let kind = hike.kindLine { Text(kind).foregroundStyle(.soft) }
+                Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 2)
                 NoticeFlag(notice: NoticeText(hike))
             }
-            .font(.callout)
+            .font(.callout).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -416,7 +426,8 @@ struct NoticeFlag: View {
     let notice: NoticeText
 
     var body: some View {
-        if let brief = notice.brief {
+        // Nearly every trail would say that closures are unknown. Then nobody would read it, so its page does.
+        if let brief = notice.brief, notice.mark != "?" {
             HStack(spacing: 6) {
                 NoticeSign(notice: notice)
                 Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
@@ -437,9 +448,10 @@ struct NoticeBlock: View {
             }
             Text(notice.text).foregroundStyle(.ink)
         }
+        .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, 13)
-        .background(notice.ground)
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(notice.ground, in: .rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("notice")
     }

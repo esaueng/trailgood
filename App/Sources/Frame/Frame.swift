@@ -1,0 +1,69 @@
+import Observation
+import SwiftUI
+import TrailKit
+
+/// Which screen is open: a tab, and the pages on top of it. The sheet and the map belong to all of them.
+@MainActor @Observable
+final class Frame {
+    enum Tab: Int, CaseIterable { case find, plan, hikes }
+    enum Page: Hashable {
+        case hike(Hike.ID)
+        case walked(HikeRecording)
+        case route(Route.ID)
+        /// A route from a file, not saved yet.
+        case opened
+        case settings, maps
+    }
+
+    private(set) var tab = Tab.find
+    private(set) var pages: [Page] = []
+    /// Only the map is there, after a tap on it.
+    var isPutAway = false
+    /// How high the open page is at its lowest: its name, its numbers and its buttons.
+    var lowPage = 240.0
+    /// What Find has, for the bar.
+    var found = ""
+    /// The row "You're at the start" is over the bar.
+    var hasTrailhead = false
+    /// Goes up when the cursor belongs into the search field.
+    var wantsToType = 0
+    /// The hiker wants to be on the map, but iOS doesn't tell where they are.
+    var asksForLocation = false
+    /// The hike to start as soon as its page is open.
+    var startsAtOnce: Hike.ID?
+    let sheet = SheetModel()
+    let map = MapModel()
+    /// How high the sheet was on each screen under the one that is open.
+    @ObservationIgnored private var stops: [SheetModel.Stop] = []
+
+    func go(to tab: Tab, at stop: SheetModel.Stop? = nil) { show(tab, [], at: stop) }
+
+    /// Goes there from wherever the hiker is.
+    func show(_ tab: Tab, _ pages: [Page], at stop: SheetModel.Stop? = nil) {
+        (self.tab, self.pages, isPutAway) = (tab, pages, false)
+        stops = pages.map { _ in .half }
+        sheet.settle(at: stop ?? (tab == .hikes && pages.isEmpty ? .tall : sheet.opening))
+    }
+
+    func open(_ page: Page, at stop: SheetModel.Stop? = nil) {
+        guard pages.last != page else { return }
+        stops.append(sheet.stop)
+        pages.append(page)
+        isPutAway = false
+        sheet.settle(at: stop ?? sheet.opening)
+    }
+
+    /// Another one in the place of the one that is open, such as after a tap on its dot.
+    func turn(to page: Page) {
+        guard !pages.isEmpty else { return open(page) }
+        pages[pages.count - 1] = page
+    }
+
+    /// Back to the screen under it, as high as it was.
+    func close() {
+        guard !pages.isEmpty else { return }
+        pages.removeLast()
+        isPutAway = false
+        sheet.settle(at: stops.popLast() ?? .half)
+    }
+}

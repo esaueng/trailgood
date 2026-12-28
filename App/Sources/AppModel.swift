@@ -42,9 +42,6 @@ final class AppModel {
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
-    enum Screen: Hashable { case find, mine, search }
-    /// What is open in My hikes.
-    enum Mine: Hashable { case hike(HikeRecording), route(Route.ID), opened }
     /// A route from a file, not saved yet.
     struct Opened {
         var plan: RoutePlan
@@ -52,10 +49,10 @@ final class AppModel {
         var hasMore: Bool
     }
 
-    var screen = Screen.find
-    var mine: [Mine] = []
-    /// What My hikes opens once it is on screen.
-    private(set) var next: Mine?
+    /// Which screen is open, and what is on the map.
+    let frame = Frame()
+    /// The trails kept for later, the last one first.
+    private(set) var later: [Hike.ID] = []
     /// The saved routes, each checked against the closures of this edition. Newest first.
     private(set) var routes: [RoutePlan] = []
     /// Until then nothing may say that there are none.
@@ -101,6 +98,9 @@ final class AppModel {
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
+    private let kept = KeptTrails(
+        folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
+
     #if DEBUG
         @ObservationIgnored private var test: TestLibrary?
     #endif
@@ -109,6 +109,7 @@ final class AppModel {
         store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
+        later = kept.all
         #if DEBUG
             if let test = TestLibrary() {
                 (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
@@ -297,7 +298,7 @@ final class AppModel {
             var (now, regions): (Hike, Set<Region.ID>)
             if let route = hike.route {
                 guard let plan = await plan(route), plan.isReady else {
-                    problem = "This route can’t be walked now. Open it in My hikes to see why."
+                    problem = "This route can’t be walked now. Open it in Plan to see why."
                     return
                 }
                 (now, regions) = (plan.hike, plan.regions)
@@ -606,7 +607,7 @@ final class AppModel {
     func delete(_ route: Route) {
         do {
             try routeStore.delete(route)
-            mine = []
+            frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
             readings += 1
             Task { await loadRoutes() }
@@ -618,13 +619,21 @@ final class AppModel {
     /// As it was saved, before it was fitted to today's trails.
     func savedRoute(_ id: Route.ID) -> Route? { routeStore.all().first { $0.id == id } }
 
-    /// Opens it in My hikes. Not while something covers the screen: SwiftUI then shows an empty page.
-    func show(_ mine: Mine) { (screen, next) = (.mine, mine) }
+    /// Opens a saved route in Plan.
+    func show(_ route: Route.ID) {
+        frame.show(.plan, [.route(route)])
+        opened = nil
+    }
 
-    func showNext() {
-        guard let next else { return }
-        (mine, self.next) = ([next], nil)
-        if next != .opened { opened = nil }
+    // MARK: Trails for later
+
+    func keep(_ id: Hike.ID, _ isKept: Bool) {
+        do {
+            if isKept { try kept.keep(id) } else { try kept.remove(id) }
+        } catch {
+            problem = "Couldn’t \(isKept ? "keep" : "remove") this trail. \(error.localizedDescription)"
+        }
+        later = kept.all
     }
 
     func suggestedName(for line: [Coordinate], on hike: Hike?) -> String {
@@ -644,7 +653,7 @@ final class AppModel {
             else { return }
             if plan.route.name.isEmpty { plan.name(suggestedName(for: plan.route.line, on: plan.along.first)) }
             opened = Opened(plan: plan, hasMore: file.hasMore)
-            show(.opened)
+            frame.show(.plan, [.opened])
         } catch {
             problem =
                 switch error as? RouteFile.Problem {
@@ -669,7 +678,7 @@ final class AppModel {
     }
 
     /// Goes on with a hike the app was following when it was closed or the phone ran out of power. After more
-    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on is kept in My hikes, such as
+    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on is kept in Hikes, such as
     /// one from before an update of the app whose trails are gone: on others it would be led and warned wrongly.
     private func resume(_ unfinished: [HikeRecording], in edition: Edition) async {
         for unfinished in unfinished {

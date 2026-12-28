@@ -13,8 +13,8 @@ final class RouteUITests: XCTestCase {
         allowWhatIsAsked()
         launchToHike(app)
         startClean(in: app)
-        open("Cedar Run Nature Trail", in: app)
-        startBuilding(in: app)
+        startBuilding(on: "Cedar Run Nature Trail", in: app)
+        app.buttons["Map"].tap()
         let hint = app.staticTexts["hint"]
         XCTAssertTrue(hint.waitForTheTrails())
         XCTAssertTrue(hint.label.hasPrefix("Where do you start?"), hint.label)
@@ -39,15 +39,12 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Keep building"].waitForNonExistence(timeout: 5))
         save(as: route, suggested: "Cedar Run Nature Trail, there and back", in: app)
 
-        // Saved, it is found again after the app was closed, in My hikes and in Search.
+        // Saved, it is found again after the app was closed, by the search.
         XCTAssertTrue(app.staticTexts[route].waitForExistence(timeout: 5))
         app.terminate()
         launchToHike(app)
-        app.buttons["Search"].firstMatch.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("evening")
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        search(for: "evening", in: app)
         let found = button(route, in: app)
         XCTAssertTrue(found.waitForTheTrails())
         XCTAssertTrue(found.label.contains("there and back"), found.label)
@@ -70,16 +67,18 @@ final class RouteUITests: XCTestCase {
         app.buttons["Done"].tap()
 
         // The hike has the name of the route, and stays when that is deleted.
-        XCTAssertTrue(app.staticTexts["My hikes"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", route)).count, 2)
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(button(route, in: app).waitForExistence(timeout: 5))
+        go(to: "plan", in: app)
+        XCTAssertTrue(button(route, in: app).waitForTheTrails())
         deleteRoutes(in: app)
-        app.buttons["My hikes"].firstMatch.tap()
+        go(to: "hikes", in: app)
         let hike = button(route, in: app)
         XCTAssertTrue(hike.waitForExistence(timeout: 5))
         hike.tap()
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
-        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
     }
 
     /// A route tells how far it still is, about when it is done, and when it ends. Here from the parking to the end of
@@ -90,9 +89,7 @@ final class RouteUITests: XCTestCase {
         allowWhatIsAsked()
         launchToHike(app)
         startClean(in: app)
-        open("Cedar Run Nature Trail", in: app)
-        startBuilding(in: app)
-        app.buttons["List"].tap()
+        startBuilding(on: "Cedar Run Nature Trail", in: app)
         let list = app.scrollViews["route-list"]
         XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
         list.buttons.firstMatch.tap()
@@ -157,30 +154,29 @@ final class RouteUITests: XCTestCase {
         app.launch()
         startClean(in: app)
         app.terminate()
-        app.launchArguments = ["-routesWait", "30"]
+        app.launchArguments = ["-routesWait", "60"]
         app.launch()
 
         let isWaiting = app.activityIndicators.firstMatch
-        let noRoutes = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Build a route on'")).firstMatch
-        app.buttons["My hikes"].firstMatch.tap()
+        let noRoutes = app.staticTexts.matching(NSPredicate(format: "label == 'A route you save shows up here.'")).firstMatch
+        XCTAssertTrue(app.buttons["tab-plan"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "plan", in: app)
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
         XCTAssertTrue(isWaiting.exists)
         XCTAssertFalse(noRoutes.exists)
 
-        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch
-        app.buttons["Search"].firstMatch.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("evening")
-        XCTAssertTrue(isWaiting.waitForExistence(timeout: 2))
+        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No trail by that name'")).firstMatch
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        search(for: "evening", in: app)
+        XCTAssertTrue(isWaiting.waitForExistence(timeout: 5))
         XCTAssertFalse(nothing.exists)
 
-        // The 30 seconds, and then the trails have to be joined.
-        XCTAssertTrue(nothing.waitForExistence(timeout: 90))
+        // The minute, and then the trails have to be joined.
+        XCTAssertTrue(nothing.waitForExistence(timeout: 120))
         XCTAssertFalse(isWaiting.exists)
-        app.buttons["Close"].firstMatch.tap()
-        app.buttons["My hikes"].firstMatch.tap()
+        // The keyboard is over the bar.
+        app.typeText("\n")
+        go(to: "plan", in: app)
         XCTAssertTrue(noRoutes.waitForExistence(timeout: 5))
     }
 
@@ -188,8 +184,7 @@ final class RouteUITests: XCTestCase {
         let app = try appWithTrails()
         app.launch()
         startClean(in: app)
-        app.buttons["Build a route"].firstMatch.tap()
-        app.buttons["List"].tap()
+        startBuilding(in: app)
         let list = app.scrollViews["route-list"]
         XCTAssertTrue(list.staticTexts["Where do you want to hike?"].waitForTheTrails())
         let hike = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
@@ -240,11 +235,22 @@ final class RouteUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    private func startBuilding(in app: XCUIApplication) {
-        let build = app.buttons["Build a route"].firstMatch
-        XCTAssertTrue(build.waitForExistence(timeout: 5))
-        scroll(to: build, in: app)
-        build.tap()
+    /// With the list, where a trail is chosen by its name.
+    private func startBuilding(on hike: String? = nil, in app: XCUIApplication) {
+        go(to: "plan", in: app)
+        button("Draw a route", in: app).tap()
+        XCTAssertTrue(app.buttons["List"].waitForExistence(timeout: 5))
+        app.buttons["List"].tap()
+        guard let hike else { return }
+        let list = app.scrollViews["route-list"]
+        let field = list.textFields["Trail or park"]
+        XCTAssertTrue(field.waitForTheTrails())
+        field.tap()
+        field.typeText(hike)
+        let row = list.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
     }
 
     /// Taps from the top of the map to its bottom until something is there.
@@ -279,7 +285,7 @@ final class RouteUITests: XCTestCase {
     private func startClean(in app: XCUIApplication) {
         endAnyHike(in: app)
         deleteRoutes(in: app)
-        app.buttons["My hikes"].firstMatch.tap()
+        go(to: "hikes", in: app)
         let hike = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS ' in '", route))
             .firstMatch
         for _ in 0..<4 {
@@ -289,16 +295,18 @@ final class RouteUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))
                 scroll(to: app.buttons["Delete this hike"], in: app)
                 app.buttons["Delete this hike"].tap()
-                app.buttons["Delete"].tap()
+                // After the tests of Apple Health it can be there too, and then there are two ways to delete it.
+                let (delete, here) = (app.buttons["Delete"], app.buttons["Delete only here"])
+                if delete.waitForExistence(timeout: 2) { delete.tap() } else { here.tap() }
                 XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 5))
             }
             app.scrollViews.firstMatch.swipeUp()
         }
-        app.buttons["Find"].firstMatch.tap()
+        go(to: "find", in: app)
     }
 
     private func deleteRoutes(in app: XCUIApplication) {
-        app.buttons["My hikes"].firstMatch.tap()
+        go(to: "plan", in: app)
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
         // They come once the trails are joined.
         XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
@@ -316,6 +324,6 @@ final class RouteUITests: XCTestCase {
             app.buttons["Delete"].tap()
             XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
         }
-        app.buttons["Find"].firstMatch.tap()
+        go(to: "find", in: app)
     }
 }
