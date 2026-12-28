@@ -197,16 +197,26 @@ struct PageBlock<Aside: View, Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Rectangle().fill(.rule).frame(height: 1)
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                aside
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    heading
+                    Spacer(minLength: 8)
+                    aside
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    heading
+                    aside
+                }
             }
             .padding(.top, 4)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 18)
+    }
+
+    private var heading: some View {
+        Text(title).font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
     }
 }
 

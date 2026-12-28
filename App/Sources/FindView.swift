@@ -61,8 +61,7 @@ struct FindView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 SearchField(text: $text, isTyping: $isTyping)
-                // With the largest text they would leave no room above the keyboard for what is found.
-                if !isTyping || !textSize.isAccessibilitySize { chips.padding(.top, 12) }
+                if hasChips { chips.padding(.top, 12) }
                 if model.frame.asksForLocation, let issue = model.whereabouts.issue {
                     IssueText(issue: issue).padding(.top, 12)
                 }
@@ -153,6 +152,11 @@ struct FindView: View {
     }
 
     // MARK: Filters
+
+    /// With the largest text they would leave no room above the keyboard for what is found. Those that are on stay.
+    private var hasChips: Bool {
+        !textSize.isAccessibilitySize || !filters.isEmpty || !isTyping && word.isEmpty
+    }
 
     @ViewBuilder private var chips: some View {
         if textSize.isAccessibilitySize {

@@ -50,9 +50,14 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                     .modifier(StaysDown(sheet: model.frame.sheet, isWhole: room.isWhole))
             }
         }
-        .onChange(of: isOpen ? leadHeight + buttonsHeight + 20 : nil, initial: true) { _, low in
-            if let low { model.frame.lowPage = low }
-        }
+        .onChange(of: low, initial: true) { if let low { model.frame.lowPage = low } }
+    }
+
+    /// Nil until all of it is measured: SwiftUI passes on only the first of two changes in the same moment.
+    private var low: Double? {
+        let hasButtons = Buttons.self != EmptyView.self
+        guard isOpen, leadHeight > 0, !hasButtons || buttonsHeight > 0 else { return nil }
+        return leadHeight + buttonsHeight + 20
     }
 }
 

@@ -93,6 +93,25 @@ final class SheetUITests: XCTestCase {
         XCTAssertEqual(app.textFields["search"].value as? String, "Norway Ridge Pathway")
     }
 
+    /// Also when its name and numbers are higher than the screen, the way back stays in sight.
+    func testAPageWithTheLargestTextStaysInSight() throws {
+        let app = try appWithTrails()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        open("Norway Ridge Pathway", in: app)
+        sleep(1)
+        XCTAssertEqual(height(in: app), "Tall")
+        for _ in 0..<3 where height(in: app) != "Low" { 
+            sheet(in: app).tap()
+            sleep(1)
+        }
+        XCTAssertEqual(height(in: app), "Low")
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertLessThan(app.buttons["Close"].firstMatch.frame.maxY, app.buttons["Start hike"].frame.minY)
+    }
+
     func testATapOnTheBareMapPutsTheRestAway() throws {
         let app = try launched()
         // In Lake Huron, where no trail is.
