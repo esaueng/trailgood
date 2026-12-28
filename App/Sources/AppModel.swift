@@ -61,8 +61,8 @@ final class AppModel {
 
     /// Which screen is open, and what is on the map.
     let frame = Frame()
-    /// The trails kept for later, the last one first.
-    private(set) var later: [Hike.ID] = []
+    /// The trails and routes with a star, the last one first.
+    private(set) var favorites: [Favorite] = []
     /// The saved routes, each checked against the closures of this edition. Newest first.
     private(set) var routes: [RoutePlan] = []
     /// Until then nothing may say that there are none.
@@ -108,7 +108,7 @@ final class AppModel {
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
-    private let kept = KeptTrails(
+    private let stars = Favorites(
         folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
 
     #if DEBUG
@@ -119,7 +119,7 @@ final class AppModel {
         store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
-        later = kept.all
+        favorites = stars.all
         #if DEBUG
             if let test = TestLibrary() {
                 (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
@@ -582,18 +582,23 @@ final class AppModel {
     func hurryRoutes() async { await openingRoutes?.value }
 
     private func openRoutes() async {
+        // A trail is there already, so its link doesn't wait for the routes.
+        if let link = waiting, TrailLink.trail(link) != nil { await openWaiting() }
         // What was shared last time has been read by now.
-        try? FileManager.default.removeItem(at: SharedRoute.folder)
+        try? FileManager.default.removeItem(at: SharedFile.folder)
         try? FileManager.default.removeItem(at: Self.exports)
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))
         #endif
         await loadRoutes()
-        if let file = waiting {
-            waiting = nil
-            await open(file)
-        }
+        await openWaiting()
+    }
+
+    private func openWaiting() async {
+        guard let url = waiting else { return }
+        waiting = nil
+        await open(url)
     }
 
     private func loadRoutes() async {
@@ -674,6 +679,7 @@ final class AppModel {
             try routeStore.delete(route)
             frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
+            if favorites.contains(.route(route.id)) { star(.route(route.id), false) }
             readings += 1
             Task { await loadRoutes() }
         } catch {
@@ -690,15 +696,15 @@ final class AppModel {
         opened = nil
     }
 
-    // MARK: Trails for later
+    // MARK: Favorites
 
-    func keep(_ id: Hike.ID, _ isKept: Bool) {
+    func star(_ favorite: Favorite, _ hasStar: Bool) {
         do {
-            if isKept { try kept.keep(id) } else { try kept.remove(id) }
+            if hasStar { try stars.add(favorite) } else { try stars.remove(favorite) }
         } catch {
-            problem = "Couldn’t \(isKept ? "keep" : "remove") this trail. \(error.localizedDescription)"
+            problem = "Couldn’t change your favorites. \(error.localizedDescription)"
         }
-        later = kept.all
+        favorites = stars.all
     }
 
     /// - Parameter id: The route that gets it, whose name now isn't in the way.
@@ -744,9 +750,9 @@ final class AppModel {
     /// The route that was made of a hike.
     func plan(madeOf recording: HikeRecording) -> RoutePlan? { routes.first { $0.route.walkedOn == recording.id } }
 
-    /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
+    /// Opens what a friend has sent: a link to a trail, or a file with a route. That is only saved when the hiker says so.
     func open(_ url: URL) async {
-        guard case .ready = state else {
+        guard case .ready(let edition) = state else {
             waiting = url
             return
         }
@@ -757,6 +763,16 @@ final class AppModel {
                 Task { await self?.open(url) }
             }
         }
+        if let trail = TrailLink.trail(url) {
+            if edition.outline(trail) == nil {
+                problem = "TrailGood doesn’t know this trail. The link may not be complete, or the trail isn’t in our data any more."
+            } else {
+                frame.show(.find, [.hike(trail)])
+            }
+            return
+        }
+        // Such as another page of the website.
+        guard url.isFileURL else { return }
         do {
             let file = try await Self.read(url)
             guard

@@ -1,21 +1,30 @@
 import Foundation
 import Synchronization
 
-/// The trails a hiker has kept for later: one small file on the device, with only their ids and when they were kept.
+/// A trail or a route of the hiker's own that has a star.
+public enum Favorite: Sendable, Hashable {
+    case trail(Hike.ID)
+    case route(Route.ID)
+}
+
+/// What a hiker has given a star: one small file on the device, with only the ids and when each got its star.
 ///
 /// A trail that newer data no longer has stays in the file, as the next data can have it again.
-public struct KeptTrails: Sendable {
+public struct Favorites: Sendable {
+    /// The trails were there first, when they were kept for later. They became favorites, in the same file.
     private struct Saved: Codable, Equatable {
         static let version = 1
 
-        struct Kept: Codable, Equatable {
-            var id: Hike.ID
+        struct Starred<ID: Codable & Hashable>: Codable, Equatable {
+            var id: ID
             /// Unix seconds.
             var at: Double
         }
 
         var version = Saved.version
-        var trails: [Kept] = []
+        var trails: [Starred<Hike.ID>] = []
+        /// Nil in a file from before routes could have a star.
+        var routes: [Starred<Route.ID>]?
     }
 
     enum Problem: Error { case newer }
@@ -29,18 +38,35 @@ public struct KeptTrails: Sendable {
     /// - Parameter folder: Where the file is.
     public init(folder: URL) { file = folder.appending(path: "trails.json") }
 
-    /// The one kept last comes first. None when the file can't be read.
-    public var all: [Hike.ID] {
-        ((try? load()) ?? Saved()).trails.sorted { ($0.at, $1.id) > ($1.at, $0.id) }.map(\.id)
+    /// The one that got its star last comes first. None when the file can't be read.
+    public var all: [Favorite] {
+        let saved = (try? load()) ?? Saved()
+        let trails = saved.trails.map { (favorite: Favorite.trail($0.id), at: $0.at, name: $0.id) }
+        let routes = (saved.routes ?? []).map { (favorite: Favorite.route($0.id), at: $0.at, name: $0.id.uuidString) }
+        return (trails + routes).sorted { ($0.at, $1.name) > ($1.at, $0.name) }.map(\.favorite)
     }
 
-    public func keep(_ id: Hike.ID) throws {
+    public func add(_ favorite: Favorite) throws {
         try change { saved in
-            if !saved.trails.contains(where: { $0.id == id }) { saved.trails.append(.init(id: id, at: now())) }
+            switch favorite {
+            case .trail(let id):
+                if !saved.trails.contains(where: { $0.id == id }) { saved.trails.append(.init(id: id, at: now())) }
+            case .route(let id):
+                if saved.routes?.contains(where: { $0.id == id }) != true {
+                    saved.routes = (saved.routes ?? []) + [.init(id: id, at: now())]
+                }
+            }
         }
     }
 
-    public func remove(_ id: Hike.ID) throws { try change { $0.trails.removeAll { $0.id == id } } }
+    public func remove(_ favorite: Favorite) throws {
+        try change { saved in
+            switch favorite {
+            case .trail(let id): saved.trails.removeAll { $0.id == id }
+            case .route(let id): saved.routes?.removeAll { $0.id == id }
+            }
+        }
+    }
 
     /// Throws when the file is there but can't be read now, such as on a locked phone, or was written by a newer app: then
     /// it must not be written over.

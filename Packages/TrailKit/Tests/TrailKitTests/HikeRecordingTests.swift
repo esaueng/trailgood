@@ -38,6 +38,18 @@ struct HikeRecordingTests {
         #expect(try document.nodes(forXPath: "//*[local-name()='trkpt']").count == 3)
     }
 
+    /// To share where a hike went and not when.
+    @Test func writesGPXWithoutTimes() throws {
+        let fixes = [line(0), line(1), line(60)].map(\.fix)
+        let xml = HikeGPX.string(name: "Bell", fixes: fixes, hasTimes: false)
+        #expect(!xml.contains("time") && !xml.contains("1970"))
+        let document = try XMLDocument(xmlString: xml)
+        // Still two parts, as nobody knows the way between them.
+        #expect(try document.nodes(forXPath: "//*[local-name()='trkseg']").count == 2)
+        #expect(try document.nodes(forXPath: "//*[local-name()='trkpt']").count == 3)
+        #expect(try RouteFile.read(Data(xml.utf8)).line.count == 2)
+    }
+
     @Test func drawsAGapAsTwoLines() throws {
         let store = HikeStore(root: try temporaryFolder())
         let recording = HikeRecording(hike: testHike(), startedAt: 0)

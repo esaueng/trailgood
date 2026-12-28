@@ -99,7 +99,8 @@ private struct StaysDown: ViewModifier {
     func body(content: Content) -> some View { content.offset(y: isWhole ? sheet.height - sheet.heights.tall : 0) }
 }
 
-/// The name of a page and its close button, the X in the upper right corner.
+/// The name of a page and its close button, the X in the upper right corner. Next to it is what else can be done with all of
+/// the page, such as sharing it.
 struct PageTitle<More: View>: View {
     let title: String
     var text: String?
@@ -107,19 +108,38 @@ struct PageTitle<More: View>: View {
     var isUnder = false
     @ViewBuilder var more: More
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .top, spacing: 4) {
-                if isUnder { close("chevron.backward", "Back to Settings").padding(.trailing, 8) }
-                Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                more
-                if !isUnder { close("xmark", "Close") }
+            if textSize.isAccessibilitySize, More.self != EmptyView.self {
+                // Next to so many buttons a large word would be cut in pieces.
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    buttons
+                }
+                name.accessibilitySortPriority(1)
+            } else {
+                HStack(alignment: .top, spacing: 4) {
+                    if isUnder { close("chevron.backward", "Back to Settings").padding(.trailing, 8) }
+                    name
+                    HStack(spacing: 0) { buttons }
+                }
             }
             if let text { Text(text).foregroundStyle(.soft) }
         }
+        .accessibilityElement(children: .contain)
         .padding(.top, 2)
+    }
+
+    private var name: some View {
+        Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        more
+        if !isUnder { close("xmark", "Close") }
     }
 
     private func close(_ sign: String, _ label: String) -> some View {

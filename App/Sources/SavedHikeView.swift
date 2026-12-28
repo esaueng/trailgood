@@ -1,6 +1,5 @@
 import SwiftUI
 import TrailKit
-import UniformTypeIdentifiers
 
 /// A hike that is over: where the hiker walked on the map, and on the sheet how far, how long, how much up, how fast mile by
 /// mile and what the app has learned from it. The same page right after the hike and for a saved one.
@@ -105,14 +104,7 @@ struct SavedHikeView: View {
 
     private var title: some View {
         PageTitle(title: recording.hikeName, text: recording.began) {
-            ShareLink(
-                item: GPXFile(recording: recording, store: model.store),
-                preview: SharePreview("\(recording.hikeName).gpx")
-            ) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-            .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share GPX")
+            ShareHike(recording: recording, store: model.store)
         }
     }
 
@@ -343,21 +335,5 @@ extension HikeRecording {
     var began: String {
         let date = Date(timeIntervalSince1970: startedAt)
         return "\(Units.day(date)), \(date.formatted(date: .omitted, time: .shortened))"
-    }
-}
-
-/// The hike as a GPX file, made when it is shared.
-private struct GPXFile: Transferable {
-    let recording: HikeRecording
-    let store: HikeStore
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .gpx) { file in
-            let xml = HikeGPX.string(name: file.recording.hikeName, fixes: try file.store.track(of: file.recording))
-            let name = file.recording.hikeName.replacing("/", with: "-")
-            let url = URL.temporaryDirectory.appending(path: "\(name).gpx")
-            try xml.write(to: url, atomically: true, encoding: .utf8)
-            return SentTransferredFile(url)
-        }
     }
 }
