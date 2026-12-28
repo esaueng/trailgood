@@ -237,11 +237,11 @@ struct PublishedTrailsTests {
                     guard offset >= 0, offset <= edge.length else { return false }
                     return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
                 }
-                // Passing the end of a closed trail or crossing one is not walking on it. Four meters into it and back is.
+                // Passing the end of a closed trail or crossing one is not walking on it. Three meters along one are.
                 for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
                     let before = (1...10).prefix { isOnClosed(place - Double($0)) }.count
                     let after = (1...10).prefix { isOnClosed(place + Double($0)) }.count
-                    #expect(before + after < 6, "\(hike.id): \(before + after) m on a closed trail")
+                    #expect(before + after < 3, "\(hike.id): \(before + after) m on a closed trail")
                 }
                 let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
                 #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
