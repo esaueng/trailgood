@@ -592,6 +592,26 @@ final class AppModel {
         return RouteBuilder(network: network, changing: network.plan(route))
     }
 
+    /// The same around a place on the map.
+    func builder(around place: Coordinate) async -> RouteBuilder? {
+        guard case .ready(let edition) = state else { return nil }
+        return (try? await edition.network(around: place)).map { RouteBuilder(network: $0) }
+    }
+
+    /// Opens the map to draw a route on, a new one or `plan` to change it.
+    func draw(changing plan: RoutePlan? = nil, isSaved: Bool = false) {
+        let drawing = RouteDrawing(self, changing: plan, isSaved: isSaved)
+        // Before the sheet goes down, which would take the map along.
+        if plan == nil { frame.map.show(frame.map.scene, .here) }
+        // With VoiceOver the list is what opens first.
+        frame.open(.draw(drawing), at: UIAccessibility.isVoiceOverRunning ? nil : .low)
+        // Where the hiker is, unless they have looked for another place.
+        guard plan == nil, frame.map.isUntouched, let place = whereabouts.place, case .ready(let edition) = state,
+            let trail = edition.nearestTrail(to: place, within: 50_000)
+        else { return }
+        frame.map.goClose(to: trail.coordinate)
+    }
+
     /// Saves a new route, or a changed one in place of the old. False when that fails.
     func save(_ route: Route) async -> Bool {
         do {
@@ -636,8 +656,9 @@ final class AppModel {
         later = kept.all
     }
 
-    func suggestedName(for line: [Coordinate], on hike: Hike?) -> String {
-        Route.suggestedName(for: line, on: hike?.name, not: routes.map(\.route.name))
+    /// - Parameter id: The route that gets it, whose name now isn't in the way.
+    func suggestedName(for line: [Coordinate], on hike: Hike?, besides id: Route.ID? = nil) -> String {
+        Route.suggestedName(for: line, on: hike?.name, not: routes.filter { $0.id != id }.map(\.route.name))
     }
 
     /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
@@ -645,6 +666,13 @@ final class AppModel {
         guard case .ready = state else {
             waiting = url
             return
+        }
+        // Nothing drawn is lost by a file from somewhere else.
+        if let drawing = frame.drawing, drawing.hasSomethingToLose {
+            return drawing.leave { [weak self] in
+                self?.frame.close()
+                Task { await self?.open(url) }
+            }
         }
         do {
             let file = try await Self.read(url)

@@ -12,6 +12,9 @@ struct MapCorner: View {
     let asksWhere: Bool
     /// Back to all of what a page is about, once a finger has moved the map away from it.
     var whole: (() -> Void)?
+    /// Between the map and the list that does the same without it, while a route is drawn.
+    var list: (() -> Void)?
+    var showsList = false
 
     var body: some View {
         VStack(spacing: 2) {
@@ -20,6 +23,10 @@ struct MapCorner: View {
                 .accessibilityLabel("Compass")
                 .accessibilityValue(map.direction == 0 ? "North is up" : "Turned")
                 .accessibilityHint("Turns north up")
+            if let list {
+                Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
+                    .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")
+            }
             if let rain {
                 Button(action: rain) { Image(systemName: "cloud.rain") }.buttonStyle(OnMapCircle())
                     .accessibilityLabel("Rain map")

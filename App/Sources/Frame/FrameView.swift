@@ -45,6 +45,11 @@ struct FrameView: View {
             frame.map.onTrail = { id in
                 if frame.pages.isEmpty { frame.open(.hike(id)) } else { frame.turn(to: .hike(id)) }
             }
+            frame.map.onPlace = { place, reach in
+                guard let drawing = frame.drawing else { return false }
+                drawing.tap(place, reach: reach, on: frame.map, of: edition)
+                return true
+            }
             frame.map.onBareMap = { _ in
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.36)) { frame.isPutAway.toggle() }
             }
@@ -109,7 +114,11 @@ struct FrameView: View {
                 rain: nil,
                 locate: locate, isLooking: whereabouts.isLooking,
                 asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
-                whole: isPage && frame.map.isMoved && frame.map.camera != .free ? { frame.map.frameAgain() } : nil)
+                whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
+                    ? { frame.map.frameAgain() } : nil,
+                list: frame.drawing == nil
+                    ? nil : { frame.sheet.settle(at: frame.sheet.stop == .low ? frame.sheet.opening : .low) },
+                showsList: frame.sheet.stop != .low)
         }
     }
 
@@ -176,6 +185,7 @@ struct PageView: View {
             if let edition, let opened = model.opened {
                 RouteView(plan: opened.plan, edition: edition, opened: opened)
             }
+        case .draw(let drawing): if let edition { DrawView(drawing: drawing, edition: edition) }
         case .settings: if let edition { SettingsView(edition: edition) }
         case .maps: if let edition { MapsView(edition: edition) }
         }

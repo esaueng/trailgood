@@ -12,6 +12,8 @@ final class Frame {
         case route(Route.ID)
         /// A route from a file, not saved yet.
         case opened
+        /// A route on its way, on the map.
+        case draw(RouteDrawing)
         case settings, maps
     }
 
@@ -35,6 +37,9 @@ final class Frame {
     let map = MapModel()
     /// How high the sheet was on each screen under the one that is open.
     @ObservationIgnored private var stops: [SheetModel.Stop] = []
+
+    /// The route that is drawn now.
+    var drawing: RouteDrawing? { if case .draw(let drawing) = pages.last { drawing } else { nil } }
 
     func go(to tab: Tab, at stop: SheetModel.Stop? = nil) { show(tab, [], at: stop) }
 
