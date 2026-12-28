@@ -17,8 +17,8 @@ public actor Library {
         case new(Edition)
         /// There is a newer one on the phone. It is used once the hike has ended.
         case waitsForHike
-        /// The server has nothing to say right now. That happens for a moment whenever a new edition is put there, so it is
-        /// no reason to tell anyone: ask again later.
+        /// The server has nothing to say right now, or there is a hike. The first happens for a moment whenever a new edition
+        /// is put there, so it is no reason to tell anyone: ask again later.
         case notNow
     }
 
@@ -145,7 +145,7 @@ public actor Library {
         // The files of the edition in the app are there, and needn't be here too, but for a hike that goes on.
         let isBundled = hold == nil && store.bundledIndex?.edition == current.number
         if hold == nil { forgetOldEdition() }
-        if let fetching, fetching.edition <= newest?.number ?? 0 { try? store.remove(.fetching) }
+        if let fetching, fetching.edition <= latest?.number ?? 0 { try? store.remove(.fetching) }
         let used =
             [isBundled ? nil : current.index, store.index(.next), fetching].compactMap(\.self).flatMap(store.files)
             + maps.values.flatMap { [$0.basemap, $0.terrain] } + mapFetches.map(\.file)
@@ -171,12 +171,15 @@ public actor Library {
 
     /// The edition in use. Nil before `open`.
     public var edition: Edition? { current }
-    /// The one that knows the newest files.
-    var newest: Edition? { next ?? current }
+    /// The one that knows the newest files. During a hike that is the one the hike uses.
+    var newest: Edition? { hold == nil ? latest : current }
+    /// The newest on the phone, also when it waits for the hike to end.
+    private var latest: Edition? { next ?? current }
 
     /// Looks for newer trails and closures and gets them, always for the whole state. If anything goes wrong, all stays as
-    /// it was. What has come so far is kept for the next time.
+    /// it was. What has come so far is kept for the next time. Does nothing during a hike, whoever asks.
     public func update() async throws(LibraryProblem) -> Update {
+        guard hold == nil else { return .notNow }
         let task: Task<Update, any Error>
         if let updating {
             task = updating
@@ -192,12 +195,15 @@ public actor Library {
         }
     }
 
-    private func getUpdate() async throws -> Update {
-        guard newest != nil else { throw LibraryProblem.nothing }
+    /// When a hike begins at its very last moment, the newer edition waits for the end of that. Only tests call it directly.
+    func getUpdate() async throws -> Update {
+        // A hike can have begun before this did.
+        try Task.checkCancellation()
+        guard latest != nil else { throw LibraryProblem.nothing }
         let signed: Data
         do { signed = try await quick.index() } catch LibraryProblem.missing { return .notNow }
         let index = try AppIndex(signed: signed, keys: store.keys)
-        guard let held = newest else { throw LibraryProblem.nothing }
+        guard let held = latest else { throw LibraryProblem.nothing }
         guard index.edition >= held.number else { throw LibraryProblem.older }
         guard index.edition > held.number else { return try useNext() ?? .upToDate }
         let missing = store.files(of: index).filter { store.url(of: $0) == nil }.map(stateFetch)
@@ -213,7 +219,7 @@ public actor Library {
         let edition = try await Self.read(index, in: store)
         // The hike can have ended meanwhile, and the edition that waited is in use, or a newer one that came with the app.
         // From here on nothing comes between.
-        guard let held = newest, edition.number > held.number else {
+        guard let held = latest, edition.number > held.number else {
             try? store.remove(.fetching)
             return .upToDate
         }
@@ -288,8 +294,8 @@ public actor Library {
         var seen: Set<URL> = []
         while newest != nil, hold == nil, let parcel = store.parcels().first(where: { !seen.contains($0) }) {
             seen.insert(parcel)
-            if let edition = try? await Self.unpack(parcel, newerThan: newest?.number ?? 0, in: store, space),
-                edition.number > newest?.number ?? 0, (try? store.set(.next, to: edition.index)) != nil
+            if let edition = try? await Self.unpack(parcel, newerThan: latest?.number ?? 0, in: store, space),
+                edition.number > latest?.number ?? 0, (try? store.set(.next, to: edition.index)) != nil
             {
                 next = edition
             } else if Task.isCancelled {
