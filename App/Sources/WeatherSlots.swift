@@ -6,21 +6,31 @@ import TrailKit
 struct WeatherLine: View {
     /// What can be seen of the map.
     let sight: MapSight?
+    /// Where the first trail in the list is, the nearest to the middle. Of all of Michigan the middle is out on the lake,
+    /// where there is no forecast.
+    let first: Coordinate?
     @Environment(AppModel.self) private var model
-    @State private var report: WeatherReport?
+    @State private var middle: WeatherReport?
+    @State private var trail: WeatherReport?
+
+    private var isOnLake: Bool { middle.map { $0.hasWeather && $0.line == nil } ?? false }
 
     var body: some View {
+        let isOfTrail = isOnLake && trail?.line != nil
+        let report = isOfTrail ? trail : middle
         VStack(alignment: .leading, spacing: 2) {
             if let line = report?.line {
                 Button { model.frame.open(.rain(nil), at: .low) } label: {
                     LinkRow(text: line, symbol: report?.symbol)
                 }
                 .buttonStyle(WordsButton())
-                .accessibilityLabel("\(Units.spoken(line)), in the middle of this map")
+                .accessibilityLabel(
+                    "\(Units.spoken(line)), \(isOfTrail ? "at the first trail in the list" : "in the middle of this map")"
+                )
                 .accessibilityHint("Opens the rain map")
                 .accessibilityIdentifier("weather-line")
                 if let from = report?.from {
-                    ForecastFrom(from: from, more: ", for the middle of this map")
+                    ForecastFrom(from: from, more: isOfTrail ? ", at the first trail here" : ", for the middle of this map")
                 }
             } else if let nothing = report?.nothing, !model.forecasts.isOnItsWay {
                 Text(nothing).foregroundStyle(.soft)
@@ -29,7 +39,8 @@ struct WeatherLine: View {
             }
         }
         .padding(.bottom, 4)
-        .reports(on: sight?.view.middle, into: $report)
+        .reports(on: sight?.view.middle, into: $middle)
+        .reports(on: isOnLake ? first : nil, into: $trail)
     }
 }
 

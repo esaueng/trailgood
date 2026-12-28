@@ -67,7 +67,7 @@ struct FindView: View {
                 }
                 heading.padding(.top, 18)
                 // Whoever looks for a name doesn't look at this map, and the keyboard leaves little room for what is found.
-                if word.isEmpty { WeatherLine(sight: model.frame.map.sight) }
+                if word.isEmpty { WeatherLine(sight: model.frame.map.sight, first: found.hikes.first?.hike.mark) }
                 ClosuresRead(edition: edition)
                 ForEach(routes) { plan in
                     Button { model.show(plan.id) } label: { RouteRow(plan: plan, edition: edition) }

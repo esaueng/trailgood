@@ -347,8 +347,9 @@ sheet and the camera. The map itself is never a new one.
 - Closing a trail goes back to the list where it was, and the map to where it was.
 - Old closures are a warning over the list, with "Look for new ones" and what came of it.
 - The weather is for the middle of the map, and says so under it, with from when it is: "Forecast from 10 AM, for the
-  middle of this map". A tap on it opens the rain map. With a word in the search field it isn't there: the list
-  is then not of this map.
+  middle of this map". Out on the lakes there is no forecast, and the middle of all of Michigan is there. Then it is for
+  the first trail in the list: "Forecast from 10 AM, at the first trail here". A tap on it opens the rain map. With a word
+  in the search field it isn't there: the list is then not of this map.
 
 ### The rain map
 

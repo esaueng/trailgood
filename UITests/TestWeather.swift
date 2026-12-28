@@ -25,6 +25,8 @@ struct TestWeather {
     var rain: (_ hour: Int, _ isWest: Bool) -> UInt8 = { _, _ in 0 }
     /// The same for each place, by the hour, the latitude and the longitude, when west and east aren't enough.
     var rainAt: ((_ hour: Int, _ latitude: Double, _ longitude: Double) -> UInt8)?
+    /// Whether there is a forecast at a latitude and longitude, asked for each full degree. There is none far out on the lakes.
+    var hasForecast: (_ latitude: Double, _ longitude: Double) -> Bool = { _, _ in true }
     var edition = 1
 
     /// The hour that the test is in.
@@ -72,7 +74,9 @@ struct TestWeather {
             hours.dropLast().map { ($0, $0 + 1) } + stride(from: last, to: last + 36, by: 6).map { ($0, $0 + 6) }
         // One point for each degree, all in one tile.
         let (nx, ny) = (12, 10)
-        var content = Data(repeating: 1, count: nx * ny)
+        let points = (0..<ny).flatMap { y in (0..<nx).map { x in hasForecast(40 + Double(y), -92 + Double(x)) } }
+        let count = points.count(where: \.self)
+        var content = Data(points.map { $0 ? 1 : 0 })
         var fields: [[String: Any]] = []
         func add(
             _ name: String, _ times: [(Int, Int)], step: Double, zero: Double = 0, _ value: (Int) -> Double
@@ -83,7 +87,7 @@ struct TestWeather {
             ])
             for time in times {
                 let number = UInt8(min(max((value(time.0 - first) - zero) / step, 0), 250).rounded())
-                content += Data(repeating: number, count: nx * ny)
+                content += Data(repeating: number, count: count)
             }
         }
         let at = moments.map { ($0, $0) }
@@ -100,7 +104,7 @@ struct TestWeather {
         for span in spans {
             let hour = span.0 - first
             let kind = chance(hour) > 0 ? kinds.firstIndex(of: falls(hour)) ?? 0 : 0
-            content += Data(repeating: UInt8(kind), count: nx * ny)
+            content += Data(repeating: UInt8(kind), count: count)
         }
         add("thunder", spans, step: 5, thunder)
         let part = try Self.zipped(content)

@@ -56,6 +56,24 @@ final class WeatherUITests: XCTestCase {
         XCTAssertEqual(sheet(in: app).value as? String, "Half")
     }
 
+    func testOutOnTheLakeItIsTheWeatherOfTheNearestTrail() throws {
+        var weather = TestWeather()
+        // Lake Michigan and Wisconsin. No trail is there.
+        weather.hasForecast = { $0 > 44 || $1 > -87 }
+        let app = try edition(weather).app()
+        launch(app)
+        pullUp(in: app)
+        showAllOfMichigan(in: app)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.2)),
+            withVelocity: .default, thenHoldForDuration: 0.3)
+        let line = app.buttons["weather-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 20))
+        XCTAssertTrue(line.wait(for: \.isOfATrail, toEqual: true, timeout: 10), line.label)
+        XCTAssertTrue(words("Forecast from ", in: app).label.hasSuffix(", at the first trail here"))
+        XCTAssertFalse(words("There’s no forecast", in: app).exists)
+    }
+
     func testTheRainMapSaysWhatIsWhereYouAre() throws {
         try skipTheEndOfTheHour()
         var weather = TestWeather()
@@ -167,4 +185,8 @@ final class WeatherUITests: XCTestCase {
         let nothing = words("No weather on this iPhone yet.", in: app)
         XCTAssertTrue(nothing.waitForExistence(timeout: 10))
     }
+}
+
+extension XCUIElement {
+    fileprivate var isOfATrail: Bool { label.hasSuffix(", at the first trail in the list") }
 }
