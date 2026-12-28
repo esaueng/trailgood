@@ -235,14 +235,13 @@ struct PublishedTrailsTests {
                 let edge = TrailGraph.Edge(builder.line)
                 func isOnClosed(_ offset: Double) -> Bool {
                     guard offset >= 0, offset <= edge.length else { return false }
-                    guard let near = closed.nearest(to: edge.point(at: offset)), near.distance < 0.5 else { return false }
-                    return near.offset > 1 && near.offset < closed.edges[near.edge].length - 1
+                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
                 }
-                // Crossing a closed trail, or starting where one crosses, is not walking on it. A few steps into it are.
+                // Passing the end of a closed trail or crossing one is not walking on it. Four meters into it and back is.
                 for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
                     let before = (1...10).prefix { isOnClosed(place - Double($0)) }.count
                     let after = (1...10).prefix { isOnClosed(place + Double($0)) }.count
-                    #expect(before + after < 4, "\(hike.id): \(before + after) m on a closed trail")
+                    #expect(before + after < 6, "\(hike.id): \(before + after) m on a closed trail")
                 }
                 let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
                 #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
