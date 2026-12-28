@@ -97,7 +97,12 @@ struct FindView: View {
         .onChange(of: model.frame.wantsToType) { isTyping = true }
         // Under the keyboard there is no room for a list at half.
         .onChange(of: word.isEmpty) { if isTyping, !word.isEmpty { model.frame.sheet.settle(at: .tall) } }
-        .onChange(of: isOpen) { if !isOpen { isTyping = false } }
+        .onChange(of: isOpen) {
+            guard !isOpen else { return }
+            isTyping = false
+            // The focus alone sometimes left the keyboard over the page that has opened.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .onChange(of: isTyping) { model.frame.sheet.isTyping = isTyping }
         .onChange(of: model.frame.sheet.stop) { if model.frame.sheet.stop == .low { isTyping = false } }
         .onChange(of: model.frame.asksForLocation) {

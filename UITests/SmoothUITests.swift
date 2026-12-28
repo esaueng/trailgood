@@ -51,7 +51,10 @@ final class SmoothUITests: XCTestCase {
         waitForTheMap(of: first)
         for _ in 0..<2 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.85), to: CGVector(dx: 0.6, dy: 0.5)) }
         XCTAssertFalse(first.exists && first.isHittable)
-        for _ in 0..<3 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.88)) }
+        // Back to it, and no further: the sheet would follow the finger.
+        for _ in 0..<3 where !first.exists || !first.isHittable {
+            drag(in: app, from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.88))
+        }
         XCTAssertTrue(hasMap(first))
 
         // Also when the app is opened again.

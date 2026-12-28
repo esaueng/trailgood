@@ -174,6 +174,8 @@ final class RouteUITests: XCTestCase {
         // The minute, and then the trails have to be joined.
         XCTAssertTrue(nothing.waitForExistence(timeout: 120))
         XCTAssertFalse(isWaiting.exists)
+        // The keyboard is over the bar.
+        app.typeText("\n")
         go(to: "plan", in: app)
         XCTAssertTrue(noRoutes.waitForExistence(timeout: 5))
     }

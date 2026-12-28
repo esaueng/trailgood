@@ -144,6 +144,7 @@ extension XCTestCase {
         XCTAssertTrue(row.waitForTheTrails())
         row.tap()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 
     /// What stands first in the block about closures, such as "Closed".
