@@ -61,6 +61,8 @@ BREAKS = [
     ("public/map.js", b"", b"card.innerHTML = input.value;\n", "'innerHTML' is not allowed"),
     ("public/map.js", b"", b"setTimeout('x()');\n", "is not allowed"),
     ("public/data/trails.json", '{"edition"', '{edition', "Expecting property name"),
+    ("public/data/trails.json", '"degree"', '"other"', "not in the form that map.js reads"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[["Too short"],[', "not in the form that map.js reads"),
     ("public/index.html", 'src="/favicon.svg"', 'src="https://example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", 'src="/mark.svg"', 'src="//example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", "/screenshots/find-dark.webp", "/screenshots/gone.webp", "is missing"),

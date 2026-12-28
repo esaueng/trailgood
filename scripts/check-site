@@ -38,6 +38,7 @@ POLICY = {
 # The page may load these scripts, and the scripts these files. Always the same ones, so a request tells nothing.
 SCRIPTS = {"index.html": ["/map.js", "/walk.js"]}
 DATA = {"/data/trails.json", "/data/walk.json"}
+TRAILS = {"day", "steps", "north", "degree", "size", "regions", "places", "trails"}  # what map.js reads
 # What a script could keep something with, send it with, run other code with, or find out where someone is.
 FORBIDDEN = re.compile(
     r"\b(localStorage|sessionStorage|indexedDB|caches|cookie\w*|serviceWorker|storage|XMLHttpRequest|WebSocket|WebTransport|"
@@ -240,7 +241,9 @@ def check_files(public: Path) -> list[str]:
             if f"/{path.relative_to(public)}" not in sum(SCRIPTS.values(), []):
                 problems.append(f"{path}: not a script the site uses")
         elif path.suffix == ".json":
-            json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if path.name == "trails.json" and not (TRAILS <= data.keys() and all(len(trail) == 7 for trail in data["trails"])):
+                problems.append(f"{path}: not in the form that map.js reads. Run scripts/make-site-trails.py")
             if f"/{path.relative_to(public)}" not in DATA:
                 problems.append(f"{path}: not data the site uses")
         elif path.suffix in {".png", ".webp", ".ico"}:
