@@ -295,7 +295,7 @@ final class AccessibilityUITests: XCTestCase {
         let scale = onMap.exists ? onMap.frame.insetBy(dx: -1, dy: -1) : .null
         let strip = app.descendants(matching: .any)["trailhead"].firstMatch
         let onStrip = strip.exists ? strip.frame : .null
-        // Words that have scrolled halfway out at the top of the sheet.
+        // Words that have scrolled out at the top of the sheet, halfway or all of them.
         let handle = sheet(in: app)
         let top = handle.exists ? handle.frame.maxY - 1 : 0
         func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
@@ -311,11 +311,7 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
-            if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top,
-                element.frame.maxY > top
-            {
-                return true
-            }
+            if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top { return true }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.

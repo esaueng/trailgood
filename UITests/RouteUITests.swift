@@ -13,6 +13,7 @@ final class RouteUITests: XCTestCase {
         allowWhatIsAsked()
         launchToHike(app)
         startClean(in: app)
+        letItKnowWhere(app, at: Self.onTrail)
         // Here the map opens at the nearest trail, close enough to tap one.
         startDrawing(in: app)
         let hint = app.staticTexts["hint"]
@@ -236,6 +237,7 @@ final class RouteUITests: XCTestCase {
         let app = try appWithTrails()
         app.launch()
         startClean(in: app)
+        letItKnowWhere(app, at: Self.onTrail)
         startDrawing(in: app)
         XCTAssertTrue(app.staticTexts["hint"].waitForTheTrails())
         tapTheTrail(in: app, along: 0.5) { app.buttons["Undo"].exists }
@@ -252,6 +254,39 @@ final class RouteUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Leave without saving?"].exists)
+    }
+
+    /// A friend's file asks before it takes the place of what is drawn.
+    func testAFileDoesNotTakeWhatIsDrawn() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        app.launch()
+        startClean(in: app)
+        startDrawing(on: "Norway Ridge Pathway", in: app)
+        let list = list(in: app)
+        list.buttons.firstMatch.tap()
+        XCTAssertTrue(question("Where to?", in: app).waitForExistence(timeout: 5))
+        list.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save route"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gpx")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let points = Self.trail.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined()
+        let gpx = """
+            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From a friend</name>\
+            <trkseg>\(points)</trkseg></trk></gpx>
+            """
+        try gpx.write(to: file, atomically: true, encoding: .utf8)
+        XCUIDevice.shared.system.open(file)
+        XCTAssertTrue(app.staticTexts["Leave without saving?"].waitForExistence(timeout: 10))
+        app.buttons["Keep drawing"].tap()
+        XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Save route"].isEnabled)
+        XCUIDevice.shared.system.open(file)
+        XCTAssertTrue(app.buttons["Leave"].waitForExistence(timeout: 10))
+        app.buttons["Leave"].tap()
+        XCTAssertTrue(app.staticTexts["From a friend"].waitForTheTrails())
+        XCTAssertFalse(app.buttons["Undo"].exists)
     }
 
     /// A trail that is kept for later, but whose map isn't here.

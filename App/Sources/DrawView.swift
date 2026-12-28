@@ -188,7 +188,7 @@ private struct DrawList: View {
     let edition: Edition
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let builder = drawing.builder, !builder.isEmpty {
                 places(to: builder)
             } else if let hike = drawing.listed {

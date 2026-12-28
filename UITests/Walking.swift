@@ -183,6 +183,19 @@ extension XCTestCase {
         }
     }
 
+    /// The simulator can have taken the permission away in another test.
+    func letItKnowWhere(_ app: XCUIApplication, at spot: (latitude: Double, longitude: Double)) {
+        let locate = app.buttons["Go to where you are"]
+        guard locate.waitForExistence(timeout: 3) else { return }
+        locate.tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+        for second in 0..<10 where locate.exists {
+            place((spot.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), spot.longitude))
+            sleep(1)
+        }
+    }
+
     /// Only while the app isn't running: one that still runs, or is just starting, could ask again right away.
     func takeLocationAway(from app: XCUIApplication) {
         app.terminate()
