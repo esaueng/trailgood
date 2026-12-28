@@ -245,9 +245,9 @@ struct SheetDrag: UIGestureRecognizerRepresentable {
                 if let scroll, sheet.height >= sheet.heights.tall - 0.5, speed < 0,
                     scroll.contentSize.height > scroll.bounds.height
                 {
-                    // As high as it goes: from here the same finger scrolls.
+                    // As high as it goes: from here the same finger scrolls. How far it has gone stays as it is: UIKit scrolls
+                    // by what is new, and would take a zero for a long way back.
                     (hasSheet, watching) = (false, nil)
-                    scroll.panGestureRecognizer.setTranslation(.zero, in: nil)
                     sheet.settle(at: .tall)
                 } else {
                     sheet.drag(by: up, fromBar: fromBar)
@@ -269,8 +269,7 @@ struct SheetHandle: View {
         } label: {
             Capsule().fill(.rule).frame(width: 38, height: 5)
                 .frame(maxWidth: .infinity).frame(height: 20)
-                // Easier to hit than it looks.
-                .contentShape(.rect.inset(by: -12))
+                .contentShape(Reach(up: sheet.stop == .tall ? 0 : 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Height of the sheet")
@@ -280,5 +279,14 @@ struct SheetHandle: View {
             if let next = SheetModel.Stop(rawValue: sheet.stop.rawValue + step) { sheet.settle(at: next) }
         }
         .accessibilityIdentifier("sheet-handle")
+    }
+
+    /// Easier to hit than it looks. At its tallest not above the sheet, where a pull can be meant for iOS.
+    private struct Reach: Shape {
+        let up: Double
+
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.minY - up, width: rect.width, height: rect.height + up + 12))
+        }
     }
 }
