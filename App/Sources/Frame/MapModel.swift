@@ -197,6 +197,10 @@ final class MapModel {
     var place: Coordinate? { didSet { host?.rest() } }
     /// What a tab without a camera of its own shows. Changes when the map comes to rest, never under a finger.
     var sight: MapSight?
+    /// The same on every screen, whatever has moved the map there.
+    var now: MapSight?
+    /// The choice of what kind of map it is lies on the map. The first touch of the map takes it away.
+    var isChoosing = false
     /// Where the hiker is lies outside of what can be seen.
     var isPlaceOutOfSight = false
     /// What the scale needs and the compass shows. They follow the map while it moves.
@@ -221,7 +225,7 @@ final class MapModel {
         if scene != self.scene { self.scene = scene }
         guard camera != self.camera else { return }
         self.camera = camera
-        isMoved = false
+        (isMoved, isChoosing) = (false, false)
         host?.follow(camera)
     }
 

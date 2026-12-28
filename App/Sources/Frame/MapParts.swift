@@ -21,7 +21,7 @@ struct MapLayers {
 
     init(_ style: MLNStyle, isDark: Bool) {
         (self.style, self.isDark) = (style, isDark)
-        names = style.layers.first { $0 is MLNSymbolStyleLayer }
+        names = style.layers.first { $0 is MLNSymbolStyleLayer && !MapStyle.isHeight($0.identifier) }
     }
 
     func source(_ id: String, options: [MLNShapeSourceOption: Any]? = nil) -> MLNShapeSource {

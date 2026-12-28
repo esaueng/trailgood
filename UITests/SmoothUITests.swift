@@ -46,6 +46,28 @@ final class SmoothUITests: XCTestCase {
         XCTAssertEqual(other.frame.minY, place, accuracy: 0.5)
     }
 
+    /// To Mountain and back, and the map has not moved. In between only the ground is another.
+    func testAnotherKindOfMapKeepsThePlace() throws {
+        let app = try launched()
+        open("Norway Ridge Pathway", in: app)
+        sheet(in: app).swipeDown()
+        sleep(3)
+        let part = CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width * 0.75, height: app.frame.height * 0.4)
+        let plain = app.screenshot().image
+        for kind in ["Mountain", "Map"] {
+            openTheKindsOfMap(in: app).buttons[kind].tap()
+            closeTheKindsOfMap(in: app)
+            sleep(2)
+            let now = app.screenshot().image
+            if kind == "Map" {
+                XCTAssertLessThan(try difference(plain, now, in: part), 0.01)
+            } else {
+                // The colors of the ground are soft.
+                XCTAssertGreaterThan(try difference(plain, now, in: part, by: 6), 0.2)
+            }
+        }
+    }
+
     func testMapsOfTheListAreThereAtOnce() throws {
         let app = try launched()
         showTheList(in: app)
@@ -117,10 +139,11 @@ final class SmoothUITests: XCTestCase {
     }
 
     /// How much of the two pictures differs, from 0 to 1.
-    private func difference(_ a: UIImage, _ b: UIImage, in part: CGRect) throws -> Double {
+    /// The share of the pixels that have changed by more than this.
+    private func difference(_ a: UIImage, _ b: UIImage, in part: CGRect, by least: Int = 24) throws -> Double {
         let (a, b) = (try pixels(of: a, in: part), try pixels(of: b, in: part))
         let others = zip(a, b).count { a, b in
-            [0, 8, 16].contains { abs(Int(a >> $0 & 255) - Int(b >> $0 & 255)) > 24 }
+            [0, 8, 16].contains { abs(Int(a >> $0 & 255) - Int(b >> $0 & 255)) > least }
         }
         return Double(others) / Double(max(a.count, 1))
     }

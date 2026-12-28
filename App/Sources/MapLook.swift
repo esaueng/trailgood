@@ -120,6 +120,23 @@ enum MapLook {
             CGRect(x: middle.x - size * 0.267, y: middle.y - size * 0.075, width: size * 0.533, height: size * 0.15))
     }
 
+    /// The top of a hill, in the color of the names, on an edge of land.
+    static func peakSign(dark: Bool) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 16, height: 14)).image { _ in
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 8, y: 2.5))
+            path.addLine(to: CGPoint(x: 13.5, y: 11.5))
+            path.addLine(to: CGPoint(x: 2.5, y: 11.5))
+            path.close()
+            path.lineJoinStyle = .round
+            path.lineWidth = 3.5
+            land.side(dark: dark).setStroke()
+            path.stroke()
+            UIColor.ink.side(dark: dark).setFill()
+            path.fill()
+        }
+    }
+
     static let parkingSign: UIImage = {
         let box = CGRect(x: 0, y: 0, width: 30, height: 30)
         return UIGraphicsImageRenderer(size: box.size).image { _ in

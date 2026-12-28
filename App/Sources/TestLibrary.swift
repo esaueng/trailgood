@@ -9,6 +9,8 @@
         let library: Library
         /// The regions whose maps are on this iPhone from the start.
         private let maps: [Region.ID]
+        /// They came with their height lines, and not before there were any.
+        private let haveLines: Bool
         /// A route that was opened from another app.
         let route: URL?
         /// Empty unless the test brings some along.
@@ -22,6 +24,7 @@
             else { return nil }
             self.folder = URL(filePath: folder, directoryHint: .isDirectory)
             maps = given["TRAILS_MAPS"]?.split(separator: " ").map(String.init) ?? []
+            haveLines = given["TRAILS_MAPS_WITHOUT_LINES"] == nil
             route = given["TRAILS_ROUTE"].map { URL(filePath: $0) }
             let ownRoot = URL(filePath: root, directoryHint: .isDirectory).deletingLastPathComponent()
             weather = WeatherLibrary.forTests(
@@ -35,7 +38,7 @@
         }
 
         func putMaps() async {
-            for map in maps { try? await library.putMap(of: map, from: folder) }
+            for map in maps { try? await library.putMap(of: map, from: folder, hasContours: haveLines) }
         }
     }
 #endif

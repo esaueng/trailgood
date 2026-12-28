@@ -28,7 +28,7 @@ struct AboutView: View {
             SettingsList {
                 source("Trails and closures", edition.attribution)
                 source("Map", "© OpenStreetMap contributors, under the Open Database License 1.0. Made with Protomaps.")
-                source("Heights and hills", "© Mapterhorn. mapterhorn.com/attribution")
+                source("Heights, hills and height lines", "© Mapterhorn. mapterhorn.com/attribution")
                 source("Weather", "\(WeatherReport.credit). The alerts are the words of the National Weather Service.")
                 source("Outlines of the regions", "Made from the county outlines of the U.S. Census Bureau.")
             }

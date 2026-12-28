@@ -163,7 +163,7 @@ struct StartDock: View {
                 if wanted.isEmpty {
                     Button("Wait for the map") { self.ask = nil }.buttonStyle(.main)
                 } else {
-                    Button("Get the map, \(Units.size(wanted.reduce(0) { $0 + $1.region.mapBytes }))") {
+                    Button("Get the map, \(Units.size(wanted.reduce(0) { $0 + $1.bytesToGet }))") {
                         self.ask = nil
                         for map in wanted { model.maps.get(map) }
                     }

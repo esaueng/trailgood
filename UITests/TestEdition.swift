@@ -20,6 +20,8 @@ struct TestEdition {
     var maps: [String] = [northeast]
     /// Before each piece of a file, ms.
     var pause = 0
+    /// Whether those maps came with their height lines.
+    var mapsHaveLines = true
     /// Where the app looks for weather. There is none until `set(_:)` puts some there.
     private var weather: URL {
         root.deletingLastPathComponent().appending(path: "Weather", directoryHint: .isDirectory)
@@ -27,20 +29,28 @@ struct TestEdition {
 
     private static let pack = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Pack", directoryHint: .isDirectory)
+    /// Those around Norway Ridge and Cedar Run, cut out of the ones for Northeast Michigan.
+    private static let heightLines = URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "Fixtures/contours-northeast-michigan.pmtiles")
 
     /// - Parameters:
     ///   - daysOld: How long ago the closures were read.
     ///   - daysOldInApp: The same for those that come with the app, when they are to be older.
     ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
     ///   - hilly: Trails of Northeast Michigan that get heights, made up. The published ones can still be without any.
-    init(daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = []) throws {
+    ///   - lines: Whether there are height lines for Northeast Michigan. No other region has any.
+    init(
+        daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
+        lines: Bool = true
+    ) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
-        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly)
+        try write(to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, lines: lines)
         if let daysOldInApp {
-            try write(to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap)
+            try write(
+                to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines)
         }
     }
 
@@ -58,6 +68,7 @@ struct TestEdition {
             "TRAILS_KEY": publicKey, "WEATHER_FROM": weather.path,
             "TRAILS_MAPS": maps.joined(separator: " "), "TRAILS_PAUSE": "\(pause)",
         ]
+        if !mapsHaveLines { app.launchEnvironment["TRAILS_MAPS_WITHOUT_LINES"] = "1" }
     }
 
     /// Whether there is a connection, or only cellular, from now on.
@@ -87,7 +98,7 @@ struct TestEdition {
 
     private func write(
         to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
-        hilly: Set<String> = []
+        hilly: Set<String> = [], lines: Bool
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -120,6 +131,15 @@ struct TestEdition {
             (map["name"], map["sha256"]) = ("basemap-replaced.pmtiles", String(repeating: "0", count: 64))
             return region.merging(["basemap": map]) { $1 }
         }
+        // The published ones, if there are any, would change what the tests see.
+        let contours =
+            lines
+            ? try Self.add(Data(contentsOf: Self.heightLines), named: "contours", as: "pmtiles", to: folder) : nil
+        payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
+            var region = region
+            region["contours"] = region["id"] as? String == Self.northeast ? contours : nil
+            return region
+        }
         if !hilly.isEmpty {
             payload["regions"] = try (payload["regions"] as? [[String: Any]])?.map { region in
                 guard region["id"] as? String == Self.northeast, let trails = region["trails"] as? [String: Any],
@@ -139,9 +159,11 @@ struct TestEdition {
     }
 
     /// Puts a file with what is new among the published ones, and says what the index has to.
-    private static func add(_ data: Data, named name: String, to folder: URL) throws -> [String: Any] {
+    private static func add(
+        _ data: Data, named name: String, as kind: String = "json", to folder: URL
+    ) throws -> [String: Any] {
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let file = "\(name)-\(hash.prefix(16)).json"
+        let file = "\(name)-\(hash.prefix(16)).\(kind)"
         try data.write(to: folder.appending(path: file))
         return ["name": file, "bytes": data.count, "sha256": hash]
     }

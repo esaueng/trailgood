@@ -305,7 +305,16 @@ sheet and the camera. The map itself is never a new one.
 - **Its colors:** violet is rain, copper is rain with snow or ice, and blue is snow. More is darker on a light map and
   brighter on a dark one. Copper and not pink, as pink and the blue of snow look the same to whoever doesn't see red and
   green. The rain lies under the trails and the names.
-- **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
+- **Kind of map** is the button under the compass, three layers. A tap opens a small card next to it, on Paper: "Map" and
+  "Mountain", each with a picture of the same place, and on Find under a rule "Rain map". The one that is on has an edge
+  of Lake and a tick. The map changes at once under the open card, and stays where it is. The card goes with a tap on the
+  map or on the button, and never comes by itself. The sheet goes down for it, so that more of the map is in sight. With the largest text the kinds stand one under the other. One more
+  kind is one more picture.
+- With Mountain on, one sentence in the card says what the lines are, "Close up there's a line about every 20 ft of
+  height, and a strong one every 100 ft", or what is missing here: "The height lines of Northeast Michigan aren't here
+  yet", with "Get the height lines, 6 MB". The hills and colors are there all the same.
+- The choice is kept, for all screens. During a hike the button is there too, while there is room for it.
+- A button to go to where you are is there only while you aren't on
   the map.
 - A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
 - "© OpenStreetMap contributors" stands in the lower right corner. "© OpenStreetMap" is enough there, and a tap shows it
@@ -469,7 +478,7 @@ sheet and the camera. The map itself is never a new one.
   some walks, and how it works in three sentences. "Forget what it learned" asks first. When it
   couldn't be done, nothing is forgotten and it says "That didn't work. Try again."
 - **Settings is short, because everything starts out right.** One page, with a line for each thing that says how it is
-  now: your pace, units, warnings and safety; colors, maps on this iPhone, turn the map with me, keep the screen on;
+  now: your pace, units, warnings and safety; colors, kind of map, maps on this iPhone, turn the map with me, keep the screen on;
   Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.
 - **Each line opens a page of its own,** and only a switch or the colors are chosen on the first page. Lines lie on Mist,
   with a rule between each two. A line that says "Always" has no switch. A line with an arrow up and to the right leaves
@@ -522,9 +531,12 @@ sheet and the camera. The map itself is never a new one.
   say "Waiting". The top line says how many are here, how large they are and how much room is free. Deleting asks first,
   and says what stays.
 - "Only on Wi-Fi" and "Keep them up to date" are switches, both on at the start.
+- **Height lines are a part of the map** of a region: they come with it, are in its size, and go with it. Where a map is
+  here without them, they are the only thing that is fetched, by the rules of the two switches, and it says their size.
 - **Where the map is missing,** the offer comes to the hiker: over the bar in Find, once one looks closer than the rough
   map goes ("Rough map only", the region, "Get, 61 MB"), on the page of the trail, and in Plan over the trails kept for
-  later. In time, while there is a signal, and never as a prompt.
+  later. In time, while there is a signal, and never as a prompt. In Mountain it offers the height lines in the same way
+  where only those are missing: "No height lines yet".
 - The offer in Find is a row over the bar, like the one at a trailhead, which goes before it. It is only there with the
   sheet low. "Get" starts the map without leaving Find, and a ring then shows how much has come. A tap on the name opens
   all maps with this region picked. Once the map is there, the row goes.
@@ -623,7 +635,8 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
-| Height lines | `#C5B188` | `#4E4A38` | None | 0.6, and 1.2 for every fifth |
+| Strong height lines, only in Mountain | `#8E5420` | `#B89A6A` | None | 0.6 from far out to 1.4 close up, every 100 ft or 50 m |
+| The others, only in Mountain | `#A9713A` | `#94794F` | None | 0.5 to 0.8, every 20 ft or 10 m |
 
 In dark mode every edge is `#0C1210`, except around you, which stays white.
 
@@ -637,9 +650,26 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 
 - A trail system where the data marks no walk has all its trails drawn as the walk. If something there is closed and we
   can't show where, they are all drawn as other trails.
-- Height lines need contour data, which our maps don't have yet. Until then the hills are lightly shaded.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
-  table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
+  table, and with every ground of Mountain. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
+- **Mountain** is the same map with the hills drawn out. Trails, closures, names and the hiker have the same colors and
+  lie over all of it. Its grounds are those of the table, half covered by a color for the height:
+
+| Height, m | 176 | 215 | 260 | 320 | 400 | 480 | 600 |
+|---|---|---|---|---|---|---|---|
+| Light | `#DDE8CB` | `#E9EBC6` | `#F2E3B4` | `#EFD3A2` | `#E6C199` | `#DDB99E` | `#E8D3C4` |
+| Dark | `#17241D` | `#202E1F` | `#2D311E` | `#383320` | `#3E3424` | `#40352A` | `#3F3833` |
+
+- 176 m is the level of Lake Michigan, and a quarter of the state is lower than 190 m, half of it lower than 240 m. So most
+  steps are where most of the land is. Between the steps the colors run into each other.
+- The hills are shaded from four sides, so that no slope is hidden, and about twice as strongly as on the plain map, where
+  they are only hinted at.
+- The strong lines begin once the screen shows less than about 7 miles from side to side, and the others under 2 miles,
+  so that they don't crowd. The height stands along a strong line, 12 points, `#6E3D12`, dark `#E3C79A`, with an edge of Land: "700 ft". The
+  trails lie over those words too. Peaks have a small triangle, their name, and their height when the map knows it.
+- Water lies over the lines, and nothing is drawn on the Great Lakes. Where two regions meet, each line and each hill is
+  drawn once.
+- The heights are from a model of the ground, so words say "about".
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
   smaller ring where it ends, when that is somewhere else. While drawing, all trails are drawn as other trails, so that
   the route stands out, and each place you tapped has the smallest ring. From close up there are no dots then, only

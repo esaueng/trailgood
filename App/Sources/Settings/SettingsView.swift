@@ -64,6 +64,7 @@ struct SettingsView: View {
                         name: "Colors", choices: Colors.allCases.map { ($0, $0.name) }, chosen: $colors, isInList: true)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14)
+                PageLine("Kind of map", MapKind.choice.value.name, sign: "square.3.layers.3d", page: .kinds, at: .half)
                 PageLine("Maps on this iPhone", mapsText, sign: "map", page: .maps(nil), at: .low)
                 SwitchLine(
                     "Turn the map with me", "During a hike the way you walk is at the top. The compass on the map switches it too.", sign: "location.north.line",

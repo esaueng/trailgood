@@ -127,6 +127,14 @@ final class Maps {
         act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
     }
 
+    /// Only the height lines, for a map that is here without them.
+    func getLines(of map: RegionMap) {
+        let (id, onCellular) = (map.id, !Self.onlyOnWiFi.value)
+        act(on: id) { library throws(LibraryProblem) in
+            try await library.getContours(of: id, onCellular: onCellular)
+        }
+    }
+
     /// Every map that isn't here or on its way, one after the other.
     func getAll() { for map in regions where map.files == nil && map.download == nil { get(map) } }
 
