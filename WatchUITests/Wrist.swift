@@ -115,7 +115,10 @@ extension XCTestCase {
         let window = app.windows.firstMatch
         let screen = window.frame
         for _ in 0..<20 {
-            let found = elements.allElementsBoundByIndex.first { $0.isHittable && $0.frame.midY < screen.maxY - 20 }
+            // One that is outside the screen, or goes away at that moment, can't be asked if it can be tapped.
+            let found = elements.allElementsBoundByIndex.first {
+                $0.exists && $0.frame.intersects(screen) && $0.frame.midY < screen.maxY - 20 && $0.isHittable
+            }
             if let found { return found }
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(
                 forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
