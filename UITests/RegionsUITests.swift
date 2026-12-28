@@ -41,6 +41,8 @@ final class RegionsUITests: XCTestCase {
         let get = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the map, ' AND label ENDSWITH 'MB'"))
             .firstMatch
         XCTAssertTrue(get.waitForExistence(timeout: 5))
+        // Late in the day the page warns of the dark above it.
+        scroll(to: get, in: app)
         get.tap()
 
         // Never over cellular by itself.
