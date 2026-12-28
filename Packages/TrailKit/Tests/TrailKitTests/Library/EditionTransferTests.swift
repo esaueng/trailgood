@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 
 @testable import TrailKit
@@ -43,7 +44,10 @@ private final class Watch: WatchEnd {
         return edition
     }
 
-    func say() async { word = await library.word }
+    func say() async {
+        // During a hike it says nothing, and the phone knows what it said before.
+        if let word = await library.word { self.word = word }
+    }
 
     func send(_ parcel: URL) {
         onTheWay.append(parcel)
@@ -158,6 +162,64 @@ struct EditionTransferTests {
         await watch.library.hikeEnded()
         guard case .new(let edition) = await watch.library.unpackParcels() else { return #expect(Bool(false)) }
         #expect(edition.number == 2 && edition.hikes[0].access.status == .closed)
+    }
+
+    /// The watch asks for nothing during a hike, and stops what it is doing for that.
+    @Test func aHikeStopsTheUnpacking() async throws {
+        try await watch.open()
+        try await sender.offer(edition(closed()))
+        let last = watch.onTheWay.popLast()
+        // Not before the parcel is there.
+        let writing = Mutex(true)
+        let goOn = DispatchSemaphore(value: 0)
+        // Held while it writes the first file.
+        var disk = Disk()
+        disk.willWrite = {
+            let isFirst = writing.withLock { writing in
+                defer { writing = true }
+                return !writing
+            }
+            if isFirst { goOn.wait() }
+        }
+        let library = Library(store: watch.store(disk), quick: Nowhere(), slow: Nowhere())
+        _ = try await library.open(isHiking: false)
+        try library.keep(parcel: copy(of: #require(last)))
+        writing.withLock { $0 = false }
+        let update = Task { await library.unpackParcels() }
+        while !writing.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
+        await library.hikeBegan(in: [])
+        #expect(await library.word == nil)
+        goOn.signal()
+        guard case .waitsForHike = await update.value else { return #expect(Bool(false)) }
+        #expect(await library.edition?.number == 1 && watch.files("parcels").count == 1)
+        await library.hikeEnded()
+        guard case .new(let edition) = await library.unpackParcels() else { return #expect(Bool(false)) }
+        #expect(edition.number == 2 && watch.files("parcels").isEmpty)
+        #expect(await library.word?.edition == 2)
+    }
+
+    /// The disk is so full that nothing can change its place. The new edition is there, and used the next time.
+    @Test func aDiskThatFillsUpAtTheLastMomentKeepsTheOldOne() async throws {
+        try await watch.open()
+        try await sender.offer(edition(closed()))
+        let isReady = Mutex(false)
+        let isFull = Mutex(false)
+        let next = watch.root.appending(path: "next.json").path
+        var disk = Disk()
+        disk.willWrite = {
+            guard isReady.withLock({ $0 }), FileManager.default.fileExists(atPath: next) else { return }
+            isFull.withLock { $0 = true }
+            throw POSIXError(.ENOSPC)
+        }
+        let library = Library(store: watch.store(disk), quick: Nowhere(), slow: Nowhere())
+        _ = try await library.open(isHiking: false)
+        try library.keep(parcel: copy(of: #require(watch.onTheWay.first)))
+        isReady.withLock { $0 = true }
+        guard case .upToDate = await library.unpackParcels() else { return #expect(Bool(false)) }
+        #expect(isFull.withLock { $0 })
+        #expect(await library.edition?.number == 1)
+        #expect(await library.word?.edition == 1)
+        #expect(try await watch.open().number == 2)
     }
 
     /// The app is updated in the middle of a hike, and comes with another edition.

@@ -115,9 +115,14 @@ struct LibraryStore: Sendable {
         if self.url(of: file) == nil { try disk.copy(url, to: place(of: file)) }
     }
 
+    /// The files of which there is no own copy.
+    func notCopied(of index: AppIndex) -> [AppFile] {
+        files(of: index).filter { disk.size(of: place(of: $0)) != $0.bytes }
+    }
+
     /// Keeps an own copy of what only the app has. The next version of the app comes with other files.
     func keepCopies(of index: AppIndex) throws {
-        for file in files(of: index) where disk.size(of: place(of: file)) != file.bytes {
+        for file in notCopied(of: index) {
             guard let url = bundled[file.sha256] else { throw LibraryProblem.damaged(file.name) }
             try disk.copy(url, to: place(of: file))
         }
@@ -169,6 +174,8 @@ struct LibraryStore: Sendable {
     func unpack(_ parcel: EditionParcel, of index: AppIndex) throws {
         let wanted = Dictionary(files(of: index).map { ($0.sha256, $0) }) { first, _ in first }
         for hash in parcel.files {
+            // A hike has begun.
+            try Task.checkCancellation()
             // Nothing says how large one is that the index doesn't know.
             guard let file = wanted[hash] else { throw LibraryProblem.damaged(hash) }
             guard url(of: file) == nil else {

@@ -180,6 +180,8 @@ final class MadeUpServer: AssetSource {
         /// iOS doesn't say yet what it still downloads.
         var isSlowToStop = false
         var asked: [String] = []
+        /// How often it was asked for the index.
+        var looks = 0
     }
     let state: Mutex<State>
     let parts: URL
@@ -200,6 +202,7 @@ final class MadeUpServer: AssetSource {
 
     func index() async throws -> Data {
         try state.withLock { state in
+            state.looks += 1
             if state.isOffline { throw URLError(.notConnectedToInternet) }
             if state.missing.contains(AppIndex.name) { throw LibraryProblem.missing(AppIndex.name) }
             return state.edition.index
@@ -256,6 +259,12 @@ struct Phone {
     }
 
     var store: LibraryStore { LibraryStore(root: root, bundle: bundle, keys: [MadeUpEdition.key]) }
+
+    /// A new version of the app comes with another edition.
+    func updateApp(_ change: (inout MadeUpEdition) -> Void) throws {
+        try FileManager.default.removeItem(at: bundle)
+        try MadeUpEdition.make(change).write(to: bundle)
+    }
 
     /// The app is opened anew.
     func library(disk: Disk = Disk()) -> Library {
