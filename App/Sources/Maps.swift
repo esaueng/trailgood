@@ -123,7 +123,8 @@ final class Maps {
     /// Also goes on with one that was paused, and tries again one that failed.
     func get(_ map: RegionMap, onCellular: Bool = false) {
         let id = map.id
-        let onCellular = onCellular || map.usesCellular || !Self.onlyOnWiFi.value
+        // What it was allowed before only the library knows for sure: `map` can be from before the switch was turned.
+        let onCellular = onCellular || !Self.onlyOnWiFi.value ? true : nil
         act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
     }
 

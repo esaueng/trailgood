@@ -171,6 +171,16 @@ struct MapSwitchTests {
         #expect(try await isOnScreen { $0.download == .paused(received: 0) })
         maps.get(try #require(maps.regions.first { $0.id == map.id }))
         #expect(try await isOnScreen { $0.usesCellular && $0.download == .running(received: 0) })
+        // Nor does a row bring the old permission back that doesn't know of the switch yet.
+        maps.pause(map)
+        #expect(try await isOnScreen { $0.download == .paused(received: 0) })
+        let old = try #require(maps.regions.first { $0.id == map.id })
+        maps.set(onlyOnWiFi: true)
+        #expect(try await isOnScreen { !$0.usesCellular })
+        #expect(old.usesCellular)
+        maps.get(old)
+        #expect(try await isOnScreen { $0.download == .running(received: 0) })
+        #expect(await library.map(of: map.id)?.usesCellular == false)
         try await library.cancelMap(of: map.id)
     }
 }

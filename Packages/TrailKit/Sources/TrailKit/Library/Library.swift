@@ -429,8 +429,9 @@ public actor Library {
     /// signal and after the app was closed. During a hike it only begins after that, and while another map comes, after
     /// that one.
     ///
-    /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi.
-    public func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+    /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi. Nil leaves it as it was asked for before, and is no
+    ///   for a map that wasn't.
+    public func getMap(of region: Region.ID, onCellular: Bool?) async throws(LibraryProblem) {
         try await get(region, onCellular: onCellular, onlyContours: false)
     }
 
@@ -441,13 +442,14 @@ public actor Library {
     }
 
     private func get(
-        _ region: Region.ID, onCellular: Bool, onlyContours: Bool
+        _ region: Region.ID, onCellular: Bool?, onlyContours: Bool
     ) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
         if !order.contains(region) { order.append(region) }
         // One that was asked for already goes on as what it was.
         let onlyContours = downloads[region].map { $0.onlyContours == true } ?? onlyContours
+        let onCellular = onCellular ?? downloads[region]?.onCellular ?? false
         let download = LibraryStore.Download(onCellular: onCellular, onlyContours: onlyContours ? true : nil)
         if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)

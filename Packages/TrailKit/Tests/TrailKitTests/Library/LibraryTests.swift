@@ -1260,6 +1260,35 @@ struct CatalogTests {
         #expect(phone.files("parts").isEmpty && phone.files("files").isEmpty)
     }
 
+    @Test func aMapThatGoesOnKeepsToWhatWasSaidLast() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        func usesCellular() async -> Bool? { await library.map(of: "east")?.usesCellular }
+        // Nobody has said anything yet.
+        try await library.getMap(of: "east", onCellular: nil)
+        #expect(await usesCellular() == false)
+        try await library.getMap(of: "east", onCellular: true)
+        try await library.pauseMap(of: "east")
+        try await library.getMap(of: "east", onCellular: nil)
+        #expect(await usesCellular() == true)
+        // The switch while it is paused.
+        try await library.pauseMap(of: "east")
+        try await library.setCellular(false, for: "east")
+        #expect(await library.map(of: "east")?.download == .paused(received: 0))
+        try await library.getMap(of: "east", onCellular: nil)
+        #expect(await library.map(of: "east")?.download == .running(received: 0))
+        #expect(await usesCellular() == false)
+        // And right after it goes on.
+        try await library.getMap(of: "east", onCellular: true)
+        try await library.pauseMap(of: "east")
+        try await library.getMap(of: "east", onCellular: nil)
+        try await library.setCellular(false, for: "east")
+        #expect(await usesCellular() == false)
+        try await library.cancelMap(of: "east")
+    }
+
     /// The server has replaced it since the phone last looked.
     @Test func aMapThatIsGoneIsLookedForInANewerEdition() async throws {
         let phone = try Phone(.make())
