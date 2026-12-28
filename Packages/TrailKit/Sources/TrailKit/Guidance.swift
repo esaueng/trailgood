@@ -28,6 +28,8 @@ public struct Guidance: Sendable, Hashable {
         /// Not there yet since the start.
         case notReached(ToTrail?)
         case onTrail
+        /// There is no trail to follow. `toStart` is the straight way there, when nobody knows how the hiker could walk back.
+        case onOwnWay(toStart: Toward?)
     }
 
     /// Something to go to, or to stay away from.
@@ -116,7 +118,10 @@ public struct Guidance: Sendable, Hashable {
         let walking = tracker.heading
         turnBack = way?.heading.flatMap { back in walking.map { TrailGraph.turn(from: $0, to: back) } }
         isAtStart =
-            way.map { $0.length <= Self.atStart || tracker.isStillAtStart && tracker.status == .onTrail } ?? false
+            way.map {
+                $0.length <= Self.atStart || tracker.isStillAtStart && [.onTrail, .onOwnWay].contains(tracker.status)
+            }
+            ?? false
         if let start = tracker.start {
             isParkingAtStart = hike.parking.contains { $0.coordinate.distance(to: start) <= Self.atParking }
         }
@@ -144,7 +149,18 @@ public struct Guidance: Sendable, Hashable {
         // Off the trail too: the car can be a little away from it.
         case .offTrail: now = isBack ? .back : .offTrail(toTrail)
         case .notReached: now = .notReached(toTrail)
-        case .onTrail:
+        case .onOwnWay where !isBack && !(wantsWayBack && way?.heading != nil):
+            let start = way == nil && !tracker.isStillAtStart ? tracker.start : nil
+            now = .onOwnWay(
+                toStart: start.flatMap { start in
+                    tracker.lastFix.map { fix in
+                        let bearing = fix.coordinate.bearing(to: start)
+                        return Toward(
+                            distance: fix.coordinate.distance(to: start), bearing: bearing,
+                            turn: facing.map { TrailGraph.turn(from: $0, to: bearing) })
+                    }
+                })
+        case .onTrail, .onOwnWay:
             if let ahead = tracker.closedAhead {
                 now = .closedAhead(distance: ahead, turnsAround: turnBack.map { abs($0) >= 90 } ?? false)
             } else if isBack {
@@ -185,7 +201,7 @@ public struct Guidance: Sendable, Hashable {
         }
         switch now {
         case .onRoute(let place): forecast = place.forecast
-        case .onTrail, .wayBack, .wayBackOnMap, .routeEnd:
+        case .onTrail, .onOwnWay, .wayBack, .wayBackOnMap, .routeEnd:
             forecast = way.flatMap {
                 $0.length >= Self.worthTiming ? tracker.forecast(for: $0.length, climb: climbAlong?($0.line)) : nil
             }

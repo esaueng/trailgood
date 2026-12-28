@@ -73,14 +73,16 @@ struct WristTests {
         }
         #expect(faces.count > 5)
         for face in faces {
-            for size in [DynamicTypeSize.large, .accessibility5] {
-                let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .smallest) {}
-                    .frame(width: 158).environment(\.dynamicTypeSize, size)
-                let height = try #require(ImageRenderer(content: words).uiImage).size.height
-                // 197 points, less 40 for the clock.
-                #expect(height <= 157 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
-            }
+            for size in [DynamicTypeSize.large, .accessibility5] { try fits(face, size) }
         }
+    }
+
+    private func fits(_ face: WristText, _ size: DynamicTypeSize) throws {
+        let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .smallest) {}
+            .frame(width: 158).environment(\.dynamicTypeSize, size)
+        let height = try #require(ImageRenderer(content: words).uiImage).size.height
+        // 197 points, less 40 for the clock.
+        #expect(height <= 157 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
     }
 
     /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.
@@ -125,6 +127,41 @@ struct WristTests {
             }
         }
         #expect(said > 0)
+    }
+
+    /// Without a trail, by a closed one and over it, and after a gap in which nobody knows where the hiker went.
+    @Test func withoutATrailTheFaceSaysTheSameAsThePhone() throws {
+        let hike = Hike.withoutTrail(named: "Hike")
+        let closed = [Coordinate(latitude: 45.004, longitude: -83.51), Coordinate(latitude: 45.004, longitude: -83.49)]
+        var tracker = HikeTracker(withoutTrailFrom: 0)
+        tracker.lookOut(on: TrailGraph(lines: [closed], closed: [closed]))
+        var titles: Set<String> = []
+        var faces: [WristText] = []
+        for second in stride(from: 0.0, through: 1200, by: 4) {
+            // A kilometre further on after the gap, and 15 minutes later.
+            let gap = second > 900 ? 1000.0 : 0
+            tracker.ingest(
+                GPSFix(
+                    t: second + gap, latitude: 45 + (second + gap) / 111_195, longitude: -83.5, horizontalAccuracy: 5,
+                    speed: 1))
+            for wantsWayBack in [false, true] {
+                let guidance = Guidance(tracker, on: hike, facing: 0, wantsWayBack: wantsWayBack, walksOn: false)
+                let (band, wrist) = (BandText(guidance, nil), WristText(guidance, nil, facing: 0))
+                #expect(wrist.tone == band.tone)
+                let said = [band.title, band.line ?? "", BandText.nearby(guidance) ?? ""].joined()
+                if said.localizedCaseInsensitiveContains("closed") {
+                    #expect(wrist.spoken.localizedCaseInsensitiveContains("closed"), "\(said)")
+                }
+                if guidance.isNearClosed, !wantsWayBack { #expect(wrist.sign != .arrow) }
+                titles.insert(wrist.title)
+                if !faces.contains(where: { $0.title == wrist.title && $0.note == wrist.note }) { faces.append(wrist) }
+            }
+        }
+        #expect(titles.isSuperset(of: ["Hiking", "Closed part nearby", "This part is closed", "Turn around"]))
+        #expect(faces.contains { $0.note?.hasSuffix(", in a straight line") == true })
+        for face in faces {
+            for size in [DynamicTypeSize.large, .accessibility5] { try fits(face, size) }
+        }
     }
 
     @Test func theTapsCanBeToldApart() {

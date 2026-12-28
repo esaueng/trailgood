@@ -71,7 +71,7 @@ struct DrawnMap: View {
                 .rotated(by: -(me.facing ?? 0) * .pi / 180)
                 .translatedBy(x: -place.x, y: -place.y)
         }
-        let box = walked.isEmpty || !isOver ? ground.box : ground.box(of: walked)
+        let box = walked.isEmpty || !isOver && !ground.hasNoTrail ? ground.box : ground.box(of: walked)
         let margin = 18.0
         let scale = min(
             (size.width - 2 * margin) / max(box.width, 1), (size.height - 2 * margin) / max(box.height, 1), 1.5)
@@ -173,19 +173,21 @@ final class MapGround {
     let otherDots: Lines
     let closed: Lines
     let box: CGRect
+    /// The trails are only what is around the hiker.
+    let hasNoTrail: Bool
     private let hike: Hike?
     private let middle: Coordinate
     private let narrow: Double
     private var thin: (counts: [Int], lines: [[CGPoint]]) = ([], [])
 
-    init(_ hike: Hike?, or walked: [[Coordinate]] = []) {
+    init(_ hike: Hike?, or walked: [[Coordinate]] = [], from place: Coordinate? = nil) {
         let drawn = hike?.drawn ?? Hike.Drawn()
-        let middle = hike?.lines.first?.first ?? walked.first?.first ?? Coordinate(latitude: 0, longitude: 0)
+        let middle = place ?? hike?.lines.first?.first ?? walked.first?.first ?? Coordinate(latitude: 0, longitude: 0)
         let narrow = cos(middle.latitude * .pi / 180)
         func lines(_ lines: [[Coordinate]]) -> Lines {
             Lines(lines.map { $0.map { Self.point($0, from: middle, narrow) } })
         }
-        (self.hike, self.middle, self.narrow) = (hike, middle, narrow)
+        (self.hike, self.middle, self.narrow, hasNoTrail) = (hike, middle, narrow, hike?.hasNoTrail ?? false)
         (walk, other, closed) = (lines(drawn.walk), lines(drawn.other), lines(drawn.closed))
         (walkDots, otherDots) = (lines(drawn.walkDots), lines(drawn.otherDots))
         quietWalk = (lines(hike?.byLand(drawn.walk).rest ?? []), walkDots)

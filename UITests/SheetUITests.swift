@@ -22,12 +22,6 @@ final class SheetUITests: XCTestCase {
         return app
     }
 
-    private func keepPicture(of app: XCUIApplication, _ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        (picture.name, picture.lifetime) = (name, .keepAlways)
-        add(picture)
-    }
-
     private func height(in app: XCUIApplication) -> String? { sheet(in: app).value as? String }
 
     private func drag(in app: XCUIApplication, from: Double, to: Double, at x: Double = 0.5) {

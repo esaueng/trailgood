@@ -25,16 +25,18 @@ struct FollowView: View {
             let (hike, tracker, guidance) = (session.hike, session.tracker, session.guidance)
             figures = session.figures().all
             problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
-            oldClosures = hike.oldClosures()
+            oldClosures = session.shown(withTrails: false).oldClosures()
             scene = MapScene(
                 trails: .init(without: [hike.id]),
                 walk: MapScene.Walk(
-                    hike: hike, walked: tracker.path,
+                    hike: session.shown(withTrails: false), walked: tracker.path,
                     back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead),
                 you: tracker.lastFix.map { MapScene.You(place: $0.coordinate, facing: session.facing) },
                 isOnTrail: true,
                 label:
-                    "\(hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+                    hike.hasNoTrail
+                    ? "Map of where you have walked and where you are"
+                    : "\(hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
             )
             camera =
                 tracker.lastFix != nil

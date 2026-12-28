@@ -155,7 +155,9 @@ struct FrameView: View {
                     kindsFade: FadesUnder(sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
                     locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
                     whole: frame.map.isMoved
-                        ? MapArea(around: session.hike.lines.joined()).map { area in { frame.map.go(to: area) } } : nil)
+                        ? MapArea(
+                            around: (session.hike.hasNoTrail ? session.tracker.path : session.hike.lines).joined()
+                        ).map { area in { frame.map.go(to: area) } } : nil)
             } else {
                 MapCorner(
                     map: frame.map,

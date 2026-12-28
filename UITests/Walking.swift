@@ -60,6 +60,13 @@ extension XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", ", \(name)")).firstMatch
     }
 
+    /// The screen as it is, in the results of the test.
+    func keepPicture(of app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
+
     // MARK: The bar and the sheet
 
     /// Closes the pages on top of a tab, for which there is the bar.
@@ -296,12 +303,51 @@ extension XCTestCase {
         XCTAssertTrue(status.exists)
     }
 
+    /// From Hikes, without a trail.
+    func startAnywhere(in app: XCUIApplication, at place: Place) {
+        let start = app.buttons["start-anywhere"].firstMatch
+        XCTAssertTrue(start.waitForTheTrails())
+        XCTAssertTrue(start.label.contains("Start a hike"), start.label)
+        start.tap()
+        answerBeforeAHike(in: app, at: place)
+    }
+
+    /// Only the first time there is something to ask.
+    func answerBeforeAHike(in app: XCUIApplication, at place: Place) {
+        let (allow, status) = (app.buttons["Allow and start"], app.staticTexts["status"])
+        for _ in 0..<20 where !allow.exists && !status.exists { usleep(500_000) }
+        if allow.exists {
+            XCTAssertTrue(app.staticTexts["TrailGood needs your location"].exists)
+            keepPicture(of: app, "Before the first hike without a trail")
+            allow.tap()
+        }
+        let prompts = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+        var quietSeconds = 0
+        // The second prompt can come a little after the hike has begun.
+        for second in 0..<30 where quietSeconds < 3 {
+            self.place((place.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), place.longitude))
+            quietSeconds = status.exists ? quietSeconds + 1 : 0
+            for name in ["Allow While Using App", "Allow"] where prompts[name].exists {
+                prompts[name].tap()
+                quietSeconds = 0
+            }
+            sleep(1)
+        }
+        XCTAssertTrue(status.exists)
+    }
+
     /// A failed run can leave a hike open, which the app rightly goes on with.
     func endAnyHike(in app: XCUIApplication) {
         // Once the map is open, so is the hike.
         _ = app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
-        if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
+        // It goes on with locating, so the system can ask for that. Answered by a tap on something else, that would be a no.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        for _ in 0..<3 where !app.buttons["End hike"].exists {
+            if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
+            _ = app.buttons["End hike"].waitForExistence(timeout: 2)
+        }
         app.buttons["End hike"].tap()
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()

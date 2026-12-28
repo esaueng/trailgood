@@ -54,8 +54,14 @@ public struct TrailGraph: Sendable {
         /// Nil at its end.
         public var heading: Double? {
             guard let first = line.first, line.count >= 2 else { return nil }
-            let all = Edge(line)
-            let place = all.part(from: 0, to: min(Self.reach, all.length)).last
+            // No more of it than that takes, as it can be a whole day's walk.
+            var (count, length) = (1, 0.0)
+            while count < line.count, length < Self.reach {
+                length += line[count - 1].distance(to: line[count])
+                count += 1
+            }
+            let begin = Edge(Array(line.prefix(count)))
+            let place = begin.part(from: 0, to: min(Self.reach, begin.length)).last
             return place.flatMap { $0.distance(to: first) >= 1 ? first.bearing(to: $0) : nil }
         }
 
@@ -74,10 +80,14 @@ public struct TrailGraph: Sendable {
         var owners: [Int] = []
         private let parts: LineParts
 
+        /// Everything of it is in there.
+        let bounds: Bounds
+
         var length: Double { along[along.count - 1] }
 
         init(_ points: [Coordinate]) {
             self.points = points
+            bounds = Bounds(points)
             parts = LineParts(points)
             along = [0]
             for (a, b) in zip(points, points.dropFirst()) { along.append(along[along.count - 1] + a.distance(to: b)) }
@@ -87,6 +97,7 @@ public struct TrailGraph: Sendable {
     let edges: [Edge]
     let nodeCount: Int
     public let hasClosed: Bool
+    private let closedEdges: [Int]
     /// Listed as closed from end to end. Then no edge is, so that there is a way out.
     public private(set) var isAllClosed = false
     let links: [[(node: Int, length: Double, stretch: Stretch)]]
@@ -207,7 +218,8 @@ public struct TrailGraph: Sendable {
         self.links = links
         self.leaving = leaving
         nodeCount = ids.count
-        hasClosed = edges.contains(where: \.isClosed)
+        closedEdges = edges.indices.filter { edges[$0].isClosed }
+        hasClosed = !closedEdges.isEmpty
     }
 
     /// Whether two ends on closed stretches can be one place. Where a stretch begins can be a little off the junction it
@@ -229,6 +241,84 @@ public struct TrailGraph: Sendable {
     }
 
     public func isClosed(at position: Position) -> Bool { edges[position.edge].isClosed }
+
+    /// Whether someone there is on a closed stretch. At a junction with one GPS can't tell which trail it is, so the open one
+    /// counts.
+    func isShut(at place: Coordinate, within width: Double) -> Bool {
+        guard hasClosed, let shut = nearest(to: place, closed: true), shut.distance <= width else { return false }
+        let open = nearest(to: place, closed: false)?.distance ?? .infinity
+        return shut.distance < open && open > Self.snap
+    }
+
+    /// Whether a closed stretch is so close to the straight line between two places that GPS can't tell them apart.
+    func isNearClosed(_ place: Coordinate, _ end: Coordinate) -> Bool {
+        guard hasClosed else { return false }
+        let around = Bounds([place, end])
+        let near = closedEdges.lazy.map { edges[$0] }.filter { $0.bounds.meets(around, margin: Self.snap) }
+        guard !near.isEmpty else { return false }
+        let line = Edge([place, end])
+        return near.contains { edge in
+            zip(edge.points, edge.points.dropFirst()).contains { a, b in
+                Bounds([a, b]).meets(around, margin: Self.snap) && line.isNear(Edge([a, b]), within: Self.snap)
+            }
+        }
+    }
+
+    /// Where somebody can be on each open trail that is so close to them that GPS can't tell.
+    func openPlaces(near place: Coordinate) -> [Position] {
+        let here = Bounds([place])
+        return edges.indices.compactMap { index in
+            guard !edges[index].isClosed, edges[index].bounds.meets(here, margin: Self.snap),
+                let near = edges[index].nearest(to: place, within: Self.snap)
+            else { return nil }
+            return Position(coordinate: near.point, distance: near.distance, edge: index, offset: near.offset)
+        }
+    }
+
+    /// The shortest open way along the trail that is no longer than `limit`, m. Nil when there is none. It looks no further than
+    /// that, so for a few steps it is much quicker than `way(from:backTo:)`.
+    func openWay(from place: Position, to end: Position, within limit: Double) -> Way? {
+        let (first, last) = (edges[place.edge], edges[end.edge])
+        guard !first.isClosed, !last.isClosed else { return nil }
+        var best = (length: limit, node: Int?.none, isFound: false)
+        if place.edge == end.edge, abs(place.offset - end.offset) <= limit {
+            best = (abs(place.offset - end.offset), nil, true)
+        }
+        var toNode: [Int: Double] = [:]
+        var before: [Int: (node: Int?, stretch: Stretch)] = [:]
+        var open: Set<Int> = []
+        func reach(_ node: Int, _ length: Double, _ from: Int?, _ stretch: Stretch) {
+            guard length <= best.length, length < toNode[node] ?? .infinity else { return }
+            (toNode[node], before[node]) = (length, (from, stretch))
+            open.insert(node)
+        }
+        reach(first.from, place.offset, nil, Stretch(edge: place.edge, isForward: false))
+        reach(first.to, first.length - place.offset, nil, Stretch(edge: place.edge, isForward: true))
+        while let node = open.min(by: { (toNode[$0] ?? 0, $0) < (toNode[$1] ?? 0, $1) }), let here = toNode[node] {
+            open.remove(node)
+            guard here <= best.length else { break }
+            for (isEnd, rest) in [(node == last.from, end.offset), (node == last.to, last.length - end.offset)]
+            where isEnd && here + rest <= best.length && (here + rest < best.length || !best.isFound) {
+                best = (here + rest, node, true)
+            }
+            for link in links[node] { reach(link.node, here + link.length, node, link.stretch) }
+        }
+        guard best.isFound else { return nil }
+        guard var node = best.node, let toEnd = toNode[node] else {
+            return Way(length: best.length, line: first.part(from: place.offset, to: end.offset))
+        }
+        // From the end back to where it begins.
+        let isForward = node == last.from && abs(toEnd + end.offset - best.length) < 1e-6
+        var parts = [last.part(from: isForward ? 0 : last.length, to: end.offset)]
+        while let (from, stretch) = before[node] {
+            let edge = edges[stretch.edge]
+            let begin = from == nil ? place.offset : stretch.isForward ? 0 : edge.length
+            parts.append(edge.part(from: begin, to: stretch.isForward ? edge.length : 0))
+            guard let from else { break }
+            node = from
+        }
+        return Way(length: best.length, line: parts.reversed().flatMap(\.self))
+    }
 
     /// The nearest point on the trail; nil only when there is no trail. `closed` looks only at closed
     /// stretches, or only at open ones.

@@ -25,7 +25,8 @@ struct HikesView: View {
                     if edition != nil { settings }
                 }
                 .padding(.top, 2)
-                if !hikes.isEmpty { thisYear.padding(.top, 14) }
+                if edition != nil { StartAnywhere().padding(.top, 12) }
+                if !hikes.isEmpty { thisYear.padding(.top, 16) }
                 if edition != nil { pace.padding(.top, 16) }
                 if hikes.isEmpty {
                     Text("No hikes yet. A hike shows up here when you finish it.").foregroundStyle(.ink)
@@ -87,7 +88,9 @@ struct HikesView: View {
 
     private var pace: some View {
         let pace = model.paces.pace
-        return Button { model.frame.open(.pace, at: .tall) } label: {
+        return Button {
+            model.frame.open(.pace, at: .tall)
+        } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Your pace: \(Units.speed(pace.level))").font(.heading).foregroundStyle(.ink)
@@ -127,7 +130,9 @@ struct HikesView: View {
     }
 
     private func row(_ recording: HikeRecording) -> some View {
-        Button { model.frame.open(.walked(recording)) } label: {
+        Button {
+            model.frame.open(.walked(recording))
+        } label: {
             HStack(spacing: 14) {
                 if let edition {
                     SmallMap(

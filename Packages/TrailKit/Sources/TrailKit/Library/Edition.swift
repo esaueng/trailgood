@@ -89,13 +89,16 @@ public final class Edition: Sendable {
     }
 
     @concurrent
-    private static func hikes(_ hikes: [Hike], around place: Coordinate, within reach: Double) async -> Set<Hike.ID> {
+    static func hikes(
+        _ hikes: [Hike], around place: Coordinate, within reach: Double, along path: Corridor? = nil
+    ) async -> Set<Hike.ID> {
         let here = Bounds([place])
         // A trail across the state is only near where it comes by, and not wherever the area around it reaches.
         return Set(
             hikes.filter { hike in
                 here.meets(Bounds(hike.lines.joined() + [hike.mark].compactMap(\.self)), margin: reach)
                     && hike.lines.contains { place.distance(to: $0) <= reach }
+                    || path.map { hike.lines.contains(where: $0.meets) } ?? false
             }.map(\.id))
     }
 
@@ -136,18 +139,27 @@ public final class Edition: Sendable {
     /// Degrees. No route that can be walked in a day is longer than this from one end to the other.
     private static let longestDay = 0.5
 
-    private func network(of near: Set<Hike.ID>) async throws -> TrailNetwork {
-        let wanted = Set(near.compactMap { outline($0)?.region })
+    private func network(of near: Set<Hike.ID>) async throws -> TrailNetwork { await Self.join(try await inFull(near)) }
+
+    /// All of these hikes, from whichever regions they are in.
+    func inFull(_ near: Set<Hike.ID>) async throws -> [Hike] {
+        let wanted = Dictionary(grouping: near) { outline($0)?.region }
         var full: [Hike] = []
-        for region in regions where wanted.contains(region.id) {
-            full += try await hikes(in: region.id).filter { near.contains($0.id) }
+        for region in regions {
+            guard let ids = wanted[region.id] else { continue }
+            if store.isOnWatch {
+                // One after the other, for the same reason as in `hike`.
+                for id in ids.sorted() { if let hike = try await readHike(id, of: region.id) { full.append(hike) } }
+            } else {
+                full += try await hikes(in: region.id).filter { near.contains($0.id) }
+            }
         }
-        return await Self.join(full)
+        return full
     }
 
     /// An outline is up to 10 m beside its trail, for either of two hikes, and two trails up to 10 m apart can be one,
     /// with one closure. This is far more than both, m, as a hike too many costs nothing and one too few a closure.
-    private static let outlineMargin = 100.0
+    static let outlineMargin = 100.0
 
     @concurrent
     private static func join(_ hikes: [Hike]) async -> TrailNetwork { TrailNetwork(hikes: hikes) }

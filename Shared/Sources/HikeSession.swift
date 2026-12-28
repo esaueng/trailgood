@@ -53,6 +53,13 @@ final class HikeSession: Identifiable {
     @ObservationIgnored var findWeather: (@MainActor (Coordinate, DateInterval) async -> HikeWeather?)? {
         didSet { lookAtWeather() }
     }
+    /// The trails around a hiker who follows none. Nil until they are read, and always on a hike with a trail.
+    private(set) var around: Surroundings?
+    /// Looks them up. Set by whoever has the trails.
+    @ObservationIgnored var findTrails: (@MainActor (Coordinate, [[Coordinate]]) async -> Surroundings?)? {
+        didSet { lookAround() }
+    }
+    @ObservationIgnored private var isLookingAround = false
     @ObservationIgnored private var weatherFrom: (place: Coordinate, at: Double)?
     @ObservationIgnored private var weatherLook: Task<Void, Never>?
     /// What goes up and down on the way back, how long that way was then, m, and whether it is being looked up.
@@ -119,7 +126,9 @@ final class HikeSession: Identifiable {
             // The hiker can have gone back meanwhile.
             try Task.checkCancellation()
             let session = HikeSession(hike: hike, recording: recording, ready, store: store)
-            session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt, wasThere: isThere)
+            if !hike.hasNoTrail {
+                session.tooFarCheck = TooFarCheck(hike: hike, startedAt: recording.startedAt, wasThere: isThere)
+            }
             session.begin()
             return session
         } catch {
@@ -223,10 +232,46 @@ final class HikeSession: Identifiable {
     }
 
     private func renewWeather(at now: Double) {
-        guard findWeather != nil, let from = weatherFrom else { return }
+        guard findWeather != nil else { return }
+        // Without a trail nobody knew the place before.
+        guard let from = weatherFrom else { return lookAtWeather() }
         let hasMoved = tracker.lastFix.map { $0.coordinate.distance(to: from.place) > Self.weatherLasts.distance }
         if now - from.at > Self.weatherLasts.time || hasMoved == true { lookAtWeather() }
     }
+
+    // MARK: Trails around
+
+    /// Without a trail to follow: finds the trails around the hiker, and again once they have come half as far as it looked.
+    private func lookAround() {
+        guard hike.hasNoTrail, !isEnded, !isLookingAround, let findTrails, let place = tracker.lastFix?.coordinate,
+            around.map({ $0.middle.distance(to: place) > $0.reach / 2 }) ?? true
+        else { return }
+        isLookingAround = true
+        let path = tracker.path
+        Task { [weak self] in
+            let found = await findTrails(place, path)
+            guard let self else { return }
+            isLookingAround = false
+            guard !isEnded, let found else { return }
+            // Where it began.
+            if around == nil, recording.hikeName == Self.noName, let place = found.place {
+                recording.hikeName = "\(Self.noName) near \(place)"
+                saveRecording()
+            }
+            around = found
+            let events = tracker.lookOut(on: found.graph)
+            guide()
+            tell(events)
+        }
+    }
+
+    /// The name of a hike without a trail, until it is known near which place it began.
+    static let noName = "Hike"
+
+    /// What is around the hiker, as a map shows it. On a hike with a trail that is the trail.
+    ///
+    /// - Parameter withTrails: For a map that has no other trails.
+    func shown(withTrails: Bool) -> Hike { around?.hike(named: hike.name, withTrails: withTrails) ?? hike }
 
     // MARK: What the hiker does
 
@@ -387,6 +432,7 @@ final class HikeSession: Identifiable {
                 if ahead != self.ahead { self.ahead = ahead }
                 tell(events)
             }
+            lookAround()
             // Also with a place too rough to follow the trail by.
             if let away = tooFarCheck?.distanceIfTooFar(line.fix) { farAway = away }
         }

@@ -84,7 +84,7 @@ private struct RootView: View {
         } message: { recording in
             let began = Date(timeIntervalSince1970: recording.startedAt)
             Text(
-                "Your hike on \(recording.hikeName) from \(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened)) was never ended."
+                "Y\(recording.yourHike.dropFirst()) from \(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened)) was never ended."
             )
         }
         .alert(

@@ -41,6 +41,10 @@ final class AppModel {
             session.findWeather = { [forecasts] in
                 await forecasts.weather(at: $0, during: $1, since: start, from: place)
             }
+            session.findTrails = { [weak self] place, path in
+                guard let self, case .ready(let edition) = state else { return nil }
+                return try? await edition.surroundings(of: place, along: path)
+            }
         }
     }
     /// A hike that was never ended, from too long ago to go on without asking.
@@ -304,7 +308,9 @@ final class AppModel {
         do {
             // Once more against the closures, right before anyone is led along it.
             var (now, regions): (Hike, Set<Region.ID>)
-            if let route = hike.route {
+            if hike.hasNoTrail {
+                (now, regions) = (hike, self.regions(near: whereabouts.place))
+            } else if let route = hike.route {
                 guard let plan = await plan(route), plan.isReady else {
                     problem = "This route can’t be walked now. Open it in Plan to see why."
                     return
@@ -330,6 +336,14 @@ final class AppModel {
         } catch {
             problem = "Couldn’t start recording. \(error.localizedDescription)"
         }
+    }
+
+    /// Whose maps show what is around a place. All of them while nobody knows where that is.
+    func regions(near place: Coordinate?) -> Set<Region.ID> {
+        guard case .ready(let edition) = state else { return [] }
+        guard let place else { return Set(edition.regions.map(\.id)) }
+        let near = edition.nearestTrail(to: place, within: 50_000).flatMap { edition.outline($0.hike)?.region }
+        return Set([near].compactMap(\.self))
     }
 
     func goOn(with recording: HikeRecording) async {
@@ -367,7 +381,7 @@ final class AppModel {
             try store.close(recording)
             return true
         } catch {
-            problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
             return false
         }
     }
@@ -550,6 +564,9 @@ final class AppModel {
     /// without the route when a newer edition has something closed on it.
     private func hike(of recording: HikeRecording, in edition: Edition) async -> (hike: Hike, regions: Set<Region.ID>)?
     {
+        if recording.hasNoTrail {
+            return (.withoutTrail(named: recording.hikeName), Set(edition.regions.map(\.id)))
+        }
         if let route = recording.route {
             let plan = await Self.plan(route, in: edition)
             if !plan.along.isEmpty { return (plan.hike, plan.regions) }

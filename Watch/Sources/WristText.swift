@@ -46,7 +46,9 @@ struct WristText: Equatable {
         switch guidance.now {
         case .paused, .gpsLost, .finding: note = band.line
         case .driving: note = "You seem to be driving, so nothing is counted."
-        case .onClosed: note = "Leave it, and follow posted signs. \(noWayBack)"
+        case .onClosed:
+            // In few words, or it wouldn't fit on the smallest watch.
+            note = "Leave it, and follow posted signs. We know no way back around it."
         case .closedAhead(let distance, let turnsAround):
             title = "Closed ahead"
             (number, note) = (Units.short(distance), turnsAround ? "turn around" : "don’t go past it")
@@ -66,6 +68,20 @@ struct WristText: Equatable {
                 if let turnBack, guidance.now == .onTrail { (sign, turn) = (.arrow, turnBack) }
             } else {
                 note = noWayBack
+            }
+        case .onOwnWay(let straight):
+            if guidance.isAtStart {
+                note = "You’re at the start."
+            } else if let back {
+                (number, note) = (Units.short(back.length), toStart)
+                if let turnBack, closed == nil { (sign, turn) = (.arrow, turnBack) }
+            } else if closed != nil {
+                // A straight line could lead right over it.
+                note = band.line
+            } else if let straight {
+                (number, note) = (
+                    Units.short(straight.distance), "to the start, \(BandText.side(straight)), in a straight line"
+                )
             }
         case .onRoute(let place):
             // No arrow: that would lead back, and the number is what is still ahead.

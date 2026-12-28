@@ -71,8 +71,12 @@ struct FindView: View {
                 if word.isEmpty { WeatherLine(sight: model.frame.map.sight, first: found.hikes.first?.hike.mark) }
                 ClosuresRead(edition: edition)
                 ForEach(routes) { plan in
-                    Button { model.frame.open(.route(plan.id)) } label: { RouteRow(plan: plan, edition: edition) }
-                        .buttonStyle(.plain)
+                    Button {
+                        model.frame.open(.route(plan.id))
+                    } label: {
+                        RouteRow(plan: plan, edition: edition)
+                    }
+                    .buttonStyle(.plain)
                     Rectangle().fill(.rule).frame(height: 1)
                 }
                 if found.isReady, found.hikes.isEmpty, routes.isEmpty {
@@ -132,14 +136,18 @@ struct FindView: View {
     }
 
     private var nothing: some View {
-        Text(
-            found.text.isEmpty
-                ? "None of the trails fit that."
-                : filters.isEmpty
-                    ? "No trail by that name. Try only a part of the name, or the place."
-                    : "No trail by that name fits the filters."
-        )
-        .foregroundStyle(.ink).padding(.vertical, 16)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(
+                found.text.isEmpty
+                    ? "None of the trails fit that."
+                    : filters.isEmpty
+                        ? "No trail by that name. Try only a part of the name, or the place."
+                        : "No trail by that name fits the filters."
+            )
+            .foregroundStyle(.ink)
+            StartAnywhere(isLink: true)
+        }
+        .padding(.vertical, 16)
     }
 
     /// Under "Find a trail" in the bar.
@@ -385,8 +393,12 @@ struct HikeRows: View {
 
     private func row(_ near: Nearby) -> some View {
         VStack(spacing: 0) {
-            Button { model.frame.open(.hike(near.id)) } label: { HikeRow(hike: near.hike, edition: edition) }
-                .buttonStyle(.plain)
+            Button {
+                model.frame.open(.hike(near.id))
+            } label: {
+                HikeRow(hike: near.hike, edition: edition)
+            }
+            .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
     }

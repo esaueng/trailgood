@@ -28,6 +28,8 @@ the [roadmap](ROADMAP.md).
   dark. A rain map shows what the radar saw last and the next hours. All of it is on the phone for the whole state, so it
   works without a signal, says how old it is, and nobody learns which trail you look at.
 - Offers to start right away when it finds you at the start of a trail.
+- Starts a hike without a trail too, wherever you are, from **Hikes**. It saves where you walk and leads you back the way
+  you came, without the loops in it. It finds the trails around you by itself, and warns you near what is closed on them.
 - Says whether something is closed before anything else about a hike, who said so and when. A closed hike can't be
   started.
 - Follows a hike on the same map: a small sign while all is well, and a large band of color when it matters, readable at
@@ -61,13 +63,13 @@ the [roadmap](ROADMAP.md).
   all of them, from there.
 
 **On Apple Watch**, with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
-trailhead, one large sign that says whether you are on the trail and which way leads back, a drawn map, and a tap on the
-wrist when you leave the trail or come near a closed part. The hike is recorded on the watch, saved in Apple Health as a
-hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health only puts the heart rate and
-distance into a workout that the app may read, so on the watch TrailGood asks for those two. It never reads them itself.
-Its list has the nearest trails, and all others by region and park or county. Newer trails and closures come from the
-iPhone, only the files that the watch doesn't have, once the watch app was opened for the first time. The watch checks
-their signature itself, and never uses them in the middle of a hike.
+trailhead or anywhere without a trail, one large sign that says whether you are on the trail and which way leads back, a
+drawn map, and a tap on the wrist when you leave the trail or come near a closed part. The hike is recorded on the
+watch, saved in Apple Health as a hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health
+only puts the heart rate and distance into a workout that the app may read, so on the watch TrailGood asks for those
+two. It never reads them itself. Its list has the nearest trails, and all others by region and park or county. Newer
+trails and closures come from the iPhone, only the files that the watch doesn't have, once the watch app was opened for
+the first time. The watch checks their signature itself, and never uses them in the middle of a hike.
 
 Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
 files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
@@ -146,6 +148,13 @@ warn once) are the model for the off-trail warning.
 
 ## Known limits
 
+- On a hike without a trail the way back is the way you came, by GPS. Where the signal was gone for more than about 200
+  m, where you went by car, or where you were on a closed trail, the app shows no way back, only where you walked and how
+  far off the start is. After a drive there is none for the rest of the hike. Within 10 m of a closed trail GPS is too
+  rough to tell which side of it you were on, so there the way back follows the open trails on the map next to where you
+  walked, and there is none where they don't lead on. A closure that nobody can place on the map isn't told there either.
+  Where you came within 10 m of an earlier place, the way back leaves out the loop. It can't know what is in between, such
+  as a creek.
 - Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
   route you drew it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
   walk around the outside is, but it can't show that walk on the map.

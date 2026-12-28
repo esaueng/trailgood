@@ -84,9 +84,8 @@ final class WatchWarningUITests: XCTestCase {
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         allow(in: app, standingAt: (44.0, -84.0)) { app.staticTexts["Trails near you"].exists }
-        let near = app.buttons.matching(NSPredicate(format: "label CONTAINS ' away'")).firstMatch
-        XCTAssertTrue(near.waitForExistence(timeout: 5))
-        near.tap()
+        // On the smallest watch the first one can be below the screen.
+        reach(app.buttons.matching(NSPredicate(format: "label CONTAINS ' away'")), in: app).tap()
         let start = app.buttons["Start hike"].firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         picture("too-far")

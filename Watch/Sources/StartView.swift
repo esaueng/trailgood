@@ -28,6 +28,7 @@ struct StartView: View {
         NavigationStack {
             List {
                 if let here { hereCard(here) }
+                startAnywhere
                 Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
                 if edition.closureAge(at: .now).isOld { OldClosures(read: edition.closuresRead) }
                 if near.isEmpty { locationRow(whereabouts) }
@@ -82,6 +83,24 @@ struct StartView: View {
         .padding(.vertical, 6)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+    }
+
+    /// Right where the hiker is, without a trail.
+    private var startAnywhere: some View {
+        Button {
+            model.startWithoutTrail()
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.starting == Hike.ownWay ? "Finding you" : "Start a hike").font(.heading).foregroundStyle(
+                    .lake)
+                Text("No trail needed").font(.words).foregroundStyle(.ink)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+        }
+        .disabled(model.starting != nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("start-anywhere")
     }
 
     @ViewBuilder private func locationRow(_ whereabouts: Whereabouts) -> some View {
@@ -477,9 +496,12 @@ struct AskView: View {
         case .permission:
             QuestionView(
                 question: StartQuestion(
-                    title: "We tap your wrist when you leave the trail",
+                    title: hike.hasNoTrail
+                        ? "TrailGood needs your location" : "We tap your wrist when you leave the trail",
                     texts: [
-                        "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off. Notifications take over if that workout stops.",
+                        hike.hasNoTrail
+                            ? "It saves where you walk, leads you back the way you came, and taps your wrist near the closed parts it knows of. To go on with the screen off it needs a workout in Apple Health. Notifications take over if that workout stops."
+                            :                        "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off. Notifications take over if that workout stops.",
                         "Your hike is saved on this watch and your iPhone, and in their backups. TrailGood never sends it anywhere else.",
                     ])
             ) {

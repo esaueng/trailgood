@@ -44,7 +44,16 @@ final class WatchModel {
     /// The way to a trail by region and park or county.
     private(set) var places: [Region.ID: [TrailPlace]] = [:]
     /// The hike being followed, or the one that has just been saved.
-    private(set) var session: HikeSession?
+    private(set) var session: HikeSession? {
+        didSet {
+            guard let session, session !== oldValue else { return }
+            session.findTrails = { [weak self] place, path in
+                guard let self, case .ready(let edition) = state else { return nil }
+                // Less than on the phone, as the watch works slower and shows less at once.
+                return try? await edition.surroundings(of: place, within: 3000, along: path)
+            }
+        }
+    }
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why something could not be done, for an alert.
@@ -148,7 +157,7 @@ final class WatchModel {
                 if close(unfinished) { problem = unfinished.endedOnOtherTrails }
                 continue
             }
-            if session == nil, forgotten == nil, let hike = try? await edition.hike(unfinished.hikeID) {
+            if session == nil, forgotten == nil, let hike = await hike(of: unfinished, in: edition) {
                 if (try? await Self.isRecent(unfinished, in: store)) != true {
                     Self.log.notice("Asks about a hike that was never ended")
                     forgotten = unfinished
@@ -159,6 +168,10 @@ final class WatchModel {
             }
             close(unfinished)
         }
+    }
+
+    private func hike(of recording: HikeRecording, in edition: Edition) async -> Hike? {
+        recording.hasNoTrail ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
     }
 
     /// The workout goes on without the app. Takes it back for the hike it belongs to. The hike doesn't wait for that.
@@ -212,7 +225,7 @@ final class WatchModel {
 
     func goOn(with recording: HikeRecording) async {
         guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
-            let hike = try? await edition.hike(recording.hikeID)
+            let hike = await hike(of: recording, in: edition)
         else { return }
         await resume(recording, on: hike)
         guard let session else { return }
@@ -236,7 +249,7 @@ final class WatchModel {
             try store.close(recording)
             return true
         } catch {
-            problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
             return false
         }
     }
@@ -334,12 +347,24 @@ final class WatchModel {
         }
     }
 
+    /// A hike without a trail, right where the hiker is.
+    func startWithoutTrail() {
+        let hike = Hike.withoutTrail(named: HikeSession.noName)
+        run(hike) { [self] in if await !unanswered().isEmpty { ask = .permission(hike) } else { await begin(hike) } }
+    }
+
     /// After the hiker has said that watchOS may ask.
     func allowAndStart(_ hike: Hike) {
         run(hike) { [self] in
-            if !Whereabouts.isAllowed { await whereabouts.look(for: hike, asking: true) }
+            if !Whereabouts.isAllowed {
+                if hike.hasNoTrail {
+                    await whereabouts.lookBriefly(asking: true)
+                } else {
+                    await whereabouts.look(for: hike, asking: true)
+                }
+            }
             if Task.isCancelled { return }
-            if whereabouts.isTooFar(from: hike) == true { return ask = .tooFar(hike) }
+            if !hike.hasNoTrail, whereabouts.isTooFar(from: hike) == true { return ask = .tooFar(hike) }
             await Announcer.ask()
             await workout.ask()
             await begin(hike)
@@ -370,6 +395,7 @@ final class WatchModel {
 
     /// All of a hike from the edition in use, if its closures are still those the hiker has seen.
     private func full(_ seen: Hike, in edition: Edition) async -> Hike? {
+        if seen.hasNoTrail { return seen }
         do {
             guard let hike = try await edition.hike(seen.id) else {
                 problem = "This trail isn’t in our data any more."

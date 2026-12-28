@@ -61,6 +61,10 @@ struct HikePages: View {
             page = .face
         }
         .onDisappear { session.watch(false) }
+        // Without a trail the map is of what is around the hiker.
+        .onChange(of: session.hike.hasNoTrail ? session.around?.middle ?? session.tracker.start : nil, initial: true) {
+            if let place = $1 { ground = MapGround(session.shown(withTrails: true), from: place) }
+        }
         .sheet(item: $question) { ask($0) }
         .sheet(
             isPresented: Binding {
@@ -148,7 +152,7 @@ struct HikePages: View {
                     figure(Units.time(session.recording.duration(at: Date.now.timeIntervalSince1970)), "time")
                 }
                 .padding(.top, 4)
-                if let text = session.hike.oldClosures() {
+                if let text = session.shown(withTrails: false).oldClosures() {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         MarkSign(mark: "!", color: .care)
                         Text(text).font(.words).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
@@ -196,7 +200,9 @@ struct HikePages: View {
         .ignoresSafeArea()
         .accessibilityElement()
         .accessibilityLabel(
-            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+            session.hike.hasNoTrail
+                ? "Map of where you have walked and where you are"
+                :            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
         )
         .accessibilityIdentifier("map")
         .overlay(alignment: .bottom) {

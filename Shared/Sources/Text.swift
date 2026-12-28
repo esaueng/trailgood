@@ -495,6 +495,17 @@ struct BandText: Equatable {
             line = all(
                 guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack,
                 Self.time(estimate, guidance))
+        case .onOwnWay(let toStart):
+            if guidance.closedNearby != nil {
+                (tone, sign, title) = (.amber, .closed, "Closed part nearby")
+                line = all("Stay off it, and follow posted signs.")
+            } else {
+                (tone, title) = (.ink, "Hiking")
+                line = all(
+                    guidance.isAtStart ? "You’re at the start." : Self.back(guidance),
+                    toStart.map { "We can’t lead you back the way you came. \(Self.start($0))" },
+                    Self.time(estimate, guidance))
+            }
         case .offRoute(let distance, let toward):
             (tone, title) = (.amber, "Off your route")
             (sign, turn) = (toward?.turn.map { _ in .arrow }, toward?.turn.map(Self.eighth) ?? 0)
@@ -519,7 +530,7 @@ struct BandText: Equatable {
     /// The hiker is on the trail and nothing is wrong there, so the band can say what comes later. Never on a closed one.
     static func isCalm(_ guidance: Guidance) -> Bool {
         switch guidance.now {
-        case .onTrail, .onRoute, .wayBack, .wayBackOnMap:
+        case .onTrail, .onRoute, .onOwnWay, .wayBack, .wayBackOnMap:
             !guidance.isAllClosed && !guidance.isNearClosed && guidance.closedNearby == nil
         default: false
         }
@@ -554,6 +565,9 @@ struct BandText: Equatable {
     static func nearby(_ guidance: Guidance) -> String? {
         guidance.closedNearby.map { "Closed part \(way($0))." }
     }
+
+    /// "The start is 1.2 mi northeast, in a straight line."
+    static func start(_ toward: Guidance.Toward) -> String { "The start is \(way(toward)), in a straight line." }
 
     /// "1.1 mi to the start."
     private static func toStart(_ guidance: Guidance) -> String {
@@ -629,4 +643,9 @@ extension HikeRecording {
     var endedOnOtherTrails: String {
         "TrailGood’s trails were updated during your hike on \(hikeName), so the hike was ended and saved."
     }
+}
+
+extension HikeRecording {
+    /// In a sentence: "your hike on Bell Falls Trail". One without a trail has no name that fits there.
+    var yourHike: String { hasNoTrail ? "your hike" : "your hike on \(hikeName)" }
 }

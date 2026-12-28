@@ -83,6 +83,52 @@ final class WatchHikeUITests: XCTestCase {
         picture("waits-for-the-iphone")
     }
 
+    /// From the top of the list, wherever the hiker is.
+    func testAHikeWithoutATrail() {
+        place(Self.onTrail)
+        var app = launch()
+        endAnyHike(app)
+        let start = app.buttons["start-anywhere"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        if app.buttons["Allow and start"].waitForExistence(timeout: 8) {
+            picture("allow-without-a-trail")
+            tap("Allow and start", in: app)
+        }
+        allow(in: app, standingAt: Self.onTrail) { face(app).exists }
+        stand(at: Self.onTrail, untilFaceSays: "Hiking", in: app)
+        walk(Array(Self.trail.dropLast(4)))
+        XCTAssertTrue(face(app).label.contains("to the start"), face(app).label)
+        picture("without-a-trail")
+        // Nobody leaves a trail here.
+        stand(at: Self.offTrail, untilFaceSays: "Hiking", in: app)
+        sleep(21)
+        app = launch()
+        stand(at: Self.trail[7], untilFaceSays: "Hiking", in: app)
+        turnPage(app, down: false)
+        tap("Way back", in: app)
+        stand(at: Self.trail[7], untilFaceSays: "to the start", in: app)
+        picture("way-back-without-a-trail")
+        turnPage(app, down: true)
+        XCTAssertTrue(app.descendants(matching: .any)["map"].firstMatch.waitForExistence(timeout: 5))
+        sleep(2)
+        picture("map-without-a-trail")
+        tap("Whole map", in: app)
+        sleep(1)
+        picture("whole-map-without-a-trail")
+        turnPage(app, down: false)
+        turnPage(app, down: false)
+        // Far enough to be worth saving.
+        walk(Self.trail[3...7].reversed())
+        tap("Pause or end", in: app)
+        tap("End hike", in: app)
+        XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))
+        let name = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
+        XCTAssertTrue(name.firstMatch.exists)
+        picture("saved-without-a-trail")
+        tap("Done", in: app)
+    }
+
     /// Again and again, also while it is still busy going on after the last time.
     func testAHikeGoesOnAfterEveryCrash() {
         place(Self.onTrail)

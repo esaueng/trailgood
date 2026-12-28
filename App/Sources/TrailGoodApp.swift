@@ -128,7 +128,7 @@ private struct Alerts: ViewModifier {
             } message: {
                 let began = Date(timeIntervalSince1970: $0.startedAt)
                 Text(
-                    "Your hike on \($0.hikeName) from \(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened)) was never ended."
+                    "Y\($0.yourHike.dropFirst()) from \(Units.day(began)), \(began.formatted(date: .omitted, time: .shortened)) was never ended."
                 )
             }
             .alert(

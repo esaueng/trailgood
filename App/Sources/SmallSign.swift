@@ -2,6 +2,7 @@ import TrailKit
 
 /// What the small sign says. There is none for anything that is wrong, that the hiker has to do, or that is about a closure.
 struct SmallSign: Equatable {
+    let tone: BandText.Tone
     let sign: Sign?
     let turn: Double
     let title: String
@@ -13,13 +14,16 @@ struct SmallSign: Equatable {
     var isHigh = false
 
     init?(_ guidance: Guidance, _ band: BandText) {
-        guard band.tone == .green, guidance.caution == nil, guidance.closedNearby == nil, !guidance.isNearClosed else {
+        let isOwnWay = if case .onOwnWay = guidance.now { true } else { false }
+        guard band.tone == .green || isOwnWay, guidance.caution == nil, guidance.closedNearby == nil,
+            !guidance.isNearClosed
+        else {
             return nil
         }
-        (sign, turn, title) = (band.sign, band.turn, band.title)
+        (tone, sign, turn, title) = (band.tone, band.sign, band.turn, band.title)
         let hasWayBack = guidance.wayBack != nil
         // That a closed part is in the way is no small thing.
-        if !hasWayBack, guidance.hasClosedPart { return nil }
+        if !hasWayBack, guidance.hasClosedPart, !isOwnWay { return nil }
         switch guidance.now {
         case .wayBack: (text, leads, isHigh) = ("Follow the yellow line", true, true)
         case .onRoute, .onTrail:
@@ -29,6 +33,12 @@ struct SmallSign: Equatable {
                 text = "You’re at the start"
             } else if case .onRoute(let place) = guidance.now {
                 text = Units.share(left: place.left, of: place.total)
+            }
+        case .onOwnWay(let toStart):
+            if let toStart {
+                (text, isHigh) = (BandText.start(toStart), true)
+            } else if guidance.isAtStart {
+                text = "You’re at the start"
             }
         default: return nil
         }
