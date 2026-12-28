@@ -41,19 +41,28 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
         return Self.isThereAndBack(line) ? .thereAndBack : .loop
     }
 
-    /// How long it takes, by the rule for every walk. The climb isn't known. Nil when it is more than a day.
-    public var hours: Double? { Hike.Walk.hours(length: length) }
-
     /// What to call one that has no name yet: the hike it uses most and its shape, with a number when there is one.
     public static func suggestedName(for line: [Coordinate], on hike: String?, not taken: [String]) -> String {
+        let name = suggestedName(for: line, on: hike)
+        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+    }
+
+    /// The name is the one it got by itself, so it changes with the route. One that the hiker gave it stays.
+    public func hasSuggestedName(on hike: String?) -> Bool {
+        let name = Self.suggestedName(for: line, on: hike)
+        guard self.name.hasPrefix(name) else { return false }
+        let rest = self.name.dropFirst(name.count)
+        return rest.isEmpty || rest.wholeMatch(of: /\ \d+/) != nil
+    }
+
+    private static func suggestedName(for line: [Coordinate], on hike: String?) -> String {
         let shape: String =
             switch Route(name: "", savedAt: 0, line: line).shape {
             case .loop: "loop"
             case .thereAndBack: "there and back"
             case .oneWay: "one way"
             }
-        let name = hike.map { "\($0), \(shape)" } ?? "My route"
-        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+        return hike.map { "\($0), \(shape)" } ?? "My route"
     }
 
     /// On one line, without what can't be seen, and not too long.
@@ -76,14 +85,6 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
             // Gaps at junctions can differ a little between the two ways.
             return edge.point(at: offset).distance(to: edge.point(at: edge.length - offset)) <= 2 * TrailGraph.snap
         }
-    }
-}
-
-extension Hike.Walk {
-    /// Nil for more than 20 miles, which is more than a day.
-    static func hours(length: Double) -> Double? {
-        let miles = length / 1609.344
-        return miles <= 20 ? miles / 2 : nil
     }
 }
 

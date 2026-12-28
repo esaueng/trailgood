@@ -70,6 +70,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var endsApart: Double?
     public var circuitMiles: Double?
     public var climbFeet: Double?
+    /// Of the same way back, for `oneWay`. Nil when the data doesn't say.
+    public var climbBackFeet: Double?
     public var surface: String?
     public var access: Access
     public var parking: [Parking]
@@ -90,6 +92,8 @@ public struct Hike: Sendable, Hashable, Identifiable {
     /// Where to mark an outline on a map: on the trail, nearest to where one parks if that is known. It isn't the start,
     /// and nobody is sent there.
     public var mark: Coordinate?
+    /// Of `lines`, or of the trails that `route` follows. Nil when they are not known. Ask `elevation` and `relief`.
+    public var heights: TrailHeights?
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {
@@ -202,6 +206,8 @@ struct HikeCollection: Decodable {
             var ends_apart_m: Double?
             var circuit_miles: Double?
             var climb_ft: Double?
+            /// Files from before 2027 have none.
+            var climb_back_ft: Double?
             var surface: String?
             /// Not in the files of a region: `closures-*.json.gz` has it.
             var access: Access?
@@ -218,7 +224,7 @@ struct HikeCollection: Decodable {
                 id: p.id, name: p.name, place: p.place, shape: Hike.Shape(rawValue: p.shape) ?? .network,
                 trailMiles: p.trail_miles, walkMiles: p.walk_miles, endsApart: p.ends_apart_m,
                 circuitMiles: p.circuit_miles,
-                climbFeet: p.climb_ft, surface: p.surface,
+                climbFeet: p.climb_ft, climbBackFeet: p.climb_back_ft, surface: p.surface,
                 access: p.access?.value ?? .unknown,
                 parking: p.parking.map {
                     Hike.Parking(name: $0.name, coordinate: Coordinate(latitude: $0.lat, longitude: $0.lon))

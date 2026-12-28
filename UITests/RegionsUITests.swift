@@ -10,8 +10,13 @@ final class RegionsUITests: XCTestCase {
         // Another test can have allowed it. On a first start, nobody has, and nothing may ask.
         takeLocationAway(from: app)
         app.launch()
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["All of Michigan, from A to Z"].exists)
+        // All of the state is on the map.
+        let find = app.buttons["tab-find"].firstMatch
+        XCTAssertTrue(find.waitForExistence(timeout: 20))
+        let says = find.wait(for: \.saysHowMany, toEqual: true, timeout: 10)
+        XCTAssertTrue(says, find.label)
+        XCTAssertGreaterThan(Int(find.label.filter(\.isNumber)) ?? 0, 2000, find.label)
+        pullUp(in: app)
         XCTAssertTrue(text("Closures read on", in: app).exists)
         XCTAssertEqual(app.sheets.count + app.alerts.count, 0)
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
@@ -19,8 +24,7 @@ final class RegionsUITests: XCTestCase {
         for hike in ["Tahquamenon Falls Foot Trail", "Norway Ridge Pathway"] {
             open(hike, in: app)
             XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForExistence(timeout: 5))
-            app.navigationBars.buttons.firstMatch.tap()
-            app.buttons["Close"].firstMatch.tap()
+            closePages(in: app)
         }
     }
 
@@ -42,6 +46,7 @@ final class RegionsUITests: XCTestCase {
         // Never over cellular by itself.
         let progress = app.descendants(matching: .any)["map-progress"].firstMatch
         wait(for: progress, toSay: "Waiting for Wi\u{2011}Fi")
+        scroll(to: app.buttons["Use cellular now"], in: app)
         app.buttons["Use cellular now"].tap()
         wait(for: progress, toSay: "Getting the map")
         app.buttons["Pause"].tap()
@@ -71,15 +76,96 @@ final class RegionsUITests: XCTestCase {
             $0.pause = 3000
         }
         openMaps(in: app)
+        showTheRegions(in: app)
         let region = region(TestEdition.northeast, in: app)
-        scroll(to: region, in: app)
-        region.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the map'")).firstMatch.tap()
-        XCTAssertTrue(region.buttons["Cancel"].waitForExistence(timeout: 5))
-        region.buttons["Cancel"].tap()
+        let (get, cancel) = (button("Get, ", in: region), button("Cancel, ", in: region))
+        scroll(to: get, in: app)
+        get.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(get.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["map-space"].label.hasPrefix("No map on this iPhone yet."))
+    }
+
+    /// So that the one for today is there first, and not a half of each.
+    func testMapsComeOneAfterTheOther() throws {
+        let app = try launched {
+            $0.maps = []
+            $0.pause = 60_000
+        }
+        openMaps(in: app)
+        showTheRegions(in: app)
+        let (first, second) = (region(TestEdition.northeast, in: app), region(TestEdition.straits, in: app))
+        for region in [first, second] {
+            scroll(to: button("Get, ", in: region), in: app)
+            button("Get, ", in: region).tap()
+            XCTAssertTrue(button("Cancel, ", in: region).waitForExistence(timeout: 5))
+        }
+        let waiting = NSPredicate(format: "label ENDSWITH ', Waiting'")
+        XCTAssertTrue(second.buttons.matching(waiting).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(first.buttons.matching(waiting).firstMatch.exists)
+        // Its turn comes when the other is out of the way.
+        button("Cancel, ", in: first).tap()
+        XCTAssertTrue(second.buttons.matching(waiting).firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(button("Cancel, ", in: second).exists)
+    }
+
+    func testPicksARegionOnTheMap() throws {
+        place(Self.awayFromTrails)
+        let app = try launched()
+        openMaps(in: app)
+        XCTAssertNotEqual(sheet(in: app).value as? String, "Tall")
+        let card = app.descendants(matching: .any)["picked-region"].firstMatch
+        let isPicked = { (name: String) in
+            card.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+        // From the list, the map and the card are in sight again.
+        showTheRegions(in: app)
+        let straits = button("Straits and Little Traverse Bay", in: region(TestEdition.straits, in: app))
+        scroll(to: straits, in: app)
+        straits.tap()
+        XCTAssertTrue(isPicked("Straits and Little Traverse Bay").waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertNotEqual(sheet(in: app).value as? String, "Tall")
+        XCTAssertTrue(button("Get the map, ", in: card).isHittable)
+        // The south of the state is the lower right of the map over the sheet.
+        let top = sheet(in: app).frame.minY / app.frame.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: top * 0.8)).tap()
+        XCTAssertTrue(isPicked("Straits and Little Traverse Bay").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(card.exists)
+    }
+
+    /// Who looks closer than the rough map goes gets the map for there in one tap, without leaving Find.
+    func testOffersTheMapWhereItIsMissing() throws {
+        place(Self.awayFromTrails)
+        let app = try launched {
+            $0.maps = []
+            $0.pause = 6000
+        }
+        allowWhatIsAsked()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "find", in: app)
+        let offer = app.descendants(matching: .any)["map-offer"].firstMatch
+        lookCloser(at: Self.awayFromTrails, in: app)
+        XCTAssertTrue(button("Rough map only", in: offer).exists)
+        // It covers no list.
+        pullUp(in: app)
+        XCTAssertFalse(offer.exists)
+        lowerTheSheet(in: app)
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        // Its name leads to all maps, with this one picked.
+        button("Rough map only", in: offer).tap()
+        XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
+        let card = app.descendants(matching: .any)["picked-region"].firstMatch
+        XCTAssertTrue(button("Get the map, ", in: card).waitForExistence(timeout: 5))
         XCTAssertTrue(
-            region.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the map'")).firstMatch
-                .waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["map-space"].label, "No map on this iPhone yet")
+            card.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Northeast Michigan'")).firstMatch.exists)
+        closePages(in: app)
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        button("Get the map of Northeast Michigan", in: offer).tap()
+        XCTAssertTrue(button("Getting the map", in: offer).waitForExistence(timeout: 10))
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.isSelected)
     }
 
     func testStartsAHikeWithoutItsMap() throws {
@@ -99,7 +185,11 @@ final class RegionsUITests: XCTestCase {
         try edition.set("offline", true)
         let app = edition.app()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        pullUp(in: app)
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 5))
+        // At half the height the bar covers it.
+        showTheList(in: app)
         app.buttons["Look for new ones"].tap()
         XCTAssertTrue(text("There’s no connection right now.", in: app).waitForExistence(timeout: 5))
         // The data can be late too.
@@ -111,10 +201,11 @@ final class RegionsUITests: XCTestCase {
         // At the trail, where no closure is listed, it says so too, and once more before the start.
         open("Norway Ridge Pathway", in: app)
         XCTAssertTrue(app.buttons["Start hike"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Closures are old"].exists)
-        XCTAssertFalse(app.staticTexts["No closure listed"].exists)
+        XCTAssertTrue(notice("Closures are old", in: app).exists)
+        XCTAssertFalse(notice("No closure listed", in: app).exists)
         app.buttons["Start hike"].tap()
-        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 5))
+        // It looks first where the hiker is.
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["status"].exists)
     }
 
@@ -123,10 +214,14 @@ final class RegionsUITests: XCTestCase {
         try edition.set("offline", true)
         let app = edition.app()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        pullUp(in: app)
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 5))
         app.terminate()
         try edition.set("offline", false)
         app.launch()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        pullUp(in: app)
         XCTAssertTrue(text("Closures read on", in: app).waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Closures are old"].exists)
     }
@@ -139,18 +234,19 @@ final class RegionsUITests: XCTestCase {
         try edition.set("offline", true)
         let app = edition.app()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        pullUp(in: app)
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 5))
         open("Shingle Mill Pathway", in: app)
         let get = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the map'")).firstMatch
         XCTAssertTrue(get.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Closures are old"].exists)
+        XCTAssertTrue(notice("Closures are old", in: app).exists)
         try edition.set("offline", false)
+        scroll(to: get, in: app)
         get.tap()
         XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForNonExistence(timeout: 60))
-        XCTAssertTrue(app.staticTexts["Closures are old"].waitForNonExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Close"].firstMatch.tap()
-        app.buttons["Find"].firstMatch.tap()
+        XCTAssertTrue(notice("Closures are old", in: app).waitForNonExistence(timeout: 10))
+        closePages(in: app)
         XCTAssertTrue(text("Closures read on", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Closures are old"].exists)
     }
@@ -159,21 +255,24 @@ final class RegionsUITests: XCTestCase {
         let app = try launched()
         openMaps(in: app)
         let space = app.staticTexts["map-space"]
-        XCTAssertTrue(space.label.hasPrefix("1 map on this iPhone, "), space.label)
+        XCTAssertTrue(space.label.hasPrefix("1 of 13 regions, "), space.label)
+        showTheRegions(in: app)
         // Those on the iPhone come first.
         let region = region(TestEdition.northeast, in: app)
-        XCTAssertTrue(region.buttons["Delete"].isHittable)
-        region.buttons["Delete"].tap()
+        let delete = button("Delete, ", in: region)
+        XCTAssertTrue(delete.isHittable)
+        XCTAssertLessThan(region.frame.minY, self.region(TestEdition.straits, in: app).frame.minY)
+        delete.tap()
         XCTAssertTrue(app.staticTexts["Delete this map?"].waitForExistence(timeout: 5))
         app.buttons["Keep it"].tap()
         XCTAssertTrue(app.buttons["Keep it"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(space.label.hasPrefix("1 map"), space.label)
-        region.buttons["Delete"].tap()
+        XCTAssertTrue(space.label.hasPrefix("1 of 13 regions, "), space.label)
+        delete.tap()
         XCTAssertTrue(app.buttons["Keep it"].waitForExistence(timeout: 5))
         app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.buttons["Keep it"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(space.label, "No map on this iPhone yet")
-        XCTAssertFalse(region.buttons["Delete"].exists)
+        XCTAssertTrue(space.label.hasPrefix("No map on this iPhone yet."), space.label)
+        XCTAssertFalse(delete.exists)
 
         // Its trails stay.
         open("Norway Ridge Pathway", in: app)
@@ -240,15 +339,25 @@ final class RegionsUITests: XCTestCase {
     }
 
     private func openMaps(in app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20))
-        app.buttons["Settings"].tap()
-        let maps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Maps, '")).firstMatch
-        XCTAssertTrue(maps.waitForExistence(timeout: 5))
-        maps.tap()
+        openSettings("Maps on this iPhone", in: app)
         XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
     }
+
+    /// The page opens with the map in sight, and the list is what the sheet is pulled up for.
+    private func showTheRegions(in app: XCUIApplication) { raiseTheSheet(in: app) }
+
+    private func button(_ start: String, in element: XCUIElement) -> XCUIElement {
+        element.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+    }
+
+    /// In Northeast Michigan, with no trailhead near, and far enough from the next region.
+    private static var awayFromTrails: Place { (44.95, -83.62) }
 
     private func region(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["region-\(id)"].firstMatch
     }
+}
+
+extension XCUIElement {
+    fileprivate var saysHowMany: Bool { label.hasSuffix("on this map") }
 }

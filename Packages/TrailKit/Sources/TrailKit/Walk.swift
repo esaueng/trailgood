@@ -12,7 +12,8 @@ extension Hike {
 
         public var kind: Kind
         public var miles: Double
-        /// Nil when the data doesn't say. For `thereAndBack` as if the way back climbed as much as the way there.
+        /// Nil when the data doesn't say. For `thereAndBack` of both ways, and where the data has only the way there, as if the
+        /// way back climbed as much.
         public var climbFeet: Double?
 
         /// Two miles an hour, and half an hour more for every 1,000 ft up.
@@ -34,7 +35,9 @@ extension Hike {
             case .loop, .lollipop: walkMiles.map { Walk(kind: .loop, miles: $0, climbFeet: climbFeet) }
             case .nearLoop: walkMiles.map { Walk(kind: .nearLoop, miles: $0, climbFeet: climbFeet) }
             case .oneWay:
-                walkMiles.map { Walk(kind: .thereAndBack, miles: $0 * 2, climbFeet: climbFeet.map { $0 * 2 }) }
+                walkMiles.map {
+                    Walk(kind: .thereAndBack, miles: $0 * 2, climbFeet: climbFeet.map { $0 + (climbBackFeet ?? $0) })
+                }
             case .network:
                 circuitMiles.flatMap {
                     $0 >= trailMiles * Self.leastRound ? Walk(kind: .around, miles: $0, climbFeet: climbFeet) : nil
@@ -42,6 +45,14 @@ extension Hike {
             case .disconnected: nil
             }
         return walk.flatMap { $0.miles <= Self.longestWalk ? $0 : nil }
+    }
+
+    /// How hilly its walk is, by what it goes up and down for its length, in the same words as `Relief`. Nil when there is no
+    /// walk or nobody knows its climb. Quick, and also known for an outline.
+    public var hilliness: Relief.Hilliness? {
+        guard let walk, let climb = walk.climbFeet, walk.miles > 0 else { return nil }
+        // A walk that ends where it begins goes down as much as up.
+        return Relief.hilliness(of: 2 * climb / (walk.miles * 5280))
     }
 
     /// Days of the year a trail is managed for walking, both included. It can go over New Year.
@@ -122,6 +133,14 @@ extension Hike {
     public func parking(from place: Coordinate?) -> Parking? {
         guard let place else { return parking.first }
         return parking.min { place.distance(to: $0.coordinate) < place.distance(to: $1.coordinate) }
+    }
+
+    /// Whether someone at `place` stands where it begins: no farther than `reach`, m, from its parking, its mark, or an end
+    /// of its trail when it has only one. A trail system can be begun anywhere, but only these are places to begin.
+    public func begins(near place: Coordinate, within reach: Double) -> Bool {
+        var starts = parking.map(\.coordinate) + [mark, route?.line.first].compactMap(\.self)
+        if route == nil, lines.count == 1 { starts += [lines[0].first, lines[0].last].compactMap(\.self) }
+        return starts.contains { place.distance(to: $0) <= reach }
     }
 
     /// Where to mark the hike on a map, or to drive to where no parking is known: an end of the trail. Nil for an outline,

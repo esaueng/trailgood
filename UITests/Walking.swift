@@ -60,13 +60,114 @@ extension XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", ", \(name)")).firstMatch
     }
 
-    func open(_ hike: String, in app: XCUIApplication) {
-        app.buttons["Search"].firstMatch.tap()
-        let field = app.searchFields.firstMatch
+    // MARK: The bar and the sheet
+
+    /// Closes the pages on top of a tab, for which there is the bar.
+    func closePages(in app: XCUIApplication) {
+        let bar = app.buttons["tab-find"].firstMatch
+        for _ in 0..<4 where !bar.waitForExistence(timeout: 1) {
+            let back = app.buttons["Back to Settings"].firstMatch
+            (back.exists ? back : app.buttons["Close"].firstMatch).tap()
+        }
+        XCTAssertTrue(bar.exists)
+    }
+
+    /// Opens a part of the bar from anywhere. Find opens with the sheet low, and the others with what is on it.
+    func go(to tab: String, in app: XCUIApplication) {
+        closePages(in: app)
+        let part = app.buttons["tab-\(tab)"].firstMatch
+        if !part.isSelected { part.tap() }
+        XCTAssertTrue(part.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        sleep(1)
+    }
+
+    func sheet(in app: XCUIApplication) -> XCUIElement { app.buttons["sheet-handle"].firstMatch }
+
+    /// Pulls the sheet up from behind the bar with a finger: a flick stops at half, and a long way at its tallest.
+    func pullUp(all: Bool = false, in app: XCUIApplication) {
+        let start = app.buttons["tab-find"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(
+            forDuration: 0.05,
+            thenDragTo: start.withOffset(CGVector(dx: 0, dy: -app.frame.height * (all ? 0.8 : 0.42))),
+            withVelocity: .default, thenHoldForDuration: 0.3)
+        XCTAssertTrue(sheet(in: app).waitForExistence(timeout: 5))
+        sleep(1)
+    }
+
+    /// The list on Find, as much of it as fits.
+    func showTheList(in app: XCUIApplication) {
+        go(to: "find", in: app)
+        if !sheet(in: app).exists { pullUp(all: true, in: app) }
+        raiseTheSheet(in: app)
+    }
+
+    /// As high as it goes, by taps on its handle.
+    func raiseTheSheet(in app: XCUIApplication) {
+        for _ in 0..<4 where sheet(in: app).value as? String != "Tall" {
+            sheet(in: app).tap()
+            sleep(1)
+        }
+        XCTAssertEqual(sheet(in: app).value as? String, "Tall", "The sheet doesn’t go up")
+    }
+
+    /// Down behind the bar, with a finger on its handle.
+    func lowerTheSheet(in app: XCUIApplication) {
+        let handle = sheet(in: app)
+        for _ in 0..<4 where handle.exists {
+            handle.swipeDown()
+            sleep(1)
+        }
+        XCTAssertFalse(handle.exists, "The sheet doesn’t go down")
+    }
+
+    /// Every trail of the state, with the sheet at half, wherever another test has left the hiker.
+    func showAllOfMichigan(in app: XCUIApplication) {
+        go(to: "find", in: app)
+        if !sheet(in: app).exists { pullUp(in: app) }
+        let (state, near) = (app.buttons["All of Michigan"].firstMatch, app.buttons["Near me"].firstMatch)
+        func swipe(_ from: Double, _ to: Double) {
+            let y = near.frame.midY / app.frame.height
+            app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: y)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: y)))
+        }
+        for _ in 0..<4 where state.frame.maxX > app.frame.width { swipe(0.85, 0.1) }
+        state.tap()
+        for _ in 0..<4 where near.frame.minX < 0 { swipe(0.15, 0.9) }
+        // Until the list has followed the map.
+        sleep(3)
+    }
+
+    /// The search field with this in it, on a sheet that is as high as it goes.
+    func search(for words: String, in app: XCUIApplication) {
+        go(to: "find", in: app)
+        let field = app.textFields["search"].firstMatch
+        if !field.exists { app.buttons["tab-find"].firstMatch.tap() }
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if app.buttons["Clear"].exists { app.buttons["Clear"].tap() }
         field.tap()
-        field.typeText(hike)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch.tap()
+        field.typeText(words)
+    }
+
+    func open(_ hike: String, in app: XCUIApplication) {
+        search(for: hike, in: app)
+        let row = app.scrollViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
+        // With the largest text it can be further down, and the list doesn't know it yet.
+        if !row.waitForExistence(timeout: 10) {
+            for _ in 0..<8 where !row.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                    forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+            }
+        }
+        XCTAssertTrue(row.waitForTheTrails())
+        row.tap()
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// What stands first in the block about closures, such as "Closed".
+    func notice(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ", "))
+            .firstMatch
     }
 
     /// Until the main button at the bottom doesn't cover it.
@@ -88,6 +189,24 @@ extension XCTestCase {
         }
     }
 
+    /// A file with the walk of these tests, as someone else would send it.
+    func friendsRoute() throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gpx")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let points = Self.trail.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined()
+        let gpx = """
+            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From a friend</name>\
+            <trkseg>\(points)</trkseg></trk></gpx>
+            """
+        try gpx.write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
+    func openAFriendsRoute(in app: XCUIApplication) throws {
+        XCUIDevice.shared.system.open(try friendsRoute())
+        XCTAssertTrue(app.staticTexts["From a friend"].waitForTheTrails())
+    }
+
     /// Without this XCTest answers the location and notification prompts with Don’t Allow.
     func allowWhatIsAsked() {
         addUIInterruptionMonitor(withDescription: "Permission") { alert in
@@ -99,11 +218,31 @@ extension XCTestCase {
         }
     }
 
+    /// Shows it where the hiker is. The simulator can have taken the permission away in another test.
+    func letItKnowWhere(_ app: XCUIApplication, at here: Place) {
+        let locate = app.buttons["Go to where you are"]
+        guard locate.waitForExistence(timeout: 3) else { return }
+        locate.tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+        for second in 0..<10 where locate.exists {
+            place((here.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), here.longitude))
+            sleep(1)
+        }
+    }
+
     /// Only while the app isn't running: one that still runs, or is just starting, could ask again right away.
     func takeLocationAway(from app: XCUIApplication) {
         app.terminate()
         app.resetAuthorizationStatus(for: .location)
         sleep(2)
+    }
+
+    /// Without the warnings of what comes later: it gets dark at another time every day.
+    func launchToHike(_ app: XCUIApplication, warnings: String = #"{"dark":false,"rain":false,"battery":false}"#) {
+        let hex = warnings.utf8.map { String(format: "%02x", $0) }.joined()
+        app.launchArguments += ["-warnings", "<\(hex)>"]
+        app.launch()
     }
 
     /// From the hike's screen to the one on the trail, while standing at one of its ends.
@@ -139,9 +278,9 @@ extension XCTestCase {
     /// A failed run can leave a hike open, which the app rightly goes on with.
     func endAnyHike(in app: XCUIApplication) {
         // Once the map is open, so is the hike.
-        _ = app.buttons["Search"].firstMatch.waitForExistence(timeout: 20)
+        _ = app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20)
         guard app.staticTexts["status"].waitForExistence(timeout: 2) else { return }
-        if app.buttons["Pause or end"].exists { app.buttons["Pause or end"].tap() }
+        if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
         app.buttons["End hike"].tap()
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()

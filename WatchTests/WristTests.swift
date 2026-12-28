@@ -83,6 +83,50 @@ struct WristTests {
         }
     }
 
+    /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.
+    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) async throws
+    {
+        let hike = try await hikeInTheApp("high-country-pathway")
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        var tracker = HikeTracker(graph: TrailGraph(lines: [line]), startedAt: 0)
+        var times = 0
+        for (i, place) in line.prefix(200).enumerated() {
+            tracker.ingest(
+                GPSFix(
+                    t: Double(i) * 20, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5,
+                    speed: 1))
+            for wantsWayBack in [false, true] {
+                let guidance = Guidance(
+                    tracker, on: hike, facing: 90, wantsWayBack: wantsWayBack, walksOn: false,
+                    climbAlong: { _ in isClimbKnown ? Climb(up: 10, down: 10) : nil })
+                guard let forecast = guidance.forecast else { continue }
+                let line = try #require(BandText(guidance, Estimate(forecast, at: 0)).line)
+                guard line.contains("there at about") else { continue }
+                times += 1
+                #expect(line.contains(" on level ground, there at about") == !isClimbKnown, "\(line)")
+            }
+        }
+        #expect(times > 5)
+    }
+
+    /// What comes later has the face while all is well, and never says it in place of something about the trail.
+    @Test func whatComesLaterIsSaidWhileAllIsWell() async throws {
+        var said = 0
+        try await walk("high-country-pathway") { guidance, facing in
+            var later = guidance
+            later.caution = .battery(0.25, back: 2100)
+            let (face, usual) = (WristText(later, nil, facing: facing), WristText(guidance, nil, facing: facing))
+            if face.title == "Battery low" {
+                said += 1
+                #expect(face.number == "25%" && face.tone == .amber && face.sign == nil && usual.tone == .green)
+                #expect(usual.closed == nil && !guidance.isNearClosed)
+            } else {
+                #expect(face.title == usual.title && face.tone == usual.tone && face.closed == usual.closed)
+            }
+        }
+        #expect(said > 0)
+    }
+
     @Test func theTapsCanBeToldApart() {
         let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
         let patterns = all.map { $0.pattern.map(\.tap) }

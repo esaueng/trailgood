@@ -13,6 +13,9 @@ final class Whereabouts {
     /// When and how exactly, m, `place` was found.
     private var found = (at: Date.distantPast, accuracy: Double.infinity)
 
+    /// Only when it was found a moment ago and to within a few steps, such as to say where someone stands.
+    var exactPlace: Coordinate? { found.accuracy <= 50 && found.at.timeIntervalSinceNow > -300 ? place : nil }
+
     /// Whether it is too early to start `hike`. Nil when the place is too rough or too old to tell.
     func isTooFar(from hike: Hike) -> Bool? {
         guard let place, found.at.timeIntervalSinceNow > -300 else { return nil }

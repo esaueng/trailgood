@@ -26,6 +26,11 @@ struct WristText: Equatable {
         let band = BandText(guidance, estimate)
         (tone, sign, turn, title) = (band.tone, band.sign, band.turn, band.title)
         closed = BandText.nearby(guidance)
+        if let caution = guidance.caution, BandText.isCalm(guidance) {
+            (title, number) = caution.brief
+            note = number == nil ? caution.line : caution.wayBack
+            return
+        }
 
         let back = guidance.wayBack
         let toStart = guidance.isParkingAtStart ? "to the parking" : "to the start"
@@ -68,6 +73,9 @@ struct WristText: Equatable {
             let ground = place.isClimbKnown || time == nil ? "" : " on level ground"
             (number, note) = (Units.short(place.left), "left\(time ?? "")\(ground)")
         case .offRoute: note = band.line
+        }
+        if let later = BandText.later(guidance) {
+            note = note.map { $0.hasSuffix(".") ? "\($0) \(later)" : "\($0). \(later)" } ?? later
         }
         if closed != nil, note?.contains(closed ?? "") == true { closed = nil }
     }

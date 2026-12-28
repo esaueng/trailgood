@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+import UserNotifications
+import WaterKit
+
+@testable import TrailKit
+
+/// The warnings to choose, and what they say.
+@MainActor
+struct WarningTests {
+    private static let line = [
+        Coordinate(latitude: 45, longitude: -83.5), Coordinate(latitude: 45.05, longitude: -83.5),
+    ]
+    private static let hike = Hike(
+        id: "test", name: "Test", place: "Alpena", shape: .oneWay, trailMiles: 3.5,
+        access: .init(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
+        confidence: .unverified, issues: [], lines: [line])
+    private let time = WeatherTests.hour(3)
+    private var hour: DateInterval { DateInterval(start: time, duration: 3600) }
+
+    private func plain(_ text: String?) -> String? { text?.replacing("\u{00A0}", with: " ") }
+    private func said<T>(_ make: () throws -> T) rethrows -> T {
+        try Units.$inTest.withValue(UnitsTests.miles, operation: make)
+    }
+
+    /// Up the trail, and then so many metres beside it.
+    private func guidance(aside: Double = 0, _ caution: Caution) -> Guidance {
+        var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0)
+        for second in stride(from: 0.0, through: 900, by: 2) {
+            let off = second > 700 ? aside / 78_600 : 0
+            tracker.ingest(
+                GPSFix(
+                    t: second, latitude: 45 + second / 111_195, longitude: -83.5 + off, horizontalAccuracy: 5, speed: 1,
+                    course: 0))
+        }
+        var guidance = Guidance(tracker, on: Self.hike, facing: 0, wantsWayBack: false, walksOn: false)
+        guidance.caution = caution
+        return guidance
+    }
+
+    @Test func theBandSaysItWhileAllIsWell() {
+        said {
+            let band = BandText(guidance(.battery(0.25, back: 2100)), nil)
+            #expect(band.tone == .amber && band.sign == nil && band.title == "iPhone battery is low")
+            #expect(plain(band.line) == "25% left. The way back takes about 35 min.")
+            let without = BandText(guidance(.battery(0.25, back: nil)), nil)
+            #expect(without.line == "25% left.")
+        }
+    }
+
+    @Test func offTheTrailGoesFirst() {
+        said {
+            let caution = Caution.rain(within: hour, kinds: [.rain], made: time, back: nil)
+            let band = BandText(guidance(aside: 100, caution), nil)
+            #expect(band.title == "Off the trail" && band.line?.hasSuffix("\(caution.title).") == true)
+        }
+    }
+
+    @Test func theWordsSayWhatIsKnown() {
+        said {
+            let dark = Caution.dark(at: time, back: 2100)
+            #expect(dark.title.hasPrefix("Dark at about ") && plain(dark.line) == "The way back takes about 35 min.")
+            #expect(Caution.dark(at: time, back: nil).line == "That’s in about as long as you’ve been out.")
+            let rain = Caution.rain(within: hour, kinds: [.rain, .snow], made: time, back: nil)
+            #expect(rain.title.hasPrefix("Rain or snow at about ") && rain.line.hasPrefix("Forecast from "))
+            #expect(Caution.thunder(within: hour, made: time, back: nil).title.hasPrefix("Thunder possible at about "))
+            // Later on the forecast has only one chance for six hours.
+            let long = DateInterval(start: time, duration: 6 * 3600)
+            let between = "between \(Units.hour(long.start)) and \(Units.hour(long.end))"
+            #expect(Caution.thunder(within: long, made: time, back: nil).title == "Thunder possible \(between)")
+            #expect(Caution.rain(within: long, kinds: [.rain], made: time, back: nil).title == "Rain likely \(between)")
+        }
+    }
+
+    // MARK: Choosing
+
+    @Test func aClosedPartCanNotBeTurnedOff() {
+        let none = WarningChoices(offTrail: false, dark: false, rain: false, battery: false, sound: false)
+        #expect(none.kinds.isEmpty && !none.wants(.offTrail) && !none.wants(.offRoute))
+        #expect(none.wants(.nearClosed) && none.wants(.onClosed) && none.wants(.gpsLost))
+        #expect(none.summary == "Only for closed parts" && WarningChoices().summary == "On")
+        #expect(WarningChoices(rain: false).summary == "3 of 4 on" && WarningChoices(sound: false).summary == "On")
+    }
+
+    @Test func whatAnotherVersionDoesNotSayIsOn() throws {
+        let read = try JSONDecoder().decode(WarningChoices.self, from: Data(#"{"dark":false,"new":3}"#.utf8))
+        #expect(read == WarningChoices(dark: false))
+        let word = HikeLink.Word(warnings: WarningChoices(battery: false))
+        #expect(HikeLink.Word(word.context).warnings == WarningChoices(battery: false))
+        #expect(HikeLink.Word([:]).warnings == nil)
+    }
+
+    // MARK: Telling
+
+    @Test func eachKindHasItsOwnNotification() {
+        let cautions: [Caution] = [
+            .dark(at: time, back: nil), .thunder(within: hour, made: time, back: nil), .battery(0.1, back: nil),
+        ]
+        let ids = cautions.compactMap { Warning($0).notification?.identifier }
+        #expect(Set(ids + ["closure", "hike", "try"]).count == 6)
+        #expect(!Warning(cautions[0]).isGoodNews && !Warning(cautions[0]).isClosure)
+    }
+
+    @Test func aTrySaysThatItIsOne() throws {
+        let content = try #require(said { Warning.tried.notification?.content })
+        #expect(content.title == "Off the trail" && content.body.hasPrefix("This is only a try."))
+        #expect(Warning.tried.isTry && content.sound != nil && !Warning.tried.isClosure)
+        #expect(BandText.tried.tone == .amber && BandText.tried.sign == .arrow)
+    }
+
+    /// Without any sound iOS wouldn't vibrate either.
+    @Test func withoutSoundItStillVibrates() {
+        let before = WarningChoices.choice.value
+        defer { WarningChoices.choice.value = before }
+        WarningChoices.choice.value.sound = true
+        let loud = Announcer.sound
+        WarningChoices.choice.value.sound = false
+        #expect(Warning(.battery(0.1, back: nil)).notification?.content.sound == Announcer.sound)
+        #expect(Announcer.sound != loud)
+    }
+}

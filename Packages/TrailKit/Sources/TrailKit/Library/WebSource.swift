@@ -3,18 +3,19 @@
     import Foundation
     import Synchronization
 
-    /// Gets the files from GitHub, and from nowhere else.
+    /// Gets the files from TrailGood's own address, and from nowhere else.
+    ///
+    /// The trailgood-data project copies every edition there. It is a name of our own, so the files can move to another
+    /// server without a new version of the app, and which server that is doesn't matter: the index is signed.
     ///
     /// Each request says which file is wanted and which part of it. Nothing in it tells who asks: there are no cookies, no
     /// accounts and no identifiers, and what a phone would say by itself, such as its language and the version of iOS, is
     /// replaced by the same words for everyone.
     final class WebSource: NSObject, AssetSource {
-        /// The only address. The index holds only the names of files.
-        static let base = URL(string: "https://github.com/esaueng/trailgood-data/releases/download/app-files/")!
-        /// GitHub keeps the files of a release on one of these, and sends each request on to there.
-        private static let downloadHosts: Set = [
-            "release-assets.githubusercontent.com", "objects.githubusercontent.com",
-        ]
+        /// The only address for trails and maps. The index holds only the names of files.
+        static let base = URL(string: "https://data.trailgood.app/app-files/")!
+        /// The same place for the weather, which has an index of its own.
+        static let weather = URL(string: "https://data.trailgood.app/weather/")!
 
         enum Kind {
             /// While the app is open.
@@ -39,14 +40,15 @@
         }
 
         private let base: URL
+        private let indexName: String
         private let parts: URL
         private let state = Mutex(State())
         private let gate = Gate()
         /// Set once, in `init`: it needs `self`.
         private nonisolated(unsafe) var session: URLSession!
 
-        init(_ kind: Kind, base: URL = WebSource.base, parts: URL) {
-            (self.base, self.parts) = (base, parts)
+        init(_ kind: Kind, base: URL = WebSource.base, index: String = AppIndex.name, parts: URL) {
+            (self.base, indexName, self.parts) = (base, index, parts)
             super.init()
             session = URLSession(configuration: Self.configuration(kind), delegate: self, delegateQueue: nil)
         }
@@ -89,16 +91,15 @@
             return request
         }
 
-        /// The host asked at first, and GitHub's own for downloads.
+        /// Only the host that was asked.
         private func isAllowed(_ url: URL?) -> Bool {
             guard let url, let host = url.host() else { return false }
-            if host == base.host(), url.scheme == base.scheme, url.port == base.port { return true }
-            return url.scheme == "https" && url.port == nil && Self.downloadHosts.contains(host)
+            return host == base.host() && url.scheme == base.scheme && url.port == base.port
         }
 
         private func check(_ response: URLResponse?, status: Int) throws(LibraryProblem) {
             guard let response = response as? HTTPURLResponse, isAllowed(response.url) else {
-                throw .other("Not from GitHub")
+                throw .other("Not from TrailGood")
             }
             switch response.statusCode {
             case status: return
@@ -110,7 +111,7 @@
         // MARK: AssetSource
 
         func index() async throws -> Data {
-            let (bytes, response) = try await session.bytes(for: request(AppIndex.name))
+            let (bytes, response) = try await session.bytes(for: request(indexName))
             try check(response, status: 200)
             var data = Data()
             for try await byte in bytes {

@@ -31,15 +31,23 @@ final class AppModel {
     enum Look: Equatable { case idle, looking, isNewest, failed(String) }
     private(set) var look = Look.idle
     /// The hike being followed.
-    var session: HikeSession?
+    var session: HikeSession? {
+        didSet {
+            guard let session, session !== oldValue else { return }
+            frame.beginHike()
+            // As the page of the trail has it.
+            let place = session.hike.start ?? session.hike.mark
+            let start = Date(timeIntervalSince1970: session.recording.startedAt)
+            session.findWeather = { [forecasts] in
+                await forecasts.weather(at: $0, during: $1, since: start, from: place)
+            }
+        }
+    }
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
-    enum Screen: Hashable { case find, mine, search }
-    /// What is open in My hikes.
-    enum Mine: Hashable { case hike(HikeRecording), route(Route.ID), opened }
     /// A route from a file, not saved yet.
     struct Opened {
         var plan: RoutePlan
@@ -47,10 +55,10 @@ final class AppModel {
         var hasMore: Bool
     }
 
-    var screen = Screen.find
-    var mine: [Mine] = []
-    /// What My hikes opens once it is on screen.
-    private(set) var next: Mine?
+    /// Which screen is open, and what is on the map.
+    let frame = Frame()
+    /// The trails kept for later, the last one first.
+    private(set) var later: [Hike.ID] = []
     /// The saved routes, each checked against the closures of this edition. Newest first.
     private(set) var routes: [RoutePlan] = []
     /// Until then nothing may say that there are none.
@@ -62,6 +70,11 @@ final class AppModel {
     private var waiting: URL?
     /// Where the saved hikes went that were on screen. A saved hike doesn't change.
     private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
+    /// How much the saved hikes went up, m, as far as it is known.
+    private var climbs: [HikeRecording.ID: Double] = [:]
+    /// Those that were looked at with this edition, also without finding anything.
+    @ObservationIgnored private var hasLookedForClimb: Set<HikeRecording.ID> = []
+    @ObservationIgnored private var climbsFrom: Int?
     private var openingRoutes: Task<Void, Never>?
     private var opening: Task<Void, Never>?
     /// Shows each edition that the library changes to.
@@ -77,6 +90,8 @@ final class AppModel {
     private static let lookEvery = 3600.0
 
     let maps: Maps
+    /// The weather for all of Michigan, as it is on this iPhone.
+    let forecasts: Forecasts
     private let library: Library
     /// What iOS has downloaded while the app was closed. Nil in a UI test.
     private let events: LibraryEvents?
@@ -84,8 +99,13 @@ final class AppModel {
     let store: HikeStore
     /// Copies of finished hikes in Apple Health, if the hiker wants them.
     let health: HealthHikes
+    /// How fast the hiker usually is.
+    let paces: Paces
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
+
+    private let kept = KeptTrails(
+        folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
 
     #if DEBUG
         @ObservationIgnored private var test: TestLibrary?
@@ -94,12 +114,15 @@ final class AppModel {
     init() {
         store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
         health = HealthHikes(store: store)
+        paces = Paces(hikes: store)
+        later = kept.all
         #if DEBUG
             if let test = TestLibrary() {
-                (library, events) = (test.library, nil)
+                (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
                 maps = Maps(library, connection: Connection(from: test.folder))
                 (self.test, waiting) = (test, test.route)
                 health.onSaved = { [weak self] in self?.readHikes() }
+                forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
                 return
             }
         #endif
@@ -108,7 +131,11 @@ final class AppModel {
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil))
         maps = Maps(library, connection: Connection())
+        forecasts = Forecasts(
+            .inApp(
+                root: URL.applicationSupportDirectory.appending(path: "Weather", directoryHint: .isDirectory)))
         health.onSaved = { [weak self] in self?.readHikes() }
+        forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
     }
 
     /// Opens the trails once, however often it is called, and waits until they are open.
@@ -125,6 +152,7 @@ final class AppModel {
             // Before anything for the screens, so that no fix is lost, and before the list shows, so that a tap on another
             // hike cannot get in the way.
             await resume(unfinished, in: edition)
+            await forecasts.open(isHiking: session != nil || forgotten != nil)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             await takeOverOldMap()
             #if DEBUG
@@ -141,6 +169,7 @@ final class AppModel {
         } catch {
             // Saved hikes do not need the trails.
             reload()
+            await forecasts.open(isHiking: false)
             state = .failed(error.localizedDescription)
         }
     }
@@ -180,7 +209,10 @@ final class AppModel {
     func cameToFront() async {
         await open()
         await library.appIsInFront(true)
+        // It waits for nothing, and nothing for it.
+        Task { await forecasts.look() }
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
+        if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
     /// Lets iOS go on with the maps.
@@ -260,6 +292,7 @@ final class AppModel {
         guard session == nil, case .ready(let edition) = state else { return }
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
+        await forecasts.hikeBegan()
         await begin(hike)
         if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
     }
@@ -272,7 +305,7 @@ final class AppModel {
             var (now, regions): (Hike, Set<Region.ID>)
             if let route = hike.route {
                 guard let plan = await plan(route), plan.isReady else {
-                    problem = "This route can’t be walked now. Open it in My hikes to see why."
+                    problem = "This route can’t be walked now. Open it in Plan to see why."
                     return
                 }
                 (now, regions) = (plan.hike, plan.regions)
@@ -288,7 +321,8 @@ final class AppModel {
                 }
             }
             let isThere = whereabouts.isTooFar(from: now) == false
-            let new = try await HikeSession.start(now, from: edition, isThere: isThere, store: store)
+            let new = try await HikeSession.start(
+                now, from: edition, isThere: isThere, pace: paces.pace, store: store)
             (session, sessionRegions) = (new, regions)
         } catch is CancellationError {
             // The hiker has gone back.
@@ -305,6 +339,7 @@ final class AppModel {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
             await library.hikeBegan(in: hike.regions)
+            await forecasts.hikeBegan()
         } catch {
             problem = "Couldn’t go on with your hike. \(error.localizedDescription)"
         }
@@ -313,6 +348,7 @@ final class AppModel {
     /// What has waited for the end of the hike is used now.
     private func release() async {
         sessionRegions = []
+        await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
     }
 
@@ -342,10 +378,22 @@ final class AppModel {
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
-        close()
+        close(saved: nil)
     }
 
-    func close() {
+    /// Ends and saves the hike, and opens its page. When it can't be saved the hike stays, and its screen says why.
+    func end(_ session: HikeSession) {
+        guard session.end() else { return }
+        let recording = session.recording
+        // What is on the map already stays there. A drive home isn't part of the hike, so with one it is read again.
+        if session.tracker.end(at: recording.endedAt ?? .infinity).distance == session.tracker.distance {
+            walked[recording.id] = session.tracker.path.filter { $0.count >= 2 }
+        }
+        close(saved: recording)
+    }
+
+    private func close(saved: HikeRecording?) {
+        frame.endHike(saved)
         session = nil
         reload()
         Task {
@@ -391,6 +439,36 @@ final class AppModel {
         return true
     }
 
+    /// Deletes every saved hike, and what the pace learned from them goes too. One that is under way stays, and so do the routes.
+    /// What came of it is in `DeletedHikes.text`.
+    ///
+    /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
+    func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
+        let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
+        let deleted = await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+        for id in deleted.gone {
+            (walked[id], climbs[id]) = (nil, nil)
+            SmallMaps.shared.forget(id)
+        }
+        try? FileManager.default.removeItem(at: Self.exports)
+        reload()
+        return deleted
+    }
+
+    /// Makes a GPX file of every saved hike, to share or save all of them at once. The files stay until the next time, or until
+    /// the app starts again. What is in them is in `HikeStore.Export.text`. It takes a moment: each recording is read.
+    func exportHikes() async throws -> HikeStore.Export { try await Self.export(from: store) }
+
+    private nonisolated static let exports = URL.temporaryDirectory.appending(
+        path: "Hikes", directoryHint: .isDirectory)
+
+    @concurrent
+    private static func export(from store: HikeStore) async throws -> HikeStore.Export {
+        try? FileManager.default.removeItem(at: exports)
+        // A folder of its own, so that two at once don't write into the same.
+        return try store.export(to: exports.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    }
+
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
         if let lines = walked[recording.id] { return lines }
@@ -409,9 +487,57 @@ final class AppModel {
         try store.lines(of: recording)
     }
 
+    /// Mile by mile and up and down, for the page after a hike and that of a saved one. Nil when it can't be read. Ask again when
+    /// `Units.isMetric` changes: the parts are miles or kilometers.
+    func review(of recording: HikeRecording) async -> HikeReview? {
+        let heights = await heights(for: recording)
+        return try? await Self.review(of: recording, over: heights, every: Units.longUnit, in: store)
+    }
+
+    /// Reads the whole recording, so off the main thread.
+    @concurrent
+    private static func review(
+        of recording: HikeRecording, over heights: TrailHeights?, every unit: Double, in store: HikeStore
+    ) async throws -> HikeReview {
+        try store.review(of: recording, over: heights, every: unit)
+    }
+
+    /// Those of the trails it was on, as the newest data has them.
+    private func heights(for recording: HikeRecording) async -> TrailHeights? {
+        guard case .ready(let edition) = state else { return nil }
+        return await hike(of: recording, in: edition)?.hike.heights
+    }
+
+    /// The saved hikes of each year together, the newest first. A year has a climb once `countClimbs` has found it for all of its
+    /// hikes, and never when one isn't known.
+    var years: [HikeYear] { HikeYear.all(recordings, climbs: climbs) }
+
+    /// Looks up how much each saved hike climbed, one after the other. Call it when the page with the years shows. The first time
+    /// it reads every recording, and after that only new ones.
+    func countClimbs() async {
+        guard case .ready(let edition) = state else { return }
+        if climbsFrom != edition.number { (climbsFrom, hasLookedForClimb) = (edition.number, []) }
+        for recording in recordings where climbs[recording.id] == nil && !hasLookedForClimb.contains(recording.id) {
+            let heights = await heights(for: recording)
+            let climb = try? await Self.climb(of: recording, over: heights, in: store)
+            // The page is gone, or a newer edition has come.
+            guard !Task.isCancelled, climbsFrom == edition.number else { return }
+            hasLookedForClimb.insert(recording.id)
+            if let climb { climbs[recording.id] = climb.up }
+        }
+    }
+
+    @concurrent
+    private static func climb(
+        of recording: HikeRecording, over heights: TrailHeights?, in store: HikeStore
+    ) async throws -> HikeReview.Climbed? {
+        try store.climb(of: recording, over: heights)
+    }
+
     /// Also when a hike has come from the watch.
     func reload() {
         readHikes()
+        paces.update()
         health.saveWaiting()
     }
 
@@ -437,6 +563,7 @@ final class AppModel {
     private func openRoutes() async {
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedRoute.folder)
+        try? FileManager.default.removeItem(at: Self.exports)
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))
@@ -485,6 +612,26 @@ final class AppModel {
         return RouteBuilder(network: network, changing: network.plan(route))
     }
 
+    /// The same around a place on the map.
+    func builder(around place: Coordinate) async -> RouteBuilder? {
+        guard case .ready(let edition) = state else { return nil }
+        return (try? await edition.network(around: place)).map { RouteBuilder(network: $0) }
+    }
+
+    /// Opens the map to draw a route on, a new one or `plan` to change it.
+    func draw(changing plan: RoutePlan? = nil, isSaved: Bool = false) {
+        let drawing = RouteDrawing(self, changing: plan, isSaved: isSaved)
+        // Before the sheet goes down, which would take the map along.
+        if plan == nil { frame.map.show(frame.map.scene, .here) }
+        // With VoiceOver the list is what opens first.
+        frame.open(.draw(drawing), at: UIAccessibility.isVoiceOverRunning ? nil : .low)
+        // Where the hiker is, unless they have looked for another place.
+        guard plan == nil, frame.map.isUntouched, let place = whereabouts.place, case .ready(let edition) = state,
+            let trail = edition.nearestTrail(to: place, within: 50_000)
+        else { return }
+        frame.map.goClose(to: trail.coordinate)
+    }
+
     /// Saves a new route, or a changed one in place of the old. False when that fails.
     func save(_ route: Route) async -> Bool {
         do {
@@ -500,7 +647,7 @@ final class AppModel {
     func delete(_ route: Route) {
         do {
             try routeStore.delete(route)
-            mine = []
+            frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
             readings += 1
             Task { await loadRoutes() }
@@ -512,17 +659,26 @@ final class AppModel {
     /// As it was saved, before it was fitted to today's trails.
     func savedRoute(_ id: Route.ID) -> Route? { routeStore.all().first { $0.id == id } }
 
-    /// Opens it in My hikes. Not while something covers the screen: SwiftUI then shows an empty page.
-    func show(_ mine: Mine) { (screen, next) = (.mine, mine) }
-
-    func showNext() {
-        guard let next else { return }
-        (mine, self.next) = ([next], nil)
-        if next != .opened { opened = nil }
+    /// Opens a saved route in Plan.
+    func show(_ route: Route.ID) {
+        frame.show(.plan, [.route(route)])
+        opened = nil
     }
 
-    func suggestedName(for line: [Coordinate], on hike: Hike?) -> String {
-        Route.suggestedName(for: line, on: hike?.name, not: routes.map(\.route.name))
+    // MARK: Trails for later
+
+    func keep(_ id: Hike.ID, _ isKept: Bool) {
+        do {
+            if isKept { try kept.keep(id) } else { try kept.remove(id) }
+        } catch {
+            problem = "Couldn’t \(isKept ? "keep" : "remove") this trail. \(error.localizedDescription)"
+        }
+        later = kept.all
+    }
+
+    /// - Parameter id: The route that gets it, whose name now isn't in the way.
+    func suggestedName(for line: [Coordinate], on hike: Hike?, besides id: Route.ID? = nil) -> String {
+        Route.suggestedName(for: line, on: hike?.name, not: routes.filter { $0.id != id }.map(\.route.name))
     }
 
     /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
@@ -531,6 +687,13 @@ final class AppModel {
             waiting = url
             return
         }
+        // Nothing drawn is lost by a file from somewhere else.
+        if let drawing = frame.drawing, drawing.hasSomethingToLose {
+            return drawing.leave { [weak self] in
+                self?.frame.close()
+                Task { await self?.open(url) }
+            }
+        }
         do {
             let file = try await Self.read(url)
             guard
@@ -538,7 +701,7 @@ final class AppModel {
             else { return }
             if plan.route.name.isEmpty { plan.name(suggestedName(for: plan.route.line, on: plan.along.first)) }
             opened = Opened(plan: plan, hasMore: file.hasMore)
-            show(.opened)
+            frame.show(.plan, [.opened])
         } catch {
             problem =
                 switch error as? RouteFile.Problem {
@@ -563,7 +726,7 @@ final class AppModel {
     }
 
     /// Goes on with a hike the app was following when it was closed or the phone ran out of power. After more
-    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on is kept in My hikes, such as
+    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on is kept in Hikes, such as
     /// one from before an update of the app whose trails are gone: on others it would be led and warned wrongly.
     private func resume(_ unfinished: [HikeRecording], in edition: Edition) async {
         for unfinished in unfinished {

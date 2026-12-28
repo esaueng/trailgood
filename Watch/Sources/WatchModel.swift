@@ -394,7 +394,7 @@ final class WatchModel {
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
             let started = try await HikeSession.start(
-                Self.tested(hike), from: edition, isThere: isThere, store: store)
+                Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store)
             session = started
             // Recording doesn't wait for it.
             await workout.begin(started.recording)

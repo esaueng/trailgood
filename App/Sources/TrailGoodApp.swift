@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // iOS also starts the app in the background to hand over a hike from the watch.
         watch.activate()
         model.onEdition = { [watch] in watch.offer($0) }
+        model.paces.onChange = { [watch] in watch.send($0) }
         Task { await model.open() }
         return true
     }
@@ -28,6 +29,7 @@ struct TrailGoodApp: App {
         WindowGroup {
             RootView().environment(delegate.model).modifier(InTheChosenColors())
                 .modifier(SavesToHealth(model: delegate.model))
+                .modifier(ScreenStaysOn(model: delegate.model))
                 .onOpenURL { url in Task { await delegate.model.open(url) } }
         }
         // A map has come while the app was closed.
@@ -63,51 +65,46 @@ struct RootView: View {
     }
 
     @ViewBuilder private var content: some View {
-        @Bindable var model = model
         switch model.state {
         case .opening:
             OpeningView()
         case .failed(let reason):
-            TabView {
-                Tab("Find", image: "find") { failure(reason) }
-                Tab("My hikes", image: "my-hikes") { MyHikesView(edition: nil) }
-            }
-            .tint(.lake)
+            WithoutTrails(reason: reason)
         case .ready(let edition):
-            TabView(selection: $model.screen) {
-                Tab("Find", image: "find", value: AppModel.Screen.find) {
-                    FindView(edition: edition, nearby: model.nearby)
-                }
-                Tab("My hikes", image: "my-hikes", value: AppModel.Screen.mine) { MyHikesView(edition: edition) }
-                Tab("Search", systemImage: "magnifyingglass", value: AppModel.Screen.search, role: .search) {
-                    SearchView(edition: edition, nearby: model.nearby) {
-                        model.screen = .find
-                    }
-                }
-            }
-            .tint(.lake)
-            .fullScreenCover(item: $model.session) {
-                FollowView(session: $0, edition: edition) {
-                    (model.screen, model.mine) = (.mine, [])
-                    model.close()
-                }
-            }
-            .modifier(Alerts())
-            .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
-            .task(id: model.whereabouts.place) { await model.sortHikes() }
+            FrameView(edition: edition)
+                .tint(.lake)
+                .modifier(Alerts())
+                .task(id: phase) { if phase == .active { await model.whereabouts.look() } }
+                .task(id: model.whereabouts.place) { await model.sortHikes() }
         }
     }
+}
 
-    private func failure(_ reason: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("The trails can’t be opened").font(.name).accessibilityAddTraits(.isHeader)
-            Text(reason)
-            Text("Your saved hikes are still in My hikes.")
+/// When the trails can't be opened, the saved hikes are still there.
+private struct WithoutTrails: View {
+    let reason: String
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        GeometryReader { space in
+            let room = SheetRoom(height: space.size.height, isWhole: false)
+            ZStack {
+                if let page = model.frame.pages.last {
+                    PageView(page: page, edition: nil).environment(\.sheetRoom, room).padding(.top, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("The trails can’t be opened").font(.name).accessibilityAddTraits(.isHeader)
+                        Text(reason)
+                        Text("Your saved hikes are still here.")
+                        HikesView(edition: nil).padding(.horizontal, -18).padding(.top, 14)
+                    }
+                    .foregroundStyle(.ink)
+                    .padding(.horizontal, 18).padding(.top, 18)
+                }
+            }
         }
-        .foregroundStyle(.ink)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(18)
         .background(.paper)
+        .tint(.lake)
     }
 }
 

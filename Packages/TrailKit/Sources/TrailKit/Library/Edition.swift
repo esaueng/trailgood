@@ -66,7 +66,7 @@ public final class Edition: Sendable {
         guard let feature = try RegionTrails.feature(id, in: store.read(region.trails)) else {
             throw LibraryProblem.damaged(region.trails.name)
         }
-        return full(feature, in: region)
+        return full(feature.hike, in: region)
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -81,6 +81,36 @@ public final class Edition: Sendable {
             hikes.filter { around.meets(Bounds($0.lines.joined() + [$0.mark].compactMap(\.self)), margin: margin) }
                 .map(\.id))
         return try await network(of: near)
+    }
+
+    /// The same around a place, such as where the hiker looks at the map.
+    public func network(around place: Coordinate, within reach: Double = 32_000) async throws -> TrailNetwork {
+        try await network(of: Self.hikes(hikes, around: place, within: max(reach, 0) + Self.outlineMargin))
+    }
+
+    @concurrent
+    private static func hikes(_ hikes: [Hike], around place: Coordinate, within reach: Double) async -> Set<Hike.ID> {
+        let here = Bounds([place])
+        // A trail across the state is only near where it comes by, and not wherever the area around it reaches.
+        return Set(
+            hikes.filter { hike in
+                here.meets(Bounds(hike.lines.joined() + [hike.mark].compactMap(\.self)), margin: reach)
+                    && hike.lines.contains { place.distance(to: $0) <= reach }
+            }.map(\.id))
+    }
+
+    /// The nearest trail to a place and where on it that is, by the outlines. Nil when none is within `reach`, m. It goes over
+    /// the trails of the whole state, so not in every frame.
+    public func nearestTrail(to place: Coordinate, within reach: Double) -> (hike: Hike.ID, coordinate: Coordinate)? {
+        let here = Bounds([place])
+        var best: (hike: Hike.ID, coordinate: Coordinate, distance: Double)?
+        for hike in hikes {
+            for line in hike.lines where line.count >= 2 && here.meets(Bounds(line), margin: best?.distance ?? reach) {
+                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else { continue }
+                best = (hike.id, near.point, near.distance)
+            }
+        }
+        return best.map { ($0.hike, $0.coordinate) }
     }
 
     /// The trails along a line anywhere in the state, such as a saved route, to see whether it can be walked. As far to its
@@ -127,11 +157,11 @@ public final class Edition: Sendable {
         guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
             throw .damaged(region.trails.name)
         }
-        return trails.features.map { full($0, in: region) }
+        return trails.hikes.map { full($0, in: region) }
     }
 
-    private func full(_ feature: HikeCollection.Feature, in region: Region) -> Hike {
-        var hike = closures.applied(to: feature.hike)
+    private func full(_ hike: Hike, in region: Region) -> Hike {
+        var hike = closures.applied(to: hike)
         hike.region = region.id
         return hike
     }

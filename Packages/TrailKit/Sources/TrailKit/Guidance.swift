@@ -73,9 +73,13 @@ public struct Guidance: Sendable, Hashable {
     public let hasClosedPart: Bool
     /// The hiker follows a route of their own, and not a hike's walk.
     public let isOwnRoute: Bool
-    /// How long it still takes, s: to the end of the walk, or else back to the start. An estimate, and nil whenever it
-    /// would be wrong or says no more than the distance does.
-    public private(set) var timeLeft: Double?
+    /// Something that comes later, for as long as it is to be read. It takes the band only while all is well on the trail.
+    public var caution: Caution?
+    /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
+    /// be wrong or says no more than the distance does.
+    public private(set) var forecast: TimeForecast?
+    /// The middle of it, s.
+    public var timeLeft: Double? { forecast?.time }
 
     /// The way back leads to the parking when that is this close to its end, m.
     private static let atParking = 50.0
@@ -88,7 +92,12 @@ public struct Guidance: Sendable, Hashable {
     ///   - facing: Which way the hiker faces, degrees true, when the phone knows.
     ///   - wantsWayBack: The hiker has asked for it.
     ///   - walksOn: The hiker is back, or at the end of the walk, but goes on.
-    public init(_ tracker: HikeTracker, on hike: Hike, facing: Double?, wantsWayBack: Bool, walksOn: Bool) {
+    ///   - climbAlong: What goes up and down along a line, for the time of the way back. Nil, or saying nil, it is for level
+    ///     ground.
+    public init(
+        _ tracker: HikeTracker, on hike: Hike, facing: Double?, wantsWayBack: Bool, walksOn: Bool,
+        climbAlong: (([Coordinate]) -> Climb?)? = nil
+    ) {
         func toward(_ place: TrailGraph.Position) -> Toward? {
             tracker.bearing(to: place).map { bearing in
                 Toward(
@@ -175,9 +184,11 @@ public struct Guidance: Sendable, Hashable {
         default: break
         }
         switch now {
-        case .onRoute(let place): timeLeft = place.time
+        case .onRoute(let place): forecast = place.forecast
         case .onTrail, .wayBack, .wayBackOnMap, .routeEnd:
-            timeLeft = way.flatMap { $0.length >= Self.worthTiming ? tracker.time(for: $0.length) : nil }
+            forecast = way.flatMap {
+                $0.length >= Self.worthTiming ? tracker.forecast(for: $0.length, climb: climbAlong?($0.line)) : nil
+            }
         default: break
         }
     }

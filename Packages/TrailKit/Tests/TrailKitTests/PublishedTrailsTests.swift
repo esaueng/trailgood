@@ -9,6 +9,38 @@ import WaterKit
 private let folder = URL(filePath: #filePath).deletingLastPathComponent()
     .appending(path: "../../../../Pack/Trails", directoryHint: .isDirectory).standardizedFileURL
 
+/// Where the data has heights, every walk has a profile that climbs what the list and the page say, there and back as well.
+/// They round to 10 ft for each way, and the app takes its heights at other places along the walk, so a rise of about 2 m can
+/// count in one and not in the other. No walk has a climb where a height is missing. Returns how many walks have a profile.
+func walksWithTheirClimb(in edition: Edition) async throws -> Int {
+    var (known, near) = (0, 0)
+    for region in edition.regions {
+        let hikes = try await edition.hikes(in: region.id)
+        // Editions from before 2027 have none at all.
+        guard hikes.contains(where: { $0.heights != nil }) else { continue }
+        for hike in hikes {
+            guard let course = hike.course else {
+                // The app can't draw some walks as one line. Their climb is right as long as all heights are known.
+                #expect(hike.walk?.climbFeet == nil || hike.relief != nil, "\(hike.id): heights are missing")
+                continue
+            }
+            guard let profile = hike.elevation(along: course) else {
+                #expect(hike.walk?.climbFeet == nil, "\(hike.id) has a climb and no profile")
+                continue
+            }
+            #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
+            guard let walk = hike.walk, let feet = walk.climbFeet else { continue }
+            #expect(walk == edition.outline(hike.id)?.walk, "\(hike.id)")
+            let climb = profile.climb * 3.28084
+            #expect(abs(climb - feet) <= max(30, feet * 0.06), "\(hike.id): \(climb) ft, and in the data \(feet)")
+            known += 1
+            if abs(climb - feet) <= max(15, feet * 0.06) { near += 1 }
+        }
+    }
+    #expect(Double(near) >= Double(known) * 0.98, "\(near) of \(known)")
+    return known
+}
+
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: folder.path), "run scripts/get-pack.sh first"))
 struct PublishedTrailsTests {
     /// Opened once, by the key that the app has.
@@ -63,7 +95,9 @@ struct PublishedTrailsTests {
         for region in phone.regions {
             let hikes = try await phone.hikes(in: region.id)
             // The first, the last and one in between, as each takes a while.
-            for hike in [hikes[0], hikes[hikes.count / 2], hikes[hikes.count - 1]] {
+            for var hike in [hikes[0], hikes[hikes.count / 2], hikes[hikes.count - 1]] {
+                // The watch draws no profile. The climb of the walk is with the walk, so it has that.
+                hike.heights = nil
                 #expect(try await watch.hike(hike.id) == hike, "\(hike.id)")
             }
         }
@@ -145,6 +179,10 @@ struct PublishedTrailsTests {
         #expect(back < most, "\(back) of \(graph.length) m")
     }
 
+    @Test func walksClimbAsMuchAsTheDataSays() async throws {
+        _ = try await walksWithTheirClimb(in: Self.edition.value)
+    }
+
     // MARK: Routes
 
     /// Once for all of these tests, as it takes seconds without optimization.
@@ -195,13 +233,16 @@ struct PublishedTrailsTests {
                 guard builder.isRoute, builder.length < 60_000 else { continue }
                 built += 1
                 let edge = TrailGraph.Edge(builder.line)
-                let onClosed = stride(from: 0, through: edge.length, by: 20).filter {
-                    // A junction with a closed trail is not walking on it.
-                    let place = edge.point(at: $0)
-                    guard let near = closed.nearest(to: place), near.distance < 0.5 else { return false }
-                    return near.offset > 1 && near.offset < closed.edges[near.edge].length - 1
+                func isOnClosed(_ offset: Double) -> Bool {
+                    guard offset >= 0, offset <= edge.length else { return false }
+                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
                 }
-                #expect(onClosed.isEmpty, "\(hike.id)")
+                // Passing the end of a closed trail or crossing one is not walking on it. Two places in a row are.
+                for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
+                    let before = (1...10).prefix { isOnClosed(place - Double($0)) }.count
+                    let after = (1...10).prefix { isOnClosed(place + Double($0)) }.count
+                    #expect(before + after == 0, "\(hike.id): \(before + after) m on a closed trail")
+                }
                 let plan = network.plan(Route(name: "", savedAt: 0, line: builder.line))
                 #expect(plan.isReady, "\(hike.id): \(plan.unknownLength) \(plan.closedLength) \(plan.known.count)")
                 #expect(abs(plan.route.length - builder.length) < 10 + builder.length * 0.01, "\(hike.id)")
@@ -291,5 +332,23 @@ struct PublishedTrailsTests {
         }
         // Which ones they are changes with the data. The UI tests walk the one named here.
         #expect(found.count >= 8 && found.contains("cedar-run-nature-trail"), "\(found.sorted())")
+    }
+
+    /// Wherever the hiker taps, the trails there are joined around that place, with the next region's and all closures.
+    @Test func theTrailsAroundAPlaceAreAllThere() async throws {
+        let edition = try await Self.edition.value
+        let hike = try #require(edition.outline("cedar-run-nature-trail"))
+        let place = try #require(hike.mark)
+        #expect(edition.nearestTrail(to: place, within: 200)?.hike != nil)
+        #expect(edition.nearestTrail(to: Coordinate(latitude: 44.5, longitude: -87), within: 500) == nil)
+        let near = try await edition.network(around: place, within: 8_000)
+        let ids = Set(near.hikes.map(\.id))
+        #expect(ids.contains(hike.id))
+        // By the full lines, and well inside of the edge, as the outlines are a little beside them.
+        for other in try await edition.hikes(in: "northeast-michigan")
+        where other.lines.contains(where: { place.distance(to: $0) < 7_500 }) {
+            #expect(ids.contains(other.id), "\(other.id)")
+        }
+        #expect(near.hikes.allSatisfy { $0.lines.contains { place.distance(to: $0) < 8_500 } })
     }
 }

@@ -59,6 +59,13 @@ let project = Project(
             resources: [
                 "App/Resources/Assets.xcassets",
                 "App/Resources/PrivacyInfo.xcprivacy",
+                // From scripts/make-sounds.py.
+                "App/Resources/Sounds/*.caf",
+                "LICENSE",
+                "Shared/Resources/Fonts/OFL.txt",
+                "App/Resources/Licenses/MapLibre.txt",
+                // From scripts/make-regions.py.
+                "App/Resources/Regions/regions.geojson",
                 "Shared/Resources/Signs.xcassets",
                 "Shared/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),
@@ -113,7 +120,7 @@ let project = Project(
                         "$(SRCROOT)/scripts/check-watch-offline.sh", "$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
                         "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/$(PRODUCT_NAME).debug.dylib",
                     ],
-                    basedOnDependencyAnalysis: false),
+                    basedOnDependencyAnalysis: false)
             ],
             dependencies: [.external(name: "TrailKit")]),
         .target(
@@ -122,7 +129,7 @@ let project = Project(
             product: .unitTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchTests/**", "UITests/TestEdition.swift"],
+            sources: ["WatchTests/**", "UITests/TestEdition.swift", "UITests/TestWeather.swift"],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodWatchUITests",
@@ -130,8 +137,27 @@ let project = Project(
             product: .uiTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.uitests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchUITests/**", "UITests/Walking.swift", "UITests/TestEdition.swift"],
+            sources: [
+                "WatchUITests/**", "UITests/Walking.swift", "UITests/TestEdition.swift", "UITests/TestWeather.swift",
+            ],
             dependencies: [.target(name: "TrailGoodWatch")]),
+        // What the iPhone app says and works out, without the app itself: that would ask for newer trails. So only the files in
+        // it that show nothing.
+        .target(
+            name: "TrailGoodTests",
+            destinations: [.iPhone],
+            product: .unitTests,
+            bundleId: "$(BUNDLE_ID_PREFIX).tests",
+            deploymentTargets: .iOS("26.0"),
+            sources: [
+                "AppTests/**", "UITests/TestWeather.swift", "Shared/Sources/**", "App/Sources/Announcer.swift",
+                "App/Sources/MapScale.swift", "App/Sources/Forecasts.swift", "App/Sources/WeatherReport.swift",
+                "App/Sources/RainPicture.swift", "App/Sources/DaylightText.swift", "App/Sources/HikeWords.swift",
+                "App/Sources/Paces.swift", "App/Sources/RouteText.swift", "App/Sources/SmallSign.swift",
+                "App/Sources/Maps.swift", "App/Sources/Regions/RegionOutlines.swift", "UITests/TestEdition.swift",
+                "App/Sources/TrailsAround.swift",
+            ],
+            dependencies: [.external(name: "TrailKit")]),
         .target(
             name: "TrailGoodUITests",
             destinations: [.iPhone],

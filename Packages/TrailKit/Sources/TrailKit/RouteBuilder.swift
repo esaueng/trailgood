@@ -56,6 +56,8 @@ public struct RouteBuilder: Sendable {
 
     public var isEmpty: Bool { steps.isEmpty }
     public var start: Coordinate? { steps.first?.stop.coordinate }
+    /// The start and every place the route was then led to, which `undo` takes back one after the other.
+    public var stops: [Coordinate] { steps.map(\.stop.coordinate) }
     /// Where the route has got to.
     public var end: Coordinate? { steps.last?.stop.coordinate }
     public var line: [Coordinate] { graph.line(along: TrailGraph.joined(spans)) }

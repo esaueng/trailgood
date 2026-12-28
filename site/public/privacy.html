@@ -30,7 +30,7 @@
       <a class="brand" href="/">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="/logo-on-dark.svg">
-          <img src="/logo.svg" alt="" width="36" height="36">
+          <img src="/favicon.svg" alt="" width="36" height="36">
         </picture>
         TrailGood
       </a>
@@ -42,46 +42,49 @@
     <main id="main">
       <article class="wrap text">
         <h1>Privacy policy</h1>
-        <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share one or allow Apple Health. TrailGood has no accounts, no ads and no tracking, and the app sends us nothing.</p>
-        <p class="date">December 27, 2026</p>
+        <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share one or allow Apple Health. TrailGood has no accounts, no ads and no tracking, and the app sends us nothing about you.</p>
+        <p class="date">December 28, 2026</p>
         <p>This policy covers the TrailGood app for iPhone, its app for Apple Watch, and this website, trailgood.app. “We” are the people who make TrailGood.</p>
 
         <h2 id="phone">What the app keeps on your iPhone</h2>
         <ul>
           <li><strong>Your hikes.</strong> For each hike: which trail, when it started and ended, your breaks, how far you walked, and the places GPS gave along the way, with their time, height, speed, direction and accuracy. If you followed your own route, the hike keeps a copy of it.</li>
           <li><strong>Your routes.</strong> The name, the line on the map, and when you first saved it.</li>
-          <li><strong>Trails and maps.</strong> The trails and closures of all Michigan, which are the same for everyone, and the maps you got. They are not part of your backups, as the app can get them again.</li>
-          <li><strong>Your settings.</strong> Light or dark, if you choose one, and whether finished hikes go to Apple Health, and since when.</li>
+          <li><strong>Trails, weather and maps.</strong> The trails, closures and weather of all Michigan, which are the same for everyone, and the maps you got. They are not part of your backups, as the app can get them again.</li>
+          <li><strong>Your pace.</strong> To say how long the rest of a hike takes, the app learns from your saved hikes how fast you walk and how long you rest. For each hike it keeps the date, how far and how long you went uphill, downhill and on level ground, how much you climbed, and how long your breaks were. That goes when you delete the hike. A pace you set yourself is kept too, and each hike keeps the pace the app used for it, with how many hikes that came from, how far those were in all, and the date of the first. If you have the app forget what it learned, it keeps only the time you asked for that, so that it doesn’t learn from earlier hikes again. Your hikes stay as they are, and so does a pace you set yourself.</li>
+          <li><strong>Trails you keep for later.</strong> Which ones they are.</li>
+          <li><strong>Your settings.</strong> What you choose in Settings, such as light or dark, your units, which warnings you want, and when maps may be downloaded. Also whether finished hikes go to Apple Health, and since when.</li>
         </ul>
-        <p>We can’t see any of this. There is no account, and we have no server that the app sends anything to.</p>
+        <p>We can’t see any of this. There is no account, and the app sends none of it to us. It only <a href="#downloads">gets files</a> from our server.</p>
 
         <h2 id="watch">On your Apple Watch</h2>
-        <p>On Apple Watch, TrailGood uses your location to show the trails near you, to guide you and to record your hike, also with the screen off. The hike is kept on the watch until your iPhone has saved it, and then stays on your iPhone and in its backups. If you allow it, the watch also saves the hike in <a href="#health">Apple Health</a>. The watch app can’t connect to the internet. It hands your hikes to your iPhone, and to nobody else.</p>
+        <p>On Apple Watch, TrailGood uses your location to show the trails near you, to guide you and to record your hike, also with the screen off. The hike is kept on the watch until your iPhone has saved it, and then stays on your iPhone and in its backups. If you allow it, the watch also saves the hike in <a href="#health">Apple Health</a>. The watch app can’t connect to the internet. It hands your hikes to your iPhone, and to nobody else. Your iPhone tells the watch your pace and what it comes from, as each hike keeps it, so that it can say how long the rest of a hike takes. It also tells the watch your units and which warnings you want.</p>
 
         <h2 id="location">Your location</h2>
-        <p>The app asks for your location only after you tap “Show the nearest first” or start a hike. You can say no, and still look at every hike.</p>
+        <p>The app asks for your location only after you tap “Near me” or the button to go to where you are, or start a hike. On Apple Watch the first is “Show the nearest first”. You can say no, and still look at every trail.</p>
         <ul>
-          <li><strong>Before a hike,</strong> it is used to list the nearest hikes and to say how far away they are. Once you have allowed it, the app looks again when you open it and while a hike or route is on the screen. This is not saved.</li>
+          <li><strong>Before a hike,</strong> it is used to show you on the map, to list the nearest trails, to say how far away they are, and to show the weather there and the map of your region. Once you have allowed it, the app looks again when you open it and while a hike or route is on the screen. This is not saved.</li>
           <li><strong>During a hike,</strong> it is used to follow the trail, to warn you and to record the hike, also with the screen off. That stops when you pause or end the hike. The compass shows which way you face, and is not saved.</li>
         </ul>
         <p>The app itself works out where you are on the trail, on your iPhone. The position comes from iOS. How Apple handles that is in <a href="https://www.apple.com/legal/privacy/data/en/location-services/">Apple’s notice about Location Services</a>.</p>
         <p>Warnings are notifications that the app makes on your iPhone, and taps or notifications that it makes on your Apple Watch. They don’t come from a server.</p>
 
-        <h2 id="downloads">Getting trails, closures and maps</h2>
-        <p>The app on your iPhone gets these files from GitHub, where the TrailGood data is published for everyone. It connects to nothing else by itself.</p>
+        <h2 id="downloads">Getting trails, closures, weather and maps</h2>
+        <p>The app on your iPhone gets these files from data.trailgood.app, which is our own storage at Cloudflare. It connects to nothing else by itself: not to OpenStreetMap, and not to the agencies that the data comes from.</p>
         <ul>
-          <li><strong>Trails and closures.</strong> When you open the app, or come back to it after more than an hour, it asks GitHub if there are newer ones, and gets them. It doesn’t do this during a hike. They are always for all of Michigan, so this doesn’t show which trails you look at.</li>
-          <li><strong>Maps.</strong> The app gets the map of a region only after you tap “Get the map” or “Update”. A download you have started goes on with the app closed. The app stops it when a hike begins, and goes on with it after the hike.</li>
-          <li><strong>On your Apple Watch.</strong> The watch app connects to nothing. If you have it, your iPhone hands it the same trails and closures of all Michigan. For that the watch tells your iPhone which of these files it already has. The two exchange this through watchOS and iOS, not through us or GitHub.</li>
+          <li><strong>Trails and closures.</strong> When you open the app, or come back to it after more than an hour, it asks there if there are newer ones, and gets them. It doesn’t do this during a hike. They are always for all of Michigan, so this doesn’t show which trails you look at.</li>
+          <li><strong>Weather.</strong> The app gets it in the same way when you open it, and during a hike only if you ask for it. It too is always for all of Michigan. The app looks up the place on your iPhone, so nobody learns which place you look at.</li>
+          <li><strong>Maps.</strong> The app gets the map of a region only after you ask for it. When there is a newer map of a region you have, it gets that by itself when you open the app. You can turn that off with “Keep them up to date”, under “Maps on this iPhone” in the app’s Settings. Maps wait for Wi-Fi, unless you turn off “Only on Wi-Fi” there or tap “Use cellular now”. A download you have started goes on with the app closed. The app stops it when a hike begins, and goes on with it after the hike.</li>
+          <li><strong>On your Apple Watch.</strong> The watch app connects to nothing. If you have it, your iPhone hands it the same trails and closures of all Michigan. For that the watch tells your iPhone which of these files it already has. The two exchange this through watchOS and iOS, not through us or Cloudflare.</li>
         </ul>
-        <p>Like every server, GitHub sees the IP address of your connection, which can show roughly where you are connected. It also sees that you get files for TrailGood and, for a map, of which region. The app does not send your location, your hikes, the trails you look at, or anything that identifies you or your iPhone. How GitHub handles this is in <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.</p>
-        <p>GitHub shows us, and everyone else, only how often each file was downloaded. It doesn’t show us who got it, or their IP address.</p>
+        <p>Like every server, Cloudflare’s sees the IP address of your connection, which can show roughly where you are connected. It also sees that you get files for TrailGood and, for a map, of which region. The app does not send your location, your hikes, the trails you look at, or anything that identifies you or your iPhone. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
+        <p id="requests">Cloudflare keeps a list of some of these requests for about a month: when, which file, and the IP address. We can’t turn that off, and we could look at it. We do so only when something is broken or under attack, never to find out who someone is or where they hike. We keep no list of our own, and give it to nobody.</p>
         <p>On the trail nothing needs a connection.</p>
 
         <h2 id="leaves">What else can leave your iPhone and Apple Watch</h2>
         <p>The map on the screen is blocked from using the internet. Apart from the downloads above, and what your iPhone and your Apple Watch hand each other, something leaves only in these ways:</p>
         <ul>
-          <li><strong>You share a hike.</strong> The file has the name of the hike and the places where GPS found you well enough, each with the time and, if known, the height. That can give away where and when you started and ended. You choose who gets it.</li>
+          <li><strong>You share a hike, or save all hikes as files.</strong> The file of a hike has the name of the hike and the places where GPS found you well enough, each with the time and, if known, the height. That can give away where and when you started and ended. You choose who gets it.</li>
           <li><strong>You share a route.</strong> The file has the route’s name and its line on the map. It does not say who made it, when, or where you are.</li>
           <li><strong>You tap “Directions”.</strong> Apple Maps opens with the place of the parking or the start of the trail. From then on, Apple’s privacy policy applies.</li>
           <li><strong>You turn on Apple Health,</strong> or allow it on your Apple Watch. Apple Health keeps its own copy of your hikes, and can sync it to your other devices. More about that is below.</li>
@@ -96,11 +99,13 @@
 
         <h2 id="delete">Delete your data</h2>
         <ul>
-          <li><strong>A hike:</strong> open it in My hikes and tap “Delete this hike”. If it is in Apple Health too, the app asks whether to remove it there as well. What your Apple Watch saved there may have to be deleted in the Health app. TrailGood tells you if so.</li>
-          <li><strong>A route:</strong> open it in My hikes and tap “Delete this route”. Hikes you did on it stay, with their copy of the route.</li>
+          <li><strong>A hike:</strong> open it in Hikes and tap “Delete this hike”. If it is in Apple Health too, the app asks whether to remove it there as well. What your Apple Watch saved there may have to be deleted in the Health app. TrailGood tells you if so.</li>
+          <li><strong>All hikes:</strong> open “Your data” in the app’s Settings and tap “Delete all hikes”. What your pace has learned from them goes too. The same page has “Save all hikes as files”, to take them along first.</li>
+          <li><strong>What the app learned about your pace:</strong> open “Your pace” in Settings and tap “Forget what it learned”.</li>
+          <li><strong>A route:</strong> open it in Plan and tap “Delete this route”. Hikes you did on it stay, with their copy of the route.</li>
           <li><strong>Everything in TrailGood:</strong> delete the app from your iPhone and your Apple Watch. A hike that your iPhone doesn’t have yet is then gone too. Hikes in Apple Health stay there. You can delete them in the Health app.</li>
         </ul>
-        <p>Older backups can still hold what you deleted until they are replaced or you delete them. A file you have shared stays with whoever has it. After you share a hike or a route, a copy of the file can also stay in the app’s temporary storage. The app tries to remove the copies of routes when it starts. iOS clears this storage from time to time, and deleting the app removes all of it.</p>
+        <p>Older backups can still hold what you deleted until they are replaced or you delete them. A file you have shared stays with whoever has it. After you share a hike or a route, or save all hikes as files, a copy can also stay in the app’s temporary storage. The app tries to remove the copies of routes when it starts. iOS clears this storage from time to time, and deleting the app removes all of it.</p>
         <p>To stop the app from using your location, open Settings on your iPhone and change it for TrailGood. To stop your Apple Watch from saving hikes in Apple Health, change that for TrailGood in the Health settings.</p>
 
         <h2 id="apple">What Apple collects</h2>
@@ -113,7 +118,7 @@
 
         <h2 id="website">This website</h2>
         <p>This website has no cookies, no scripts, no ads and no statistics. It loads nothing from other companies.</p>
-        <p>Cloudflare serves the pages. To deliver them and to protect against attacks, it handles technical data about each visit, such as your IP address, your browser and the page you asked for. We have turned off its logs of this website, and keep no logs or statistics ourselves. Cloudflare still counts requests to run its service. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
+        <p>Cloudflare serves the pages. To deliver them and to protect against attacks, it handles technical data about each visit, such as your IP address, your browser and the page you asked for. We have turned off its logs of this website, and keep no logs or statistics ourselves. Cloudflare still counts requests to run its service, and keeps a list of some of them, <a href="#requests">as for the app</a>. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
 
         <h2 id="mail">When you write to us</h2>
         <p>If you write to <!--email_off--><a href="mailto:support@trailgood.app">support@trailgood.app</a><!--/email_off-->, we get your email address and what you send. We use it to answer you and to fix what is wrong, and for nothing else. Ask us to delete it and we will. Please leave out anything we don’t need, such as where you live.</p>

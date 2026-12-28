@@ -4,7 +4,7 @@ import Synchronization
 /// The trails of the whole state and the maps of the regions the hiker has chosen, and how both get onto the phone.
 ///
 /// The trails and their closures always come for the whole state, so nobody can tell from that where someone hikes. A map
-/// is only downloaded, or replaced by a newer one, when the hiker asks for it. During a hike nothing changes under it, and
+/// is only downloaded, or replaced by a newer one, when the app asks for it. During a hike nothing changes under it, and
 /// nothing is fetched: a map on its way goes on by itself after it.
 ///
 /// Whatever is read before an `await` can be different after it. So what is decided there is looked up again behind it, and
@@ -67,6 +67,10 @@ public actor Library {
     private var maps: [Region.ID: LibraryStore.Map] = [:]
     private var downloads: [Region.ID: LibraryStore.Download] = [:]
     private var jobs: [Region.ID: Job] = [:]
+    /// The maps on their way as they were asked for, those from before the app was closed first.
+    private var order: [Region.ID] = []
+    /// Then one map comes after the other, so that the first is there soon. See `appIsInFront`.
+    private var isInFront = true
     /// The end of the downloads that a hike has stopped. The next ones wait for that.
     private var stopping: Task<Void, Never>?
     /// How often the map of a region was asked for.
@@ -127,7 +131,8 @@ public actor Library {
             stopAll()
             await stopping?.value
         }
-        for (id, download) in downloads where !download.isPaused { start(id) }
+        order = downloads.keys.sorted()
+        startNext()
         // A newer one can be in use since iOS was asked.
         return current ?? edition
     }
@@ -402,12 +407,14 @@ public actor Library {
     }
 
     /// Gets the map of a region, or a newer one, and goes on with one that was paused. It goes on by itself after a bad
-    /// signal and after the app was closed. During a hike it only begins after that.
+    /// signal and after the app was closed. During a hike it only begins after that, and while another map comes, after
+    /// that one.
     ///
     /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi.
     public func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
+        if !order.contains(region) { order.append(region) }
         let download = LibraryStore.Download(onCellular: onCellular)
         if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)
@@ -423,6 +430,7 @@ public actor Library {
         download.isPaused = true
         try set(download, for: region)
         await stop(region)
+        startNext()
         publish()
     }
 
@@ -432,6 +440,7 @@ public actor Library {
         try set(nil, for: region)
         await stop(region)
         cleanUpMap()
+        startNext()
         publish()
     }
 
@@ -491,15 +500,30 @@ public actor Library {
 
     /// Tries again what has failed. Not during a hike.
     public func goOn() {
-        for (id, download) in downloads where !download.isPaused && jobs[id] == nil { start(id) }
+        problems = problems.filter { downloads[$0.key] == nil }
+        startNext()
+    }
+
+    /// Starts what can come now, as it was asked for. One that has failed waits for `goOn`, so that it doesn't hold up the
+    /// others.
+    private func startNext() {
+        for id in order where jobs[id] == nil && problems[id] == nil && !isBehindAnother(id) {
+            if downloads[id]?.isPaused == false { start(id) }
+        }
+    }
+
+    /// Another map comes first. One that waits for Wi-Fi doesn't hold up one that needn't.
+    private func isBehindAnother(_ region: Region.ID) -> Bool {
+        isInFront && jobs.keys.contains { $0 != region && downloads[$0]?.onCellular == downloads[region]?.onCellular }
     }
 
     /// To be called when the app comes to the front, and when it goes away. In front, only a few pieces of a map are under
-    /// way at the same time, so that a pause costs little. When the app goes away, iOS gets all that is left to do, as it
-    /// doesn't let the app ask for more later.
+    /// way at the same time, so that a pause costs little. When the app goes away, iOS gets all that is left to do of every
+    /// map, as it doesn't let the app ask for more later. What has begun then goes on when the app comes back.
     public func appIsInFront(_ isInFront: Bool) {
+        self.isInFront = isInFront
         slow.setMost(isInFront ? Self.piecesInFront : nil)
-        if isInFront { goOn() }
+        if isInFront { goOn() } else { startNext() }
     }
 
     private static let piecesInFront = 3
@@ -509,10 +533,11 @@ public actor Library {
         changed[region] = download
         do { try store.save(changed) } catch { throw LibraryProblem(error) }
         downloads = changed
+        if download == nil { order.removeAll { $0 == region } }
     }
 
     private func start(_ region: Region.ID) {
-        guard hold == nil, jobs[region] == nil else { return }
+        guard hold == nil, jobs[region] == nil, !isBehindAnother(region) else { return }
         problems[region] = nil
         var job = Job()
         let (id, received) = (job.id, job.received)
@@ -546,6 +571,7 @@ public actor Library {
         jobs[region] = nil
         problems[region] = problem
         if problem == nil, job.task?.isCancelled == false { finish(region) }
+        startNext()
         publish()
     }
 
@@ -630,6 +656,8 @@ public actor Library {
                 .running(received: job.received.bytes)
             } else if let problem = problems[id] {
                 .failed(problem, received: received())
+            } else if isBehindAnother(id) {
+                .waitsForOthers(received: received())
             } else {
                 .running(received: received())
             }
@@ -696,6 +724,8 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     public enum Download: Sendable, Hashable {
         /// Bytes so far, of `region.mapBytes`.
         case running(received: Int)
+        /// Another map comes first.
+        case waitsForOthers(received: Int)
         case paused(received: Int)
         case failed(LibraryProblem, received: Int)
         /// It goes on by itself once the hike has ended.
@@ -706,7 +736,7 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
     /// Nil when the map isn't on this phone yet.
     public internal(set) var files: Files?
     public internal(set) var bytesOnPhone = 0
-    /// There is a newer map than the one on the phone. It is never downloaded by itself.
+    /// There is a newer map than the one on the phone. The library never gets it by itself: the app asks, if the hiker lets it.
     public internal(set) var hasNewer = false
     /// Nil when nothing was asked for.
     public internal(set) var download: Download?

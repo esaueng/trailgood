@@ -8,40 +8,63 @@ final class SmoothUITests: XCTestCase {
 
     func testFindIsAsItWasAfterAHike() throws {
         let app = try launched()
-        // The map stays where the hiker has moved it, and the list where they have scrolled it.
+        // The map stays where the hiker has moved it.
         drag(in: app, from: CGVector(dx: 0.4, dy: 0.25), to: CGVector(dx: 0.6, dy: 0.33))
-        drag(in: app, from: CGVector(dx: 0.6, dy: 0.8), to: CGVector(dx: 0.6, dy: 0.55))
-        let same = try rowInTheMiddle(of: app)
-        waitForTheMap(of: same)
+        sleep(2)
+        // At half the height the list begins just over the bar: of its first row the name can be seen.
+        let same = app.buttons[rows(in: app).firstMatch.label].firstMatch
+        let bar = app.buttons["tab-find"].firstMatch.frame.minY
+        XCTAssertLessThan(same.frame.minY + 24, bar)
         sleep(1)
         let (frame, before) = (same.frame, app.screenshot().image)
 
-        same.tap()
+        same.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 130, dy: 20)).tap()
         XCTAssertTrue(app.staticTexts["Good to know"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Build a route"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["My hikes"].firstMatch.waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertFalse(app.buttons["tab-find"].exists)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 5))
+        sleep(2)
         XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 0.5)
         // The map without the clock above it and the list below it.
         let high = app.frame.height * 0.16
         let map = CGRect(x: 0, y: high, width: app.frame.width * 0.9, height: high)
         let after = app.screenshot().image
         XCTAssertLessThan(try difference(before, after, in: map), 0.02)
+
+        // And the list where they have scrolled it, with the sheet at its tallest.
+        for _ in 0..<2 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.8), to: CGVector(dx: 0.6, dy: 0.4)) }
+        XCTAssertEqual(sheet(in: app).value as? String, "Tall")
+        let other = try rowInTheMiddle(of: app)
+        XCTAssertNotEqual(other.label, same.label)
+        let place = other.frame.minY
+        other.tap()
+        XCTAssertTrue(app.staticTexts["Good to know"].waitForExistence(timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(sheet(in: app).value as? String, "Tall")
+        XCTAssertEqual(other.frame.minY, place, accuracy: 0.5)
     }
 
     func testMapsOfTheListAreThereAtOnce() throws {
         let app = try launched()
+        showTheList(in: app)
         let first = try rowInTheMiddle(of: app)
         waitForTheMap(of: first)
         for _ in 0..<2 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.85), to: CGVector(dx: 0.6, dy: 0.5)) }
         XCTAssertFalse(first.exists && first.isHittable)
-        for _ in 0..<3 { drag(in: app, from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.88)) }
+        // Back to it, and no further: the sheet would follow the finger.
+        for _ in 0..<3 where !first.exists || !first.isHittable {
+            drag(in: app, from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.88))
+        }
         XCTAssertTrue(hasMap(first))
 
         // Also when the app is opened again.
         app.terminate()
         app.launch()
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+        showAllOfMichigan(in: app)
+        showTheList(in: app)
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         XCTAssertTrue(hasMap(first))
     }
@@ -51,6 +74,7 @@ final class SmoothUITests: XCTestCase {
         app.launchArguments = ["-colors", "light"]
         app.launch()
         endAnyHike(in: app)
+        showAllOfMichigan(in: app)
         XCTAssertTrue(rows(in: app).firstMatch.waitForExistence(timeout: 20))
         // The first look for the hiker can give the list another order.
         sleep(3)

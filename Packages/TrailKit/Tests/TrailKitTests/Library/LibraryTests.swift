@@ -1066,6 +1066,79 @@ struct CatalogTests {
         #expect(phone.server.asked().count == 3)
     }
 
+    private func isWaiting(_ map: RegionMap?) -> Bool {
+        if case .waitsForOthers = map?.download { true } else { false }
+    }
+
+    private func isRunning(_ map: RegionMap?) -> Bool { if case .running = map?.download { true } else { false } }
+
+    @Test func mapsComeOneAfterTheOther() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        // As they were asked for, and not by name.
+        for region in ["west", "east"] { try await library.getMap(of: region, onCellular: false) }
+        #expect(isRunning(await library.map(of: "west")))
+        #expect(isWaiting(await library.map(of: "east")))
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(phone.server.asked().allSatisfy { $0.contains("west") })
+        // The next one takes the place of one that is paused, and that waits behind it when it goes on.
+        try await library.pauseMap(of: "west")
+        #expect(isRunning(await library.map(of: "east")))
+        try await library.getMap(of: "west", onCellular: false)
+        #expect(isWaiting(await library.map(of: "west")))
+        // And of one that is cancelled.
+        try await library.cancelMap(of: "east")
+        #expect(isRunning(await library.map(of: "west")))
+        try await library.getMap(of: "east", onCellular: false)
+        phone.server.set { $0.isStuck = false }
+        let maps = await library.rest()
+        for region in ["east", "west"] { #expect(maps[region]?.files != nil && maps[region]?.download == nil) }
+    }
+
+    @Test func aMapThatWaitsForWiFiDoesNotHoldUpOneThatNeedsNone() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        for region in ["west", "east"] { try await library.getMap(of: region, onCellular: false) }
+        #expect(isWaiting(await library.map(of: "east")))
+        try await library.getMap(of: "east", onCellular: true)
+        for region in ["west", "east"] { #expect(isRunning(await library.map(of: region))) }
+        phone.server.set { $0.isStuck = false }
+        _ = await library.rest()
+    }
+
+    /// iOS doesn't let the app ask for the next one while it is closed.
+    @Test func allMapsGoOnWhenTheAppGoesAway() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { $0.isStuck = true }
+        for region in ["west", "east"] { try await library.getMap(of: region, onCellular: false) }
+        await library.appIsInFront(false)
+        for region in ["west", "east"] { #expect(isRunning(await library.map(of: region))) }
+        phone.server.set { $0.isStuck = false }
+        let maps = await library.rest()
+        for region in ["east", "west"] { #expect(maps[region]?.files != nil) }
+    }
+
+    @Test func aMapThatFailsDoesNotHoldUpTheNext() async throws {
+        let phone = try Phone(.make())
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        phone.server.set { state in
+            for name in state.edition.files.keys where name.contains("-west") && !name.hasPrefix("trails") {
+                state.edition.files[name] = nil
+            }
+        }
+        for region in ["west", "east"] { try await library.getMap(of: region, onCellular: false) }
+        let maps = await library.rest()
+        #expect(maps["east"]?.files != nil)
+        guard case .failed = maps["west"]?.download else { return #expect(Bool(false)) }
+    }
+
     @Test func aPausedDownloadStaysPausedAfterAHike() async throws {
         let phone = try Phone(.make())
         let library = phone.library()

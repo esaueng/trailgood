@@ -8,7 +8,7 @@ let package = Package(
     dependencies: [.package(path: "../../Vendor/madegood/packages/WaterKit")],
     targets: [
         .target(name: "TrailKit", dependencies: ["WaterKit"]),
-        .testTarget(name: "TrailKitTests", dependencies: ["TrailKit"]),
+        .testTarget(name: "TrailKitTests", dependencies: ["TrailKit"], exclude: ["Weather/Fixtures"]),
     ],
     swiftLanguageModes: [.v6]
 )

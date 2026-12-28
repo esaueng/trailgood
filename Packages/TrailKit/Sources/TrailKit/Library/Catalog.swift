@@ -15,6 +15,7 @@ struct Catalog: Decodable {
         var circuit_miles: Double?
         var ends_apart_m: Double?
         var climb_ft: Double?
+        var climb_back_ft: Double?
         var surface: String?
         var confidence: String
         var point: [Double]
@@ -24,7 +25,8 @@ struct Catalog: Decodable {
             Hike(
                 id: id, name: name, place: place, shape: Hike.Shape(rawValue: shape) ?? .network,
                 trailMiles: trail_miles, walkMiles: walk_miles, endsApart: ends_apart_m, circuitMiles: circuit_miles,
-                climbFeet: climb_ft, surface: surface, access: .unknown, parking: [], sources: [],
+                climbFeet: climb_ft, climbBackFeet: climb_back_ft, surface: surface, access: .unknown, parking: [],
+                sources: [],
                 confidence: Hike.Confidence(rawValue: confidence) ?? .needsReview, issues: [], lines: line.lines,
                 region: region, isOutline: true,
                 mark: point.count >= 2 ? Coordinate(latitude: point[1], longitude: point[0]) : nil)
@@ -105,6 +107,26 @@ struct ClosureList: Decodable {
 /// `trails-<region>-*.json`: every hike of a region in full, without its closures.
 struct RegionTrails: Decodable {
     var features: [HikeCollection.Feature]
+    /// By hike, as `TrailHeights` reads them. Files from before 2027 have none.
+    var heights: [Hike.ID: String]
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        features = try values.decode([HikeCollection.Feature].self, forKey: .features)
+        // The trails are good without them.
+        heights = (try? values.decodeIfPresent([Hike.ID: String].self, forKey: .heights)) ?? [:]
+    }
+
+    private enum CodingKeys: String, CodingKey { case features, heights }
+
+    /// In full, still without closures.
+    var hikes: [Hike] {
+        features.map { feature in
+            var hike = feature.hike
+            hike.heights = heights[hike.id].map { TrailHeights(lines: hike.lines, text: $0) }
+            return hike
+        }
+    }
 
     /// Only one hike. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
     /// for the text of that hike and reads nothing else.

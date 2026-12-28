@@ -283,7 +283,7 @@ private struct SavedView: View {
                 DrawnMap(ground: ground, walked: session.tracker.path, isOver: true)
                     .frame(height: 110).clipShape(.rect(cornerRadius: 22))
                     .accessibilityElement().accessibilityLabel("Map of where you walked")
-                Text("It goes to My hikes on your iPhone by itself, once that is near.")
+                Text("It goes to Hikes on your iPhone by itself, once that is near.")
                     .font(.words).foregroundStyle(.soft)
                 if let problem = model.healthProblem { Text(problem).font(.words).foregroundStyle(.care) }
                 Button("Done") { model.close() }.buttonStyle(.main).handGestureShortcut(.primaryAction)

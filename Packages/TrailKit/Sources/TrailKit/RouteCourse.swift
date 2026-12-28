@@ -24,10 +24,25 @@ public struct RouteCourse: Sendable {
     let path: TrailGraph.Edge
     /// What the data says it is long, for each metre of the line.
     let scale: Double
-    /// The time by the rule for every walk, for each metre of the line, s.
-    let pace: Double
+    /// What the data says goes up and down on all of it. Nil when it doesn't.
+    private let climb: Climb?
+    /// What goes up and down between two places along the line, m from its beginning, the nearer one first. It is asked for
+    /// parts of a few hundred feet and longer, and says nil where it doesn't know. Without it `climb` counts as if it were
+    /// the same everywhere.
+    public var climbBetween: (@Sendable (_ from: Double, _ to: Double) -> Climb?)?
+    /// The same course, with the heights along it: those say where it goes up and down.
+    public func with(_ heights: ElevationProfile?) -> RouteCourse {
+        guard let heights else { return self }
+        var course = self
+        course.climbBetween = { from, to in
+            let change = heights.change(from: from, to: to)
+            return Climb(up: change.climb, down: change.descent)
+        }
+        return course
+    }
+
     /// Otherwise the time is for level ground.
-    public let isClimbKnown: Bool
+    public var isClimbKnown: Bool { climb(along: [(0, length)]) != nil }
 
     /// The points in metres east and north of the first one, and boxes around each few of them.
     private let flat: [(x: Double, y: Double)]
@@ -50,9 +65,13 @@ public struct RouteCourse: Sendable {
     /// As the hike's page says it, m.
     public var total: Double { length * scale }
     var isClosed: Bool { kind != .oneWay }
+    /// The place this far along the line, m, as `ElevationProfile` measures it.
+    public func place(at distance: Double) -> Coordinate { path.point(at: distance) }
 
     /// Two miles an hour.
     static let levelPace = 3600 / (2 * 1609.344)
+    /// More than this, m, takes longer than a day.
+    static let longestWalk = 20 * 1609.344
 
     /// - Parameter walk: What the data says about it, when there is any.
     init?(_ line: [Coordinate], kind: Kind, walk: Hike.Walk? = nil) {
@@ -61,8 +80,8 @@ public struct RouteCourse: Sendable {
         guard path.length > 0 else { return nil }
         (self.kind, self.path) = (kind, path)
         scale = walk.map { $0.miles * 1609.344 / path.length } ?? 1
-        pace = walk.map { $0.hours * 3600 / path.length } ?? Self.levelPace
-        isClimbKnown = walk?.climbFeet != nil
+        // It ends where it begins, or close to it.
+        climb = walk?.climbFeet.map { Climb(up: $0 * 0.3048, down: $0 * 0.3048) }
 
         let narrow = cos(line[0].latitude * .pi / 180)
         let flat = line.map {
@@ -80,6 +99,33 @@ public struct RouteCourse: Sendable {
             return box
         }
         (self.narrow, self.flat) = (narrow, flat)
+    }
+
+    /// What goes up and down on these parts of the line, each walked from its first place to its second. Nil when it isn't
+    /// known for all of them.
+    func climb(along parts: [(from: Double, to: Double)]) -> Climb? {
+        var sum = Climb(up: 0, down: 0)
+        for (from, to) in parts where from != to {
+            if let climbBetween {
+                guard let part = climbBetween(min(from, to), max(from, to)) else { return evenly(along: parts) }
+                sum = sum + (from < to ? part : part.reversed)
+            } else {
+                return evenly(along: parts)
+            }
+        }
+        return sum
+    }
+
+    private func evenly(along parts: [(from: Double, to: Double)]) -> Climb? {
+        climb.map { climb in
+            let share = parts.reduce(0) { $0 + abs($1.to - $1.from) } / length
+            return Climb(up: climb.up * share, down: climb.down * share)
+        }
+    }
+
+    /// How long all of it takes this hiker, before it begins. Nil when it is more than a day's walk.
+    public func forecast(for pace: PersonalPace) -> TimeForecast? {
+        pace.forecast(for: total, climb: climb(along: [(0, length)]))
     }
 
     /// Every time the line comes by within `reach` m of `place`, each where it is nearest.

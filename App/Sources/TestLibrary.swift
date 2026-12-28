@@ -11,6 +11,8 @@
         private let maps: [Region.ID]
         /// A route that was opened from another app.
         let route: URL?
+        /// Empty unless the test brings some along.
+        let weather: WeatherLibrary
 
         /// Nil when the app wasn't started by a test.
         init?() {
@@ -21,6 +23,11 @@
             self.folder = URL(filePath: folder, directoryHint: .isDirectory)
             maps = given["TRAILS_MAPS"]?.split(separator: " ").map(String.init) ?? []
             route = given["TRAILS_ROUTE"].map { URL(filePath: $0) }
+            let ownRoot = URL(filePath: root, directoryHint: .isDirectory).deletingLastPathComponent()
+            weather = WeatherLibrary.forTests(
+                root: ownRoot.appending(path: "WeatherOnPhone", directoryHint: .isDirectory),
+                from: given["WEATHER_FROM"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+                    ?? ownRoot.appending(path: "NoWeather", directoryHint: .isDirectory), key: key)
             library = Library.forTests(
                 root: URL(filePath: root, directoryHint: .isDirectory),
                 bundle: URL(filePath: given["TRAILS_IN_APP"] ?? folder, directoryHint: .isDirectory), from: self.folder,

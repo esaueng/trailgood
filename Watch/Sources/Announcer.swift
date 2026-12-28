@@ -5,6 +5,16 @@ enum ThisDevice {
     static let name = "Apple Watch"
     /// How often to look whether GPS is lost and it has got later. Rarer than on the phone, for the battery.
     static let tick = Duration.seconds(5)
+    /// With the wrist down the face is still there.
+    static let unseenTick: Duration? = nil
+
+    /// How much is left, 0 to 1. Nil while it charges, or when watchOS doesn't say.
+    @MainActor static var battery: Double? {
+        let device = WKInterfaceDevice.current()
+        device.isBatteryMonitoringEnabled = true
+        guard device.batteryState == .unplugged, device.batteryLevel >= 0 else { return nil }
+        return Double(device.batteryLevel)
+    }
 }
 
 /// Taps the hiker's wrist. "Off the trail" and "closed part" feel different, so nobody has to look.
@@ -16,6 +26,8 @@ enum Announcer {
 
         init?(_ warning: Warning) {
             switch warning.event {
+            // Something to look at, and nothing to do at once. The face says what.
+            case nil: self = .lost
             case .nearClosed, .onClosed: self = .closed
             case .offTrail, .offRoute: self = .offTrail
             case .gpsLost, .driving: self = .lost
@@ -41,6 +53,9 @@ enum Announcer {
     private static var playing: (taps: Taps, task: Task<Void, Never>)?
 
     static func prepare() {}
+
+    /// The watch has its own switch for sounds, and taps in any case.
+    nonisolated static var sound: UNNotificationSound { .default }
 
     /// Whether watchOS has been given an answer. An answer on the iPhone can count for the watch too: Apple says that either
     /// app asks. So the watch only asks while this says that nobody has answered.

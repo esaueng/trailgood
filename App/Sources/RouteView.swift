@@ -9,55 +9,50 @@ struct RouteView: View {
     /// Opened from a file and not saved. `hasMore` when the file has other lines too.
     var opened: AppModel.Opened?
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var draft: RouteDraft?
+    @Environment(\.isOpen) private var isOpen
     @State private var asksToDelete = false
     @State private var asksForName = false
     @State private var shares = false
     @State private var name = ""
     @State private var saved: Route.ID?
+    /// The place under the finger on the elevation.
+    @State private var spot: Coordinate?
 
     private var isSaved: Bool { opened == nil }
 
     var body: some View {
-        GeometryReader { space in
-            Group {
-                if textSize.isAccessibilitySize {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            map(space, share: 0.2).allowsHitTesting(false)
-                            MissingMaps(regions: plan.regions)
-                            words
-                        }
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        map(space, share: 0.4)
-                        ScrollView {
-                            MissingMaps(regions: plan.regions)
-                            words
-                        }
-                    }
-                }
+        let time = plan.time(for: model.paces.pace)
+        SheetPage {
+            PageTitle(title: plan.route.name, text: whereText)
+            RouteNumbers(
+                length: plan.route.length, shape: plan.route.shape, climb: plan.climb, hasTime: plan.unknown.isEmpty
+            )
+            .padding(.top, 12).padding(.bottom, 14)
+        } content: {
+            NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
+            if plan.isReady { HikeCautions(hike: plan.hike, time: time) }
+            Spacer(minLength: 4)
+            MissingMaps(regions: plan.regions)
+            if plan.isReady {
+                ElevationBlock(hike: plan.hike, spot: $spot)
+                TrailWeather(hike: plan.hike, time: time?.time)
+                DaylightBlock(hike: plan.hike, time: time, isToldAbove: plan.hike.access.status != .closed)
             }
-            .ignoresSafeArea(edges: .top)
+            facts
+            if isSaved { changes }
+        } buttons: {
+            dock
         }
-        .background(.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
-        .toolbar {
-            if isSaved, plan.isReady {
-                Button("Share", systemImage: "square.and.arrow.up") { shares = true }
-            }
-        }
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.whereabouts.keepLooking() }
-        .buildsRoute($draft)
+        .onMap(
+            MapScene(
+                trails: .init(without: Set(plan.along.map(\.id))), walk: MapScene.Walk(hike: plan.hike, plan: plan),
+                spot: spot, label: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)"),
+            MapArea(around: plan.route.line).map(MapCamera.around) ?? .free
+        )
+        .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
         .sheet(isPresented: $asksToDelete) { deleteSheet }
         .sheet(isPresented: $asksForName) {
-            if let saved { model.show(.route(saved)) }
+            if let saved { model.show(saved) }
             saved = nil
         } content: {
             nameSheet
@@ -65,59 +60,36 @@ struct RouteView: View {
         .sheet(isPresented: $shares) { shareSheet }
     }
 
-    private func map(_ space: GeometryProxy, share: Double) -> some View {
-        HikeMapView(
-            hike: plan.hike, ground: model.maps.ground(for: plan.regions, in: edition), plan: plan,
-            place: model.whereabouts.place,
-            insets: UIEdgeInsets(top: space.safeAreaInsets.top - 20, left: 36, bottom: 44, right: 36)
-        )
-        // A changed route is a new map: its lines are drawn once.
-        .id(plan.route.line)
-        .overlay(alignment: .bottomTrailing) { MapCredit() }
-        .overlay(alignment: .top) { UnderClock(height: space.safeAreaInsets.top - 44) }
-        .frame(height: space.size.height * share + space.safeAreaInsets.top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)")
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(plan.route.name).font(.name).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text(whereText).foregroundStyle(.soft)
-            }
-            .padding(.horizontal, 18).padding(.top, 18)
-            NoticeBlock(notice: NoticeText(plan)).padding(.top, 14)
-            VStack(alignment: .leading, spacing: 18) {
-                RouteFigures(route: plan.route, hasTime: plan.unknown.isEmpty)
-                ForEach(notes, id: \.self) { Text($0).foregroundStyle(.ink) }
-                if isSaved {
-                    Flow(spacing: 8) {
-                        // Otherwise it is the main button.
-                        if plan.isReady { Button("Change the route") { change() }.buttonStyle(ChipButton()) }
-                        Button("Rename") {
-                            name = plan.route.name
-                            asksForName = true
-                        }
-                        .buttonStyle(ChipButton())
-                    }
-                    Button("Delete this route") { asksToDelete = true }.buttonStyle(QuietButton(color: .stop))
-                }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 20)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var whereText: String {
-        let trails = plan.along.map(\.name).formatted(.list(type: .and))
-        guard let place = model.whereabouts.place, plan.isReady else { return trails }
+        let what = isSaved ? "Your route" : "From a file, not saved yet"
+        guard let place = model.whereabouts.place, plan.isReady else { return what }
         let away = plan.hike.distance(from: place)
-        return "\(trails), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
+        return "\(what), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
+    }
+
+    // MARK: What is known of it
+
+    @ViewBuilder private var facts: some View {
+        let notes = notes
+        if !plan.along.isEmpty || !notes.isEmpty {
+            PageBlock("This route") {
+                if !plan.along.isEmpty { Fact("Along", plan.along.map(\.name).formatted(.list(type: .and))) }
+                if plan.isReady {
+                    if plan.route.shape == .oneWay, let start = plan.route.line.first, let end = plan.route.line.last {
+                        Fact("Ends", "\(Units.short(start.distance(to: end))) from where it starts")
+                    }
+                    Fact(
+                        "Parking",
+                        plan.hike.parking.isEmpty
+                            ? "None on our map" : plan.hike.parking.lazy.compactMap(\.name).first ?? "Yes, on the map")
+                }
+                ForEach(notes, id: \.self) { Text($0).foregroundStyle(.ink) }
+            }
+        }
     }
 
     private var notes: [String] {
-        var notes = isSaved || !plan.isReady ? [] : ["This route is from a file. Save it to keep it and hike it."]
+        var notes: [String] = []
         if !plan.ends.isEmpty {
             notes.append(
                 "\(Units.short(plan.endsLength)) at its ends isn’t on a trail we know, so the route leaves that out.")
@@ -126,32 +98,61 @@ struct RouteView: View {
         return notes
     }
 
+    // MARK: What to do with it
+
+    private var changes: some View {
+        VStack(spacing: 0) {
+            // Otherwise it is the main button.
+            if plan.isReady {
+                row("Change the route", "point.topleft.down.to.point.bottomright.curvepath") { change() }
+            }
+            row("Rename", "pencil") {
+                name = plan.route.name
+                asksForName = true
+            }
+            if plan.isReady { row("Share this route", "square.and.arrow.up") { shares = true } }
+            row("Delete this route", "trash", color: .stop) { asksToDelete = true }
+        }
+    }
+
+    private func row(_ text: String, _ sign: String, color: Color = .lake, act: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(.rule).frame(height: 1)
+            Button(action: act) {
+                HStack(spacing: 14) {
+                    Image(systemName: sign).font(.system(size: 18, weight: .semibold)).frame(width: 26)
+                        .accessibilityHidden(true)
+                    Text(text).font(.button).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(color).padding(.vertical, 6).frame(minHeight: 56)
+            }
+            .buttonStyle(WordsButton())
+        }
+    }
+
     // MARK: Buttons
 
     @ViewBuilder private var dock: some View {
         if !plan.isReady {
-            Dock {
-                if plan.unplaced.isEmpty, !plan.known.isEmpty {
-                    Button(isSaved || !plan.closed.isEmpty ? "Change the route" : "Build on what fits") { change() }
-                        .buttonStyle(.main)
-                } else {
-                    Button("Build another route") { draft = RouteDraft() }.buttonStyle(.main)
-                }
+            if plan.unplaced.isEmpty, !plan.known.isEmpty {
+                Button(isSaved || !plan.closed.isEmpty ? "Change the route" : "Draw on from what fits") { change() }
+                    .buttonStyle(.main)
+            } else {
+                Button("Draw another route") { model.draw() }.buttonStyle(.main)
             }
         } else if isSaved {
-            StartDock(hike: plan.hike, notice: NoticeText(plan), regions: plan.regions) { model.screen = .find }
+            StartDock(hike: plan.hike, notice: NoticeText(plan), regions: plan.regions)
         } else {
-            Dock {
-                Button("Save route") {
-                    name = plan.route.name
-                    asksForName = true
-                }
-                .buttonStyle(.main)
+            Button("Save route") {
+                name = plan.route.name
+                asksForName = true
             }
+            .buttonStyle(.main)
         }
     }
 
-    private func change() { draft = RouteDraft(hike: plan.along.first, plan: plan, isSaved: isSaved) }
+    private func change() { model.draw(changing: plan, isSaved: isSaved) }
 
     private var nameSheet: some View {
         NameSheet(title: "Name your route", name: $name) {
@@ -217,14 +218,15 @@ struct SharedRoute: Transferable {
     }
 }
 
-/// A saved route in a list.
+/// A saved route in a list. Like the row of a trail.
 struct RouteRow: View {
     let plan: RoutePlan
     let edition: Edition
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             if !textSize.isAccessibilitySize {
                 SmallMap(subject: .route(plan), edition: edition)
                     .frame(width: SmallMaps.row.width, height: SmallMaps.row.height)
@@ -232,13 +234,15 @@ struct RouteRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(plan.route.name).font(.heading).foregroundStyle(.ink)
-                Text(plan.route.summary).fontWeight(.semibold).foregroundStyle(.ink)
+                Text(plan.lengthLine(for: model.paces.pace)).fontWeight(.semibold).foregroundStyle(.ink)
+                Text(plan.kindLine).foregroundStyle(.soft)
+                if let trails = plan.trailsLine { Text(trails).foregroundStyle(.soft) }
                 NoticeFlag(notice: NoticeText(plan))
             }
             .font(.callout).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }

@@ -89,7 +89,7 @@ struct AssetPiece: Sendable, Hashable {
 }
 
 /// Gets one file in pieces, each a request of its own. So a bad signal, a pause or closing the app never costs more than
-/// the pieces under way, and the addresses GitHub hands out may run out in between, as they do after an hour.
+/// the pieces under way.
 struct FileFetch: Sendable, Hashable {
     let file: AppFile
     /// The region whose map it is, or "state". Two that need the same file each get their own.

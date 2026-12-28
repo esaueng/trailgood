@@ -463,6 +463,57 @@ struct HealthSaverTests {
         #expect(store.unsettledInHealth.isEmpty)
     }
 
+    // MARK: Deleting all
+
+    @Test func deletesAllHereAndThere() async throws {
+        for start in 0..<3 { _ = try saveHike(in: store, startedAt: Double(start) * 10_000) }
+        _ = await saver.saveWaiting(since: 0)
+        // One that was never there, and one that somebody has deleted there.
+        let new = try saveHike(in: store, startedAt: 90_000)
+        await health.put(UUID(), for: UUID())
+        let lost = try #require(store.all().last?.healthWorkout)
+        _ = try await saver.remove(lost)
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result.gone.count == 4 && result.gone.contains(new.id) && result.left.isEmpty)
+        #expect(result.leftForHealth.isEmpty && result.maybeInHealth == 1)
+        // What isn't from these hikes stays.
+        #expect(store.all().isEmpty)
+        #expect(await health.all.count == 1)
+    }
+
+    /// One that the watch hands over while Apple Health is still busy with the others was never on the list to delete.
+    @Test func aHikeThatComesWhileAllAreDeletedStays() async throws {
+        let old = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        await health.duringRemoval { [store] in
+            guard let new = try? saveHike(in: store, startedAt: 10_000) else { return }
+            try? store.note(workoutOfWatch: UUID(), of: new.id)
+        }
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result == DeletedHikes(gone: [old.id]))
+        #expect(store.all().count == 1 && store.all().first?.healthWorkout != nil)
+    }
+
+    @Test func deletingOnlyHereLeavesAppleHealthAlone() async throws {
+        _ = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await saver.deleteAll(alsoFromHealth: false).gone.count == 1)
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(await health.all.count == 1)
+    }
+
+    /// Once it is deleted here nobody could try that again. One that the watch saved may never work.
+    @Test func whatCannotBeRemovedThereStaysHere() async throws {
+        let own = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        let ofWatch = try saveHike(in: store, startedAt: 10_000)
+        try store.note(workoutOfWatch: UUID(), of: ofWatch.id)
+        await health.fail(with: .notAllowed)
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result == DeletedHikes(gone: [ofWatch.id], leftForHealth: [own.id], maybeInHealth: 1))
+        #expect(store.all().map(\.id) == [own.id])
+    }
+
     @Test func stopsWhenTurnedOff() async throws {
         for start in 0..<3 { _ = try saveHike(in: store, startedAt: Double(start) * 10_000) }
         let saver = saver
@@ -553,12 +604,14 @@ private actor Health: HealthLibrary {
     private var hides = false
     private var meanwhile: (@Sendable () -> Void)?
     private var whileLooking: (@Sendable () async -> Void)?
+    private var whileRemoving: (@Sendable () -> Void)?
 
     func put(_ workout: UUID, for hike: HikeRecording.ID) { there.append((hike, workout)) }
     func fail(with obstacle: HealthObstacle?) { self.obstacle = obstacle }
     func refuse(_ hike: HikeRecording.ID) { refused = hike }
     func hideNext() { hides = true }
     func duringSave(_ action: @escaping @Sendable () -> Void) { meanwhile = action }
+    func duringRemoval(_ action: @escaping @Sendable () -> Void) { whileRemoving = action }
     func duringLookup(_ action: @escaping @Sendable () async -> Void) { whileLooking = action }
 
     func workouts(of hike: HikeRecording.ID) async throws -> [UUID] {
@@ -584,6 +637,7 @@ private actor Health: HealthLibrary {
     func remove(_ workout: UUID) async throws -> Bool {
         if let obstacle { throw obstacle }
         guard all.contains(workout) else { return false }
+        whileRemoving?()
         there.removeAll { $0.workout == workout }
         return true
     }

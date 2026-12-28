@@ -1,0 +1,66 @@
+import SwiftUI
+import TrailKit
+import WatchConnectivity
+
+/// What iOS says about the watch now.
+enum WatchNow: Equatable {
+    case none, withoutApp
+    /// The edition of the trails that is on it. Nil until it has said so, and it says nothing during a hike.
+    case ready(edition: Int?)
+
+    static func read() -> WatchNow {
+        guard WCSession.isSupported() else { return .none }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired else { return .none }
+        guard session.isWatchAppInstalled else { return .withoutApp }
+        return .ready(edition: EditionWord(session.receivedApplicationContext)?.edition)
+    }
+
+    var name: String {
+        switch self {
+        case .none: "None"
+        case .withoutApp: "Not installed"
+        case .ready: "Installed"
+        }
+    }
+}
+
+struct WatchView: View {
+    let edition: Edition
+    @Environment(\.scenePhase) private var phase
+    @State private var watch = WatchNow.read()
+
+    var body: some View {
+        SheetPage {
+            SettingsTitle(title: "Apple Watch")
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                switch watch {
+                case .none: Text("There is no Apple Watch with this iPhone.").foregroundStyle(.ink)
+                case .withoutApp:
+                    Text("TrailGood isn’t on your Apple Watch. You can install it in the Watch app on this iPhone.")
+                        .foregroundStyle(.ink)
+                case .ready(let held):
+                    SettingsList {
+                        FactLine("TrailGood on your watch", "Installed")
+                        FactLine("Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
+                        FactLine("Pace, units and warnings", "As here")
+                    }
+                }
+            }
+            .padding(.top, 12)
+            SmallPrint(
+                "You can leave the iPhone in the car. The watch guides you, warns you with a tap and records the hike by itself. When both are near each other again, it copies the hike to this iPhone."
+            )
+            SmallPrint("The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures.")
+        }
+        .onMap(MapScene())
+        .onChange(of: phase) { watch = .read() }
+        .onAppear { watch = .read() }
+    }
+
+    private func trails(_ held: Int?) -> String {
+        guard let held else { return "Not known yet" }
+        return held >= edition.number ? "As here" : "Older than here"
+    }
+}

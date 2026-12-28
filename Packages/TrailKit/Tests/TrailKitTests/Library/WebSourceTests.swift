@@ -6,7 +6,7 @@ import Testing
 @testable import TrailKit
 
 /// A web server on this computer that knows byte ranges, and keeps what it was asked.
-private final class LocalServer: Sendable {
+final class LocalServer: Sendable {
     struct Request: Sendable {
         var path: String
         var headers: [String: String]
@@ -180,7 +180,7 @@ private final class LocalServer: Sendable {
         guard case .notNow = try await library.update() else { return #expect(Bool(false)) }
     }
 
-    /// Only GitHub's own host for downloads may be next.
+    /// The server that was asked can't send the app on to another.
     @Test func itIsNotSentElsewhere() async throws {
         let edition = try MadeUpEdition.make { $0.number = 2 }
         let (server, _, library, source) = try await start(edition)
@@ -193,7 +193,7 @@ private final class LocalServer: Sendable {
         }
         _ = try await library.open(isHiking: false)
         for elsewhere in [
-            other.base.absoluteString, "https://example.com/", "http://release-assets.githubusercontent.com/",
+            other.base.absoluteString, "https://example.com/", "https://github.com/", "https://data.trailgood.app/",
         ] {
             server.state.withLock { $0.moved["/files/\(AppIndex.name)"] = elsewhere + AppIndex.name }
             await #expect(throws: LibraryProblem.other("HTTP 302")) { try await library.update() }
@@ -230,8 +230,7 @@ private final class LocalServer: Sendable {
     }
 
     @Test func nothingIsKeptAboutTheHiker() {
-        #expect(
-            WebSource.base.absoluteString == "https://github.com/esaueng/trailgood-data/releases/download/app-files/")
+        #expect(WebSource.base.absoluteString == "https://data.trailgood.app/app-files/")
         for kind in [WebSource.Kind.foreground, .background(identifier: "test")] {
             let configuration = WebSource.configuration(kind)
             #expect(configuration.httpCookieStorage == nil && !configuration.httpShouldSetCookies)

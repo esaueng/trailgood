@@ -1,3 +1,4 @@
+import AudioToolbox
 import UIKit
 import UserNotifications
 
@@ -5,6 +6,16 @@ enum ThisDevice {
     static let name = "iPhone"
     /// How often to look whether GPS is lost and it has got later.
     static let tick = Duration.seconds(1)
+    /// The same with the screen off, for the battery.
+    static let unseenTick: Duration? = .seconds(5)
+
+    /// How much is left, 0 to 1. Nil while it charges, or when iOS doesn't say, as in the simulator.
+    @MainActor static var battery: Double? {
+        let device = UIDevice.current
+        device.isBatteryMonitoringEnabled = true
+        guard device.batteryState == .unplugged, device.batteryLevel >= 0 else { return nil }
+        return Double(device.batteryLevel)
+    }
 }
 
 /// Tells the hiker what to know now: a vibration with the app open, a notification with the phone in a pocket.
@@ -16,9 +27,52 @@ enum Announcer {
     }
 
     static func announce(_ warning: Warning) {
-        guard UIApplication.shared.applicationState != .active else {
-            return UINotificationFeedbackGenerator().notificationOccurred(warning.isGoodNews ? .success : .warning)
-        }
+        guard UIApplication.shared.applicationState != .active else { return buzz(warning) }
         if let notification = warning.notification { UNUserNotificationCenter.current().add(notification) }
+    }
+
+    private static func buzz(_ warning: Warning) {
+        UINotificationFeedbackGenerator().notificationOccurred(warning.isGoodNews ? .success : .warning)
+        if !warning.isGoodNews, WarningChoices.choice.value.sound { AudioServicesPlaySystemSound(chime) }
+    }
+
+    // MARK: Sound
+
+    /// Made by `scripts/make-sounds.py`.
+    private nonisolated static let chimeFile = "warning.caf"
+    /// Nothing to hear. A notification without any sound doesn't vibrate either.
+    private nonisolated static let silentFile = "silent.caf"
+
+    /// Of a notification. iOS plays none while the iPhone is set to silent.
+    nonisolated static var sound: UNNotificationSound {
+        UNNotificationSound(named: .init(WarningChoices.choice.value.sound ? chimeFile : silentFile))
+    }
+
+    /// The same with the app open.
+    private static let chime: SystemSoundID = {
+        var id: SystemSoundID = 0
+        if let url = Bundle.main.url(forResource: chimeFile, withExtension: nil) {
+            AudioServicesCreateSystemSoundID(url as CFURL, &id)
+        }
+        return id
+    }()
+
+    // MARK: Trying it
+
+    /// "Try a warning". It vibrates and sounds like a real one with the app open, and gives the words to show. Whoever locks the
+    /// iPhone within a few seconds gets it there too. Nothing of it stays.
+    ///
+    /// - Returns: The band to show, and whether iOS lets the app give warnings while the iPhone is locked. When not, say that.
+    static func tryOne() async -> (band: BandText, mayNotify: Bool) {
+        let center = UNUserNotificationCenter.current()
+        buzz(.tried)
+        let mayNotify = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        if mayNotify, let request = Warning.tried.notification {
+            // With the app open iOS shows none.
+            let later = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+            try? await center.add(
+                UNNotificationRequest(identifier: request.identifier, content: request.content, trigger: later))
+        }
+        return (.tried, mayNotify)
     }
 }

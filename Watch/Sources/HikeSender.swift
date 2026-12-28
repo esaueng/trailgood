@@ -13,6 +13,7 @@ final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
     nonisolated static let refresh = "hikes"
     private static let sentKey = "sent"
+    private static let paceKey = "pace"
 
     /// How many hikes are still only on the watch.
     private(set) var waiting = 0
@@ -43,8 +44,15 @@ final class HikeSender: NSObject {
     /// Newer trails have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
 
-    init(store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard) {
-        (self.store, self.trails, self.link, self.defaults) = (store, trails, link, defaults)
+    private let units: Setting<UnitChoice>
+    private let warnings: Setting<WarningChoices>
+
+    init(
+        store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard,
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
+    ) {
+        (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
+        self.warnings = warnings
         super.init()
     }
 
@@ -52,6 +60,20 @@ final class HikeSender: NSObject {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    /// How fast the hiker usually is, as the iPhone last said, or else the rule.
+    var pace: PersonalPace {
+        defaults.data(forKey: Self.paceKey).flatMap { HikeLink.pace(in: [HikeLink.pace: $0]) } ?? .rule
+    }
+
+    func take(pace: PersonalPace) { defaults.set(HikeLink.context(pace)[HikeLink.pace], forKey: Self.paceKey) }
+
+    /// What the iPhone last said. An older app there says less, and that stays as it is.
+    func take(_ word: HikeLink.Word) {
+        if let pace = word.pace { take(pace: pace) }
+        if let units = word.units, units != self.units.value { self.units.value = units }
+        if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
     }
 
     func hold(_ hike: UUID) { held.insert(hike) }
@@ -153,7 +175,17 @@ extension HikeSender: WCSessionDelegate {
     nonisolated func session(
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
     ) {
-        Task { @MainActor in send() }
+        // It can have come while the app was closed.
+        let word = HikeLink.Word(session.receivedApplicationContext)
+        Task { @MainActor in
+            take(word)
+            send()
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        let word = HikeLink.Word(context)
+        Task { @MainActor in take(word) }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {

@@ -3,8 +3,8 @@
 How TrailGood looks and talks. iPhone, Apple Watch and Android all follow it. The [rules for every
 screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 
-It comes from the clickable prototype and has not been tried with hikers yet. What they may change is
-[at the end](#still-open). The iPhone app and the watch app follow it.
+It comes from two clickable prototypes and has not been tried with hikers yet. What they may change is
+[at the end](#still-open).
 
 ![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
 
@@ -21,11 +21,14 @@ the bare logo for light and dark grounds and in one color, and the three app ico
 | Part | From, top left | To, bottom right |
 |---|---|---|
 | Dark half (Lake) | `#053038` | `#157A80` |
+| Dark half on the ground of the light icon | `#5CC4C2` | `#35A6A7` |
 | Dark half on a dark ground | `#3FAEAF` | `#1C858C` |
 | Light half (Dune) | `#FFEBCB` | `#F0BE86` |
-| Ground of the light icon | `#F6F1E6` | `#F6F1E6` |
+| Ground of the light icon | `#187780` | `#073C45` |
 | Ground of the dark icon | `#04262D` | `#0C4E56` |
 
+- The icon never has a pale ground. Dune nearly disappears on it, most of all in a list on a white screen. Both halves have at
+  least 3 to 1 against the ground of the light icon. The website uses the same picture on its light pages.
 - It is always tilted the same way. It never turns, and it never points the way.
 - It stays off every screen of a hike under way. There an arrow is a direction. You on the map have the same shape, but
   upright and blue, and that one does turn.
@@ -50,9 +53,10 @@ about it.
 | Go | `#0F5233` | `#7BE0AB` | The walk on the map |
 | Stop | `#941210` | `#FF9A90` | Closed. Also deleting something for good. Nothing else is red. |
 | Stop ground | `#FBE6E2` | `#431512` | Behind a closure |
-| Care | `#6B4300` | `#FFD27A` | Rerouted, out of season, closures unknown |
+| Care | `#6B4300` | `#FFD27A` | Rerouted, out of season, closures unknown, an official weather alert, dark before you're back, an old forecast |
 | Care ground | `#FDEECB` | `#3A2A08` | Behind those |
 | You | `#0A47A9` | `#7DB4FF` | Where you have walked |
+| Rain | `#4A3FAE` | `#B3A9FF` | How likely rain is, in the hours of the weather |
 | Ink | `#0F2226` | `#F1F6F4` | Words |
 | Soft | `#3C5155` | `#BACACC` | Less important words |
 | Paper | `#FFFFFF` | `#0B1B1F` | The background |
@@ -78,7 +82,7 @@ Names, headings, numbers and buttons use **National Park**, a typeface drawn aft
 
 | | iPhone and Android | Watch |
 |---|---|---|
-| What is happening now ("Off the trail") | 34, extra bold | 23, extra bold |
+| What is happening now ("Off the trail") | 34, extra bold, and 17 bold in the small sign | 23, extra bold |
 | The number that matters now | 28, extra bold | 36, extra bold |
 | Name of a hike or screen | 31, extra bold | 23, extra bold |
 | Line under what is happening | 20, semibold | 15, semibold |
@@ -98,9 +102,10 @@ letter: "Start hike". No exclamation marks.
 
 | Say | Not |
 |---|---|
-| Hike (what you do and save: Start hike, My hikes) | Session, activity, recording |
-| Trail (the path on the ground, and what you look for: Trails near you, Find another trail) | Segment, way, and hike |
-| Route (only what the hiker builds, or opens from a file) | Track, itinerary, plan, course |
+| Hike (what you do and save: Start hike, Hikes) | Session, activity, recording, history |
+| Trail (the path on the ground, and what you look for: Find a trail, 23 on this map) | Segment, way, and hike |
+| Route (only what the hiker draws, or opens from a file) | Track, itinerary, plan, course |
+| Plan (only the tab, for what comes before a hike) | A plan |
 | The walk (what we suggest there) | Itinerary |
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
@@ -117,13 +122,16 @@ letter: "Start hike". No exclamation marks.
 **Numbers**
 
 - Time: "About 2½ hours", to the nearest quarter hour, and "35 min" to the nearest 5 when it is under an hour. It is two
-  miles an hour, and half an hour more for every 1,000 ft up. When the climb isn't known, say "on level ground". Give no
-  time for more than 20 miles: that is more than a day.
-- How long it still takes on the trail starts out from the same rule. The longer you walk, the more your own pace on
-  this hike counts: after half an hour as much as the rule. Rests don't slow it down. It is always "about", and changes
-  only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock time of the end,
-  "2:35 PM", is as rough.
-- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
+  miles an hour, and half an hour more for every 1,000 ft up, until the hiker's own pace is known or set. Then it is by
+  that, and says "for you". When the climb isn't known, say "on level ground". Give no time for more than 20 miles: that is
+  more than a day.
+- How long it still takes on the trail starts out from the same rule, or from how fast you were on your last hikes, or
+  from the pace you have set. The longer you walk, the more your own pace on this hike counts: after half an hour as much
+  as what is usual. Rests don't slow it down, but the breaks you usually take on such a walk are in it. It is always
+  "about", and changes only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock
+  time of the end, "2:35 PM", is as rough.
+- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the hiker has
+  chosen them. VoiceOver says the units in full.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
 
@@ -137,7 +145,7 @@ Never stronger than the data, and always with who said it and when. It is the fi
 | Partly closed | Partly closed | **Partly closed: 1.2 mi.** What is closed, and how far from this walk. | `closed`, Stop |
 | Rerouted | Rerouted | **Rerouted.** Follow the signs there. | !, Care |
 | Outside its season | Out of season | **Out of season.** The listed season is April 1 to November 30. | !, Care |
-| No source reports closures | Closures unknown | **Closures unknown.** None of our sources reports closures for this trail. Look at the sign at the start. | ?, Care |
+| No source reports closures | | **Closures unknown.** None of our sources reports closures for this trail. Look at the sign at the start. | ?, Care |
 | Nothing listed | | **No closure listed.** Read from the Michigan DNR on December 26. That doesn't mean it is open: posted signs come first. | None |
 | Nothing listed, read more than 7 days ago | | **Closures are old.** Last read from the Michigan DNR on December 16. None was listed then, but something may have closed since. Connect to the internet to get new ones. | !, Care |
 
@@ -190,6 +198,10 @@ below it says otherwise, the rule wins.
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
 | **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
+| **Dark at about 5:40 PM** | Amber | | The way back takes about 1¼ hours. | One long buzz |
+| **Thunder possible at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **Rain at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **iPhone battery is low** | Amber | | 25% left. The way back takes about 35 min. | One long buzz |
 | **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
@@ -210,6 +222,24 @@ below it says otherwise, the rule wins.
   at the map" and "Follow the yellow line." "The way you came" stays, as that is no guess.
 - A warning that comes while we are still finding you waits until we know where you are, and is then given if it still
   holds.
+- **What comes later** is said once, while there is time to turn around, and takes the band only while all is well: over
+  "On the trail", "On your route" and the way back. It stays for two minutes, or until "Way back". Off the trail or off
+  your route it goes in the line under the band: "Rain at about 3 PM." It waits while anything about a closed part is
+  said, while we are finding you, and during a break.
+  - Dark means that one needs a lamp. It is told when the way back takes until then, with a quarter of an hour to spare,
+    unless the walk ends before. When no way back is known, the time you've been out counts instead: "That's in about as
+    long as you've been out." Who starts in the dark isn't told.
+  - Where the forecast has only one chance for six hours, it says so: "Thunder possible between 3 PM and 9 PM", never "at
+    about 3 PM".
+  - An alert that was on the phone before the start is on the trail's page, and isn't told again. One that comes with newer
+    weather is told, also if it holds already.
+  - Rain, snow and thunder are told an hour ahead, if you are still out then. They are from the last forecast on the
+    phone, which never gets a new one during a hike, and after a day it says nothing.
+  - A severe official alert for where you are is told an hour ahead too, also when you will likely be back by then, and it
+    takes the place of anything else that is told about later. It has its own official name. One that held at the start
+    was on the trail's page and isn't told again.
+  - The battery is told when it would hardly last for the way back, or at 15%, and not while it charges. Each device
+    tells its own. The watch has no weather, so it tells nothing of that.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
@@ -223,7 +253,8 @@ below it says otherwise, the rule wins.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
-- The way back gets a time from a quarter mile on. Before that the distance says enough.
+- The way back gets a time from a quarter mile on. Before that the distance says enough. When its climb isn't known, it is
+  "About 35 min on level ground, there at about 2:35 PM."
 - **A walk to follow** is a route of your own, or the walk of a hike that has only one: a loop, there and back, or one
   way. There the band says "On the trail" as everywhere, with "1.2 of 3.6 mi along it", and at its end "End of the
   walk". A trail system has no walk to follow, and neither has a hike with a closed part. Its total is never shown as
@@ -241,92 +272,295 @@ below it says otherwise, the rule wins.
 ## Signs
 
 They are in [`Design/signs`](Design/signs), black, to be tinted: `arrow`, `tick`, `closed`, `paused`, `gps`, `gps-lost`,
-and `find` and `my-hikes` for the two tabs. The app has copies in `Assets.xcassets/Signs`. They are our own because
+and `find`, `plan` and `hikes` for the tabs. The app has copies in `Assets.xcassets/Signs`. They are our own because
 Apple's symbols may only be used in apps for Apple products, and a sign has to look the same on every device.
 
 - One meaning, one sign: the eight-sided `closed` sign is the same in the band, in a list, on the map and on the watch.
 - A sign has its word next to it, except on the map. VoiceOver and TalkBack read the word and skip the sign. For the map
   they read what is on it, closed parts first.
-- For everyday things such as back, share and search, use what each device has. That goes for the bar with the tabs too:
-  Find, My hikes, and the device's own search.
+- For everyday things such as back, share and search, use what each device has.
 
 ## Screens
 
-- The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
-  screen. Another button has an outline. On the watch the main button is as wide as the screen.
-- A button that says what the app is doing, such as "Finding you", can't be tapped but has to be read: its words are Ink
-  and never dimmed, and the main button is then filled with Mist.
-- **The three numbers** are how far you have walked, for how long, and how far it is back. On a walk to follow they are
-  how far is left, how long that takes, and about when you are done: "2.4 mi left", "1¼ h to go, about", "3:45 PM finish,
-  about". When the climb isn't known, it says "on level ground".
-- They change to the first three whenever we can't say how far it still is, instead of guessing: off the route or the
-  trail, near or on a closed part, without GPS, during a break, and after a break or a restart until GPS says where you
-  are now. Also on the way back, as the walk is not what matters then, and at the end.
-- On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
-  With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
-- **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under the
-  three numbers, `!` in Care and "Closures are old, last read on December 17." in Ink. It never takes the place of a
-  warning or a direction and never covers the map, which gives it the room. It doesn't move, buzz or come back, and
-  VoiceOver reads it after the numbers without announcing it. Where no source reports closures, nothing is said. The
-  watch has the same line under its two numbers, on the page of the buttons. On its face every line takes room from a
-  direction or a warning.
-- Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
-  taps: a break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
-- After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
-  minutes it asks first, "You've hardly left", as that was most likely started by accident. Then nothing is saved.
-- **Building a route:** a map, one line that says what to tap, and under it what the route is so far: how long, which
-  shape, and about how much time. Every tap lands on a trail, and the route takes the shortest way there that isn't
-  closed. What makes sense next is a small button that says what it gives: "Loop, 1.6 mi", "There and back, 1.5 mi",
-  "Undo", "Start over". A tap that can't be followed changes nothing, and says why where the hint was.
-- From too far out to tell trails apart, the first tap only looks closer. The map doesn't move under the finger when the
-  words below it change.
-- "List" does the same without the map, junction by junction: the direction, how far, and what is there. With VoiceOver
-  it is what opens first. A closed part is in the list too, with its reason, and can't be chosen.
-- A route starts out with a name, such as "Norway Ridge Pathway, loop". It is at the top of My hikes and in Search, and
-  is hiked like any other hike. Its climb isn't known, so its time is "on level ground".
+**One map, one sheet, one bar.** The map fills the whole iPhone, under every screen. What you read and tap lies on a
+sheet over it, and the bar with Find, Plan and Hikes floats at the bottom. Going from one screen to another moves the
+sheet and the camera. The map itself is never a new one.
+
+### The map stays clear
+
+- With the sheet down, the bar and what lies on the map cover less than a tenth of the screen. Measure it when something
+  is added.
+- **Nothing on the map has a box.** Scale, credit and compass stand on the map itself, with a thin edge in the color of
+  the land, as names have. A button on the map is a circle of 40 points, see-through, with a target of at least 44.
+- **Compass:** in the upper right corner, under the status bar. It shows north, and a tap turns north up. On the trail a
+  tap changes between north up and the way you walk.
+- **Scale:** in the lower left corner, just over the sheet or the bar: a line with a mark in the middle, and over it
+  what it is and how long that takes: "¼ mile, about 5 min". The time is by the hiker's own pace, from ¼ mile to 2
+  miles. It takes round lengths only: 100, 200 and 500 ft, ¼, ½, 1, 2, 5, 10, 25 and 50 miles.
+  In meters 50, 100, 200 and 500 m, and 1, 2, 5, 10, 20, 50 and 100 km, with a time from 500 m to 2 km.
+- **What the rain map says** is "Heavy rain where you are" or "Dry where you are" for the time that is chosen, and of the
+  radar also when it saw that: "Dry where you are, seen at 2:10 PM". Where no radar reaches it says "Not known where you
+  are" and has a gray veil. Opened from a trail it is about that: "Dry at Norway Ridge Pathway". Without the location it
+  is about the middle of the map, which then has a ring: "Dry at the ring on the map".
+- **Its colors:** violet is rain, copper is rain with snow or ice, and blue is snow. More is darker on a light map and
+  brighter on a dark one. Copper and not pink, as pink and the blue of snow look the same to whoever doesn't see red and
+  green. The rain lies under the trails and the names.
+- **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
+  the map.
+- A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
+- "© OpenStreetMap contributors" stands in the lower right corner. "© OpenStreetMap" is enough there, and a tap shows it
+  in full, with what else the map is made from.
+
+### The sheet
+
+- Three heights: **low**, where only the bar or the first line is in sight, **half**, and **tall**, up to under the
+  status bar, and never nearer than 36 points to the top, or iOS takes a pull on the handle for Notification Center. It
+  follows the finger and stops at the next height in the direction of a flick. At its tallest its content scrolls.
+  Pulling down from the top of the content pulls the sheet.
+- The camera takes the sheet into account: what a screen is about lies in the part of the map you can see.
+- With VoiceOver the handle says the height and changes it by swiping up or down. Everything works without dragging: a
+  tap on the handle goes to the next height.
+- With the largest text sizes the sheet opens tall, and the numbers stand one under the other.
+- A page on top of a tab, such as a trail, has a close button, an X in a circle, in its upper right corner. A page of
+  Settings has a back button in its upper left corner. The bar isn't there on such a page, so that the main button is at
+  the bottom.
+
+### The bar
+
+- One row of 68 points, 12 from the edges, round ends: **Find, Plan, Hikes**. What you are on is Lake, on a ground of
+  Mist that slides from one to the other.
+- On Find at its lowest the first part is the search: "Find a trail", and under it how many are on the map: "23 on this
+  map". It also says what filter or word is on. A tap opens the sheet at half, with the cursor in the search field.
+- **Settings isn't in the bar.** It is a button with its name on Hikes.
+- **At a trailhead,** on Find with the sheet low, a second row over the bar says "Sleeping Bear Point Trail" and "You're
+  at the start", with "Start". It is only there with an exact place, within 330 ft of where a trail starts, when nothing
+  there is closed and its map is on the iPhone. When closures are unknown or old, the button says "Look", and opens the
+  trail. When several start there, it says how many, and opens the list.
+
+### Find
+
+- From top to bottom: the search field, "Name or place"; the filters "Near me", "Under 2 hours", "Loops", "Hilly",
+  "Flat" and "All of Michigan", of which several can be on; how many trails there are; the weather in one line; the
+  list.
+- The list is what is on the map, the nearest to its middle first. It follows when the map comes to rest, and stays as
+  it is while a finger is on it. With a word in the search field it is all of Michigan: "80 trails in Michigan".
+- Without the location it works the same. "Near me" asks for the location, and nothing else on Find does.
+- **A row** has the small map, the name in up to two lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
+  and back, 700 ft up"; the place. A trail system has "11.6 mi of trails" and no time. Something closed, rerouted or out
+  of season has its sign and word in the row. "Closures unknown" isn't in the row but on the trail's page: nearly every
+  trail would have it, and then nobody reads it.
+- When nothing fits, say so and what to do: "No trail by that name. Try only a part of the name, or the place.", "None
+  on this map. The nearest:".
+- Closing a trail goes back to the list where it was, and the map to where it was.
+- Old closures are a warning over the list, with "Look for new ones" and what came of it.
+- The weather is for the middle of the map, and says so under it, with from when it is: "Forecast from 10 AM, for the
+  middle of this map". Out on the lakes there is no forecast, and the middle of all of Michigan is there. Then it is for
+  the first trail in the list: "Forecast from 10 AM, at the first trail here". A tap on it opens the rain map. With a word
+  in the search field it isn't there: the list is then not of this map.
+
+### The rain map
+
+- It opens from the button on the map, from the weather on Find and from a trail's page, and the X goes back there. The map
+  glides out to about 150 miles across, as rain is seen from farther out than a trail.
+- The sheet stays low. On it are the time, "Radar, 2:10 PM" or "4 PM", what it says for that time,
+  what the colors mean, and "Forecast from 10 AM. Made from NOAA data." The button to play it and the slider are at the
+  bottom, within reach of the thumb, and stay there when the words change.
+- It plays once by itself and stops at the last hour. A tap or the slider stops it before. With Reduce Motion, VoiceOver
+  or the largest text sizes it only plays when asked. The slider reads out the time and what it says.
+- Without a signal it is the one from the last time, and says from when. When none of its hours is left, or there never
+  was one, it says that, with "Look for newer weather" and what came of it.
+
+### A trail
+
+- From top to bottom: its name and place; three numbers; the notice about closures; what else to know before setting out,
+  on Care ground: an official alert for the time of the hike, and "Dark before you're back"; the block for a map that isn't
+  on the iPhone yet; elevation; weather; daylight; good to know; sources. The main button is "Start hike", and "Directions"
+  next to it.
+- The three numbers are time, distance and climb: "1 hour" with "about, for you" under it, "2.1 mi" with "loop", "310
+  ft" with "up in all". Until something is known about the hiker's pace, it says "about". What isn't known says "Not
+  known".
+- **Elevation** is one line over the walk, with the highest place named and the height of the start. Sliding a finger
+  along it shows the height and how far that is, and a dot on the map shows where. The heights are estimated from a
+  model, so say "about" when it is read out. Say nothing about a part whose height isn't known, and leave a gap there.
+- **Weather** is for the time the hike would take from now: "41°, rain from about 3 PM, while you're out." Then hour by
+  hour, those of the hike on Mist. It always says from when it is: "Forecast from 10 AM", and when that is old. An
+  official alert stands over it, in its own words, with who said it. Of a long one the first lines show, with "Read all of
+  it". The notice at the top has only its name and when it holds. Without a time for the hike it is for the next 12 hours.
+- The line says "rain from about 3 PM" when rain is at least as likely as not, and "rain possible around 3 PM" from a
+  chance of 20% on. Thunder is "possible" from 30% on. Below that it is about the sky: "41°, partly cloudy". It never says
+  that it stays dry, nor that there are no alerts, as there can always be newer ones than the phone has.
+- **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
+  the notice at the top says so, "Dark before you're back", with how long the walk takes. Once it is dark, this block is
+  on Care ground: "It's dark now. It gets light at about 7:40 AM."
+- The bookmark next to the close button keeps the trail for later. It is then in Plan.
+
+### Plan
+
+- "Draw a route" is the main button. Under it "Your routes", "Trails for later" and "Open a route from a file". The map
+  over it shows your routes that can be walked.
+- A route's row is a trail's: "About 1¾ hours · 3.9 mi"; "Loop, 440 ft up"; "On 3 trails".
+- **Drawing** has the whole map. The first line says what to tap: "Tap a trail to start", then "Now tap where to go".
+  From then on the sheet has how long, how far with its shape, and how much up, and they change with every tap. Under
+  them "Undo", "Back to start" and "Save route".
+- "Back to start" goes back the same way. Where there are other trails to go back on, it asks which: "Loop, 3.9 mi" or
+  "There and back, 4.2 mi".
+- Every tap lands on a trail, and the route takes the shortest way there that isn't closed. From too far out to tell
+  trails apart, a tap only looks closer, and the first line says so. The map doesn't move under the finger when the words
+  change, but for the end of the route, which never stays under the sheet. A tap that can't be followed changes nothing,
+  and says why where the hint was, or over the numbers.
+- A new drawing opens at the trail nearest to you, unless you have moved the map: then it stays there.
+- "List", a button on the map, pulls the sheet up. It does the same without the map, junction by junction: the
+  direction, how far, and what is there. With VoiceOver it is what opens first. A closed part is in the list too, with its
+  reason, and can't be chosen.
+- Leaving with something drawn asks first: "Leave without saving? The route you drew is gone then."
+- A route starts out with a name, such as "Norway Ridge Pathway, loop". It can be renamed, is found by the search, and
+  is hiked like any other hike. Its page is a trail's page, with "Change the route", "Share this route" and "Delete this
+  route" at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
 - A trail that two hikes draw a little apart is one trail: what closes it for one of them closes it for routes on both.
 - Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
-- Corners: 18 points on buttons, 26 on sheets and large maps, 22 on smaller ones, 16 on the maps in a list. Shadows only
-  on what lies on the map.
-- Nothing moves for decoration. With Reduce Motion on, the map jumps instead of gliding.
-- The gear on Find opens Settings. There the hiker picks the colors: the same as the iPhone, light or dark.
+
+### On the trail
+
+- **Small while all is well, large when it matters.** While the band is green and has nothing to do for the hiker, it is
+  a small sign on the map: the tick, "On the trail" and "0.6 of 2.1 mi". Everything amber, red or ink is the large band
+  across the top, over the status bar, and so is anything about a closure. A warning comes at once, and only goes when
+  it is over. "Keep going" and "Turn around" are the small sign, with "Follow the yellow line", as long as nothing is
+  wrong. "You're back" and "End of the walk" are large, as they ask for something.
+- **The sheet at its lowest has three numbers:** what is left, when you are done, and your pace: "1.5 mi left", "12:15
+  PM finish, about", "25:45 your pace, a mile". On the way back they are "0.7 mi back", "11:55 AM there, about" and your
+  pace. Then the two buttons. A tap on the bare map leaves only the numbers, and the small sign while that leads back.
+- **The map goes along with you,** you a little below the middle, so that there is more to see of what comes. Once a finger
+  has moved it, it stays there, and the button to go to where you are is under the compass, with the one for all of it.
+- They change to how far you have walked, for how long, and how far it is back whenever we can't say how far it still
+  is, instead of guessing: off the route or the trail, near or on a closed part, without GPS, during a break, and after
+  a break or a restart until GPS says where you are now. Also where there is no walk to follow, and at its end. When the
+  climb isn't known, it says "on level ground".
+- **Pulled up,** the sheet has elevation, with where you are on it and how much there is still to go up; the time: how
+  long still, with how sure that is, "40 min to go, 35 to 45 min", how long you have been walking and your average; and
+  what is ahead: rain, sunset, the end.
+- Your pace is that of the last few minutes of walking. During a break and right after one there is a dash.
+- What is ahead comes in the order of time: "Rain, about 3 PM", "Sunset, 5:40 PM", "End of the walk, about 12:15 PM". Rain
+  is there when it is likely to begin within 6 hours, by the last forecast on the phone. What has begun isn't ahead.
+- How much there is still to go up is only said where the heights along the walk are known. The climb of the whole walk
+  doesn't say where on it that is.
+- The main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause". So ending takes two taps: a
+  break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
+- **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under
+  the three numbers, `!` in Care and "Closures are old, last read on December 17." in Ink. It never takes the place of a
+  warning or a direction and never covers the map. It doesn't move, buzz or come back, and VoiceOver reads it after the
+  numbers without announcing it. Where no source reports closures, nothing is said. The watch has the same line under
+  its two numbers, on the page of the buttons. On its face every line takes room from a direction or a warning.
+- With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
+  map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
+- After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
+  pace mile by mile, and what the app has learned from it. Under 330 ft and ten minutes it asks first, "You've hardly
+  left", as that was most likely started by accident. Then nothing is saved.
+
+### Hikes and Settings
+
+- **What it says about a finished hike.** The pace of each mile leaves out the breaks, and the last bit has a line of its
+  own from a tenth of a mile on. The climb comes from the heights of the trails, or from GPS where that was good all along.
+  Otherwise it is "Not known". "Your pace is now 2.5 mph, from this hike and 8 others." When the hike taught nothing, say
+  why. A year has the number of its hikes and their distance, and their climb only when it is known for every one.
+- **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
+  "Settings" is next to the heading.
+- **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for
+  some walks, and how it works in three sentences. "Forget what it learned" asks first. When it
+  couldn't be done, nothing is forgotten and it says "That didn't work. Try again."
+- **Settings is short, because everything starts out right.** One page, with a line for each thing that says how it is
+  now: your pace, units, warnings and safety; colors, maps on this iPhone, turn the map with me, keep the screen on;
+  Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.
+- **Each line opens a page of its own,** and only a switch or the colors are chosen on the first page. Lines lie on Mist,
+  with a rule between each two. A line that says "Always" has no switch. A line with an arrow up and to the right leaves
+  TrailGood, and says where to.
+- **Help** has the answers people need on a trail in the app, so that they are there with no signal. "About and sources"
+  has how new the trails, closures and weather are, "Look for new ones", where all of it comes from, and the licenses in
+  full.
+- **Units** start out as the iPhone has them: miles and feet or kilometers and meters, pace as minutes or as speed, °F
+  or °C. An example on top changes with them, and so does the watch.
+- **Warnings** can be turned off one by one: leaving the trail or your route, dark before you're back, rain and storms,
+  low battery. The one for a closed part has no switch, only a line that says so. All are on at first, and the watch does
+  the same. Without the first the band still says "Off the trail", and nothing buzzes. The sound can be off, and it
+  vibrates all the same. "Try a warning" shows, buzzes and sounds as a real one, and says that it was only a try.
+- **Apple Health** is a page of its own, with the switch, what it does and "Add 3 finished hikes" for those from before.
+  "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
+  notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and don't use its
+  icon.
+- A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
+  "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
+  TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the
+  rest.
+- **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
+  delete.
+  - "Save all hikes as files" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
+    times, and hands over all of them in one go. It says how many, and which couldn't be saved.
+  - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
+    way stays, and so do the routes. It says how many are deleted, and what is still there and why.
+
+### Maps on the iPhone
+
 - **The first start goes straight to Find.** No question, no region to choose and no prompt. All trails of Michigan are
-  there. From far out each is a dot on the map of the state, and a red one is closed. A tap from there only looks closer.
-- **A hike whose map isn't on the phone** shows on the coarse map of the state. Under the map a quiet block says "The map
-  isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The same
-  block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
+  there. From far out each is a dot on the map of the state, and a red one is closed. A tap from there only looks
+  closer.
+- **A hike whose map isn't on the phone** shows on the coarse map of the state. Under its notice a quiet block says "The
+  map isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The
+  same block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
   changes in place.
 - **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
   What went wrong is said in words, with "Try again". During a hike a map on its way waits, and goes on by itself after it.
 - **Starting without the map** asks once: what is missing without it, and that it can't be had during the hike.
   Getting the map is the main button, "Start without it" is the other.
-- **Maps,** in Settings, lists every region: its counties, how many trails, how large it is and what can be done. Those on
-  the phone come first, and nothing changes its place while the page is open. Deleting asks first, and says what stays.
+- **Maps on this iPhone,** in Settings, starts on the map itself: the whole state with its regions. A filled region with
+  a tick is on the phone, an outlined one says its size. A tap picks one, and a card says its name, how many trails it
+  has and "Get the map, 61 MB". It starts with the region the hiker is in, so nobody has to know what a region is
+  called. Names aren't written on this map: 13 of them have no room. The size has its number over its unit, as the
+  regions in the south are narrow. The page opens with the sheet low, so that the map and the card are in sight, and a tap
+  on a region in the list brings both back.
+- Under it is the list of all regions, those on the phone first, and nothing changes its place while the page is open.
+  "Get all of Michigan" is at its end, with what is still missing. Several maps come one after the other, and the rest
+  say "Waiting". The top line says how many are here, how large they are and how much room is free. Deleting asks first,
+  and says what stays.
+- "Only on Wi-Fi" and "Keep them up to date" are switches, both on at the start.
+- **Where the map is missing,** the offer comes to the hiker: over the bar in Find, once one looks closer than the rough
+  map goes ("Rough map only", the region, "Get, 61 MB"), on the page of the trail, and in Plan over the trails kept for
+  later. In time, while there is a signal, and never as a prompt.
+- The offer in Find is a row over the bar, like the one at a trailhead, which goes before it. It is only there with the
+  sheet low. "Get" starts the map without leaving Find, and a ring then shows how much has come. A tap on the name opens
+  all maps with this region picked. Once the map is there, the row goes.
+- **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
 - A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
   and one sentence says so. On the watch too.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
-- **Building a route from Find** first asks where: on the map of the state, or in the list with a search field. "Another
-  trail" goes back to that until something is built.
-- Settings also has "Save hikes to Apple Health", off at first. It is never shown as on while Apple Health doesn't allow
-  it. Then a notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and
-  don't use its icon.
-- A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
-  "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
-  TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the rest.
-- A small button for one of several steps is 48 points high, with an outline and round ends.
-- Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
-  from A to Z: by the first letter of the name, without the signs before it. Numbers come after Z.
-- On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
-  is a dot.
 
-![The opening screen, a saved hike with the map of where you walked, and My hikes with a small map for each hike.](Design/opening-and-after.png)
+### Everywhere
+
+- The main button is at the bottom, within reach of a thumb: 64 points high, filled with Lake, and never two on a
+  screen. Another button has an outline. On the watch the main button is as wide as the screen.
+- A button that says what the app is doing, such as "Finding you", can't be tapped but has to be read: its words are Ink
+  and never dimmed, and the main button is then filled with Mist.
+- A small button for one of several steps is 48 points high, with an outline and round ends.
+- Corners: 18 points on buttons, 28 on the sheet, 22 on smaller maps, 16 on the maps in a list. Shadows only on what
+  lies on the map.
+- Ask for the location only after a tap on "Near me", "Start hike" or the button to go to where you are.
+- On the map a trail is a dot with its name. Its line shows from the scale on at which it can be told from others.
+
+### Motion
+
+- **Motion only shows what has changed:** the sheet comes from where it was, the line of a trail draws itself once when
+  it opens, numbers roll to their new value, the tick of "Saved" closes, the map glides to what was tapped.
+- 0.2 to 0.4 seconds, with a soft end and no bounce. Nothing repeats, nothing waits for a movement to end, and a tap
+  during one counts.
+- Nothing moves during a hike except the map, the numbers and a warning that comes.
+- With Reduce Motion on, the map jumps, the sheet and pages fade, and lines and numbers are just there.
+
+![The opening screen, a saved hike with the map of where you walked, and the list of hikes with a small map for each.](Design/opening-and-after.png)
 
 *Opening, and after the hike. Map data © OpenStreetMap contributors, trails from the Michigan DNR and the USDA Forest
 Service.*
 
-**A hike is shown by its own map**, also when it is small: in a list, in My hikes and on the watch. Never by a filled
+**A hike is shown by its own map**, also when it is small: in a list, in Hikes and on the watch. Never by a filled
 shape or a drawing of its outline. That hides the trail, and says nothing about where it is.
 
 - The walk is green. Where you walked is blue.
@@ -407,8 +641,9 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
-  smaller ring where it ends, when that is somewhere else. While building, all trails are drawn as other trails, so that
-  the route stands out.
+  smaller ring where it ends, when that is somewhere else. While drawing, all trails are drawn as other trails, so that
+  the route stands out, and each place you tapped has the smallest ring. From close up there are no dots then, only
+  names: the lines are what you tap.
 - On a walk to follow only what is still to come is drawn as the walk. The rest is under where you walked, as other
   trails.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.
@@ -421,6 +656,8 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - On the trail, up is the way you are walking. At home, up is north.
 - Every phone screen with a map says "© OpenStreetMap contributors", in the corner of the large map or once under the
   small ones.
+- On the map of the regions the outlines are Lake. A region on the phone is filled with Lake, with a tick, and the one
+  that is picked has a thicker outline. While a map comes, its region says how many percent have come.
 - The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
 
 ## Website

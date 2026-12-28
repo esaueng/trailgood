@@ -77,6 +77,9 @@ public struct TrailNetwork: Sendable {
         plan.first = fit.pieces.first ?? []
         if plan.isReady, let line = plan.known.first { plan.route.line = line }
         plan.hike = hike(for: plan)
+        if plan.isReady {
+            plan.climb = plan.hike.elevation(along: plan.route.line).map { Climb(up: $0.climb, down: $0.descent) }
+        }
         return plan
     }
 
@@ -110,6 +113,7 @@ public struct TrailNetwork: Sendable {
         }
         if plan.isReady { hike.route = plan.route }
         hike.region = main?.region
+        hike.heights = TrailHeights(of: owners)
         return hike
     }
 }
@@ -133,6 +137,8 @@ public struct RoutePlan: Sendable, Identifiable {
     public internal(set) var along: [Hike] = []
     /// The trails around it.
     public internal(set) var hike: Hike
+    /// What goes up and down along it. Nil when that isn't known for all of it, or it can't be walked.
+    public internal(set) var climb: Climb?
     var longest: [TrailGraph.Span] = []
     var first: [TrailGraph.Span] = []
 
