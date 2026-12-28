@@ -80,7 +80,7 @@ struct HikeTimes: Hashable {
 /// The weather around a hike under way, from what is on the device. The watch has none.
 struct HikeWeather: Sendable, Hashable {
     var forecast: Forecast?
-    /// Those that hold in the next hours, the worst first.
+    /// Those that hold in the next hours anywhere in Michigan, the worst first: the hiker may walk into one.
     var alerts: [WeatherAlert] = []
     /// Those that were on the page of the trail when the hike began. All others are news, however soon after the start they came,
     /// and also those that hold only where the hiker is by now.

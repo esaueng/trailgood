@@ -250,6 +250,8 @@ final class FollowHikeUITests: XCTestCase {
         launchToHike(app, warnings: #"{"dark":false}"#)
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
+        // Long enough to read the alert.
+        sleep(10)
         startHike(in: app)
         stand(at: Self.onTrail, until: "On the trail", in: app)
         walk(Array(Self.trail.dropLast(4)))

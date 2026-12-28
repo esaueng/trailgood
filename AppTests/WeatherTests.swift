@@ -46,15 +46,23 @@ struct WeatherTests {
         await forecasts.look(asked: true)
         #expect(await names(forecasts, since: start) == ["Tornado Warning"])
         #expect(await names(forecasts, since: start, known: true) == [])
+        // Nobody has read it as soon as it is there.
+        #expect(await names(forecasts, since: .now, known: true) == [])
         // Another hike, right before which newer weather was asked for. Only what it has besides is news.
-        let next = Date.now
+        let next = Date.now.addingTimeInterval(10)
         try phone.serve { ($0.edition, $0.alerts) = (2, [tornado, ("Flood Warning", "Stay on high ground.", 0, 5)]) }
         await forecasts.look(asked: true)
         #expect(await names(forecasts, since: next).count == 2)
         #expect(await names(forecasts, since: next, known: true) == ["Tornado Warning"])
         #expect(await names(forecasts, since: start, known: true) == [])
+        // However often newer weather is asked for on a hike, what was there at the start isn't forgotten.
+        for edition in 3...5 {
+            try phone.serve { ($0.edition, $0.alerts) = (edition, [tornado, ("Flood Warning", "Stay high.", 0, 5)]) }
+            await forecasts.look(asked: true)
+        }
+        #expect(await names(forecasts, since: next, known: true) == ["Tornado Warning"])
         // The app was closed, and the hike goes on. What had come during it is still news.
-        let after = Date.now
+        let after = Date.now.addingTimeInterval(10)
         let later = Forecasts(phone.library())
         await later.open(isHiking: true)
         #expect(await names(later, since: next, known: true) == [])
@@ -68,10 +76,14 @@ struct WeatherTests {
             $0.alertsSouth = 45.05
         }
         let north = Coordinate(latitude: 45.1, longitude: -83.5)
-        for (here, page, isNew) in [(north, Self.place, true), (north, north, false), (north, nil, true)] {
-            let time = DateInterval(start: Self.now, duration: 3600)
-            let weather = await forecasts.weather(at: here, during: time, since: .now, from: page)
-            #expect(weather?.alerts.count == 1 && weather?.known.isEmpty == isNew)
+        // Wherever the hiker is, the alert is there: they may walk into it.
+        for here in [Self.place, north] {
+            for (page, isNew) in [(Self.place, true), (north, false), (nil, true)] {
+                let time = DateInterval(start: Self.now, duration: 3600)
+                let weather = await forecasts.weather(
+                    at: here, during: time, since: .now.addingTimeInterval(10), from: page)
+                #expect(weather?.alerts.count == 1 && weather?.known.isEmpty == isNew)
+            }
         }
     }
 

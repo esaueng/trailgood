@@ -136,6 +136,30 @@ struct LookoutTests {
         #expect(lookout.look(now(6, alerts), for: all) == .alert(told))
     }
 
+    /// It doesn't wait until something else has been told for long enough, nor for an estimate to change.
+    @Test func aSevereAlertGoesBeforeEverythingElse() async throws {
+        let weather = try await MadeUpWeather.weather {
+            $0.thunder = { $0 == 5 ? 40 : 0 }
+            $0.alerts = [MadeUpWeather.alert("storm", "Tornado Warning", "Extreme", from: 5, to: 9, placed: false)]
+        }
+        let forecast = try weather.forecast(at: place, from: MadeUpWeather.hour(1), to: MadeUpWeather.hour(12))
+        func now(_ alerts: [WeatherAlert]) -> Lookout.Now {
+            .init(
+                time: MadeUpWeather.hour(4.5), place: place, out: 0, end: takes(10), forecast: forecast, alerts: alerts,
+                battery: 0.1)
+        }
+        let alerts = try #require(weather.alerts?.all)
+        var lookout = Lookout()
+        // Back at the car before the thunder, so it is the battery.
+        let battery = lookout.look(now([]), for: all)
+        #expect(battery?.kind == .battery)
+        #expect(lookout.look(now([]), for: all, over: battery) == nil)
+        #expect(lookout.look(now(alerts), for: [.dark, .battery], over: battery) == nil)
+        let alert = lookout.look(now(alerts), for: all, over: battery)
+        #expect(alert == .alert(alerts[0]))
+        #expect(lookout.look(now(alerts), for: all, over: alert) == nil && lookout.look(now(alerts), for: all) == nil)
+    }
+
     /// The first weather this phone ever got came during the hike, so nobody has seen its alerts.
     @Test func anAlertThatIsNewOnThePhoneIsToldThoughItHoldsAlready() async throws {
         let weather = try await MadeUpWeather.weather {

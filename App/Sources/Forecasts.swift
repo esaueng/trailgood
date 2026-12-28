@@ -21,8 +21,11 @@ final class Forecasts {
     private(set) var weather: Weather? {
         didSet { onChange() }
     }
-    /// The last ones, for what a hiker could know at the start.
+    /// The last ones, for what a hiker could know at the start. During a hike all that come.
     @ObservationIgnored private var last: [Weather] = []
+    @ObservationIgnored private var isHiking = false
+    /// The page needs a moment to show what has come, and the hiker to read it, s.
+    private static let timeToRead = 10.0
     /// Newer weather is in use, for the hike under way.
     @ObservationIgnored var onChange: () -> Void = {}
     private(set) var look = Look.idle
@@ -40,6 +43,7 @@ final class Forecasts {
 
     /// Opens what is here, however old. Asks nobody.
     func open(isHiking: Bool) async {
+        if isHiking { self.isHiking = true }
         let opened = await library.open(isHiking: isHiking)
         if last.isEmpty, let opened { last = [opened] }
         weather = opened
@@ -56,7 +60,7 @@ final class Forecasts {
         do {
             switch try await library.update(asked: asked) {
             case .new(let new):
-                last = last.suffix(2) + [new]
+                last = (isHiking ? last : last.suffix(1)) + [new]
                 (weather, look) = (new, .isNewest)
             case .upToDate:
                 weather = await library.weather
@@ -79,8 +83,14 @@ final class Forecasts {
         if look == .looking { look = .idle }
     }
 
-    func hikeBegan() async { await library.hikeBegan() }
-    func hikeEnded() async { await library.hikeEnded() }
+    func hikeBegan() async {
+        isHiking = true
+        await library.hikeBegan()
+    }
+    func hikeEnded() async {
+        isHiking = false
+        await library.hikeEnded()
+    }
 
     // MARK: For a place
 
@@ -114,7 +124,7 @@ final class Forecasts {
         at place: Coordinate, during time: DateInterval, since start: Date, from page: Coordinate?
     ) async -> HikeWeather? {
         guard hasOpened || weather != nil else { return nil }
-        let seen = last.last { $0.cameAt <= start }
+        let seen = last.last { $0.cameAt.addingTimeInterval(Self.timeToRead) <= start }
         return await Self.look(weather, at: place, during: time, seen: seen, on: page) ?? HikeWeather()
     }
 
@@ -125,7 +135,7 @@ final class Forecasts {
         guard let weather else { return nil }
         return HikeWeather(
             forecast: try? weather.forecast(at: place, from: time.start, to: time.end),
-            alerts: weather.alerts(at: place, during: time) ?? [],
+            alerts: weather.alerts?.during(time) ?? [],
             known: page.flatMap { seen?.alerts(at: $0, during: time) } ?? [])
     }
 

@@ -75,9 +75,14 @@ public struct WeatherAlerts: Sendable, Hashable {
 
     /// The worst first.
     public func at(_ place: Coordinate, during time: DateInterval) -> [WeatherAlert] {
+        during(time).filter { $0.covers(place) }
+    }
+
+    /// Those for any place, the worst first.
+    public func during(_ time: DateInterval) -> [WeatherAlert] {
         let order = WeatherAlert.Severity.allCases
         func rank(_ alert: WeatherAlert) -> Int { order.firstIndex(of: alert.severity) ?? 0 }
-        return all.filter { $0.holds(during: time) && $0.covers(place) }
+        return all.filter { $0.holds(during: time) }
             .sorted { (rank($0), $0.from, $0.id) < (rank($1), $1.from, $1.id) }
     }
 

@@ -233,9 +233,11 @@ below it says otherwise, the rule wins.
     about 3 PM".
   - An alert that was on the phone before the start is on the trail's page, and isn't told again. One that comes with newer
     weather is told, also if it holds already.
-  - Rain, snow, thunder and severe official alerts are told an hour ahead, if you are still out then. They are from the
-    last forecast on the phone, which never gets a new one during a hike, and after a day it says nothing. An alert has
-    its own official name. One that held at the start was on the trail's page and isn't told again.
+  - Rain, snow and thunder are told an hour ahead, if you are still out then. They are from the last forecast on the
+    phone, which never gets a new one during a hike, and after a day it says nothing.
+  - A severe official alert for where you are is told an hour ahead too, also when you will likely be back by then, and it
+    takes the place of anything else that is told about later. It has its own official name. One that held at the start
+    was on the trail's page and isn't told again.
   - The battery is told when it would hardly last for the way back, or at 15%, and not while it charges. Each device
     tells its own. The watch has no weather, so it tells nothing of that.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map

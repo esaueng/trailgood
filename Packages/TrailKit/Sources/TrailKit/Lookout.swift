@@ -42,7 +42,7 @@ public struct Lookout: Sendable {
         public var isGoingBack: Bool
         /// The last on the phone. It is never asked for a newer one here.
         public var forecast: Forecast?
-        /// Nil until they are read from the phone.
+        /// The worst first, also those for other places. Nil until they are read from the phone.
         public var alerts: [WeatherAlert]?
         /// 0 to 1. Nil when nobody knows, and while the device is charging.
         public var battery: Double?
@@ -87,13 +87,18 @@ public struct Lookout: Sendable {
         knownAlerts.formUnion(alerts.filter { $0.from <= time }.map(\.id))
     }
 
-    /// What to tell now: one thing, the most urgent. The others come with the next looks. Ask only while nothing else is being
-    /// said.
+    /// What to tell now: one thing, the most urgent. The others come with the next looks. Ask only while nothing is
+    /// being said about the trail.
     ///
-    /// - Parameter kinds: Those the hiker wants.
-    public mutating func look(_ now: Now, for kinds: Set<Caution.Kind>) -> Caution? {
+    /// - Parameters:
+    ///   - kinds: Those the hiker wants.
+    ///   - current: What is still being told. Only an official alert goes before it, and not before another one.
+    public mutating func look(_ now: Now, for kinds: Set<Caution.Kind>, over current: Caution? = nil) -> Caution? {
         noteBattery(now)
-        if kinds.contains(.weather), let storm = alert(now) ?? thunder(now) { return storm }
+        if case .alert = current { return nil }
+        if kinds.contains(.weather), let alert = alert(now) { return alert }
+        guard current == nil else { return nil }
+        if kinds.contains(.weather), let thunder = thunder(now) { return thunder }
         if kinds.contains(.dark), let dark = dark(now) { return dark }
         if kinds.contains(.battery), let battery = battery(now) { return battery }
         return kinds.contains(.weather) ? rain(now) : nil
@@ -153,12 +158,13 @@ public struct Lookout: Sendable {
         told.map { abs(start.timeIntervalSince($0)) < sameRain } ?? false
     }
 
-    /// Only the severe ones. The others are on the page of the trail.
+    /// Only the severe ones. The others are on the page of the trail. Also when the hiker will likely be back before it begins: it
+    /// matters on the way home too, and nobody knows for sure.
     private mutating func alert(_ now: Now) -> Caution? {
         let next = now.alerts?.first { alert in
             [.extreme, .severe].contains(alert.severity) && !knownAlerts.contains(alert.id)
                 && alert.lastKnown > now.time && alert.from <= now.time.addingTimeInterval(Self.ahead)
-                && isOut(at: alert.from, now) && alert.covers(now.place)
+                && alert.covers(now.place)
         }
         guard let next else { return nil }
         knownAlerts.insert(next.id)

@@ -521,13 +521,14 @@ final class HikeSession: Identifiable {
     private static let lookOutEvery = 15.0
     private static let quiet = 10.0
 
-    /// One thing at a time, and never while there is something about the trail to tell: a closed part goes before all of it.
+    /// One thing at a time, and never while there is something about the trail to tell: a closed part goes before all of it. Only an
+    /// official alert doesn't wait until the rain or the battery has been told for long enough.
     private func lookOut(at now: Double) {
         if let since = caution?.since, now - since >= Self.cautionLasts {
             caution = nil
             guide()
         }
-        guard caution == nil, now - lookedOutAt >= Self.lookOutEvery, now - toldAt >= Self.quiet, mayTellCaution,
+        guard now - lookedOutAt >= Self.lookOutEvery, now - toldAt >= Self.quiet, mayTellCaution,
             let place = tracker.lastFix?.coordinate
         else { return }
         lookedOutAt = now
@@ -538,7 +539,7 @@ final class HikeSession: Identifiable {
             Lookout.Now(
                 time: Date(timeIntervalSince1970: now), place: place, out: recording.duration(at: now), end: isAlong,
                 back: way, isGoingBack: isGoingBack, forecast: weather?.forecast, alerts: weather?.alerts,
-                battery: ThisDevice.battery), for: WarningChoices.choice.value.kinds)
+                battery: ThisDevice.battery), for: WarningChoices.choice.value.kinds, over: caution?.what)
         guard let next else { return }
         caution = (next, now)
         cautions.append(next)
