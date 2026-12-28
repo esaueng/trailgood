@@ -59,6 +59,7 @@ final class MapKindUITests: XCTestCase {
         openSettings(in: app)
         // Those for the dark map are read long after it is light again.
         app.buttons["Dark"].tap()
+        XCTAssertTrue(app.buttons["Dark"].isSelected)
         sleep(1)
         app.buttons["Light"].tap()
         XCTAssertTrue(app.buttons["Light"].isSelected)

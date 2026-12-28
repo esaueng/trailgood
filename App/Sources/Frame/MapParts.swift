@@ -7,8 +7,15 @@ import UIKit
 @MainActor
 protocol MapPart: AnyObject {
     func add(to style: MapLayers)
+    /// The map is about to get another style. Until `add` nothing may be put on the map or taken off it, not even what was
+    /// begun before: MapLibre ends the app for that.
+    func styleGoes()
     /// Called on every change of the scene, so it has to look first whether anything is different for it.
     func draw(_ scene: MapScene)
+}
+
+extension MapPart {
+    func styleGoes() {}
 }
 
 /// The style of a map with a place under its names and one over everything.
@@ -226,6 +233,11 @@ final class RainPart: MapPart {
         self.style = style.style
         // The other parts add their layers after this one, and the rain goes under the first of them.
         if let drawn { Task { [weak self] in if self?.drawn == drawn { self?.show(drawn) } } }
+    }
+
+    func styleGoes() {
+        leaving?.cancel()
+        style = nil
     }
 
     func draw(_ scene: MapScene) {
