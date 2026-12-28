@@ -588,7 +588,7 @@ public struct HikeStore: Sendable {
     }
 
     /// The same line to make a route of: in its pieces, and those that a drive lies between apart from each other.
-    public func walks(of recording: HikeRecording) throws -> [[[Coordinate]]] {
+    public func walks(of recording: HikeRecording) throws -> [[WalkedPiece]] {
         replay(try track(of: recording), of: recording).walks
     }
 

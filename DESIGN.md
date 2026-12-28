@@ -174,9 +174,11 @@ again right before the hike it is laid on the newest trails and closures on the 
 | A closed part on it | Closed part | **Closed part on this route.** The reason. The map shows where. Change the route to go around it. | `closed`, Stop |
 | A closure we can't place, where it runs | Partly closed | **Partly closed.** We can't show where on the map. So we lead nobody along this route. | `closed`, Stop |
 | A part that isn't on a trail we know | Not all on our trails | **Not all on our trails.** How much. The map shows where, in gray dots. We can't lead you along that. | !, Care |
+| Its trails can't be read right now | Can't check this route | **Can't check this route.** We don't know what is closed there and can't lead you along it. | !, Care |
 | A closed part beside it, or on the rest of those trails | Closed part nearby, or elsewhere | The same, and: A part of this pathway is closed, but not on this route. | `closed`, Stop |
 
-- The first three can't be started. The main button is then "Change the route".
+- The first four can't be started. The main button is then "Change the route", and where nothing of it is on a trail we can
+  show, "Draw another route".
 - Never put a trail in place of one that isn't there anymore. The hiker changes the route, nobody else does.
 
 **Your own way.** A route that you made of a hike may go where there is no trail we know: you have been there. So it can be

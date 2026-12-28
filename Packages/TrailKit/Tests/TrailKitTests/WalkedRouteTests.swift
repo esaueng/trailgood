@@ -64,9 +64,16 @@ struct WalkedRouteTests {
         }
     }
 
-    private static func walks(_ fixes: [GPSFix]) -> [[[Coordinate]]] {
+    /// - Parameter pause: From when to when the hiker takes a break, s.
+    private static func walks(_ fixes: [GPSFix], pause: ClosedRange<Double>? = nil) -> [[WalkedPiece]] {
         var tracker = HikeTracker(withoutTrailFrom: fixes.first?.t ?? 0)
-        for fix in fixes { tracker.ingest(fix) }
+        for (index, fix) in fixes.enumerated() {
+            if let pause, fix.t > pause.upperBound, index > 0, fixes[index - 1].t < pause.lowerBound {
+                tracker.pause(at: pause.lowerBound)
+                tracker.goOn(at: pause.upperBound)
+            }
+            tracker.ingest(fix)
+        }
         return tracker.walks
     }
 
@@ -271,11 +278,65 @@ struct WalkedRouteTests {
         #expect(!junction.plan(Self.route([at(-400, 0), at(0, 0), at(300, 20)])).isReady)
     }
 
+    /// The hiker leaves an open trail, and walks over a closed one before the line bends away.
+    @Test func aBendDoesNotHideAClosedTrail() {
+        let network = TrailNetwork(hikes: [
+            hike("open", [[at(-500, 0), at(0, 0)]]),
+            hike("shut", [[at(-100, 11), at(0, 11)]], closed: [[at(-100, 11), at(0, 11)]]),
+        ])
+        let line = [at(-400, 0), at(0, 0), at(0, 14), at(400, 14)]
+        #expect(!network.plan(Self.route(line)).isReady)
+        #expect(!network.plan(Self.route(line.reversed())).isReady)
+        // The same way with nothing closed.
+        let open = TrailNetwork(hikes: [hike("open", [[at(-500, 0), at(0, 0)]])])
+        #expect(open.plan(Self.route(line)).isReady && open.plan(Self.route(line.reversed())).isReady)
+    }
+
+    /// A closed bridge, and the hiker has gone around it far away.
+    @Test func theWayAroundAClosedBridgeIsTheirOwn() {
+        let network = TrailNetwork(hikes: [
+            hike(
+                "main", [[at(-500, 0), at(0, 0)], [at(0, 0), at(40, 0)], [at(40, 0), at(500, 0)]],
+                closed: [[at(0, 0), at(40, 0)]])
+        ])
+        let around = network.plan(Self.route([at(-400, 0), at(0, 0), at(0, 150), at(40, 150), at(40, 0), at(400, 0)]))
+        #expect(around.isReady && around.closed.isEmpty && around.known.count == 2 && around.own.count == 1)
+        #expect(abs(around.ownLength - 340) < 40)
+        // Over it is not.
+        for line in [[at(-400, 0), at(400, 0)], [at(-400, 0), at(0, 4), at(40, 4), at(400, 0)]] {
+            #expect(!network.plan(Self.route(line)).isReady)
+        }
+    }
+
+    /// Two trails side by side are not one path, however close they are.
+    @Test func backOnAnotherTrailIsNoWayBackOnTheSame() throws {
+        let (out, back) = ([at(0, 0), at(400, 0)], [at(0, 15), at(400, 15)])
+        let places = [at(0, 0), at(400, 0), at(400, 15), at(0, 15), at(0, 0)]
+        let ends = [[at(0, 0), at(0, 15)], [at(400, 0), at(400, 15)]]
+        let two = TrailNetwork(hikes: [hike("main", [out, back] + ends)])
+        let plan = try Self.walked(places, on: two, drift: 1)
+        #expect(plan.isReady && plan.route.shape == .loop && plan.own.isEmpty)
+        #expect(plan.route.line.contains { $0.distance(to: at(200, 15)) < 1 || $0.distance(to: at(0, 15)) < 1 })
+        #expect(plan.hike.lines.joined().contains { $0.distance(to: at(400, 15)) < 1 })
+        // With one trail it is there and back.
+        let one = TrailNetwork(hikes: [hike("main", [out])])
+        #expect(try Self.walked(places, on: one, drift: 1).route.shape == .thereAndBack)
+    }
+
+    /// Where the trails can't be read nobody knows what is closed, so it isn't all the hiker's own way.
+    @Test func withoutTheTrailsNobodyIsLed() {
+        let route = Self.route(Self.bent)
+        #expect(TrailNetwork(hikes: []).plan(route).isReady)
+        let unread = RoutePlan(unread: route)
+        #expect(!unread.isReady && unread.isUnread && unread.own.isEmpty && unread.hike.route == nil)
+        #expect(unread.route == route)
+    }
+
     // MARK: What is missing
 
     @Test func aShortGapIsBridgedAndALongOneIsNot() throws {
         let fixes = Self.fixes([at(0, 0), at(2000, 0)], drift: 2)
-        func without(_ gap: Range<Double>) -> [[[Coordinate]]] {
+        func without(_ gap: Range<Double>) -> [[WalkedPiece]] {
             Self.walks(fixes.filter { !gap.contains($0.t * 1.3) })
         }
         let network = TrailNetwork(hikes: [])
@@ -292,6 +353,34 @@ struct WalkedRouteTests {
             hike("main", [[at(-100, 0), at(2100, 0)]], closed: [[at(700, 0), at(800, 0)]])
         ])
         #expect(try #require(shut.line(walked: without(600..<900))).left > 0)
+    }
+
+    /// The hiker rests on one side of a river, and goes on from the other.
+    @Test func aBreakIsNotBridged() throws {
+        let first = Self.fixes([at(0, 0), at(900, 0)], drift: 2)
+        let end = first.last?.t ?? 0
+        func resting(until place: Coordinate) -> [[WalkedPiece]] {
+            let second = Self.fixes([place, at(900, 1000)], drift: 2, from: end + 600)
+            return Self.walks(first + second, pause: end + 1...end + 599)
+        }
+        let network = TrailNetwork(hikes: [])
+        let across = try #require(network.line(walked: resting(until: at(900, 80))))
+        #expect(across.left > 800 && across.line.allSatisfy { $0.distance(to: [at(900, 80), at(900, 1000)]) < 15 })
+        // A few steps are the same place.
+        let here = try #require(network.line(walked: resting(until: at(900, 12))))
+        #expect(here.left == 0 && Route.length(of: here.line) > 1800)
+        // And a trail leads over the bridge.
+        let trail = TrailNetwork(hikes: [hike("main", [[at(-100, 0), at(900, 0), at(900, 1100)]])])
+        #expect(try #require(trail.line(walked: resting(until: at(900, 80)))).left == 0)
+    }
+
+    /// Without a break in between it is only GPS that was missing.
+    @Test func aBreakIsKnownToTheTrackerOnly() {
+        let first = Self.fixes([at(0, 0), at(300, 0)], drift: 2)
+        let end = first.last?.t ?? 0
+        let second = Self.fixes([at(300, 60), at(300, 500)], drift: 2, from: end + 60)
+        #expect(Self.walks(first + second).joined().map(\.isAfterBreak) == [false, false])
+        #expect(Self.walks(first + second, pause: end + 1...end + 59).joined().map(\.isAfterBreak) == [false, true])
     }
 
     @Test func leadsNobodyAlongADrive() throws {
@@ -315,7 +404,7 @@ struct WalkedRouteTests {
     @Test func hardlyAnyWalkIsNoRoute() {
         let network = TrailNetwork(hikes: [])
         #expect(network.line(walked: []) == nil)
-        #expect(network.line(walked: [[[at(0, 0), at(60, 0)]]]) == nil)
+        #expect(network.line(walked: [[WalkedPiece([at(0, 0), at(60, 0)])]]) == nil)
     }
 
     // MARK: Whose it is

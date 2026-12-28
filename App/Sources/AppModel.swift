@@ -614,8 +614,7 @@ final class AppModel {
     /// Only with the trails along the route: joining those of the whole state would take many seconds.
     @concurrent
     private static func plan(_ route: Route, in edition: Edition) async -> RoutePlan {
-        // Without its trails a route still shows, as one that can't be walked.
-        let network = (try? await edition.network(along: route.line)) ?? TrailNetwork(hikes: [])
+        guard let network = try? await edition.network(along: route.line) else { return RoutePlan(unread: route) }
         return plan(route, on: network, in: edition)
     }
 
@@ -736,7 +735,7 @@ final class AppModel {
         of recording: HikeRecording, from store: HikeStore, in edition: Edition
     ) async throws -> Walked? {
         let walks = try store.walks(of: recording)
-        let network = try await edition.network(along: Array(walks.joined().joined()))
+        let network = try await edition.network(along: walks.joined().flatMap(\.line))
         guard let walked = network.line(walked: walks) else { return nil }
         let route = Route(
             name: "", savedAt: Date.now.timeIntervalSince1970, line: walked.line, walkedOn: recording.id)

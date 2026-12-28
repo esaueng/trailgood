@@ -70,7 +70,9 @@ final class StartAnywhereUITests: XCTestCase {
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
-        XCTAssertEqual(saved.count, count - 1)
+        // Its row fades away.
+        let isGone = NSPredicate { _, _ in saved.count == count - 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: isGone, evaluatedWith: nil)], timeout: 5), .completed)
     }
 
     /// A way through the woods beside the trail becomes a route of the hiker's own, which leads them along it again.

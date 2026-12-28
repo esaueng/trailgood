@@ -169,6 +169,8 @@ public struct RoutePlan: Sendable, Identifiable {
     /// Its parts on land that may be private, and the hikes there, the one with the longest part first.
     public internal(set) var onPrivateLand: [[Coordinate]] = []
     public internal(set) var mayBePrivate: [Hike] = []
+    /// The trails around it can't be read, so nobody knows what is closed there.
+    public private(set) var isUnread = false
     /// The trails around it.
     public internal(set) var hike: Hike
     /// What goes up and down along it. Nil when that isn't known for all of it, or it can't be walked.
@@ -184,6 +186,12 @@ public struct RoutePlan: Sendable, Identifiable {
             id: "", name: route.name, place: "", shape: .network, trailMiles: 0,
             access: Hike.Access(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
             confidence: .needsReview, issues: [], lines: [])
+    }
+
+    /// A route whose trails can't be read. It still shows, but nobody is led along it.
+    public init(unread route: Route) {
+        self.init(route: route)
+        (isUnread, unknown) = (true, [route.line])
     }
 
     /// The region that a route on no trail we know is in.
