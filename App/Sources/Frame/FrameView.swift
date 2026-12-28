@@ -250,6 +250,7 @@ struct PageView: View {
         case .saved(let recording):
             SavedHikeView(
                 recording: model.recordings.first { $0.id == recording.id } ?? recording, edition: edition, isNew: true)
+        case .send(let recording): SendHikeView(recording: recording)
         case .route(let id):
             if let edition, let plan = model.routes.first(where: { $0.id == id }) {
                 RouteView(plan: plan, edition: edition)
