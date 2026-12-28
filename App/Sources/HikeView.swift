@@ -47,11 +47,16 @@ private struct HikePage: View {
             Spacer(minLength: 4)
             MissingMaps(regions: regions)
             if !hike.isOutline {
+                agencies
                 ElevationBlock(hike: hike, spot: $spot)
                 TrailWeather(hike: hike, time: time?.time)
                 DaylightBlock(hike: hike, time: time, isToldAbove: hike.access.status != .closed)
                 facts
-                notes
+                if !hike.issues.isEmpty {
+                    PageBlock("What doesn’t fit") {
+                        ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) }
+                    }
+                }
                 PageBlock("Sources") { Text(hike.sources.formatted(.list(type: .and))).foregroundStyle(.ink) }
             }
         } buttons: {
@@ -120,7 +125,8 @@ private struct HikePage: View {
         }
     }
 
-    @ViewBuilder private var notes: some View {
+    /// What is closed in their own words, such as until when: near the top, as it can decide whether to go.
+    private var agencies: some View {
         ForEach(Hike.Access.Agency.allCases, id: \.self) { agency in
             let notes = hike.access.notes(of: agency)
             if !notes.isEmpty {
@@ -128,9 +134,6 @@ private struct HikePage: View {
                     ForEach(notes, id: \.self) { Text($0).foregroundStyle(.ink) }
                 }
             }
-        }
-        if !hike.issues.isEmpty {
-            PageBlock("What doesn’t fit") { ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) } }
         }
     }
 }

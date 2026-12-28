@@ -152,8 +152,8 @@ Never stronger than the data, and always with who said it and when. It is the fi
 
 - If two are true, the one higher up is the title, and the other is still said.
 - Name the agency whose word it is: the Michigan DNR, the National Park Service or the U.S. Fish and Wildlife Service.
-  Their notes stand under "What the National Park Service says", in their own words. Where the data leaves open whose
-  closure it is, name both.
+  Their notes stand under "What the National Park Service says", in their own words, before the elevation and the
+  weather: they can tell when a trail opens again. Where the data leaves open whose closure it is, name both.
 - If we can't show a closure or a reroute on the map, say "We can't show where on the map", and show no walk and no
   directions, on the phone or the watch.
 - **Always say when the closures were read:** on Find, on each hike and in Settings. After 7 days they are old. The data
