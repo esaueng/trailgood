@@ -515,10 +515,14 @@ Nothing private and nothing indecent may get through, and nobody should have to 
 
 **Send a hike**
 
-- [ ] Off unless you choose it, for each hike. Show exactly what will be sent.
-- [ ] Remove the start and end near a home, and all times, on the phone, before sending.
-- [ ] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
-- [ ] The path itself stays private evidence. Only the trail line that a person approved is published.
+Built, but hidden in the app until its [service](share/README.md) is there and the privacy policy says what it sends. It
+needs no account: a random key that only the phone has takes a hike back, so not even we can tell whose it is.
+
+- [x] Off unless you choose it, for each hike. Show exactly what will be sent.
+- [x] Remove the start and end near a home, and all times, on the phone, before sending.
+- [x] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
+- [x] The path itself stays private evidence, for a year at most. Only the trail line that a person approved is published.
+- [ ] Turn it on: the service, the policy and the privacy details in the App Store, in the order its README gives.
 - [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
 
 **Publish a route**

@@ -105,6 +105,8 @@ final class AppModel {
     let health: HealthHikes
     /// How fast the hiker usually is.
     let paces: Paces
+    /// Hikes that go to TrailGood, to help the map.
+    let sending: Sending
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
@@ -116,9 +118,14 @@ final class AppModel {
     #endif
 
     init() {
-        store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+        var hikes = URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory)
+        #if DEBUG
+            hikes = TestLibrary.hikes ?? hikes
+        #endif
+        store = HikeStore(root: hikes)
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
+        sending = Sending(store)
         later = kept.all
         #if DEBUG
             if let test = TestLibrary() {
@@ -151,6 +158,7 @@ final class AppModel {
     }
 
     private func openLibrary() async {
+        sending.mayConnect = { [weak self] in self.map { $0.session == nil && $0.forgotten == nil } ?? false }
         let unfinished = store.all().filter { $0.endedAt == nil }
         do {
             var edition = try await library.open(isHiking: !unfinished.isEmpty)
@@ -162,6 +170,7 @@ final class AppModel {
             await takeOverOldMap()
             #if DEBUG
                 await test?.putMaps()
+                if let test, test.putHike(on: edition, in: store) { reload() }
             #endif
             await maps.follow()
             nearby = Order(hikes: await Self.sorted(edition.hikes, from: nil), edition: edition.number)
@@ -216,6 +225,7 @@ final class AppModel {
         await library.appIsInFront(true)
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
+        sending.run()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
@@ -422,6 +432,7 @@ final class AppModel {
             try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
+            sending.forget(recording.id)
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
@@ -464,6 +475,7 @@ final class AppModel {
         for id in deleted.gone {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)
+            sending.forget(id)
         }
         try? FileManager.default.removeItem(at: Self.exports)
         reload()

@@ -11,6 +11,8 @@ final class Frame {
         case walked(HikeRecording)
         /// The same right after the hike.
         case saved(HikeRecording)
+        /// What of it goes to TrailGood, to help the map.
+        case send(HikeRecording)
         case route(Route.ID)
         /// A route from a file, not saved yet.
         case opened

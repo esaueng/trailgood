@@ -106,7 +106,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         (self.map, self.sheet) = (map, sheet)
         self.edition = edition
         trails = TrailsPart(edition, textSize: textSize)
-        parts = [RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), DrawPart(), SpotPart(), quiet]
+        parts = [RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), SendPart(), DrawPart(), SpotPart(), quiet]
         super.init()
         map.host = self
         sheet.onSettle = { [weak self] in self?.sheetSettled() }
