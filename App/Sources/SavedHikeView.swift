@@ -103,6 +103,7 @@ struct SavedHikeView: View {
                 preview: SharePreview("\(recording.hikeName).gpx")
             ) {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .semibold))
+                    .accessibilityHidden(true)
             }
             .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share GPX")
         }
@@ -133,10 +134,18 @@ struct SavedHikeView: View {
     }
 
     private func learned(_ lesson: PaceLesson) -> some View {
-        Text(lesson.text).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Button { model.frame.open(.pace, at: .tall) } label: {
+            HStack(spacing: 10) {
+                Text(lesson.text).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline))
+                    .foregroundStyle(.ink).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").fontWeight(.bold).foregroundStyle(.lake).accessibilityHidden(true)
+            }
             .padding(.horizontal, 16).padding(.vertical, 14)
-            .background(.mist, in: .rect(cornerRadius: 18)).padding(.bottom, 14)
+            .background(.mist, in: .rect(cornerRadius: 18))
+        }
+        .buttonStyle(WordsButton()).accessibilityLabel(Units.spoken(lesson.text))
+        .accessibilityHint("Opens your pace").padding(.bottom, 14)
     }
 }
 

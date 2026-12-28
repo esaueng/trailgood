@@ -218,18 +218,18 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Use cellular now"].waitForExistence(timeout: 10))
         try check("Map waits for Wi-Fi")
 
-        go(to: "hikes", in: app)
-        app.buttons["Settings"].tap()
-        let maps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Maps, '")).firstMatch
-        XCTAssertTrue(maps.waitForExistence(timeout: 5))
-        for _ in 0..<6 where !maps.isHittable || maps.frame.maxY > app.frame.maxY - 40 {
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-        }
-        try check("Settings")
-        maps.tap()
+        // The map of the region that is missing, over the bar.
+        go(to: "find", in: app)
+        lowerTheSheet(in: app)
+        lookCloser(at: (45.163724, -84.462977), in: app)
+        try check("Find with the offer of a map")
+
+        openSettings("Maps on this iPhone", in: app)
         XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
         try check("Maps")
-        let delete = app.buttons["Delete"].firstMatch
+        raiseTheSheet(in: app)
+        try check("Maps, the list")
+        let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete, '")).firstMatch
         // In small steps, as the page forgets what is above it.
         for _ in 0..<15 where !delete.exists || delete.frame.maxY > app.frame.maxY - 40 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
@@ -284,6 +284,92 @@ final class AccessibilityUITests: XCTestCase {
         try check("Rain map, pulled up")
     }
 
+    /// Hikes with one in it, and what can be done with all of them.
+    func testScreensWithAHike() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        allowWhatIsAsked()
+        launchToHike(app)
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        walk(Array(Self.trail))
+        app.buttons["Pause"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
+            go(to: "hikes", in: app)
+            // Until the small map is drawn.
+            sleep(3)
+            keepPicture(of: app, "Hikes with one, \(colors), \(textSize)")
+            try audit(app, "Hikes with one, \(colors), \(textSize)")
+            openSettings("Your data", in: app)
+            let delete = app.buttons["Delete all hikes"]
+            scroll(to: delete, in: app)
+            delete.tap()
+            XCTAssertTrue(app.staticTexts["Delete all hikes?"].waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Delete all hikes, \(colors), \(textSize)")
+            try audit(app, "Delete all hikes, \(colors), \(textSize)", isSheet: true)
+        }
+        app.terminate()
+    }
+
+    /// Every page under Settings, from its top to its end.
+    func testScreensOfSettings() throws { try auditSettings("L", "light") }
+
+    func testScreensOfSettingsInDarkColors() throws { try auditSettings("L", "dark") }
+
+    func testScreensOfSettingsWithTheLargestText() throws { try auditSettings("AccessibilityXXXL", "light") }
+
+    private func auditSettings(_ textSize: String, _ colors: String) throws {
+        let app = try appWithTrails()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.waitForExistence(timeout: 20))
+        go(to: "hikes", in: app)
+        keepPicture(of: app, "Hikes, \(colors), \(textSize)")
+        openSettings(in: app)
+        func check(_ page: String) throws {
+            keepPicture(of: app, "\(page), \(colors), \(textSize)")
+            try audit(app, "\(page), \(colors), \(textSize)")
+            // The end of it too.
+            for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+            sleep(1)
+            keepPicture(of: app, "\(page), its end, \(colors), \(textSize)")
+            try audit(app, "\(page), its end, \(colors), \(textSize)")
+        }
+        let pages = [
+            "Your pace", "Units", "Warnings and safety", "Apple Health", "Apple Watch", "Your data", "Help",
+            "About and sources",
+        ]
+        try check("Settings")
+        for page in pages {
+            press(page, in: app)
+            try check(page)
+            if page == "About and sources" {
+                press("Licenses and thanks", in: app)
+                try check("Licenses and thanks")
+                app.buttons["Close"].firstMatch.tap()
+                sleep(1)
+            }
+            // The page keeps where it was, and its button is at its top.
+            for _ in 0..<12 where !app.buttons["Back to Settings"].firstMatch.isHittable { app.swipeDown(velocity: .fast) }
+            app.buttons["Back to Settings"].firstMatch.tap()
+            sleep(1)
+        }
+    }
+
     /// With the largest text the buttons of a sheet are below its words. The page behind it can have the same button.
     private func pressInSheet(_ name: String, in app: XCUIApplication) {
         let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name))
@@ -334,14 +420,20 @@ final class AccessibilityUITests: XCTestCase {
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         // One can be gone by the time it is asked for its place.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
-        var covered = words.compactMap { try? $0.snapshot().frame }.count { $0.maxY > end && $0.minY < end + 90 }
+        // A page on the sheet goes on below the screen, and what has scrolled out at the top is still there too.
+        let handle = sheet(in: app)
+        let isTall = handle.exists && handle.value as? String == "Tall"
+        let top = handle.exists ? handle.frame.maxY - 1 : 0
+        let outOfSight = words.compactMap { try? $0.snapshot().frame }.count {
+            handle.exists && !isSheet
+                ? $0.maxY > min(end, app.frame.maxY) || $0.minY < top : $0.maxY > end && $0.minY < end + 90
+        }
+        var covered = outOfSight
         let onMap = app.descendants(matching: .any)["scale"].firstMatch
         let scale = onMap.exists ? onMap.frame.insetBy(dx: -1, dy: -1) : .null
         let strip = app.descendants(matching: .any)["trailhead"].firstMatch
-        let onStrip = strip.exists ? strip.frame : .null
-        // Words that have scrolled out at the top of the sheet, halfway or all of them.
-        let handle = sheet(in: app)
-        let top = handle.exists ? handle.frame.maxY - 1 : 0
+        let offer = app.descendants(matching: .any)["map-offer"].firstMatch
+        let onStrip = strip.exists ? strip.frame : offer.exists ? offer.frame : .null
         func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
             if isSheet, issue.auditType == .textClipped { return true }
             guard let element = issue.element else {
@@ -355,7 +447,10 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
-            if issue.auditType == .contrast, element.elementType == .staticText, element.frame.minY < top { return true }
+            // What has scrolled out at the top of the sheet, halfway or all of it.
+            if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
+                return true
+            }
             // The filters go on beyond the side of the screen. Of one at the edge there is too little to measure.
             if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end { return true }
             // The map's credit is small print, and stays small so that it covers no map.
@@ -364,7 +459,7 @@ final class AccessibilityUITests: XCTestCase {
             if issue.auditType == .dynamicType, issue.compactDescription.contains("partially") { return true }
             // Next to a dark map the check takes the map for what the words stand on. They are Ink on Paper.
             if element.label == "Whole map" || scale.contains(element.frame) { return issue.auditType == .contrast }
-            // The same for the row at a trailhead. Measured on a picture in dark colors it is 13 to 1.
+            // The same for the row at a trailhead, or with the offer of a map. Measured on a picture in dark colors it is 13 to 1.
             if onStrip.contains(element.frame), issue.auditType == .contrast { return true }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
@@ -372,6 +467,7 @@ final class AccessibilityUITests: XCTestCase {
         // The contrast first and by itself: the check with other text sizes moves the page, and the colors are then
         // looked for where the words no longer are.
         for types in [.contrast, .all.subtracting(.contrast)] as [XCUIAccessibilityAuditType] {
+            covered = outOfSight
             try app.performAccessibilityAudit(for: types) { isFine($0) }
         }
     }

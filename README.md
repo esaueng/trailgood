@@ -13,7 +13,9 @@ the [roadmap](ROADMAP.md).
   it, with nothing to choose first.
 - Gets the detailed map of a region, with hills, paths, roads and water, in one tap next to a trail: over Wi-Fi unless
   you say otherwise, also with the app closed, and on from where it stopped after a bad signal. It waits during a hike.
-  **Settings, Maps** lists every region with its size, to get, update or delete.
+  **Settings, Maps on this iPhone** shows every region on a map and in a list with its size, to get, update or delete.
+  Several come one after the other, and newer ones by themselves unless you turn that off. Find offers the map of a
+  region once you look closer than the coarse map goes.
 - Gets newer trails and closures by itself when you open it, never during a hike. Every file has to be signed by the data
   project and is checked before it is used. When something goes wrong, the last good ones stay.
 - Says when the closures were read, and warns when that is more than 7 days ago.
@@ -50,7 +52,10 @@ the [roadmap](ROADMAP.md).
   the hike still running is not counted.
 - Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
   and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
-- Is light or dark like the iPhone, or always one of them if you pick that in Settings.
+- Is light or dark like the iPhone, or always one of them if you pick that in Settings. Also there: miles or kilometers,
+  pace as minutes or speed, °F or °C, which warnings you want, and your pace, learned or set by hand.
+- Says in **Your data** what is on the phone, what leaves it and who sees that. Saves all hikes as GPX files, or deletes
+  all of them, from there.
 
 **On Apple Watch**, with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
 trailhead, one large sign that says whether you are on the trail and which way leads back, a drawn map, and a tap on the

@@ -82,6 +82,7 @@ private struct HikePage: View {
         let isKept = model.later.contains(hike.id)
         return Button { model.keep(hike.id, !isKept) } label: {
             Image(systemName: isKept ? "bookmark.fill" : "bookmark").font(.system(size: 20, weight: .semibold))
+                .accessibilityHidden(true)
         }
         .buttonStyle(CircleButton(hasGround: false))
         .accessibilityLabel("Keep for later")

@@ -31,16 +31,20 @@ struct MissingMaps: View {
     }
 }
 
-/// How far the map of a region has got, and what can be done now. The same next to a trail and in Settings.
+/// How far the map of a region has got, and what can be done now. The same next to a trail and on the
+/// page of all maps.
 struct MapControls: View {
     let map: RegionMap
+    /// Getting it is what the screen is for.
+    var isMain = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let maps = model.maps
         switch maps.state(of: map) {
         case .none:
-            Button("Get the map, \(Units.size(map.region.mapBytes))") { maps.get(map) }.buttonStyle(.outline)
+            let get = Button("Get the map, \(Units.size(map.region.mapBytes))") { maps.get(map) }
+            if isMain { get.buttonStyle(.main) } else { get.buttonStyle(.outline) }
         case .running(let bytes):
             progress(bytes, "Getting the map")
             Flow(spacing: 8) {
@@ -48,6 +52,10 @@ struct MapControls: View {
                 cancel
             }
             .buttonStyle(ChipButton())
+        case .waitsForOthers(let bytes):
+            progress(bytes, "Waiting")
+            Text("Another map comes first.")
+            cancel.buttonStyle(ChipButton())
         case .waitsForWiFi(let bytes):
             // With a hyphen that never ends a line.
             progress(bytes, "Waiting for Wi\u{2011}Fi")
@@ -93,100 +101,5 @@ struct MapControls: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("map-progress")
-    }
-}
-
-/// The maps of all regions: which are on this iPhone, how large they are, and what to do with them.
-struct MapsView: View {
-    let edition: Edition
-    @Environment(AppModel.self) private var model
-    @State private var asksToDelete: RegionMap?
-    /// Those that were on this iPhone, or on their way, when the page opened: they come first. It stays so while the page
-    /// is open, so that nothing jumps away under the finger.
-    @State private var first: Set<Region.ID>?
-
-    var body: some View {
-        let maps = model.maps
-        SheetPage {
-            PageTitle(title: "Maps", isUnder: true)
-        } content: {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                Text(summary).font(.heading).padding(.top, 10).accessibilityIdentifier("map-space")
-                Text(
-                    "The trails and closures of all Michigan are always on this iPhone. A map adds the paths, roads, water, woods and hills around them, and works with no signal."
-                )
-                .padding(.top, 6).padding(.bottom, 8)
-                ForEach(sorted(maps.regions)) { map in
-                    VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(map.region.name).font(.heading)
-                            Text(counties(map.region)).foregroundStyle(.soft)
-                            Text(stateText(map)).fontWeight(.semibold)
-                        }
-                        .accessibilityElement(children: .combine)
-                        MapControls(map: map)
-                        if map.files != nil, map.download == nil || maps.state(of: map) == .waitsForHike {
-                            Flow(spacing: 8) {
-                                if maps.state(of: map) == .hasNewer {
-                                    Button("Update, \(Units.size(map.region.mapBytes))") { maps.get(map) }
-                                }
-                                Button("Delete") { asksToDelete = map }
-                            }
-                            .buttonStyle(ChipButton())
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 16)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("region-\(map.id)")
-                    Rectangle().fill(.rule).frame(height: 1)
-                }
-            }
-            .foregroundStyle(.ink)
-        }
-        .onMap(MapScene())
-        .onAppear { if first == nil { first = began(maps.regions) } }
-        .sheet(item: $asksToDelete) { map in
-            AskSheet(
-                title: "Delete this map?",
-                texts: [
-                    "\(map.region.name). That frees \(Units.size(map.bytesOnPhone)). Its trails, your hikes and your routes stay, and you can get the map again."
-                ]
-            ) {
-                Button("Delete") {
-                    asksToDelete = nil
-                    maps.delete(map)
-                }
-                .buttonStyle(OutlineButton(color: .stop))
-                Button("Keep it") { asksToDelete = nil }.buttonStyle(.main)
-            }
-        }
-    }
-
-    private func began(_ maps: [RegionMap]) -> Set<Region.ID> {
-        Set(maps.filter { $0.files != nil || $0.download != nil }.map(\.id))
-    }
-
-    private func sorted(_ maps: [RegionMap]) -> [RegionMap] {
-        let first = first ?? began(maps)
-        return maps.filter { first.contains($0.id) } + maps.filter { !first.contains($0.id) }
-    }
-
-    private func counties(_ region: Region) -> String {
-        "\(region.counties.formatted(.list(type: .and))) \(region.counties.count == 1 ? "County" : "counties")"
-    }
-
-    private var summary: String {
-        let maps = model.maps
-        let count = maps.files.count
-        if count == 0 { return "No map on this iPhone yet" }
-        return "\(count) \(count == 1 ? "map" : "maps") on this iPhone, \(Units.size(maps.bytesOnPhone))"
-    }
-
-    private func stateText(_ map: RegionMap) -> String {
-        let trails = "\(map.region.hikes) trails"
-        guard map.files != nil else { return "\(trails), \(Units.size(map.region.mapBytes))" }
-        let isNewer = map.hasNewer ? ". There’s a newer map." : ""
-        return "\(trails). On this iPhone, \(Units.size(map.bytesOnPhone))\(isNewer)"
     }
 }

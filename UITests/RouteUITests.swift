@@ -407,7 +407,8 @@ final class RouteUITests: XCTestCase {
         let hike = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS ' in '", route))
             .firstMatch
         for _ in 0..<4 {
-            while hike.waitForExistence(timeout: 1) {
+            for _ in 0..<12 {
+                guard hike.waitForExistence(timeout: 1) else { break }
                 for _ in 0..<3 where !hike.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
                 hike.tap()
                 XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))

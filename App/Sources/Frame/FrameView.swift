@@ -32,7 +32,10 @@ struct FrameView: View {
                 }
                 Under(frame: frame, tops: tops) { showsCredit = true }
                 TheSheet(frame: frame, tops: tops, bar: bar + Bar.height) { screens }
-                if frame.tab == .find, !isPage { Trailhead(edition: edition, bottom: tops.bar + 8) }
+                if frame.tab == .find, !isPage {
+                    MapOffer(bottom: tops.bar + 8)
+                    Trailhead(edition: edition, bottom: tops.bar + 8)
+                }
                 Bottom(frame: frame, edge: bar, go: go)
             }
             .frame(height: screen)
@@ -83,7 +86,9 @@ struct FrameView: View {
             return SheetModel.Heights(
                 low: min(max(frame.isPutAway ? numbers : frame.lowPage, 60), half - 20), half: half, tall: tall)
         }
-        let tall = tops.screen - tops.status - 2
+        // Where the status bar is small, not up to it: iOS takes a pull that begins less than 40 points from the top for
+        // Notification Center, and the handle has to be below that.
+        let tall = tops.screen - max(tops.status + 2, 36)
         let share = isPage ? 0.64 : frame.tab == .plan ? 0.6 : 0.56
         let half = min(tops.screen * share, tall)
         // Behind the bar only the bar is there.
@@ -227,7 +232,16 @@ struct PageView: View {
             }
         case .draw(let drawing): if let edition { DrawView(drawing: drawing, edition: edition) }
         case .settings: if let edition { SettingsView(edition: edition) }
-        case .maps: if let edition { MapsView(edition: edition) }
+        case .maps(let region): if let edition { MapsView(edition: edition, picked: region) }
+        case .pace: PaceView()
+        case .units: UnitsView()
+        case .warnings: WarningsView()
+        case .health: HealthView()
+        case .watch: if let edition { WatchView(edition: edition) }
+        case .data: DataView()
+        case .help: HelpView()
+        case .about: if let edition { AboutView(edition: edition) }
+        case .licenses: LicensesView()
         case .rain(let spot): RainView(spot: spot, sight: model.frame.map.sight)
         }
     }
@@ -265,7 +279,7 @@ private struct Under: View {
 
     var body: some View {
         let isAway = frame.isPutAway
-        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
+        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             // During a hike the numbers are still there.
             .offset(y: -max(isAway && !frame.isHiking ? 0 : frame.sheet.height, floor) - 10)

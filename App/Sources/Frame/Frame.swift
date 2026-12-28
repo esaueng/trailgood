@@ -16,7 +16,10 @@ final class Frame {
         case opened
         /// A route on its way, on the map.
         case draw(RouteDrawing)
-        case settings, maps
+        /// Settings, and what is under it.
+        case settings, pace, units, warnings, health, watch, data, help, about, licenses
+        /// The maps of the regions, with one picked. Nil for the one the hiker is in.
+        case maps(Region.ID?)
         /// The rain map, for a place or for where the hiker is.
         case rain(RainSpot?)
     }
@@ -47,8 +50,12 @@ final class Frame {
     var found = ""
     /// The row "You're at the start" is over the bar.
     var hasTrailhead = false
+    /// The offer of a missing map is there instead.
+    var hasOffer = false
     /// Goes up when the cursor belongs into the search field.
     var wantsToType = 0
+    /// Goes up when the open page has something to show at its top.
+    var wantsTop = 0
     /// The hiker wants to be on the map, but iOS doesn't tell where they are.
     var asksForLocation = false
     /// The hike to start as soon as its page is open.

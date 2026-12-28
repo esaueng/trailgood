@@ -153,7 +153,7 @@ final class FollowHikeUITests: XCTestCase {
         // The numbers and what is happening stay in sight.
         XCTAssertTrue(figure("left", in: app).isHittable && status.isHittable)
         keepPicture(of: app, "Pulled up")
-        while sheet(in: app).value as? String != "Low" {
+        for _ in 0..<4 where sheet(in: app).value as? String != "Low" {
             sheet(in: app).tap()
             sleep(1)
         }
@@ -184,7 +184,7 @@ final class FollowHikeUITests: XCTestCase {
             XCTAssertTrue(map.waitForExistence(timeout: 5))
             for name in ["hiked", "walking", "up in all"] { XCTAssertTrue(figure(name, in: app).exists, name) }
             // It says so instead of making up a pace from so little.
-            let short = app.staticTexts["This hike was too short to learn your pace from."]
+            let short = app.buttons["This hike was too short to learn your pace from."]
             XCTAssertTrue(short.waitForExistence(timeout: 10))
             XCTAssertFalse(app.staticTexts["Pace, mile by mile"].exists)
         }
@@ -432,8 +432,8 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Dark"].waitForExistence(timeout: 5))
         XCTAssertLessThan(brightness(), 0.5)
-        app.buttons["Same as the iPhone"].tap()
-        XCTAssertTrue(app.buttons["Same as the iPhone"].isSelected)
+        app.buttons["Automatic"].tap()
+        XCTAssertTrue(app.buttons["Automatic"].isSelected)
     }
 
     private func keepPicture(of app: XCUIApplication, _ name: String) {

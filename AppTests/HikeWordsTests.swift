@@ -80,6 +80,18 @@ struct HikeWordsTests {
             #expect(known.map { plain($0.text) } == ["2 hikes, 43.2 mi, 3,410 ft up"])
             #expect(HikeYear.all(hikes, climbs: [hikes[0].id: 640]).map { plain($0.text) } == ["2 hikes, 43.2 mi"])
             #expect(HikeYear.all([hikes[0]], climbs: [:]).map { plain($0.text) } == ["1 hike, 18.6 mi"])
+            #expect(known.map { plain($0.summary) } == ["2026: 2 hikes, 43.2 mi, 3,410 ft up"])
+        }
+    }
+
+    @Test func whereThePaceComesFrom() {
+        let rule = PersonalPace.rule
+        #expect(rule.source.hasPrefix("The usual pace"))
+        #expect(rule.set(byHand: 1200).source == "Set by you")
+        for units in [UnitsTests.miles, UnitsTests.kilometers] {
+            Units.$inTest.withValue(units) {
+                #expect(abs(PersonalPace.inAnHour(PersonalPace.fromHour(2.5)) - 2.5) < 1e-9)
+            }
         }
     }
 

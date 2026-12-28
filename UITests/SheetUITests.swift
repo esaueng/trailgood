@@ -34,6 +34,16 @@ final class SheetUITests: XCTestCase {
         sleep(1)
     }
 
+    /// On an iPhone with a small status bar the handle was so near the top that iOS took the pull for Notification Center.
+    func testTheHandleBringsTheSheetDown() throws {
+        let app = try launched()
+        pullUp(in: app)
+        raiseTheSheet(in: app)
+        XCTAssertGreaterThan(sheet(in: app).frame.midY, 40)
+        lowerTheSheet(in: app)
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.isHittable)
+    }
+
     func testTheSheetFollowsTheFinger() throws {
         let app = try launched()
         XCTAssertFalse(sheet(in: app).exists)

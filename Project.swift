@@ -61,6 +61,11 @@ let project = Project(
                 "App/Resources/PrivacyInfo.xcprivacy",
                 // From scripts/make-sounds.py.
                 "App/Resources/Sounds/*.caf",
+                "LICENSE",
+                "Shared/Resources/Fonts/OFL.txt",
+                "App/Resources/Licenses/MapLibre.txt",
+                // From scripts/make-regions.py.
+                "App/Resources/Regions/regions.geojson",
                 "Shared/Resources/Signs.xcassets",
                 "Shared/Resources/Fonts/*.ttf",
                 .folderReference(path: "App/Resources/MapAssets"),
@@ -149,6 +154,7 @@ let project = Project(
                 "App/Sources/MapScale.swift", "App/Sources/Forecasts.swift", "App/Sources/WeatherReport.swift",
                 "App/Sources/RainPicture.swift", "App/Sources/DaylightText.swift", "App/Sources/HikeWords.swift",
                 "App/Sources/Paces.swift", "App/Sources/RouteText.swift", "App/Sources/SmallSign.swift",
+                "App/Sources/Maps.swift", "App/Sources/Regions/RegionOutlines.swift", "UITests/TestEdition.swift",
             ],
             dependencies: [.external(name: "TrailKit")]),
         .target(

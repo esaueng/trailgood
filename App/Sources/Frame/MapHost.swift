@@ -98,7 +98,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         (self.map, self.sheet) = (map, sheet)
         self.edition = edition
         trails = TrailsPart(edition, textSize: textSize)
-        parts = [RainPart(), trails, RoutesPart(), WalkPart(), DrawPart(), SpotPart(), quiet]
+        parts = [RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), DrawPart(), SpotPart(), quiet]
         super.init()
         map.host = self
         sheet.onSettle = { [weak self] in self?.sheetSettled() }
@@ -481,7 +481,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         if let pose, map.onPlace(coordinate, 22 * pose.metres) { return }
         let dots = hikes(TrailsPart.tappable)
         guard let nearest = dots.min(by: { $0.away < $1.away })?.id ?? hikes(TrailsPart.lines).first?.id else {
-            return map.onBareMap(coordinate)
+            return map.onPick?(coordinate) ?? map.onBareMap(coordinate)
         }
         guard isVeryFar, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
         goCloser(to: coordinate)

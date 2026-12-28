@@ -98,10 +98,26 @@ extension XCTestCase {
     func showTheList(in app: XCUIApplication) {
         go(to: "find", in: app)
         if !sheet(in: app).exists { pullUp(all: true, in: app) }
-        while sheet(in: app).value as? String != "Tall" {
+        raiseTheSheet(in: app)
+    }
+
+    /// As high as it goes, by taps on its handle.
+    func raiseTheSheet(in app: XCUIApplication) {
+        for _ in 0..<4 where sheet(in: app).value as? String != "Tall" {
             sheet(in: app).tap()
             sleep(1)
         }
+        XCTAssertEqual(sheet(in: app).value as? String, "Tall", "The sheet doesn’t go up")
+    }
+
+    /// Down behind the bar, with a finger on its handle.
+    func lowerTheSheet(in app: XCUIApplication) {
+        let handle = sheet(in: app)
+        for _ in 0..<4 where handle.exists {
+            handle.swipeDown()
+            sleep(1)
+        }
+        XCTAssertFalse(handle.exists, "The sheet doesn’t go down")
     }
 
     /// Every trail of the state, with the sheet at half, wherever another test has left the hiker.

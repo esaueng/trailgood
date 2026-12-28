@@ -9,6 +9,8 @@ This product includes:
 - MapLibre Native, BSD 2-Clause License. https://github.com/maplibre/maplibre-native
 - National Park, Copyright 2025 The National Park Project Authors, SIL Open Font License 1.1.
   See Shared/Resources/Fonts/OFL.txt.
+- Outlines of the regions in App/Resources/Regions/regions.geojson, made by scripts/make-regions.py from the county
+  outlines of the U.S. Census Bureau, which are in the public domain.
 - Noto Sans, SIL Open Font License 1.1. See App/Resources/MapAssets/fonts/OFL.txt.
 
 The offline pack is not part of this repository. It holds data under the Open Database License 1.0,
