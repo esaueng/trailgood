@@ -100,7 +100,7 @@ extension TrailNetwork {
         }
         chosen.reverse()
         if isWalked { leaveInTime(&chosen, places) }
-        return sorted(chosen, places)
+        return sorted(chosen, places, isWalked: isWalked)
     }
 
     /// Beside a trail that it has left, a line still fits that for a while. Here it leaves where it was last right on it, and
@@ -127,7 +127,7 @@ extension TrailNetwork {
     }
 
     /// Splits the chosen way into what can be walked, what is closed and what is unknown.
-    private func sorted(_ chosen: [Candidate], _ places: [Coordinate]) -> Fit {
+    private func sorted(_ chosen: [Candidate], _ places: [Coordinate], isWalked: Bool) -> Fit {
         var fit = Fit()
         /// Unbroken ways, open or closed, with the places on the line where each begins and ends.
         var ways: [(spans: [TrailGraph.Span], first: Int, last: Int)] = []
@@ -149,7 +149,15 @@ extension TrailNetwork {
         var last = 0
         var end: TrailGraph.Span?
         for way in ways {
-            if way.first > last { noteGap(places[last...way.first], after: end, before: way.spans[0], in: &fit) }
+            if way.first > last {
+                // Where the hiker walked is known, so that way itself is looked at later and not the straight one.
+                let gap = places[last...way.first]
+                if isWalked, end != nil {
+                    noteUnknown(gap, in: &fit)
+                } else {
+                    noteGap(gap, after: end, before: way.spans[0], in: &fit)
+                }
+            }
             for (i, span) in way.spans.enumerated() {
                 let isClosed = graph.edges[span.edge].isClosed
                 let isNew = i == 0 || isClosed != end.map { graph.edges[$0.edge].isClosed }

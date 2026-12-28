@@ -316,6 +316,10 @@ struct NoticeText {
                 plan.own.isEmpty
                 ? "Change the route to go around it." : "We lead nobody along it, so you can’t follow this route now."
             text = all(reasons + ["The map shows where.", now, read])
+        } else if plan.isUnread {
+            (title, brief, tone, mark) = ("Can’t check this route", "Can’t check this route", .care, "!")
+            text =
+                "The trails around it can’t be read right now, so we don’t know what is closed there and can’t lead you along it. Open TrailGood again when you have a signal."
         } else if !plan.isReady {
             (title, brief, tone, mark) = ("Not all on our trails", "Not all on our trails", .care, "!")
             text =

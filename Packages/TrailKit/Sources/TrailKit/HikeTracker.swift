@@ -149,12 +149,14 @@ public struct HikeTracker: Sendable {
     private var footsteps = Footsteps()
     /// The pieces of `path` that begin after a drive.
     private var drives: Set<Int> = []
+    /// Those that begin after a break. While the hiker may still be driving, also those of `pending`, as they come next.
+    private var breaks: Set<Int> = []
     /// `path` with the pieces from before and after each drive apart.
-    var walks: [[[Coordinate]]] {
-        var walks: [[[Coordinate]]] = [[]]
+    var walks: [[WalkedPiece]] {
+        var walks: [[WalkedPiece]] = [[]]
         for (index, piece) in path.enumerated() {
             if drives.contains(index) { walks.append([]) }
-            walks[walks.count - 1].append(piece)
+            walks[walks.count - 1].append(WalkedPiece(piece, isAfterBreak: breaks.contains(index)))
         }
         return walks.filter { !$0.isEmpty }
     }
@@ -468,10 +470,12 @@ public struct HikeTracker: Sendable {
         noticeHeading(fix, gap: gap)
         // The way during a pause is no part of the hike.
         let before = isNewStart ? nil : previous
+        let isAfterBreak = isNewStart && previous != nil
         isNewStart = false
         if noticeDrive(fix, after: before, speed: accepted.speed) { events.append(.driving) }
         recent.note(speed: accepted.speed, at: fix.t)
         measure(fix, after: before, speed: accepted.speed)
+        if isAfterBreak { breaks.insert(path.count + (isDriving ? pending.path.count : 0) - 1) }
         if hasNoTrail { return events + goOwnWay(to: fix, gap: gap) }
         guard let near = graph.nearest(to: fix.coordinate) else { return events }
         let open = graph.isClosed(at: near) ? graph.nearest(to: fix.coordinate, closed: false) : near
@@ -792,6 +796,7 @@ public struct HikeTracker: Sendable {
                 (distance, movingTime) = (end.distance, end.movingTime)
                 path = pathBeforeDrive
                 drives = drives.filter { $0 < path.count }
+                breaks = breaks.filter { $0 < path.count }
             } else {
                 endBeforeDrive = began.end
                 pathBeforeDrive = path
@@ -842,6 +847,7 @@ public struct HikeTracker: Sendable {
         // The walk after a drive counts from where the slow part began, once it is clear that it was one.
         if isDriving, slow?.seen ?? 0 == 0 {
             pending = (0, [], 0)
+            breaks = breaks.filter { $0 < path.count }
             return count(from: fix)
         }
         let time = fix.t - previous.t

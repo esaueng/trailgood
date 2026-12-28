@@ -1,5 +1,16 @@
 import Foundation
 
+/// A part of a hike in which GPS never was missing for long.
+public struct WalkedPiece: Sendable, Hashable {
+    public var line: [Coordinate]
+    /// Nobody knows where the hiker went during a break.
+    public var isAfterBreak: Bool
+
+    public init(_ line: [Coordinate], isAfterBreak: Bool = false) {
+        (self.line, self.isAfterBreak) = (line, isAfterBreak)
+    }
+}
+
 /// The line of a finished hike, to make a route of.
 public struct WalkedLine: Sendable, Hashable {
     public var line: [Coordinate]
@@ -25,17 +36,19 @@ extension TrailNetwork {
     /// All of a hike as one line, or its longest part when nobody knows how the parts join. Nil when there is hardly any.
     ///
     /// - Parameter walks: The hiker's path as `HikeStore.walks(of:)` has it. Nothing leads over a drive.
-    public func line(walked walks: [[[Coordinate]]]) -> WalkedLine? {
+    public func line(walked walks: [[WalkedPiece]]) -> WalkedLine? {
         var lines: [[Coordinate]] = []
         for walk in walks {
             var last: Coordinate?
-            for piece in walk where !piece.isEmpty {
-                if let last, let way = way(from: last, over: piece[0]) {
-                    lines[lines.count - 1] += way + piece
+            for piece in walk where !piece.line.isEmpty {
+                // After a break only a few steps are no question, as the hiker can have gone over a bridge meanwhile.
+                let most = piece.isAfterBreak ? Self.trailWidth : Self.gap
+                if let last, let way = way(from: last, to: piece.line[0], straight: most) {
+                    lines[lines.count - 1] += way + piece.line
                 } else {
-                    lines.append(piece)
+                    lines.append(piece.line)
                 }
-                last = piece.last
+                last = piece.line.last
             }
         }
         let lengths = lines.map { Route.length(of: $0) }
@@ -43,11 +56,26 @@ extension TrailNetwork {
             return nil
         }
         let left = lengths.reduce(0, +) - lengths[best]
-        return WalkedLine(line: Self.tidied(lines[best]), left: left < Self.hardlyAny ? 0 : left)
+        return WalkedLine(
+            line: Self.tidied(lines[best], areOnTwoTrails: areOnTwoTrails), left: left < Self.hardlyAny ? 0 : left)
+    }
+
+    /// Two ways so close together that GPS alone would take them for one, but there are two trails.
+    private func areOnTwoTrails(_ there: [Coordinate], _ back: [Coordinate]) -> Bool {
+        func trails(_ line: [Coordinate]) -> [TrailGraph.Span] {
+            let fit = fit(line, isWalked: true)
+            return fit.pieces.flatMap(\.self) + fit.blocked
+        }
+        let trailsThere = Set(trails(there).map(\.edge))
+        guard !trailsThere.isEmpty else { return false }
+        let others = trails(back).filter { !trailsThere.contains($0.edge) }
+        return others.reduce(0) { $0 + $1.length } > Self.hardlyAny
     }
 
     /// What lies between two parts of a hike. Nil when nobody knows.
-    private func way(from place: Coordinate, over next: Coordinate) -> [Coordinate]? {
+    ///
+    /// - Parameter straight: The most it can be without a trail, m.
+    private func way(from place: Coordinate, to next: Coordinate, straight: Double) -> [Coordinate]? {
         let gap = place.distance(to: next)
         if gap > Self.trailWidth, gap <= Self.trailGap,
             let from = graph.nearest(to: place, closed: false), from.distance <= Self.trailWidth,
@@ -56,7 +84,7 @@ extension TrailNetwork {
         {
             return way.line
         }
-        return gap <= Self.gap ? [] : nil
+        return gap <= straight ? [] : nil
     }
 
     private static let trailWidth = 25.0
@@ -65,11 +93,17 @@ extension TrailNetwork {
 
     /// GPS draws the same path a little beside itself on the way home, and ends a loop a few steps from where it began. Here
     /// both are one, and what is no bend is left out.
-    static func tidied(_ line: [Coordinate]) -> [Coordinate] {
+    ///
+    /// - Parameter areOnTwoTrails: Asked whether the way there and the one back are two all the same.
+    private static func tidied(
+        _ line: [Coordinate], areOnTwoTrails: ([Coordinate], [Coordinate]) -> Bool
+    ) -> [Coordinate] {
         let path = TrailGraph.Edge(line)
         guard path.length > 0, let first = line.first, let last = line.last else { return line }
         let same = there(of: path)
-        if same.out >= hardlyAny {
+        if same.out >= hardlyAny,
+            !areOnTwoTrails(path.part(from: 0, to: same.out), path.part(from: path.length, to: same.back))
+        {
             // Hardly anything is between them, so this is where the hiker turned round.
             let isAll = same.back - same.out <= 2 * step + trailWidth
             let there = thinned(path.part(from: 0, to: isAll ? (same.out + same.back) / 2 : same.out))
@@ -244,8 +278,8 @@ extension TrailNetwork {
         let to = isToTrail ? max(path.length - Self.trailWidth, path.length / 2) : path.length
         let middle = path.part(from: from, to: to)
         let isShut =
-            isFromTrail && graph.hasClosed(between: path.point(at: from), and: line[0])
-            || isToTrail && graph.hasClosed(between: path.point(at: to), and: line[line.count - 1])
+            isFromTrail && graph.hasClosed(along: path.part(from: from, to: 0))
+            || isToTrail && graph.hasClosed(along: path.part(from: to, to: path.length))
             || zip(middle, middle.dropFirst()).contains { graph.isNearClosed($0, $1) }
         guard isShut else { return nil }
         let near =

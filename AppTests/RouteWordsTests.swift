@@ -122,6 +122,15 @@ struct OwnWayWordsTests {
         #expect(NoticeText(drawn).text.contains("Change the route"))
     }
 
+    /// Nobody may take it for a way of their own where nothing is closed.
+    @Test func whereTheTrailsCannotBeReadItSaysSo() {
+        let plan = RoutePlan(unread: route(Self.trail))
+        let notice = NoticeText(plan)
+        #expect(!plan.isReady && notice.title == "Can’t check this route" && notice.mark == "!")
+        #expect(notice.text.contains("we don’t know what is closed there and can’t lead you along it"))
+        #expect(plan.trailsLine == nil && OwnWayText(plan) == nil && plan.time(for: .rule) == nil)
+    }
+
     /// Next to the trail it is the trail that they left, and on their own way it is their route.
     @Test func offTheirOwnWayItSpeaksOfTheirRoute() {
         let plan = network().plan(route(Self.trail + Self.field))

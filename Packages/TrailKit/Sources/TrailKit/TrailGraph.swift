@@ -352,6 +352,27 @@ public struct TrailGraph: Sendable {
         }
     }
 
+    /// The same for a line with bends. Not used by `HikeTracker`, whose results have to stay as they are.
+    func hasClosed(along line: [Coordinate]) -> Bool {
+        guard hasClosed, line.count >= 2 else { return false }
+        let path = Edge(line)
+        let ways = [Self.snap, 2, 0.2].filter { path.length > $0 }.map { short in
+            (parts: path.part(from: 0, to: path.length - short), near: short / 2)
+        }
+        let around = Bounds(line)
+        return closedEdges.contains { index in
+            let edge = edges[index]
+            guard edge.bounds.meets(around, margin: Self.snap) else { return false }
+            return zip(edge.points, edge.points.dropFirst()).contains { a, b in
+                ways.contains { way in
+                    zip(way.parts, way.parts.dropFirst()).contains {
+                        Edge([$0, $1]).isNear(Edge([a, b]), within: way.near)
+                    }
+                }
+            }
+        }
+    }
+
     public func origin(at position: Position) -> Origin {
         let edge = edges[position.edge]
         var toNode = [Double](repeating: .infinity, count: nodeCount)
