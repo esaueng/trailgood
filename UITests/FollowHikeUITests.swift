@@ -95,6 +95,36 @@ final class FollowHikeUITests: XCTestCase {
     }
 
     /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
+    /// Where its trail runs in the new ones, nobody has checked. So it leads nobody there, and what was recorded is saved.
+    func testAHikeOnOtherTrailsIsEndedAndSaved() throws {
+        place(Self.onTrail)
+        let edition = try TestEdition(daysOld: 0, daysOldInApp: 1)
+        addTeardownBlock { @MainActor in edition.remove() }
+        try edition.set("offline", true)
+        let app = edition.app()
+        allowWhatIsAsked()
+        app.launch()
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        app.terminate()
+        try edition.updateWithoutTheOldTrails(app)
+        app.launch()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 20))
+        XCTAssertTrue(
+            alert.staticTexts[
+                "TrailGood’s trails were updated during your hike on Cedar Run Nature Trail, so the hike was ended and saved."
+            ].exists)
+        XCTAssertFalse(app.staticTexts["status"].exists)
+        alert.buttons["OK"].tap()
+        app.buttons["My hikes"].firstMatch.tap()
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cedar Run Nature Trail'")).firstMatch
+                .waitForExistence(timeout: 5))
+    }
+
     func testAsksBeforeStoppingAHikeThatHardlyBegan() throws {
         place(Self.onTrail)
         let app = try appWithTrails()

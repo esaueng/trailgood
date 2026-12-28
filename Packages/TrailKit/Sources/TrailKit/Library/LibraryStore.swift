@@ -92,16 +92,23 @@ struct LibraryStore: Sendable {
     /// All of that is here.
     func isWhole(_ index: AppIndex) -> Bool { files(of: index).allSatisfy { url(of: $0) != nil } }
 
-    /// The hashes of what is here of an edition, and of the one in the app.
+    /// The hashes of what is here of an edition, and of the one in the app. And of what else has come in parcels: each was
+    /// checked before it got its name.
     func held(of index: AppIndex) -> Set<String> {
-        Set((files(of: index) + (bundledIndex.map(files) ?? [])).filter { url(of: $0) != nil }.map(\.sha256))
+        let known = files(of: index) + (bundledIndex.map(files) ?? [])
+        let others = disk.contents(of: files).filter { $0.pathExtension != "new" }
+            .map { String($0.lastPathComponent.prefix { $0 != "." }) }
+        return Set(known.filter { url(of: $0) != nil }.map(\.sha256))
+            .union(Set(others).subtracting(known.map(\.sha256)))
     }
 
     /// Removes files that aren't what they were any more, so that they are fetched again. Not the maps: reading 200 MB
-    /// takes too long whenever the app opens.
-    func removeDamaged(of index: AppIndex) {
+    /// takes too long whenever the app opens. Throws only when the task is cancelled, which says nothing about a file.
+    func removeDamaged(of index: AppIndex) throws {
         for file in files(of: index) where disk.size(of: place(of: file)) != nil {
-            if (try? disk.sha256(of: place(of: file))) != file.sha256 { try? removeFile(file) }
+            let hash = try? disk.sha256(of: place(of: file))
+            try Task.checkCancellation()
+            if hash != file.sha256 { try? removeFile(file) }
         }
     }
 

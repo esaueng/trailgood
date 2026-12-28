@@ -74,7 +74,7 @@ struct MapControls: View {
             }
             .buttonStyle(ChipButton())
         case .waitsForHike:
-            Text("The new map is here. It’s used once your hike has ended.")
+            Text("It goes on by itself once your hike has ended.")
         case .here, .hasNewer:
             EmptyView()
         }

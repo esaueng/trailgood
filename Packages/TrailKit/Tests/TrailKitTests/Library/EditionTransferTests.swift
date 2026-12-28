@@ -306,7 +306,13 @@ struct EditionTransferTests {
         }
         try data.write(to: parcel)
         guard case .upToDate = try await watch.receive(from: sender) else { return #expect(Bool(false)) }
-        #expect(await watch.library.edition?.number == 1 && watch.word == word)
+        #expect(await watch.library.edition?.number == 1 && watch.word?.edition == word?.edition)
+        if [.cutShort, .contents, .missingFile].contains(damage) {
+            // What came before the damage was whole.
+            #expect(try #require(word).files.isStrictSubset(of: #require(watch.word).files))
+        } else {
+            #expect(watch.word == word)
+        }
         #expect(watch.files("parcels").isEmpty && !watch.files("").contains("next.json"))
         // It works as before, nothing is left of it, and a good one still gets through.
         try await watch.open().check()
@@ -314,6 +320,53 @@ struct EditionTransferTests {
         try await sender.offer(edition(closed(3)))
         try await watch.receive(from: sender)
         #expect(await watch.library.edition?.number == 3)
+    }
+
+    /// Such as by a worn disk, after the app was opened. Its size is the same.
+    @Test func aDamagedFileIsNotTakenIntoTheNextEdition() async throws {
+        try await watch.open()
+        try await sender.offer(edition(closed()))
+        try await watch.receive(from: sender)
+        let second = try closed()
+        let name = second.name("trails-east")
+        let hash = try #require(second.files[name].map { SHA256.hash(data: $0).hex })
+        // Only here: the app has come with other trails since.
+        try FileManager.default.removeItem(at: watch.bundle)
+        try MadeUpEdition.make { ($0.number, $0.hikes) = (1, ["east": ["a"], "west": ["c", "d"]]) }.write(
+            to: watch.bundle)
+        try await watch.open()
+        #expect(watch.word?.files.contains(hash) == true)
+        let place = watch.root.appending(path: "files/\(hash).gz")
+        var data = try Data(contentsOf: place)
+        data[data.count / 2] ^= 1
+        try data.write(to: place)
+        try await sender.offer(edition(closed(3, ["b"])))
+        guard case .upToDate = try await watch.receive(from: sender) else { return #expect(Bool(false)) }
+        #expect(await watch.library.edition?.number == 2 && watch.word?.files.contains(hash) == false)
+        // It asks for that one again, and gets it right away.
+        let parcel = try EditionParcel(#require(watch.onTheWay.first))
+        #expect(parcel.files == [hash])
+        guard case .new(let newer) = try await watch.receive(from: sender) else { return #expect(Bool(false)) }
+        try newer.check()
+        #expect(newer.number == 3 && newer.hikes[1].access.status == .closed)
+    }
+
+    /// What was whole in it and checked is kept, and isn't sent again.
+    @Test func aParcelThatWasCutShortLeavesWhatWasWhole() async throws {
+        try await watch.open()
+        try await sender.offer(
+            edition(
+                .make {
+                    ($0.number, $0.closed) = (2, ["a"])
+                    $0.hikes["west"] = ["c", "d"]
+                }))
+        let parcel = try #require(watch.onTheWay.first)
+        let files = try EditionParcel(parcel).files
+        #expect(files.count == 3)
+        try Data(contentsOf: parcel).dropLast(10).write(to: parcel)
+        try await watch.receive(from: sender)
+        #expect(watch.word?.edition == 1)
+        #expect(files.map { watch.word?.files.contains($0) } == [true, true, false])
     }
 
     /// Cut off at every single change to the disk in turn, the watch has the old edition or the new one, whole, and gets the

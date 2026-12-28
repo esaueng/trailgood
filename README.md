@@ -12,8 +12,8 @@ the [roadmap](ROADMAP.md).
 - Has all trails and closures of Michigan from the first start, and a coarse map of the state. Finds a trail anywhere in
   it, with nothing to choose first.
 - Gets the detailed map of a region, with hills, paths, roads and water, in one tap next to a trail: over Wi-Fi unless
-  you say otherwise, also with the app closed, and on from where it stopped after a bad signal. **Settings, Maps** lists
-  every region with its size, to get, update or delete.
+  you say otherwise, also with the app closed, and on from where it stopped after a bad signal. It waits during a hike.
+  **Settings, Maps** lists every region with its size, to get, update or delete.
 - Gets newer trails and closures by itself when you open it, never during a hike. Every file has to be signed by the data
   project and is checked before it is used. When something goes wrong, the last good ones stay.
 - Says when the closures were read, and warns when that is more than 7 days ago.

@@ -298,11 +298,13 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
   changes in place.
 - **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
-  What went wrong is said in words, with "Try again".
-- **Starting without the map** asks once: what is missing without it, and that it can't be had where there is no signal.
+  What went wrong is said in words, with "Try again". During a hike a map on its way waits, and goes on by itself after it.
+- **Starting without the map** asks once: what is missing without it, and that it can't be had during the hike.
   Getting the map is the main button, "Start without it" is the other.
 - **Maps,** in Settings, lists every region: its counties, how many trails, how large it is and what can be done. Those on
   the phone come first, and nothing changes its place while the page is open. Deleting asks first, and says what stays.
+- A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
+  and one sentence says so. On the watch too.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 - **Building a route from Find** first asks where: on the map of the state, or in the list with a search field. "Another

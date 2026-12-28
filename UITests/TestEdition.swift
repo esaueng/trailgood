@@ -61,6 +61,12 @@ struct TestEdition {
         if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
     }
 
+    /// The next version of `app` comes with the published trails, and those from before are gone.
+    func updateWithoutTheOldTrails(_ app: XCUIApplication) throws {
+        try FileManager.default.removeItem(at: root)
+        app.launchEnvironment["TRAILS_IN_APP"] = folder.path
+    }
+
     func remove() { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
 
     // MARK: Making it
