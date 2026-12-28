@@ -97,9 +97,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // All of Michigan fits on a small phone.
         view.minimumZoomLevel = 4
         view.allowsTilting = false
-        // The frame says what the map is about, and has a compass and a credit of its own.
-        for part in [view, view.compassView, view.attributionButton] { part.accessibilityElementsHidden = true }
-        (view.compassView.isAccessibilityElement, view.attributionButton.isAccessibilityElement) = (false, false)
+        view.isSilent = true
         view.onResize = { [weak self] _ in self?.begin() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap))
         for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
@@ -271,6 +269,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
         guard !reason.isDisjoint(with: Self.gestures) else { return }
+        // Whoever moves the map is done with typing.
+        view.window?.endEditing(true)
         (isUntouched, isReturning) = (false, false)
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
@@ -314,6 +314,11 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     @objc private func tap(_ tap: UITapGestureRecognizer) {
         // With VoiceOver a double tap on the map would land on whatever is in its middle.
         guard let view, !UIAccessibility.isVoiceOverRunning else { return }
+        // Beside the keyboard a tap only takes that away.
+        if sheet.isTyping {
+            view.window?.endEditing(true)
+            return
+        }
         let finger = tap.location(in: view)
         let around = CGRect(x: finger.x - 22, y: finger.y - 22, width: 44, height: 44)
         func hikes(_ layers: Set<String>) -> [(id: String, away: Double)] {

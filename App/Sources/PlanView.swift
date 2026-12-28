@@ -6,6 +6,7 @@ struct PlanView: View {
     let edition: Edition
     @Environment(AppModel.self) private var model
     @Environment(\.sheetRoom) private var room
+    @Environment(\.isOpen) private var isOpen
     @State private var draft: RouteDraft?
     @State private var picksFile = false
 
@@ -26,6 +27,7 @@ struct PlanView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
+            .accessibilityHidden(!isOpen)
         }
         .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
         .onMap(MapScene())

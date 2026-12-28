@@ -256,6 +256,10 @@ private final class YouView: MLNUserLocationAnnotationView {
 final class SizedMapView: MLNMapView {
     var onResize: ((SizedMapView) -> Void)?
     private(set) var laidOutSize = CGSize.zero
+    /// The screen around it tells what is on it, and has a compass and a credit of its own.
+    var isSilent = false
+
+    override func accessibilityElementCount() -> Int { isSilent ? 0 : super.accessibilityElementCount() }
 
     override func layoutSubviews() {
         super.layoutSubviews()

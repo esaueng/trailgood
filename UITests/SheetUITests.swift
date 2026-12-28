@@ -86,7 +86,8 @@ final class SheetUITests: XCTestCase {
         // At its lowest there are the name, the numbers and the buttons.
         drag(in: app, from: 0.4, to: 0.9)
         XCTAssertEqual(height(in: app), "Low")
-        XCTAssertTrue(app.buttons["Start hike"].isHittable && app.buttons["Close"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["Start hike"].isHittable)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable)
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.textFields["search"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["search"].value as? String, "Norway Ridge Pathway")
@@ -151,9 +152,12 @@ final class SheetUITests: XCTestCase {
         XCTAssertTrue(short.isSelected && loops.isSelected)
         let both = count()
         XCTAssertTrue(0 < both && both < some, "\(both) of \(some)")
-        let rows = app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS 'mi, '")).allElementsBoundByIndex
+        let rows = app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS 'mi,' AND label CONTAINS 'About '")).allElementsBoundByIndex
         XCTAssertFalse(rows.isEmpty)
-        for row in rows { XCTAssertTrue(row.label.contains("Loop"), row.label) }
+        // They come back to where they began, on a loop or around a whole trail system.
+        for row in rows {
+            XCTAssertTrue(row.label.contains(", Loop") || row.label.contains(", Around the outside"), row.label)
+        }
         drag(in: app, from: 0.6, to: 0.97)
         let find = app.buttons["tab-find"].firstMatch
         XCTAssertTrue(find.label.hasSuffix("Under 2 hours, Loops"), find.label)

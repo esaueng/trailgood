@@ -45,6 +45,7 @@ final class RegionsUITests: XCTestCase {
         // Never over cellular by itself.
         let progress = app.descendants(matching: .any)["map-progress"].firstMatch
         wait(for: progress, toSay: "Waiting for Wi\u{2011}Fi")
+        scroll(to: app.buttons["Use cellular now"], in: app)
         app.buttons["Use cellular now"].tap()
         wait(for: progress, toSay: "Getting the map")
         app.buttons["Pause"].tap()

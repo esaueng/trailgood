@@ -81,6 +81,7 @@ struct FindView: View {
                     if !found.hikes.isEmpty { SmallMapsCredit() }
                 }
                 .padding(.horizontal, 18)
+                .accessibilityHidden(!isOpen)
             }
             .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
             .scrollDismissesKeyboard(.immediately)
@@ -96,6 +97,7 @@ struct FindView: View {
         // Under the keyboard there is no room for a list at half.
         .onChange(of: word.isEmpty) { if isTyping, !word.isEmpty { model.frame.sheet.settle(at: .tall) } }
         .onChange(of: isOpen) { if !isOpen { isTyping = false } }
+        .onChange(of: isTyping) { model.frame.sheet.isTyping = isTyping }
         .onChange(of: model.frame.sheet.stop) { if model.frame.sheet.stop == .low { isTyping = false } }
         .onChange(of: model.frame.asksForLocation) {
             if model.frame.asksForLocation { model.frame.sheet.settle(at: model.frame.sheet.opening) }
@@ -150,7 +152,10 @@ struct FindView: View {
         if textSize.isAccessibilitySize {
             Flow(spacing: 8) { allChips }
         } else {
-            ScrollView(.horizontal) { HStack(spacing: 8) { allChips }.padding(.horizontal, 18).padding(.vertical, 1) }
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) { allChips }.padding(.horizontal, 18).padding(.vertical, 1)
+                    .accessibilityHidden(!isOpen)
+            }
                 .scrollIndicators(.hidden)
                 .padding(.horizontal, -18)
         }

@@ -32,12 +32,14 @@ final class SheetModel {
     }
 
     private(set) var stop = Stop.low
+    /// Where it is, also in the middle of a movement, so that a finger can catch it there.
     private(set) var height = 0.0
     private(set) var heights = Heights()
     private(set) var isDragged = false
-    /// Where it is on screen, also in the middle of a movement, so that a finger can catch it there.
-    @ObservationIgnored var onScreen = 0.0
+    @ObservationIgnored private var glide: Glide?
     @ObservationIgnored var isCalm = false
+    /// The keyboard is there, over the lower half.
+    @ObservationIgnored var isTyping = false
     /// With the largest text half a sheet has room for a few words only.
     @ObservationIgnored var opensTall = false
     var opening: Stop { opensTall ? .tall : .half }
@@ -62,30 +64,34 @@ final class SheetModel {
     func settle(at stop: Stop, speed: Double = 0) {
         self.stop = stop
         isDragged = false
-        let way = heights[stop] - onScreen
-        withAnimation(Self.motion(isCalm: isCalm, speed: abs(way) > 1 ? speed / way : 0)) { height = heights[stop] }
+        glide?.stop()
+        glide = nil
+        let goal = heights[stop]
+        if isCalm {
+            height = goal
+        } else if height != goal {
+            glide = Glide(from: height, to: goal, speed: speed) { [weak self] in self?.height = $0 }
+        }
         onSettle()
-    }
-
-    /// Soft at its end, without a bounce.
-    static func motion(isCalm: Bool, speed: Double = 0) -> Animation? {
-        isCalm ? nil : .interpolatingSpring(duration: 0.36, bounce: 0, initialVelocity: min(max(speed, 0), 12))
     }
 
     // MARK: Under a finger
 
     func beginDrag() {
-        (isDragged, start) = (true, onScreen)
-        height = onScreen
+        glide?.stop()
+        (isDragged, start, glide) = (true, height, nil)
     }
 
     /// - Parameter up: How far the finger has gone up, points.
     func drag(by up: Double, fromBar: Bool) {
         // From behind the bar it comes twice as fast, until its edge is under the finger.
         let new = start + (fromBar && start == 0 ? min(up * 2, up + Bar.reach) : up)
-        height = new > heights.tall ? heights.tall + (new - heights.tall) * 0.2 : max(new, 0)
-        // Nothing animates it now, so nobody else tells.
-        onScreen = height
+        // Beyond both ends it follows only a little.
+        if new > heights.tall {
+            height = heights.tall + (new - heights.tall) * 0.2
+        } else {
+            height = new < heights.low ? max(heights.low + (new - heights.low) * 0.2, 0) : new
+        }
     }
 
     /// - Parameter speed: Up, points a second.
@@ -104,21 +110,55 @@ final class SheetModel {
     }
 }
 
-/// Moves something with the sheet: only its place changes, so nothing is laid out again.
-struct Rides: ViewModifier, @MainActor Animatable {
-    var height: Double
-    let place: (Double) -> Double
-    var onScreen: ((Double) -> Void)?
+/// Moves the sheet to where it comes to rest: a spring without a bounce, which begins as fast as the finger was.
+///
+/// By itself and not with an animation of SwiftUI, as the sheet, the buttons on it and the scale over it have to be at the
+/// same height in every frame, and a finger has to know that height to catch it. An animation that begins in the moment a
+/// finger lets go also sometimes stayed where it began.
+@MainActor
+private final class Glide {
+    /// How soon it is there, 1/s: after a third of a second nothing is left to see.
+    private static let hurry = 2 * Double.pi / 0.36
 
-    var animatableData: Double {
-        get { height }
-        set {
-            height = newValue
-            onScreen?(newValue)
+    private let goal: Double
+    private let move: (Double) -> Void
+    private var away: Double
+    /// Points a second.
+    private var speed: Double
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+
+    init(from start: Double, to goal: Double, speed: Double, move: @escaping (Double) -> Void) {
+        (self.goal, self.move, away) = (goal, move, start - goal)
+        // A finger that threw it the other way has let it go, and one that was very fast would send it past its goal.
+        let isOnItsWay = speed * away < 0
+        self.speed = isOnItsWay ? max(-abs(away) * Self.hurry, min(speed, abs(away) * Self.hurry)) : 0
+        let link = CADisplayLink(target: self, selector: #selector(step))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        // After a hitch it goes on from where it was, instead of jumping.
+        let time = min(link.targetTimestamp - (last ?? link.timestamp), 1.0 / 30)
+        last = link.targetTimestamp
+        let pull = speed + Self.hurry * away
+        let rest = exp(-Self.hurry * time)
+        (away, speed) = ((away + pull * time) * rest, (speed - Self.hurry * pull * time) * rest)
+        if abs(away) < 0.3 {
+            stop()
+            move(goal)
+        } else {
+            move(goal + away)
         }
     }
 
-    func body(content: Content) -> some View { content.offset(y: place(height)) }
+    /// The display holds on to it until then.
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
 }
 
 /// The finger on the sheet or on the bar. While the sheet isn't at its tallest it takes every drag up or down, and at its
@@ -202,7 +242,7 @@ struct SheetDrag: UIGestureRecognizerRepresentable {
         private func follow(_ y: Double, speed: Double, fromBar: Bool) {
             if hasSheet {
                 let up = from - y
-                if let scroll, sheet.onScreen >= sheet.heights.tall - 0.5, speed < 0,
+                if let scroll, sheet.height >= sheet.heights.tall - 0.5, speed < 0,
                     scroll.contentSize.height > scroll.bounds.height
                 {
                     // As high as it goes: from here the same finger scrolls.

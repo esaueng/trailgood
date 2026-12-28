@@ -37,6 +37,8 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                 }
                 .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // What scrolls has to be hidden from within.
+                .accessibilityHidden(!isOpen)
             }
             .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
             .frame(height: max(room.height, 0))
@@ -65,9 +67,7 @@ private struct StaysDown: ViewModifier {
     let sheet: SheetModel
     let isWhole: Bool
 
-    func body(content: Content) -> some View {
-        content.modifier(Rides(height: isWhole ? sheet.height : 0) { isWhole ? $0 - sheet.heights.tall : 0 })
-    }
+    func body(content: Content) -> some View { content.offset(y: isWhole ? sheet.height - sheet.heights.tall : 0) }
 }
 
 /// The name of a page and its close button, the X in the upper right corner.

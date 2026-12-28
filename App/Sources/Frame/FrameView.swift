@@ -46,7 +46,7 @@ struct FrameView: View {
                 if frame.pages.isEmpty { frame.open(.hike(id)) } else { frame.turn(to: .hike(id)) }
             }
             frame.map.onBareMap = { _ in
-                withAnimation(SheetModel.motion(isCalm: reduceMotion)) { frame.isPutAway.toggle() }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.36)) { frame.isPutAway.toggle() }
             }
         }
         .sheet(isPresented: $showsCredit) { CreditSheet(edition: edition) { showsCredit = false } }
@@ -152,7 +152,7 @@ struct FrameView: View {
 extension View {
     /// Only the open one can be seen, touched, or read out.
     fileprivate func screen(_ isOpen: Bool) -> some View {
-        opacity(isOpen ? 1 : 0).allowsHitTesting(isOpen).accessibilityHidden(!isOpen).environment(\.isOpen, isOpen)
+        environment(\.isOpen, isOpen).accessibilityHidden(!isOpen).allowsHitTesting(isOpen).opacity(isOpen ? 1 : 0)
     }
 }
 
@@ -212,7 +212,7 @@ private struct Under: View {
         let isAway = frame.isPutAway
         let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
-            .modifier(Rides(height: isAway ? 0 : frame.sheet.height) { -max($0, floor) - 10 })
+            .offset(y: -max(isAway ? 0 : frame.sheet.height, floor) - 10)
             .modifier(FadesUnder(sheet: isAway ? nil : frame.sheet, screen: tops.screen))
             .accessibilityHidden(!isAway && frame.sheet.stop == .tall)
     }
@@ -223,34 +223,19 @@ private struct FadesUnder: ViewModifier {
     let sheet: SheetModel?
     let screen: Double
 
-    private struct Fade: ViewModifier, @MainActor Animatable {
-        var height: Double
-        let screen: Double
-
-        var animatableData: Double {
-            get { height }
-            set { height = newValue }
-        }
-
-        func body(content: Content) -> some View {
-            content.opacity(min(max((0.8 - height / screen) / 0.08, 0), 1))
-        }
+    func body(content: Content) -> some View {
+        content.opacity(min(max((0.8 - (sheet?.height ?? 0) / screen) / 0.08, 0), 1))
     }
-
-    func body(content: Content) -> some View { content.modifier(Fade(height: sheet?.height ?? 0, screen: screen)) }
 }
 
-/// Where the sheet is. By itself, so that nothing on the sheet is asked again for every frame it moves.
+/// Where the sheet is. By itself, so that nothing on the sheet is asked again for every frame it moves: only its place
+/// changes, and nothing is laid out again.
 private struct RidesUp: ViewModifier {
     let frame: Frame
 
     func body(content: Content) -> some View {
         let sheet = frame.sheet
-        content.modifier(
-            Rides(height: frame.isPutAway ? -30 : sheet.height, place: { sheet.heights.tall - $0 }) {
-                sheet.onScreen = max($0, 0)
-            }
-        )
+        content.offset(y: sheet.heights.tall - (frame.isPutAway ? -30 : sheet.height))
     }
 }
 
