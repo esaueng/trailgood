@@ -339,7 +339,7 @@ struct PaceStoreTests {
 
     private func save(at start: Double) throws -> HikeRecording {
         var hike = try ReplayTests.save(0, in: hikes)
-        // Moved to another day. Its fixes stay, and are all after its start.
+        // Moved to another day. Its fixes stay, and are all after its start when that is 0 or before: others don't count.
         let duration = hike.endedAt! - hike.startedAt
         hike.startedAt = start
         hike.endedAt = start + duration
@@ -375,10 +375,12 @@ struct PaceStoreTests {
         let new = try save(at: 86400 * 5)
         try pace.update(from: hikes)
         #expect(pace.efforts.map(\.id) == [new.id])
-        // No trace is left of a hike that is gone.
+        // Of a hike that is gone only its date is left.
         try hikes.delete(old)
         try pace.update(from: hikes)
-        #expect(pace.saved.forgotten.isEmpty)
+        #expect(pace.saved.forgotten.isEmpty && pace.saved.daysOfForgotten.isEmpty && pace.saved.forgottenDays == [0])
+        let text = try String(contentsOf: folder.appending(path: "Pace/pace.json"), encoding: .utf8)
+        #expect(!text.contains(old.id.uuidString))
     }
 
     @Test func byHandAndBack() throws {
@@ -461,6 +463,93 @@ struct PaceStoreTests {
         try hikes.save(watch)
         try pace.update(from: hikes)
         #expect(pace.pace == .rule)
+    }
+
+    /// Its end is damaged, so it seems to go on through all later days.
+    @Test(arguments: [false, true], [1e30, 86400.0 * 400]) func aHikeWithoutAnEndHidesNoLaterOne(
+        isForgotten: Bool, end: Double
+    ) throws {
+        var endless = try save(at: -86400 * 2)
+        endless.endedAt = end
+        endless.distance = 1e5
+        try hikes.save(endless)
+        try pace.update(from: hikes)
+        if isForgotten { try pace.forget(hikes) }
+        let next = try save(at: -86400)
+        try pace.update(from: hikes)
+        #expect(pace.saved.twins.isEmpty && pace.efforts.contains { $0.id == next.id })
+        #expect(pace.pace.basis.hikes == (isForgotten ? 1 : 2))
+        // Its copy is still one, by the day.
+        guard isForgotten else { return }
+        _ = try save(at: -86400 * 2 + 60)
+        try pace.update(from: hikes)
+        #expect(pace.pace.basis.hikes == 1)
+    }
+
+    /// The hiker has the pace forgotten and deletes the hike, and only then the watch brings its copy, longer or shorter.
+    @Test(arguments: [-900.0, 60, 900], [false, true]) func aCopyOfADeletedHikeStaysForgotten(
+        later: Double, isNoticedBefore: Bool
+    ) throws {
+        // Over midnight in Greenwich, which is an evening in Michigan.
+        let start = -86400 * 20 - 600.0
+        let phone = try save(at: start)
+        try pace.update(from: hikes)
+        try pace.forget(hikes)
+        try hikes.delete(phone)
+        if isNoticedBefore { try pace.update(from: hikes) }
+        let watch = try save(at: start + later)
+        for _ in 0..<2 {
+            try pace.update(from: hikes)
+            #expect(pace.pace == .rule && pace.efforts.isEmpty)
+        }
+        // Nor does it come back when the copy goes too, and is sent once more.
+        try hikes.delete(watch)
+        try pace.update(from: hikes)
+        _ = try save(at: start + later)
+        try pace.update(from: hikes)
+        #expect(pace.pace == .rule)
+        // The next hikes count.
+        _ = try save(at: start + 86400 * 2)
+        try pace.update(from: hikes)
+        #expect(pace.pace.basis.hikes == 1)
+    }
+
+    /// The copy was there first, and hidden only by the one that is deleted now.
+    @Test func deletingAForgottenHikeBringsNoCopyBack() throws {
+        let phone = try save(at: -86400)
+        try pace.update(from: hikes)
+        try pace.forget(hikes)
+        _ = try save(at: -86340)
+        // Another one, later on the same day, is no copy and stays learned.
+        let other = try save(at: -40000)
+        try pace.update(from: hikes)
+        #expect(pace.efforts.contains { $0.id == other.id } && pace.pace.basis.hikes == 1)
+        try hikes.delete(phone)
+        try pace.update(from: hikes)
+        #expect(pace.pace.basis.hikes == 1)
+    }
+
+    /// The phone's battery ran out early, and the watch went on.
+    @Test func aCopyMuchLongerThanTheForgottenHikeIsStillOne() throws {
+        var phone = try save(at: -86400)
+        phone.endedAt = -86200
+        try hikes.save(phone)
+        try pace.forget(hikes)
+        _ = try save(at: -86400)
+        try pace.update(from: hikes)
+        #expect(pace.pace == .rule)
+    }
+
+    @Test func aDamagedDayCanBeForgottenToo() throws {
+        _ = try save(at: 0)
+        try pace.update(from: hikes)
+        let file = folder.appending(path: "Pace/pace.json")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try text.replacing(/"day":-?\d+/, with: "\"day\":\(Int.max)")
+            .write(to: file, atomically: true, encoding: .utf8)
+        #expect(pace.efforts.map(\.day) == [.max])
+        try pace.forget(hikes)
+        #expect(pace.efforts.isEmpty && pace.learned == .rule)
     }
 
     /// Only finished hikes, and one that is still going on neither.
