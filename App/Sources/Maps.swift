@@ -48,15 +48,8 @@ final class Maps {
     let connection: Connection
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var following: Task<Void, Never>?
-    /// "Only on Wi-Fi" on its way to the library. What the hiker does after it waits for that: a map would otherwise go on
-    /// with what was allowed before.
-    @ObservationIgnored private var switching: Task<Void, Never>?
-    /// Where a test can hold the switch on its way to the library.
-    @ObservationIgnored private let beforeSwitching: @Sendable () async -> Void
 
-    init(
-        _ library: Library, connection: Connection, beforeSwitching: @escaping @Sendable () async -> Void = {}
-    ) { (self.library, self.connection, self.beforeSwitching) = (library, connection, beforeSwitching) }
+    init(_ library: Library, connection: Connection) { (self.library, self.connection) = (library, connection) }
 
     /// Reads what there is, and then follows it.
     func follow() async {
@@ -122,44 +115,34 @@ final class Maps {
 
     // MARK: What the hiker does
 
-    /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map.
-    static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
+    /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map. The library reads it from any thread.
+    nonisolated static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
     /// "Keep them up to date".
     static let keepsNew = Setting<Bool>("keepsMapsNew") { true }
 
     /// Also goes on with one that was paused, and tries again one that failed.
+    ///
+    /// - Parameter onCellular: "Use cellular now", for this one map.
     func get(_ map: RegionMap, onCellular: Bool = false) {
         let id = map.id
-        // What it was allowed before only the library knows for sure: `map` can be from before the switch was turned.
-        let onCellular = onCellular || !Self.onlyOnWiFi.value ? true : nil
         act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
     }
 
     /// Only the height lines, for a map that is here without them.
     func getLines(of map: RegionMap) {
-        let (id, onCellular) = (map.id, !Self.onlyOnWiFi.value)
-        act(on: id) { library throws(LibraryProblem) in
-            try await library.getContours(of: id, onCellular: onCellular)
-        }
+        let id = map.id
+        act(on: id) { library throws(LibraryProblem) in try await library.getContours(of: id) }
     }
 
     /// Every map that isn't here or on its way, one after the other.
     func getAll() { for map in regions where map.files == nil && map.download == nil { get(map) } }
 
-    /// Also for the maps on their way. One that is paused or has failed goes on with it later.
-    func set(onlyOnWiFi: Bool) {
+    /// Also for the maps on their way.
+    @discardableResult
+    func set(onlyOnWiFi: Bool) -> Task<Void, Never> {
+        // First, as the library reads it whenever it asks for something.
         Self.onlyOnWiFi.value = onlyOnWiFi
-        let tasks = regions.filter { $0.download != nil }.map { map in
-            let id = map.id
-            return act(on: id) { [beforeSwitching] library throws(LibraryProblem) in
-                await beforeSwitching()
-                try await library.setCellular(!onlyOnWiFi, for: id)
-            }
-        }
-        switching = Task { [switching] in
-            await switching?.value
-            for task in tasks { await task.value }
-        }
+        return Task { [library] in await library.cellularChanged() }
     }
 
     /// Gets the newer maps of the regions whose map is here, if the hiker lets it. Never during a hike.
@@ -183,13 +166,11 @@ final class Maps {
         act(on: id) { library throws(LibraryProblem) in try await library.deleteMap(of: id) }
     }
 
-    @discardableResult
     private func act(
         on region: Region.ID, _ act: @escaping @Sendable (Library) async throws(LibraryProblem) -> Void
-    ) -> Task<Void, Never> {
+    ) {
         problems[region] = nil
-        return Task { [library, switching] in
-            await switching?.value
+        Task { [library] in
             do throws(LibraryProblem) { try await act(library) } catch { problems[region] = error }
         }
     }

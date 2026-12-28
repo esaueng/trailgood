@@ -813,10 +813,10 @@ struct CatalogTests {
     @Test(arguments: [true, false]) func aMapAskedForWhileItIsDeletedIsThere(endsFirst: Bool) async throws {
         let phone = try Phone(.make())
         let (isWaiting, isHeld) = (Flag(), Flag(true))
-        let library = Library(store: phone.store, quick: phone.server, slow: phone.server) {
+        let library = Library(store: phone.store, quick: phone.server, slow: phone.server, beforeDeleting: {
             isWaiting.set(true)
             while isHeld.isSet { try? await Task.sleep(for: .milliseconds(1)) }
-        }
+        })
         _ = try await library.open(isHiking: false)
         try await library.getMap(of: "east", onCellular: false)
         #expect(await library.rest()["east"]?.files != nil)
@@ -1258,36 +1258,6 @@ struct CatalogTests {
         phone.server.set { $0.isStuck = false }
         #expect(await again.rest()["east"]?.files == nil)
         #expect(phone.files("parts").isEmpty && phone.files("files").isEmpty)
-    }
-
-    @Test func aMapThatGoesOnKeepsToWhatWasSaidLast() async throws {
-        let phone = try Phone(.make())
-        let library = phone.library()
-        _ = try await library.open(isHiking: false)
-        phone.server.set { $0.isStuck = true }
-        func usesCellular() async -> Bool? { await library.map(of: "east")?.usesCellular }
-        // Nobody has said anything yet.
-        try await library.getMap(of: "east", onCellular: nil)
-        #expect(await usesCellular() == false)
-        try await library.getMap(of: "east", onCellular: true)
-        try await library.pauseMap(of: "east")
-        try await library.getMap(of: "east", onCellular: nil)
-        #expect(await usesCellular() == true)
-        // The switch while it is paused.
-        try await library.pauseMap(of: "east")
-        try await library.setCellular(false, for: "east")
-        #expect(await library.map(of: "east")?.download == .paused(received: 0))
-        try await library.getMap(of: "east", onCellular: nil)
-        #expect(await library.map(of: "east")?.download == .running(received: 0))
-        #expect(await usesCellular() == false)
-        // Told after it has gone on, it stops and goes on without. Until then it can have asked for something: whoever
-        // calls this has to keep the order.
-        try await library.getMap(of: "east", onCellular: true)
-        try await library.pauseMap(of: "east")
-        try await library.getMap(of: "east", onCellular: nil)
-        try await library.setCellular(false, for: "east")
-        #expect(await usesCellular() == false)
-        try await library.cancelMap(of: "east")
     }
 
     /// The server has replaced it since the phone last looked.

@@ -76,7 +76,7 @@ final class Gate: Sendable {
     }
 }
 
-struct AssetPiece: Sendable, Hashable {
+struct AssetPiece: Sendable {
     /// Of the file on the server.
     var name: String
     var range: Range<Int>
@@ -84,8 +84,9 @@ struct AssetPiece: Sendable, Hashable {
     var isWhole: Bool
     /// The name for it in the folder for parts.
     var key: String
-    /// Whether it may come over a cellular connection.
-    var onCellular: Bool
+    /// Whether it may come over a cellular connection. To be asked at the moment the request is made, as it can have waited
+    /// for its turn.
+    var mayUseCellular: @Sendable () -> Bool
 }
 
 /// Gets one file in pieces, each a request of its own. So a bad signal, a pause or closing the app never costs more than
@@ -95,7 +96,6 @@ struct FileFetch: Sendable, Hashable {
     /// The region whose map it is, or "state". Two that need the same file each get their own.
     let owner: String
     let pieceSize: Int
-    var onCellular = true
 
     var key: String { "\(owner)-\(file.sha256)" }
     /// The file that `url` is a part of.
@@ -103,11 +103,11 @@ struct FileFetch: Sendable, Hashable {
 
     private var count: Int { (file.bytes + pieceSize - 1) / pieceSize }
 
-    private func piece(_ number: Int) -> AssetPiece {
+    private func piece(_ number: Int, mayUseCellular: @escaping @Sendable () -> Bool = { true }) -> AssetPiece {
         let start = number * pieceSize
         return AssetPiece(
             name: file.name, range: start..<min(start + pieceSize, file.bytes), isWhole: count == 1,
-            key: "\(key).\(number)", onCellular: onCellular)
+            key: "\(key).\(number)", mayUseCellular: mayUseCellular)
     }
 
     /// The pieces put together so far.
@@ -132,13 +132,14 @@ struct FileFetch: Sendable, Hashable {
 
     /// Gets what is missing, checks the whole file and adds it to the others. What was damaged is fetched once more from
     /// the beginning.
-    func run(in store: LibraryStore, from source: some AssetSource, received: @escaping @Sendable (Int) -> Void)
-        async throws
-    {
+    func run(
+        in store: LibraryStore, from source: some AssetSource, mayUseCellular: @escaping @Sendable () -> Bool = { true },
+        received: @escaping @Sendable (Int) -> Void
+    ) async throws {
         guard store.url(of: file) == nil else { return received(file.bytes) }
         for isLast in [false, true] {
             do {
-                try await getPieces(in: store, from: source, received: received)
+                try await getPieces(in: store, from: source, mayUseCellular, received: received)
                 try join(in: store)
                 let whole = whole(in: store)
                 guard store.disk.size(of: whole) == file.bytes, try store.disk.sha256(of: whole) == file.sha256 else {
@@ -153,10 +154,11 @@ struct FileFetch: Sendable, Hashable {
     }
 
     private func getPieces(
-        in store: LibraryStore, from source: some AssetSource, received: @escaping @Sendable (Int) -> Void
+        in store: LibraryStore, from source: some AssetSource, _ mayUseCellular: @escaping @Sendable () -> Bool,
+        received: @escaping @Sendable (Int) -> Void
     ) async throws {
         let counter = Counter(self.received(in: store), tell: received)
-        let missing = (joined(in: store)..<count).map(piece).filter {
+        let missing = (joined(in: store)..<count).map { piece($0, mayUseCellular: mayUseCellular) }.filter {
             store.disk.size(of: url(of: $0, in: store)) != $0.range.count
         }
         try await withThrowingTaskGroup { group in

@@ -37,7 +37,36 @@ public actor Library {
         var received = Received()
         /// The files it gets. A newer edition can name others by now.
         var fetches: [FileFetch] = []
+        let cellular: Cellular
         var task: Task<Void, Never>?
+    }
+
+    /// What the requests of one download may use. Never kept: each asks at the moment it is made.
+    private final class Cellular: Sendable {
+        /// Whether the hiker has said so for this map, and what the requests so far were told.
+        private let state: Mutex<(isAllowed: Bool, told: Set<Bool>)>
+        private let onlyOnWiFi: @Sendable () -> Bool
+
+        init(isAllowed: Bool, onlyOnWiFi: @escaping @Sendable () -> Bool) {
+            state = Mutex((isAllowed, []))
+            self.onlyOnWiFi = onlyOnWiFi
+        }
+
+        func mayBeUsed() -> Bool {
+            state.withLock { state in
+                let may = state.isAllowed || !onlyOnWiFi()
+                state.told.insert(may)
+                return may
+            }
+        }
+
+        /// From now on it is this. Tells whether a request was made that was told something else.
+        func isOutdated(isAllowed: Bool) -> Bool {
+            state.withLock { state in
+                state.isAllowed = isAllowed
+                return state.told.contains(!(isAllowed || !onlyOnWiFi()))
+            }
+        }
     }
 
     private final class Received: Sendable {
@@ -51,6 +80,8 @@ public actor Library {
     private let quick: any AssetSource
     private let slow: any AssetSource
     private let space: FreeSpace
+    /// "Only on Wi-Fi", as it is now.
+    private let onlyOnWiFi: @Sendable () -> Bool
     /// Where a test can hold a deletion that has waited for the download to stop.
     private let beforeDeleting: @Sendable () async -> Void
 
@@ -87,12 +118,13 @@ public actor Library {
     /// - Parameters:
     ///   - quick: Gets the trails while the app is open.
     ///   - slow: Gets the maps, also while the app is closed.
+    ///   - onlyOnWiFi: What the switch says now. Whoever turns it calls `cellularChanged` after that.
     init(
         store: LibraryStore, quick: any AssetSource, slow: any AssetSource, space: FreeSpace = FreeSpace(),
-        beforeDeleting: @escaping @Sendable () async -> Void = {}
+        onlyOnWiFi: @escaping @Sendable () -> Bool = { true }, beforeDeleting: @escaping @Sendable () async -> Void = {}
     ) {
         (self.store, self.quick, self.slow, self.space) = (store, quick, slow, space)
-        self.beforeDeleting = beforeDeleting
+        (self.onlyOnWiFi, self.beforeDeleting) = (onlyOnWiFi, beforeDeleting)
     }
 
     // MARK: Opening
@@ -189,8 +221,7 @@ public actor Library {
     private func fetches(of region: Region.ID) -> [FileFetch] {
         let here = maps[region]?.files ?? []
         return (wanted(of: region)?.files ?? []).filter { !here.contains($0) }.map {
-            FileFetch(
-                file: $0, owner: region, pieceSize: store.pieceSize, onCellular: downloads[region]?.onCellular ?? false)
+            FileFetch(file: $0, owner: region, pieceSize: store.pieceSize)
         }
     }
 
@@ -429,27 +460,27 @@ public actor Library {
     /// signal and after the app was closed. During a hike it only begins after that, and while another map comes, after
     /// that one.
     ///
-    /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi. Nil leaves it as it was asked for before, and is no
-    ///   for a map that wasn't.
-    public func getMap(of region: Region.ID, onCellular: Bool?) async throws(LibraryProblem) {
+    /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi with this one, whatever the switch says. Once said, it
+    ///   lasts until the switch is turned on.
+    public func getMap(of region: Region.ID, onCellular: Bool = false) async throws(LibraryProblem) {
         try await get(region, onCellular: onCellular, onlyContours: false)
     }
 
     /// Gets only the height lines of a map that is here, however old that is. Else the same as `getMap`.
-    public func getContours(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+    public func getContours(of region: Region.ID, onCellular: Bool = false) async throws(LibraryProblem) {
         guard maps[region] != nil, newest?.region(region)?.contours != nil else { throw .noRegion }
         try await get(region, onCellular: onCellular, onlyContours: true)
     }
 
     private func get(
-        _ region: Region.ID, onCellular: Bool?, onlyContours: Bool
+        _ region: Region.ID, onCellular: Bool, onlyContours: Bool
     ) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
         if !order.contains(region) { order.append(region) }
         // One that was asked for already goes on as what it was.
         let onlyContours = downloads[region].map { $0.onlyContours == true } ?? onlyContours
-        let onCellular = onCellular ?? downloads[region]?.onCellular ?? false
+        let onCellular = onCellular || downloads[region]?.onCellular == true
         let download = LibraryStore.Download(onCellular: onCellular, onlyContours: onlyContours ? true : nil)
         if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)
@@ -459,15 +490,20 @@ public actor Library {
         publish()
     }
 
-    /// Whether a map that was asked for may come over cellular. One that is paused or has failed only does so once it goes
-    /// on.
-    public func setCellular(_ onCellular: Bool, for region: Region.ID) async throws(LibraryProblem) {
-        guard var download = downloads[region] else { return }
-        guard download.isPaused || (jobs[region] == nil && problems[region] != nil) else {
-            return try await getMap(of: region, onCellular: onCellular)
+    /// To be called after "Only on Wi-Fi" was turned. Each request asks what holds when it is made, so only those that were
+    /// made before go on as they were: their downloads stop, and start again. What was said for one map ends when the switch
+    /// is turned on. Nothing here depends on how often or in which order this is called.
+    public func cellularChanged() async {
+        if onlyOnWiFi(), downloads.values.contains(where: \.onCellular) {
+            // It counts, also when it can't be saved.
+            for region in downloads.keys { downloads[region]?.onCellular = false }
+            try? store.save(downloads)
         }
-        download.onCellular = onCellular
-        try set(download, for: region)
+        let outdated = jobs.filter { $1.cellular.isOutdated(isAllowed: downloads[$0]?.onCellular == true) }
+        for job in outdated.values { job.task?.cancel() }
+        for job in outdated.values { await job.task?.value }
+        // Something else can have been decided meanwhile.
+        for region in order where outdated[region] != nil && downloads[region]?.isPaused == false { start(region) }
         publish()
     }
 
@@ -565,8 +601,11 @@ public actor Library {
 
     /// Another map comes first. One that waits for Wi-Fi doesn't hold up one that needn't.
     private func isBehindAnother(_ region: Region.ID) -> Bool {
-        isInFront && jobs.keys.contains { $0 != region && downloads[$0]?.onCellular == downloads[region]?.onCellular }
+        isInFront && jobs.keys.contains { $0 != region && usesCellular($0) == usesCellular(region) }
     }
+
+    /// Whether a download may use cellular now.
+    private func usesCellular(_ region: Region.ID) -> Bool { downloads[region]?.onCellular == true || !onlyOnWiFi() }
 
     /// To be called when the app comes to the front, and when it goes away. In front, only a few pieces of a map are under
     /// way at the same time, so that a pause costs little. When the app goes away, iOS gets all that is left to do of every
@@ -590,13 +629,13 @@ public actor Library {
     private func start(_ region: Region.ID) {
         guard hold == nil, jobs[region] == nil, !isBehindAnother(region) else { return }
         problems[region] = nil
-        var job = Job()
-        let (id, received) = (job.id, job.received)
+        var job = Job(cellular: Cellular(isAllowed: downloads[region]?.onCellular == true, onlyOnWiFi: onlyOnWiFi))
+        let (id, received, cellular) = (job.id, job.received, job.cellular)
         job.task = Task { [stopping] in
             // Else it would be stopped too.
             await stopping?.value
             var problem: LibraryProblem?
-            do { try await self.getFiles(of: region, received) } catch is CancellationError {} catch {
+            do { try await self.getFiles(of: region, received, cellular) } catch is CancellationError {} catch {
                 problem = LibraryProblem(error)
             }
             self.ended(region, id, problem)
@@ -626,7 +665,7 @@ public actor Library {
         publish()
     }
 
-    private func getFiles(of region: Region.ID, _ received: Received) async throws {
+    private func getFiles(of region: Region.ID, _ received: Received, _ cellular: Cellular) async throws {
         for isLast in [false, true] {
             guard let wanted = wanted(of: region) else { throw LibraryProblem.noRegion }
             let fetches = fetches(of: region)
@@ -649,7 +688,9 @@ public actor Library {
                         let isExtra = fetches.count > 1 && fetch.file == wanted.contours
                         group.addTask {
                             do {
-                                try await fetch.run(in: store, from: slow) { received.set($0, for: fetch.file) }
+                                try await fetch.run(in: store, from: slow, mayUseCellular: cellular.mayBeUsed) {
+                                    received.set($0, for: fetch.file)
+                                }
                                 return nil
                             } catch let problem as LibraryProblem where isExtra && problem.isOfTheFile {
                                 return problem
@@ -714,7 +755,7 @@ public actor Library {
         }
         state.bytesToGet = fetches(of: id).reduce(0) { $0 + $1.file.bytes }
         guard let download = downloads[id] else { return state }
-        (state.usesCellular, state.getsOnlyContours) = (download.onCellular, download.onlyContours == true)
+        (state.usesCellular, state.getsOnlyContours) = (usesCellular(id), download.onlyContours == true)
         func received() -> Int { fetches(of: id).reduce(0) { $0 + $1.received(in: store) } }
         state.download =
             if download.isPaused, jobs[id] == nil {

@@ -138,12 +138,13 @@
         private func wait(for piece: AssetPiece, _ received: @escaping @Sendable (Int) -> Void) async throws {
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { end in
+                    let onCellular = piece.mayUseCellular()
                     let task = state.withLock { state -> URLSessionDownloadTask? in
                         guard !Task.isCancelled, state.waiting[piece.key] == nil else { return nil }
                         state.waiting[piece.key] = Waiting(end: end, received: received)
                         // From before the app was closed.
                         if let task = state.tasks[piece.key] { return task }
-                        let task = session.downloadTask(with: request(for: piece))
+                        let task = session.downloadTask(with: request(for: piece, onCellular))
                         task.taskDescription = piece.key
                         state.tasks[piece.key] = task
                         return task
@@ -157,14 +158,14 @@
 
         func setMost(_ pieces: Int?) { gate.setMost(pieces) }
 
-        private func request(for piece: AssetPiece) -> URLRequest {
+        private func request(for piece: AssetPiece, _ onCellular: Bool) -> URLRequest {
             var request = request(piece.name)
             if !piece.isWhole {
                 request.setValue(
                     "bytes=\(piece.range.lowerBound)-\(piece.range.upperBound - 1)", forHTTPHeaderField: "Range")
             }
-            request.allowsExpensiveNetworkAccess = piece.onCellular
-            request.allowsConstrainedNetworkAccess = piece.onCellular
+            request.allowsExpensiveNetworkAccess = onCellular
+            request.allowsConstrainedNetworkAccess = onCellular
             return request
         }
 

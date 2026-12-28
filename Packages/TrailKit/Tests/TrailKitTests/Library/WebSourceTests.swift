@@ -143,6 +143,29 @@ final class LocalServer: Sendable {
         }
     }
 
+    /// Not when it begins to wait for its turn: the switch can be turned meanwhile.
+    @Test func eachRequestAsksForCellularWhenItIsMade() async throws {
+        let edition = try MadeUpEdition.make()
+        let (server, phone, _, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        source.setMost(1)
+        try phone.store.prepare()
+        let file = try #require(AppIndex(signed: edition.index, keys: [MadeUpEdition.key]).regions.first).basemap
+        let sent = Mutex<[Int]>([])
+        try await FileFetch(file: file, owner: "east", pieceSize: 1000).run(
+            in: phone.store, from: source,
+            mayUseCellular: {
+                let requests = server.state.withLock(\.requests.count)
+                sent.withLock { $0.append(requests) }
+                return true
+            }, received: { _ in })
+        // Each after the one before had come.
+        #expect(sent.withLock { $0 } == [0, 1, 2, 3])
+    }
+
     @Test func aBrokenConnectionLosesOnlyThePiece() async throws {
         let (server, _, library, source) = try await start(.make())
         defer {
