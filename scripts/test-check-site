@@ -63,6 +63,7 @@ BREAKS = [
     ("public/data/trails.json", '{"edition"', '{edition', "Expecting property name"),
     ("public/data/trails.json", '"degree"', '"other"', "not in the form that map.js reads"),
     ("public/data/trails.json", '"trails":[[', '"trails":[["Too short"],[', "not in the form that map.js reads"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0},[', "not in the form that map.js reads"),
     ("public/index.html", 'src="/favicon.svg"', 'src="https://example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", 'src="/mark.svg"', 'src="//example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", "/screenshots/find-dark.webp", "/screenshots/gone.webp", "is missing"),

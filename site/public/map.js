@@ -541,12 +541,11 @@ function makeRoom() {
 }
 visualViewport?.addEventListener('resize', makeRoom);
 
-/** After a pick in the list: on a phone the map is below the screen, and it is what one wants to see, all of it if there is room.
- * The field may go for that. */
+/** After a pick in the list the map is what one wants to see, all of it if there is room. On a phone it is below the field, which
+ * may go for that. */
 function showMap() {
-  const { top, bottom, height } = canvas.getBoundingClientRect();
-  if (innerHeight - top > height * 0.8) return;
-  scrollBy({ top: Math.max(0, Math.min(top - 16, bottom - innerHeight + 16)) });
+  const { top, bottom } = canvas.getBoundingClientRect();
+  scrollBy({ top: Math.min(top - 16, Math.max(0, bottom - innerHeight + 16)) });
 }
 
 function close() {
