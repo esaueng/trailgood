@@ -29,6 +29,8 @@ struct DrawView: View {
                     .buttonStyle(CircleButton()).accessibilityLabel("Close")
             }
             .padding(.top, 2).padding(.bottom, 8)
+            // The map has to keep some room next to the words. In the list they are as large as anywhere.
+            .dynamicTypeSize(...(isList ? .accessibility5 : .accessibility2))
         } content: {
             DrawList(drawing: drawing, edition: edition).padding(.top, 6)
                 // With the sheet down only its first line would look out from under the buttons.
@@ -36,7 +38,7 @@ struct DrawView: View {
                 .animation(.easeOut(duration: 0.15), value: isList || frame.sheet.isDragged)
                 .accessibilityHidden(!isList)
         } buttons: {
-            buttons
+            buttons.dynamicTypeSize(...(isList ? .accessibility5 : .accessibility2))
         }
         .onMap(
             MapScene(
@@ -111,7 +113,8 @@ struct DrawView: View {
 
     @ViewBuilder private var buttons: some View {
         if textSize.isAccessibilitySize {
-            save
+            // There is no room for one that can't be used yet.
+            if drawing.soFar != nil { save }
             HStack(spacing: 10) {
                 undo
                 back
@@ -313,10 +316,31 @@ struct RouteNumbers: View {
     var isBrief = false
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        Group { if isBrief, textSize.isAccessibilitySize { inTwoLines } else { figures } }
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: length)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("route-figures")
+    }
+
+    /// Three numbers one under the other would leave no map.
+    private var inTwoLines: some View {
+        let time = model.paces.pace.forecast(for: length, climb: climb)
+        let long = time.map { "About \(Units.duration(hours: $0.time / 3600)), " } ?? ""
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("\(long)\(Units.long(length))").font(.smallFigure).foregroundStyle(.ink)
+            Text("\(shape.text), \(climb?.text ?? "climb not known")").font(.callout)
+                .foregroundStyle(.soft)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var figures: some View {
         let pace = model.paces.pace
-        ThreeFigures {
+        return ThreeFigures {
             if !hasTime {
                 Figure(value: "Not known", name: "how long", isKnown: false)
             } else if let time = pace.forecast(for: length, climb: climb) {
@@ -333,10 +357,6 @@ struct RouteNumbers: View {
             }
         }
         .environment(\.isFigureSmall, isBrief)
-        .contentTransition(.numericText())
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: length)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("route-figures")
     }
 }
 

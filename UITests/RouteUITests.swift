@@ -1,42 +1,42 @@
 import XCTest
 
-/// Routes of the hiker's own: build one on the map and from the list, save it, hike it, and delete it.
+/// Routes of the hiker's own: draw one on the map and from the list, save it, hike it, change it, and delete it.
 @MainActor
 final class RouteUITests: XCTestCase {
     private let route = "Evening walk"
 
     override func setUp() async throws { continueAfterFailure = false }
 
-    func testBuildsSavesAndFollowsARoute() throws {
+    func testDrawsSavesAndFollowsARoute() throws {
         place(Self.onTrail)
         let app = try appWithTrails()
         allowWhatIsAsked()
         launchToHike(app)
         startClean(in: app)
-        startBuilding(on: "Cedar Run Nature Trail", in: app)
-        app.buttons["Map"].tap()
+        // Here the map opens at the nearest trail, close enough to tap one.
+        startDrawing(in: app)
         let hint = app.staticTexts["hint"]
         XCTAssertTrue(hint.waitForTheTrails())
-        XCTAssertTrue(hint.label.hasPrefix("Where do you start?"), hint.label)
+        XCTAssertTrue(hint.label.hasPrefix("Tap a trail to start"), hint.label)
         XCTAssertFalse(app.buttons["Save route"].exists)
 
         // Down the middle of the map there is a trail to tap somewhere, for the start and for where to go.
-        tapTheTrail(in: app, along: 0.5) { hint.exists && hint.label.hasPrefix("Where to?") }
-        XCTAssertFalse(app.buttons["Save route"].exists)
-        tapTheTrail(in: app, along: 0.3) { app.buttons["Save route"].exists }
-        button("There and back", in: app).tap()
-        let figure = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'there and back'")).firstMatch
-        XCTAssertTrue(figure.waitForExistence(timeout: 5))
-        XCTAssertFalse(button("There and back", in: app).exists)
+        tapTheTrail(in: app, along: 0.5) { hint.exists && hint.label.hasPrefix("Now tap where to go") }
+        XCTAssertFalse(app.buttons["Save route"].isEnabled)
+        tapTheTrail(in: app, along: 0.45) { app.buttons["Save route"].isEnabled }
+        goBackToTheStart(in: app)
+        XCTAssertTrue(shape("there and back", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Back to start"].isEnabled)
         app.buttons["Undo"].tap()
-        XCTAssertTrue(button("There and back", in: app).waitForExistence(timeout: 5))
-        button("There and back", in: app).tap()
+        XCTAssertTrue(shape("one way", in: app).waitForExistence(timeout: 5))
+        goBackToTheStart(in: app)
+        XCTAssertTrue(shape("there and back", in: app).waitForExistence(timeout: 5))
 
-        // Nothing built is lost by accident.
-        app.buttons["Cancel"].tap()
+        // Nothing drawn is lost by accident.
+        app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Leave without saving?"].waitForExistence(timeout: 5))
-        app.buttons["Keep building"].tap()
-        XCTAssertTrue(app.buttons["Keep building"].waitForNonExistence(timeout: 5))
+        app.buttons["Keep drawing"].tap()
+        XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
         save(as: route, suggested: "Cedar Run Nature Trail, there and back", in: app)
 
         // Saved, it is found again after the app was closed, by the search.
@@ -89,9 +89,8 @@ final class RouteUITests: XCTestCase {
         allowWhatIsAsked()
         launchToHike(app)
         startClean(in: app)
-        startBuilding(on: "Cedar Run Nature Trail", in: app)
-        let list = app.scrollViews["route-list"]
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
+        startDrawing(on: "Cedar Run Nature Trail", in: app)
+        let list = list(in: app)
         list.buttons.firstMatch.tap()
         let north = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'North,'")).firstMatch
         for _ in 0..<2 {
@@ -180,53 +179,96 @@ final class RouteUITests: XCTestCase {
         XCTAssertTrue(noRoutes.waitForExistence(timeout: 5))
     }
 
-    func testBuildsARouteFromTheList() throws {
+    func testDrawsARouteFromTheList() throws {
         let app = try appWithTrails()
         app.launch()
         startClean(in: app)
-        startBuilding(in: app)
-        let list = app.scrollViews["route-list"]
-        XCTAssertTrue(list.staticTexts["Where do you want to hike?"].waitForTheTrails())
-        let hike = list.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
-        let field = list.textFields["Trail or park"]
-        field.tap()
-        field.typeText("norway")
-        XCTAssertTrue(hike.waitForExistence(timeout: 5))
-        hike.tap()
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
-        // Another one can be chosen until something is built.
+        startDrawing(on: "Norway Ridge Pathway", in: app)
+        let list = list(in: app)
+        // Another one can be chosen until something is drawn.
         list.buttons["Another trail"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("norway")
-        XCTAssertTrue(hike.waitForExistence(timeout: 5))
-        hike.tap()
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
+        choose("Norway Ridge Pathway", in: app)
         list.buttons.firstMatch.tap()
-        XCTAssertTrue(list.staticTexts["Where to?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(question("Where to?", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save route"].isEnabled)
         for step in 1...2 {
             list.buttons.firstMatch.tap()
-            XCTAssertTrue(app.buttons["Save route"].waitForExistence(timeout: 5), "step \(step)")
+            XCTAssertTrue(app.buttons["Save route"].wait(for: \.isEnabled, toEqual: true, timeout: 5), "step \(step)")
         }
         app.buttons["Start over"].tap()
         XCTAssertTrue(app.buttons["Save route"].waitForNonExistence(timeout: 5))
         list.buttons.firstMatch.tap()
-        if list.staticTexts["Where do you start?"].exists { list.buttons.firstMatch.tap() }
+        XCTAssertTrue(question("Where to?", in: app).waitForExistence(timeout: 5))
         list.buttons.firstMatch.tap()
         save(as: route, suggested: "Norway Ridge Pathway, one way", in: app)
 
-        XCTAssertTrue(app.staticTexts[route].waitForExistence(timeout: 5))
-        app.buttons["Share"].tap()
-        XCTAssertTrue(app.staticTexts["Share this route"].waitForExistence(timeout: 5))
+        // First what is in the file.
+        let share = app.buttons["Share this route"]
+        scroll(to: share, in: app)
+        share.tap()
+        XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
         app.buttons["Not now"].tap()
         XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
-        let rename = app.buttons["Rename"]
-        scroll(to: rename, in: app)
-        rename.tap()
-        write("Morning walk", in: app)
-        app.buttons["Save"].tap()
+        rename("Morning walk", in: app)
+
+        // Changed, it keeps the name the hiker gave it, and its place among the routes.
+        let change = app.buttons["Change the route"]
+        scroll(to: change, in: app)
+        change.tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForTheTrails())
+        XCTAssertFalse(app.buttons["Save route"].isEnabled)
+        goBackToTheStart(in: app)
+        XCTAssertTrue(shape("there and back", in: app).waitForExistence(timeout: 5))
+        app.buttons["Save route"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Morning walk"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shape("there and back", in: app).exists)
         deleteRoutes(in: app)
+    }
+
+    /// Where the trails are the closest together: every tap changes the numbers at once, and the map stays under the finger.
+    func testATapAnswersAtOnce() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        app.launch()
+        startClean(in: app)
+        startDrawing(in: app)
+        XCTAssertTrue(app.staticTexts["hint"].waitForTheTrails())
+        tapTheTrail(in: app, along: 0.5) { app.buttons["Undo"].exists }
+        let undo = app.buttons["Undo"]
+        for _ in 0..<3 {
+            tapTheTrail(in: app, along: 0.45) { app.buttons["Save route"].isEnabled }
+            let began = Date.now
+            undo.tap()
+            XCTAssertTrue(app.staticTexts["hint"].waitForExistence(timeout: 5))
+            // Most of it is the test itself, which waits until the app is idle.
+            XCTAssertLessThan(Date.now.timeIntervalSince(began), 4)
+        }
+        // Without anything drawn nobody is asked.
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Leave without saving?"].exists)
+    }
+
+    /// A trail that is kept for later, but whose map isn't here.
+    func testOffersTheMapOfATrailForLater() throws {
+        let app = try appWithTrails()
+        app.launch()
+        endAnyHike(in: app)
+        open("Shingle Mill Pathway", in: app)
+        app.buttons["Keep for later"].tap()
+        closePages(in: app)
+        go(to: "plan", in: app)
+        let offer = app.staticTexts["One trail here has no map yet. Get it while you have a signal."]
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["missing-map"].firstMatch.exists)
+
+        open("Shingle Mill Pathway", in: app)
+        app.buttons["Keep for later"].tap()
+        closePages(in: app)
+        go(to: "plan", in: app)
+        XCTAssertTrue(app.staticTexts["Trails for later"].waitForExistence(timeout: 5))
+        XCTAssertFalse(offer.exists)
     }
 
     // MARK: Steps
@@ -235,50 +277,77 @@ final class RouteUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    /// With the list, where a trail is chosen by its name.
-    private func startBuilding(on hike: String? = nil, in app: XCUIApplication) {
+    private func list(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["route-list"].firstMatch
+    }
+
+    /// Over the list, or in it once there are numbers.
+    private func question(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    private func shape(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", name)).firstMatch
+    }
+
+    /// With the list when the trail is given: there one is chosen by its name.
+    private func startDrawing(on hike: String? = nil, in app: XCUIApplication) {
         go(to: "plan", in: app)
         button("Draw a route", in: app).tap()
         XCTAssertTrue(app.buttons["List"].waitForExistence(timeout: 5))
-        app.buttons["List"].tap()
         guard let hike else { return }
-        let list = app.scrollViews["route-list"]
-        let field = list.textFields["Trail or park"]
-        XCTAssertTrue(field.waitForTheTrails())
-        field.tap()
-        field.typeText(hike)
-        let row = list.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(list.staticTexts["Where do you start?"].waitForTheTrails())
+        app.buttons["List"].tap()
+        choose(hike, in: app)
     }
 
-    /// Taps from the top of the map to its bottom until something is there.
+    private func choose(_ hike: String, in app: XCUIApplication) {
+        XCTAssertTrue(question("Where do you want to hike?", in: app).waitForTheTrails())
+        let field = app.textFields["Trail or park"]
+        field.tap()
+        field.typeText(hike)
+        let row = list(in: app).buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(question("Where do you start?", in: app).waitForTheTrails())
+    }
+
+    /// The same way, also where there is a loop to choose.
+    private func goBackToTheStart(in app: XCUIApplication) {
+        app.buttons["Back to start"].tap()
+        let same = button("There and back,", in: app)
+        if same.waitForExistence(timeout: 2) { same.tap() }
+    }
+
+    /// Taps from the top of the map to the sheet until something is there.
     private func tapTheTrail(in app: XCUIApplication, along x: Double, until isDone: () -> Bool) {
-        let map = app.descendants(matching: .any)["build-map"].firstMatch
+        let map = app.descendants(matching: .any)["map"].firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 5))
-        for y in stride(from: 0.12, to: 0.9, by: 0.06) {
+        for y in stride(from: 0.12, to: 0.74, by: 0.05) {
             if isDone() { return }
             map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
-            sleep(1)
+            usleep(400_000)
         }
         XCTAssertTrue(isDone(), "No trail to tap")
     }
 
-    private func write(_ text: String, in app: XCUIApplication) {
+    /// It has a name by itself, and gets another one on its page.
+    private func save(as name: String, suggested: String, in app: XCUIApplication) {
+        app.buttons["Save route"].tap()
+        XCTAssertTrue(app.staticTexts[suggested].waitForExistence(timeout: 10), "Not called \(suggested)")
+        rename(name, in: app)
+    }
+
+    private func rename(_ name: String, in app: XCUIApplication) {
+        let rename = app.buttons["Rename"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        scroll(to: rename, in: app)
+        rename.tap()
         let field = app.textFields["route-name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         app.buttons["Clear the name"].tap()
-        field.typeText(text)
-    }
-
-    private func save(as name: String, suggested: String, in app: XCUIApplication) {
-        app.buttons["Save route"].tap()
-        let field = app.textFields["route-name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, suggested)
-        write(name, in: app)
+        field.typeText(name)
         app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
     }
 
     /// Without the hikes and routes that a run before left, as when it failed. Only those of these tests.

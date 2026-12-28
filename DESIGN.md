@@ -366,19 +366,26 @@ sheet and the camera. The map itself is never a new one.
 
 ### Plan
 
-- "Draw a route" is the main button. Under it "Your routes", "Trails for later" and "Open a route from a file".
+- "Draw a route" is the main button. Under it "Your routes", "Trails for later" and "Open a route from a file". The map
+  over it shows your routes that can be walked.
+- A route's row is a trail's: "About 1¾ hours · 3.9 mi"; "Loop, 440 ft up"; "On 3 trails".
 - **Drawing** has the whole map. The first line says what to tap: "Tap a trail to start", then "Now tap where to go".
   From then on the sheet has how long, how far with its shape, and how much up, and they change with every tap. Under
   them "Undo", "Back to start" and "Save route".
+- "Back to start" goes back the same way. Where there are other trails to go back on, it asks which: "Loop, 3.9 mi" or
+  "There and back, 4.2 mi".
 - Every tap lands on a trail, and the route takes the shortest way there that isn't closed. From too far out to tell
-  trails apart, the first tap only looks closer. The map doesn't move under the finger when the words change. A tap that
-  can't be followed changes nothing, and says why where the hint was.
-- "List" does the same without the map, junction by junction: the direction, how far, and what is there. With VoiceOver
-  it is what opens first. A closed part is in the list too, with its reason, and can't be chosen.
+  trails apart, a tap only looks closer, and the first line says so. The map doesn't move under the finger when the words
+  change, but for the end of the route, which never stays under the sheet. A tap that can't be followed changes nothing,
+  and says why where the hint was, or over the numbers.
+- A new drawing opens at the trail nearest to you, unless you have moved the map: then it stays there.
+- "List", a button on the map, pulls the sheet up. It does the same without the map, junction by junction: the
+  direction, how far, and what is there. With VoiceOver it is what opens first. A closed part is in the list too, with its
+  reason, and can't be chosen.
 - Leaving with something drawn asks first: "Leave without saving? The route you drew is gone then."
 - A route starts out with a name, such as "Norway Ridge Pathway, loop". It can be renamed, is found by the search, and
   is hiked like any other hike. Its page is a trail's page, with "Change the route", "Share this route" and "Delete this
-  route" at the end.
+  route" at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
 - A trail that two hikes draw a little apart is one trail: what closes it for one of them closes it for routes on both.
 - Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
@@ -589,8 +596,9 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Everything down to the other trails has at least 7 to 1 with its edge, and at least 4.5 to 1 with every ground in this
   table. Two stand out by their edge instead: the way back in light mode, and you in dark mode.
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
-  smaller ring where it ends, when that is somewhere else. While building, all trails are drawn as other trails, so that
-  the route stands out.
+  smaller ring where it ends, when that is somewhere else. While drawing, all trails are drawn as other trails, so that
+  the route stands out, and each place you tapped has the smallest ring. From close up there are no dots then, only
+  names: the lines are what you tap.
 - On a walk to follow only what is still to come is drawn as the walk. The rest is under where you walked, as other
   trails.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.

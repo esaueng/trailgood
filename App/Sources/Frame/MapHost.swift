@@ -73,6 +73,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private var begun: (size: CGSize, hasPlace: Bool)?
     /// How much of the map the sheet covered when it last came to rest.
     private var sheetCover: Double?
+    /// What the map went to last, until a finger moves it.
+    private var goal: Coordinate?
 
     init(_ map: MapModel, _ sheet: SheetModel, edition: Edition, textSize: UIContentSizeCategory) {
         (self.map, self.sheet) = (map, sheet)
@@ -231,7 +233,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func go(to place: Coordinate, zoom: Double = 11.6) {
-        isUntouched = false
+        (isUntouched, goal) = (false, place)
         guard let view else { return }
         let new = MapPose(middle: place, zoom: max(view.zoomLevel, zoom), direction: view.direction)
         move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
@@ -262,9 +264,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         move(to: pose.moved(by: CGPoint(x: 0, y: (now - was) / 2)))
     }
 
-    /// A sheet that grows with its words can cover the end of the route. The map moves only as far as it has to.
+    /// A sheet that grows with its words can cover the end of the route, or the trail to begin with. The map moves only as far as it has to.
     private func uncover() {
-        guard let view, map.camera == .here, let end = map.scene.drawing?.stops.last, let pose else { return }
+        guard let view, map.camera == .here, let end = map.scene.drawing?.stops.last ?? goal, let pose else { return }
         let y = view.bounds.midY + pose.offset(to: end).y
         let lowest = seen.maxY - 50
         guard y > lowest, y < view.bounds.maxY else { return }
@@ -289,7 +291,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         guard !reason.isDisjoint(with: Self.gestures) else { return }
         // Whoever moves the map is done with typing.
         view.window?.endEditing(true)
-        (isUntouched, isReturning) = (false, false)
+        (isUntouched, isReturning, goal) = (false, false, nil)
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
     }
