@@ -118,6 +118,9 @@ public struct Hike: Sendable, Hashable, Identifiable {
     var privateLand: PrivateLand?
     /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
     public var route: Route?
+    /// The parts of `route` on no trail we know, where the hiker has walked before. They are among `lines` too, so that the
+    /// hiker is found on them and led back over them. Never in the data.
+    public internal(set) var ownStretches: [[Coordinate]] = []
     /// Whose map shows it.
     public var region: Region.ID?
     /// Only what a list and the map of the state need: its line is drawn roughly, and parking and sources are left out.

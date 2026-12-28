@@ -149,6 +149,15 @@ public struct HikeTracker: Sendable {
     private var footsteps = Footsteps()
     /// The pieces of `path` that begin after a drive.
     private var drives: Set<Int> = []
+    /// `path` with the pieces from before and after each drive apart.
+    var walks: [[[Coordinate]]] {
+        var walks: [[[Coordinate]]] = [[]]
+        for (index, piece) in path.enumerated() {
+            if drives.contains(index) { walks.append([]) }
+            walks[walks.count - 1].append(piece)
+        }
+        return walks.filter { !$0.isEmpty }
+    }
     private let config: Config
     private var filter: GPSFilter
     private var isOff = false

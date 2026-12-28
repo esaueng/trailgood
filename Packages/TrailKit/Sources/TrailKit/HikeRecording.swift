@@ -360,6 +360,11 @@ public struct HikeStore: Sendable {
         replay(try track(of: recording), of: recording).path.filter { $0.count >= 2 }
     }
 
+    /// The same line to make a route of: in its pieces, and those that a drive lies between apart from each other.
+    public func walks(of recording: HikeRecording) throws -> [[[Coordinate]]] {
+        replay(try track(of: recording), of: recording).walks
+    }
+
     /// The tracker as it was after the last saved fix and break.
     public func tracker(
         of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil
