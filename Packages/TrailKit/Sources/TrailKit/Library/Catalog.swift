@@ -25,7 +25,8 @@ struct Catalog: Decodable {
             Hike(
                 id: id, name: name, place: place, shape: Hike.Shape(rawValue: shape) ?? .network,
                 trailMiles: trail_miles, walkMiles: walk_miles, endsApart: ends_apart_m, circuitMiles: circuit_miles,
-                climbFeet: climb_ft, climbBackFeet: climb_back_ft, surface: surface, access: .unknown, parking: [], sources: [],
+                climbFeet: climb_ft, climbBackFeet: climb_back_ft, surface: surface, access: .unknown, parking: [],
+                sources: [],
                 confidence: Hike.Confidence(rawValue: confidence) ?? .needsReview, issues: [], lines: line.lines,
                 region: region, isOutline: true,
                 mark: point.count >= 2 ? Coordinate(latitude: point[1], longitude: point[0]) : nil)
