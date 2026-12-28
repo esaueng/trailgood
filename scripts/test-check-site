@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+LINKS = ".well-known/apple-app-site-association"
 PNG_TEXT = b"\x00\x00\x00\x04tEXtA\x00me" + b"\x00" * 4
 
 # File, what to replace, with what, and what the check says. An empty text adds at the end of the file.
@@ -61,9 +62,20 @@ BREAKS = [
     ("public/map.js", b"", b"card.innerHTML = input.value;\n", "'innerHTML' is not allowed"),
     ("public/map.js", b"", b"setTimeout('x()');\n", "is not allowed"),
     ("public/data/trails.json", '{"edition"', '{edition', "Expecting property name"),
-    ("public/data/trails.json", '"degree"', '"other"', "not in the form that map.js reads"),
-    ("public/data/trails.json", '"trails":[[', '"trails":[["Too short"],[', "not in the form that map.js reads"),
-    ("public/data/trails.json", '"trails":[[', '"trails":[{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0},[', "not in the form that map.js reads"),
+    ("public/data/trails.json", '"degree"', '"other"', "not in the form that the scripts read"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[["Too short"],[', "not in the form that the scripts read"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0},[', "not in the form that the scripts read"),
+    ("public/trail.js", "location.hash.slice(1)", "location.search.slice(1)", "'location' is not allowed"),
+    ("public/trail.js", b"", b"const again = location.hash.slice(1);\n", "'location' is not allowed"),
+    ("public/trail.js", b"", b"location.hash = 'x';\n", "'location' is not allowed"),
+    ("public/trail.js", "fetch('/data/trails.json')", "fetch(`/data/${id}`)", "fetch may only get"),
+    ("public/trail.js", b"", b"words.innerHTML = id;\n", "'innerHTML' is not allowed"),
+    ("public/map.js", b"", b"const id = location.hash.slice(1);\n", "'location' is not allowed"),
+    ("public/trail.html", 'src="/trail.js"', 'src="/map.js"', "its scripts must be"),
+    ("public/trail.html", 'content="noindex"', 'content="all"', "must have noindex"),
+    ("public/sitemap.xml", "https://trailgood.app/trails<", "https://trailgood.app/trail<", "must have noindex"),
+    ("public/trail.html", "</head>", '<link rel="canonical" href="https://trailgood.app/trail"></head>', "no canonical address"),
+    ("public/_headers", "Content-Type: application/json", "Content-Type: text/plain", "must have the Content-Type"),
     ("public/index.html", 'src="/favicon.svg"', 'src="https://example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", 'src="/mark.svg"', 'src="//example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", "/screenshots/find-dark.webp", "/screenshots/gone.webp", "is missing"),
@@ -84,9 +96,48 @@ class CheckSiteTests(unittest.TestCase):
     def check(self, site):
         return subprocess.run([sys.executable, ROOT / "scripts/check-site", site], capture_output=True, text=True)
 
+    def check_links(self, text):
+        """What the check says of a copy with this text in the file for iPhones, or without the file."""
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder) / "site"
+            shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+            path = site / "public" / LINKS
+            path.unlink() if text is None else path.write_text(text)
+            return self.check(site)
+
     def test_the_site_passes(self):
-        result = self.check(ROOT / "site")
+        # With a made-up team, as long as the real one is not there. scripts/check-site itself fails until then.
+        result = self.check_links((ROOT / "site/public" / LINKS).read_text().replace("TEAMID", "ABCDE12345"))
         self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_the_file_for_iphones(self):
+        def links(app="ABCDE12345.app.trailgood", **component):
+            component = component or {"/": "/trail", "#": "?*"}
+            return {"applinks": {"details": [{"appIDs": [app], "components": [component]}]}}
+
+        good, other = links(), "may only name the app app.trailgood, and only the path /trail"
+        two_apps, two_paths, more = links(), links(), links() | {"webcredentials": {"apps": ["ABCDE12345.app.trailgood"]}}
+        two_apps["applinks"]["details"][0]["appIDs"].append("ABCDE12345.app.other")
+        two_paths["applinks"]["details"][0]["components"].append({"/": "/privacy"})
+        self.assertEqual(self.check_links(json.dumps(good)).returncode, 0)
+        for text, message in [
+            (None, "is missing"),
+            ("{", "is not valid JSON"),
+            ("", "is not valid JSON"),
+            (json.dumps(links("TEAMID.app.trailgood")), "still has the placeholder TEAMID"),
+            (json.dumps(links("abc.app.trailgood")), "is not an Apple team ID"),
+            (json.dumps(links("ABCDE12345.app.other")), other),
+            (json.dumps(links("ABCDE12345.app.trailgood.other")), other),
+            (json.dumps(links(**{"/": "/trails", "#": "?*"})), other),
+            (json.dumps(links(**{"/": "/trail"})), other),
+            (json.dumps(links(**{"/": "/trail", "#": "*"})), other),
+            *[(json.dumps(wrong), other) for wrong in (two_apps, two_paths, more, [], {}, {"applinks": {"details": [7]}})],
+        ]:
+            with self.subTest(text=text):
+                result = self.check_links(text)
+                self.assertEqual(result.returncode, 1)
+                [line] = result.stderr.splitlines()
+                self.assertIn(message, line)
 
     def test_no_other_script_or_data(self):
         for name, message in [("extra.js", "not a script"), ("data/extra.json", "not data"), ("extra.mjs", "not a kind")]:
@@ -162,6 +213,15 @@ class MakeSiteTrailsTests(unittest.TestCase):
         shown = Words((self.public / "trails.html").read_text(encoding="utf-8")).words
         for name, *_ in self.data["trails"]:
             self.assertIn(name, shown)
+
+    def test_every_trail_has_an_id_of_its_own(self):
+        ids = [trail[7] or self.make.usual_id(trail[0]) for trail in self.data["trails"]]
+        self.assertEqual(len(set(ids)), len(ids))
+        for id in ids:
+            self.assertRegex(id, r"^[a-z0-9]+(-[a-z0-9]+)*$")
+        self.assertIn("high-country-pathway", ids)
+        # A browser would scroll to a part of the page with the same name.
+        self.assertNotIn("main", ids)
 
     def test_names_are_only_text(self):
         def site(name):
