@@ -102,9 +102,14 @@ struct LibraryStore: Sendable {
         if self.url(of: file) == nil { try disk.copy(url, to: place(of: file)) }
     }
 
+    /// The files of which there is no own copy.
+    func notCopied(of index: AppIndex) -> [AppFile] {
+        index.stateFiles.filter { disk.size(of: place(of: $0)) != $0.bytes }
+    }
+
     /// Keeps an own copy of what only the app has. The next version of the app comes with other files.
     func keepCopies(of index: AppIndex) throws {
-        for file in index.stateFiles where disk.size(of: place(of: file)) != file.bytes {
+        for file in notCopied(of: index) {
             guard let url = bundled[file.sha256] else { throw LibraryProblem.damaged(file.name) }
             try disk.copy(url, to: place(of: file))
         }
