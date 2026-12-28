@@ -20,7 +20,7 @@ final class StartAnywhereUITests: XCTestCase {
         takeLocationAway(from: app)
         launchToHike(app)
         endAnyHike(in: app)
-        go(to: "hikes", in: app)
+        deleteHikesWithoutATrail(in: app)
         XCTAssertTrue(app.buttons["start-anywhere"].firstMatch.waitForTheTrails())
         keepPicture(of: app, "Hikes with the start of a hike")
         startAnywhere(in: app, at: Self.onTrail)
@@ -62,7 +62,7 @@ final class StartAnywhereUITests: XCTestCase {
         sleep(2)
         keepPicture(of: app, "Saved without a trail")
         app.buttons["Done"].tap()
-        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
+        let saved = hikesWithoutATrail(in: app)
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
@@ -136,9 +136,27 @@ final class StartAnywhereUITests: XCTestCase {
         deleteRoute(name, in: app)
         // The hike that it was made of is still there.
         go(to: "hikes", in: app)
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '")).firstMatch
-                .waitForExistence(timeout: 5))
+        XCTAssertTrue(hikesWithoutATrail(in: app).firstMatch.waitForExistence(timeout: 5))
+        deleteHikesWithoutATrail(in: app)
+    }
+
+    private func hikesWithoutATrail(in app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
+    }
+
+    /// Also those of a run that failed. The list only knows the rows in sight, so with many of them nothing could be counted.
+    private func deleteHikesWithoutATrail(in app: XCUIApplication) {
+        go(to: "hikes", in: app)
+        let hike = hikesWithoutATrail(in: app).firstMatch
+        for _ in 0..<30 where hike.waitForExistence(timeout: 2) {
+            hike.tap()
+            XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))
+            app.buttons["Delete this hike"].tap()
+            let (delete, here) = (app.buttons["Delete"], app.buttons["Delete only here"])
+            if delete.waitForExistence(timeout: 2) { delete.tap() } else { here.tap() }
+            XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 5))
+            sleep(1)
+        }
     }
 
     private func deleteRoute(_ name: String, in app: XCUIApplication) {
