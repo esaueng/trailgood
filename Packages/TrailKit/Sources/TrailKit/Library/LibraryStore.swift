@@ -33,8 +33,9 @@ struct LibraryStore: Sendable {
     /// A map the hiker asked for.
     struct Download: Codable, Hashable {
         var isPaused = false
-        /// The hiker has said "Use cellular now" for this map, whatever the switch says. It lasts until that is turned on.
-        var onCellular = false
+        /// The hiker has said "Use cellular now" for this map: how often the switch had been turned on then. See
+        /// `CellularRule`. Earlier versions kept a copy of the switch instead, under another name.
+        var cellularSaidAt: Int?
         /// The map is here, and only the height lines are to come. Nil is no: it wasn't always there.
         var onlyContours: Bool?
     }

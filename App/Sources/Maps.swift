@@ -117,6 +117,13 @@ final class Maps {
 
     /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map. The library reads it from any thread.
     nonisolated static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
+    /// How often it was turned on.
+    private nonisolated static let timesTurnedOn = Setting<Int>("onlyOnWiFiTimes") { 0 }
+    /// Both as they are now, the switch first: whoever finds it on also finds that counted.
+    nonisolated static var cellularRule: CellularRule {
+        let onlyOnWiFi = onlyOnWiFi.value
+        return CellularRule(onlyOnWiFi: onlyOnWiFi, timesTurnedOn: timesTurnedOn.value)
+    }
     /// "Keep them up to date".
     static let keepsNew = Setting<Bool>("keepsMapsNew") { true }
 
@@ -124,8 +131,9 @@ final class Maps {
     ///
     /// - Parameter onCellular: "Use cellular now", for this one map.
     func get(_ map: RegionMap, onCellular: Bool = false) {
-        let id = map.id
-        act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
+        // The count from now, and not from when the library hears of it: the switch can be turned on right after this.
+        let (id, saidAt) = (map.id, onCellular ? Self.cellularRule.timesTurnedOn : nil)
+        act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, cellularSaidAt: saidAt) }
     }
 
     /// Only the height lines, for a map that is here without them.
@@ -140,7 +148,8 @@ final class Maps {
     /// Also for the maps on their way.
     @discardableResult
     func set(onlyOnWiFi: Bool) -> Task<Void, Never> {
-        // First, as the library reads it whenever it asks for something.
+        // Before the library is told, as it reads them whenever it asks for something. The count ends "Use cellular now".
+        if onlyOnWiFi { Self.timesTurnedOn.value += 1 }
         Self.onlyOnWiFi.value = onlyOnWiFi
         return Task { [library] in await library.cellularChanged() }
     }

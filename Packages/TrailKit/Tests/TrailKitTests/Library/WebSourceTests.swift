@@ -18,6 +18,9 @@ final class LocalServer: Sendable {
         /// Breaks the connection in the middle of the next answers.
         var breaks = 0
         var requests: [Request] = []
+        /// Keeps the answers to the next requests until `release`.
+        var holds = 0
+        var held: [@Sendable () -> Void] = []
     }
     let state = Mutex(State())
     private let listener: NWListener
@@ -48,6 +51,19 @@ final class LocalServer: Sendable {
     }
 
     func stop() { listener.cancel() }
+
+    func release() {
+        let held = state.withLock { state in
+            defer { state.held = [] }
+            return state.held
+        }
+        for answer in held { answer() }
+    }
+
+    /// Waits until it was asked so often.
+    func wait(for requests: Int) async throws {
+        try await waitUntil { state.withLock(\.requests.count) >= requests }
+    }
 
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isDone, error in
@@ -94,9 +110,17 @@ final class LocalServer: Sendable {
             }
         }
         if isBroken { body = body.prefix(body.count / 2) }
-        connection.send(
-            content: Data("\(head)\r\nConnection: close\r\n\r\n".utf8) + body,
-            completion: .contentProcessed { _ in connection.cancel() })
+        let content = Data("\(head)\r\nConnection: close\r\n\r\n".utf8) + body
+        let send: @Sendable () -> Void = {
+            connection.send(content: content, completion: .contentProcessed { _ in connection.cancel() })
+        }
+        let isHeld = state.withLock { state in
+            guard state.holds > 0 else { return false }
+            state.holds -= 1
+            state.held.append(send)
+            return true
+        }
+        if !isHeld { send() }
     }
 }
 
@@ -164,6 +188,101 @@ final class LocalServer: Sendable {
             }, received: { _ in })
         // Each after the one before had come.
         #expect(sent.withLock { $0 } == [0, 1, 2, 3])
+    }
+
+    /// A request as iOS hands it over when the app is opened again.
+    private func earlier(_ piece: AssetPiece, onCellular: Bool, _ source: WebSource, _ server: LocalServer)
+        -> URLSessionDownloadTask
+    {
+        var request = URLRequest(url: server.base.appending(path: piece.name))
+        (request.allowsExpensiveNetworkAccess, request.allowsConstrainedNetworkAccess) = (onCellular, onCellular)
+        let task = source.session.downloadTask(with: request)
+        task.taskDescription = piece.key
+        task.resume()
+        return task
+    }
+
+    private func piece(_ start: String, of edition: MadeUpEdition, _ may: @escaping @Sendable () -> Bool) -> AssetPiece {
+        let name = edition.name(start)
+        return AssetPiece(
+            name: name, range: 0..<edition.files[name]!.count, isWhole: true, key: "\(start).0", mayUseCellular: may)
+    }
+
+    @Test func anEarlierRequestIsReplacedWhenItMayNotUseCellularAnyMore() async throws {
+        let edition = try MadeUpEdition.make()
+        let (server, phone, _, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        try phone.store.prepare()
+        server.state.withLock { $0.holds = 2 }
+        let piece = piece("basemap-east", of: edition) { false }
+        let old = earlier(piece, onCellular: true, source, server)
+        try await server.wait(for: 1)
+        async let new: Void = source.get(piece) { _ in }
+        try await server.wait(for: 2)
+        // The end of the old one comes first, and isn't taken for that of the new one.
+        try await waitUntil { old.state == .completed }
+        server.release()
+        try await new
+        let place = phone.store.parts.appending(path: piece.key)
+        #expect(try Data(contentsOf: place) == edition.files[piece.name])
+        #expect((old.error as? URLError)?.code == .cancelled)
+    }
+
+    @Test func anEarlierRequestStaysWhenItIsAsNow() throws {
+        var request = URLRequest(url: WebSource.base)
+        for old in [true, false] {
+            (request.allowsExpensiveNetworkAccess, request.allowsConstrainedNetworkAccess) = (old, old)
+            for now in [true, false] { #expect(WebSource.isAsNow(request, now) == (old == now)) }
+        }
+        #expect(!WebSource.isAsNow(nil, false))
+    }
+
+    @Test(arguments: [true, false]) func whatNobodyWaitsForCanBeStopped(isFirst: Bool) async throws {
+        let edition = try MadeUpEdition.make()
+        let (server, phone, _, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        try phone.store.prepare()
+        server.state.withLock { $0.holds = 2 }
+        let old = earlier(piece("terrain-west", of: edition) { true }, onCellular: true, source, server)
+        try await server.wait(for: 1)
+        // Right after the start, when nobody has looked yet what iOS still has.
+        if isFirst { return try await check() }
+        async let other: Void = source.get(piece("basemap-east", of: edition) { true }) { _ in }
+        try await server.wait(for: 2)
+        try await check()
+        server.release()
+        // The one that is waited for goes on.
+        try await other
+
+        func check() async throws {
+            await source.stopUnwaited()
+            #expect(old.state == .canceling || old.state == .completed)
+        }
+    }
+
+    /// Between the question and the request.
+    @Test func whatIsCancelledWhileItAsksMakesNoRequest() async throws {
+        let edition = try MadeUpEdition.make()
+        let (server, phone, _, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        try phone.store.prepare()
+        let piece = piece("basemap-east", of: edition) {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return true
+        }
+        let task = Task { try await source.get(piece) { _ in } }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await source.session.allTasks.isEmpty)
+        #expect(server.state.withLock(\.requests).isEmpty)
     }
 
     @Test func aBrokenConnectionLosesOnlyThePiece() async throws {
@@ -261,4 +380,10 @@ final class LocalServer: Sendable {
             #expect(configuration.urlCache == nil && configuration.urlCredentialStorage == nil)
         }
     }
+}
+
+/// Gives up after 10 seconds, so that a fault fails the test instead of holding up all of them.
+private func waitUntil(_ isSo: () -> Bool) async throws {
+    for _ in 0..<5_000 where !isSo() { try await Task.sleep(for: .milliseconds(2)) }
+    guard isSo() else { throw URLError(.timedOut) }
 }

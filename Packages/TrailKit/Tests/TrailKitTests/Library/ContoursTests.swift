@@ -103,7 +103,7 @@ import Testing
         #expect(map.hasNewer && map.contoursToGet == 15 && map.bytesToGet == 15)
         #expect(phone.files("parts").isEmpty)
         // Alone they fail, as nothing else would come of it.
-        try await library.getContours(of: "east", onCellular: false)
+        try await library.getContours(of: "east")
         let after = try #require(await library.rest()["east"])
         #expect(after.download == .failed(loss == .missing ? .missing(lines) : .damaged(lines), received: 0))
         #expect(after.files == map.files)
@@ -212,7 +212,7 @@ import Testing
         let before = try #require(await library.map(of: "east"))
         #expect(before.bytesToGet == before.region.mapBytes)
         phone.server.set { $0.isStuck = true }
-        try await library.getContours(of: "east", onCellular: false)
+        try await library.getContours(of: "east")
         let during = try #require(await library.map(of: "east"))
         #expect(during.bytesToGet == 15 && during.getsOnlyContours && during.download == .running(received: 0) && !during.usesCellular)
         try await library.pauseMap(of: "east")
@@ -235,7 +235,7 @@ import Testing
         _ = try await library.open(isHiking: false)
         phone.server.set { $0.isStuck = true }
         try await library.getMap(of: "east", onCellular: false)
-        try await library.getContours(of: "east", onCellular: false)
+        try await library.getContours(of: "east")
         phone.server.set { $0.isStuck = false }
         let after = try #require(await library.rest()["east"])
         #expect(!after.hasNewer && after.bytesOnPhone == after.region.mapBytes)
@@ -245,7 +245,7 @@ import Testing
         let phone = try await phoneWithAnEarlierMap()
         let library = phone.library()
         _ = try await library.open(isHiking: false)
-        await #expect(throws: LibraryProblem.noRegion) { try await library.getContours(of: "west", onCellular: false) }
+        await #expect(throws: LibraryProblem.noRegion) { try await library.getContours(of: "west") }
         #expect(await library.map(of: "west")?.download == nil)
     }
 
@@ -291,7 +291,7 @@ import Testing
         _ = try await library.open(isHiking: false)
         await library.hikeBegan(in: ["east"])
         // The edition of the hike.
-        try await library.getContours(of: "east", onCellular: true)
+        try await library.getContours(of: "east")
         #expect(await library.map(of: "east")?.download == .waitsForHike)
         #expect(phone.server.asked().isEmpty)
         await library.hikeEnded()
