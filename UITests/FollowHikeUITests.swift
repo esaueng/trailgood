@@ -229,11 +229,13 @@ final class FollowHikeUITests: XCTestCase {
     }
 
     func testAsksBeforeStartingAPartlyClosedHike() throws {
+        // Away from it: this trail passes places where other tests leave the hiker.
+        place(Self.onTrail)
         let app = try appWithTrails()
         app.launch()
         open("High Country Pathway", in: app)
         XCTAssertTrue(app.staticTexts["Partly closed: 0.3\u{00A0}mi"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Directions to the parking"].exists)
+        XCTAssertTrue(app.buttons["Directions to the parking"].waitForExistence(timeout: 5))
         app.buttons["Start hike"].tap()
         // Too far away or partly closed: both ask first, and neither starts by itself.
         let notNow = app.buttons["Not now"]

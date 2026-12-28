@@ -67,12 +67,15 @@ final class AccessibilityUITests: XCTestCase {
 
     func testScreensOnTheTrail() throws {
         place(Self.onTrail)
-        let app = try appWithTrails()
+        // With old closures, as that is one line more.
+        let app = try appWithTrails(daysOld: 10)
+        let old = app.staticTexts["old-closures"]
         app.launch()
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
-        startHike(in: app)
+        startHike(in: app, withOldClosures: true)
         stand(at: Self.onTrail, until: "On the trail", in: app)
+        XCTAssertTrue(old.label.hasPrefix("Closures are old, last read on "), old.label)
         walk(Array(Self.trail.dropLast(2)))
         for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
             app.terminate()
@@ -81,11 +84,17 @@ final class AccessibilityUITests: XCTestCase {
             ]
             app.launch()
             stand(at: Self.trail[9], until: "On the trail", in: app)
+            // The hike goes on after a restart, and says it still.
+            XCTAssertTrue(old.exists)
             app.buttons["Way back"].tap()
             sleep(1)
+            keepPicture(of: app, "On the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Way back, \(colors), \(textSize)")
             stand(at: Self.offTrail, until: "Off the trail", in: app)
             sleep(1)
+            // It takes no warning's place.
+            XCTAssertTrue(old.exists && app.staticTexts["status-line"].exists)
+            keepPicture(of: app, "Off the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Off the trail, \(colors), \(textSize)")
             app.buttons["Keep hiking"].tap()
             app.buttons["Pause or end"].tap()
@@ -265,7 +274,7 @@ final class AccessibilityUITests: XCTestCase {
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
         var covered = words.map(\.frame).count { $0.maxY > end && $0.minY < end + 90 }
-        try app.performAccessibilityAudit { issue in
+        func isFine(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
             if isSheet, issue.auditType == .textClipped { return true }
             guard let element = issue.element else {
                 covered -= 1
@@ -290,6 +299,11 @@ final class AccessibilityUITests: XCTestCase {
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
+        }
+        // The contrast first and by itself: the check with other text sizes moves the page, and the colors are then
+        // looked for where the words no longer are.
+        for types in [.contrast, .all.subtracting(.contrast)] as [XCUIAccessibilityAuditType] {
+            try app.performAccessibilityAudit(for: types) { isFine($0) }
         }
     }
 }

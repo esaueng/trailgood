@@ -26,13 +26,16 @@ struct TestEdition {
     /// - Parameters:
     ///   - daysOld: How long ago the closures were read.
     ///   - daysOldInApp: The same for those that come with the app, when they are to be older.
-    init(daysOld: Double = 0, daysOldInApp: Double? = nil) throws {
+    ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
+    init(daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
         try write(to: folder, daysOld: daysOld, number: 1, withMaps: true)
-        if let daysOldInApp { try write(to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false) }
+        if let daysOldInApp {
+            try write(to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap)
+        }
     }
 
     /// An app that uses these trails, and has none of an earlier start.
@@ -61,7 +64,9 @@ struct TestEdition {
 
     // MARK: Making it
 
-    private func write(to folder: URL, daysOld: Double, number: Int, withMaps: Bool) throws {
+    private func write(
+        to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil
+    ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -90,6 +95,12 @@ struct TestEdition {
         payload["closures"] = ["name": file, "bytes": closures.count, "sha256": hash]
         payload["edition"] = try XCTUnwrap(payload["edition"] as? Int) + number
         payload["published"] = Self.time(daysOld: daysOld)
+        payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
+            guard let replacedMap, region["id"] as? String == replacedMap, var map = region["basemap"] as? [String: Any]
+            else { return region }
+            (map["name"], map["sha256"]) = ("basemap-replaced.pmtiles", String(repeating: "0", count: 64))
+            return region.merging(["basemap": map]) { $1 }
+        }
         let data = try JSONSerialization.data(withJSONObject: payload)
         let signed: [String: Any] = [
             "payload": data.base64EncodedString(),
@@ -166,8 +177,8 @@ struct TestEdition {
 extension XCTestCase {
     /// Trails as they are published, with the map of Northeast Michigan on the iPhone, in an app that isn't running yet.
     @MainActor
-    func appWithTrails(_ arguments: [String] = []) throws -> XCUIApplication {
-        let edition = try TestEdition()
+    func appWithTrails(_ arguments: [String] = [], daysOld: Double = 0) throws -> XCUIApplication {
+        let edition = try TestEdition(daysOld: daysOld)
         addTeardownBlock { @MainActor in edition.remove() }
         return edition.app(arguments)
     }
