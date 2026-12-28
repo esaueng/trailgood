@@ -411,6 +411,35 @@ final class AppModel {
         return true
     }
 
+    /// Deletes every saved hike, and what the pace learned from them goes too. One that is under way stays, and so do the routes.
+    /// What came of it is in `DeletedHikes.text`.
+    ///
+    /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
+    func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
+        let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
+        let deleted = await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+        for id in deleted.gone {
+            (walked[id], climbs[id]) = (nil, nil)
+            SmallMaps.shared.forget(id)
+        }
+        try? FileManager.default.removeItem(at: Self.exports)
+        reload()
+        return deleted
+    }
+
+    /// Makes a GPX file of every saved hike, to share or save all of them at once. The files stay until the next time, or until
+    /// the app starts again. What is in them is in `HikeStore.Export.text`. It takes a moment: each recording is read.
+    func exportHikes() async throws -> HikeStore.Export { try await Self.export(from: store) }
+
+    private nonisolated static let exports = URL.temporaryDirectory.appending(path: "Hikes", directoryHint: .isDirectory)
+
+    @concurrent
+    private static func export(from store: HikeStore) async throws -> HikeStore.Export {
+        try? FileManager.default.removeItem(at: exports)
+        // A folder of its own, so that two at once don't write into the same.
+        return try store.export(to: exports.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    }
+
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
         if let lines = walked[recording.id] { return lines }
@@ -505,6 +534,7 @@ final class AppModel {
     private func openRoutes() async {
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedRoute.folder)
+        try? FileManager.default.removeItem(at: Self.exports)
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))

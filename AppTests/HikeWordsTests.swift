@@ -82,4 +82,24 @@ struct HikeWordsTests {
             #expect(HikeYear.all([hikes[0]], climbs: [:]).map { plain($0.text) } == ["1 hike, 18.6 mi"])
         }
     }
+
+    // MARK: All hikes
+
+    @Test func whatCameOfAllHikes() {
+        let hike = HikeRecording(
+            hike: Hike(
+                id: "test", name: "Test", place: "Alpena", shape: .oneWay, trailMiles: 1,
+                access: .init(status: .unknown, closedMiles: 0, notes: [], season: []), parking: [], sources: [],
+                confidence: .unverified, issues: [], lines: []), startedAt: 0)
+        let file = URL(filePath: "/a.gpx")
+        #expect(
+            HikeStore.Export(files: [file, file], withoutLine: [hike]).text
+                == "2 hikes, each in a GPX file with its name, line and times. 1 hike has no line, so it has no file.")
+        #expect(HikeStore.Export(files: [file]).text == "1 hike, in a GPX file with its name, line and times.")
+        #expect(HikeStore.Export(failed: [hike]).text.contains("Couldn’t save Test on "))
+        #expect(DeletedHikes().text == "There was no hike to delete.")
+        #expect(DeletedHikes(gone: [hike.id]).text == "1 hike is deleted.")
+        let some = DeletedHikes(gone: [UUID(), UUID()], left: [UUID()], maybeInHealth: 1).text
+        #expect(some.hasPrefix("2 hikes are deleted. 1 hike couldn’t be deleted. Try again. 1 hike may still be in"))
+    }
 }

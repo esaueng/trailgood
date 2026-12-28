@@ -35,7 +35,7 @@ public actor HealthSaver {
         public var left = 0
     }
 
-    private let store: HikeStore
+    let store: HikeStore
     private let library: any HealthLibrary
     private var last: Task<Result, Never>?
     private var stops = 0

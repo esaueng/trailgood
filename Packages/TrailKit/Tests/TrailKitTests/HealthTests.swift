@@ -463,6 +463,44 @@ struct HealthSaverTests {
         #expect(store.unsettledInHealth.isEmpty)
     }
 
+    // MARK: Deleting all
+
+    @Test func deletesAllHereAndThere() async throws {
+        for start in 0..<3 { _ = try saveHike(in: store, startedAt: Double(start) * 10_000) }
+        _ = await saver.saveWaiting(since: 0)
+        // One that was never there, and one that somebody has deleted there.
+        let new = try saveHike(in: store, startedAt: 90_000)
+        await health.put(UUID(), for: UUID())
+        let lost = try #require(store.all().last?.healthWorkout)
+        _ = try await saver.remove(lost)
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result.gone.count == 4 && result.gone.contains(new.id) && result.left.isEmpty)
+        #expect(result.leftForHealth.isEmpty && result.maybeInHealth == 1)
+        // What isn't from these hikes stays.
+        #expect(store.all().isEmpty)
+        #expect(await health.all.count == 1)
+    }
+
+    @Test func deletingOnlyHereLeavesAppleHealthAlone() async throws {
+        _ = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        #expect(await saver.deleteAll(alsoFromHealth: false).gone.count == 1)
+        #expect(await saver.saveWaiting(since: 0) == .init())
+        #expect(await health.all.count == 1)
+    }
+
+    /// Once it is deleted here nobody could try that again. One that the watch saved may never work.
+    @Test func whatCannotBeRemovedThereStaysHere() async throws {
+        let own = try saveHike(in: store, startedAt: 0)
+        _ = await saver.saveWaiting(since: 0)
+        let ofWatch = try saveHike(in: store, startedAt: 10_000)
+        try store.note(workoutOfWatch: UUID(), of: ofWatch.id)
+        await health.fail(with: .notAllowed)
+        let result = await saver.deleteAll(alsoFromHealth: true)
+        #expect(result == DeletedHikes(gone: [ofWatch.id], leftForHealth: [own.id], maybeInHealth: 1))
+        #expect(store.all().map(\.id) == [own.id])
+    }
+
     @Test func stopsWhenTurnedOff() async throws {
         for start in 0..<3 { _ = try saveHike(in: store, startedAt: Double(start) * 10_000) }
         let saver = saver

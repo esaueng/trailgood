@@ -68,3 +68,43 @@ extension HikeYear {
             .compactMap(\.self).joined(separator: ", ")
     }
 }
+
+extension HikeStore.Export {
+    /// "12 hikes, each in a GPX file with its name, line and times. 1 hike has no line, so it has no file."
+    var text: String {
+        let made =
+            files.isEmpty
+            ? "There is no hike to save as a file."
+            : "\(hikes(files.count)), \(files.count == 1 ? "" : "each ")in a GPX file with its name, line and times."
+        let empty =
+            withoutLine.isEmpty
+            ? nil
+            : withoutLine.count == 1
+                ? "1 hike has no line, so it has no file."
+                : "\(withoutLine.count) hikes have no line, so they have no file."
+        let names = failed.map { "\($0.hikeName) on \(Units.day(Date(timeIntervalSince1970: $0.startedAt)))" }
+        let missing = names.isEmpty ? nil : "Couldn’t save \(names.formatted(.list(type: .and))). Try again."
+        return [made, empty, missing].compactMap(\.self).joined(separator: " ")
+    }
+}
+
+extension DeletedHikes {
+    /// "12 hikes are deleted." And what is still there, where, and what to do about it.
+    var text: String {
+        let count = gone.count
+        let done = count == 0 ? nil : "\(hikes(count)) \(count == 1 ? "is" : "are") deleted."
+        let stuck = left.isEmpty ? nil : "\(hikes(left.count)) couldn’t be deleted. Try again."
+        let health =
+            leftForHealth.isEmpty
+            ? nil
+            : "\(hikes(leftForHealth.count)) couldn’t be removed from Apple Health, so \(leftForHealth.count == 1 ? "it’s" : "they’re") still in TrailGood too. Check in Settings that TrailGood may add hikes there, then try again."
+        let maybe =
+            maybeInHealth == 0
+            ? nil
+            : "\(hikes(maybeInHealth)) may still be in Apple Health. If you see \(maybeInHealth == 1 ? "it" : "them") there, delete \(maybeInHealth == 1 ? "it" : "them") in the Health app."
+        let all = [done, stuck, health, maybe].compactMap(\.self)
+        return all.isEmpty ? "There was no hike to delete." : all.joined(separator: " ")
+    }
+}
+
+private func hikes(_ count: Int) -> String { "\(count) hike\(count == 1 ? "" : "s")" }

@@ -443,6 +443,10 @@ sheet and the camera. The map itself is never a new one.
   rest.
 - **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
   delete.
+  - "Save all hikes" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
+    times, and hands over all of them in one go. It says how many, and which couldn't be saved.
+  - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
+    way stays, and so do the routes. It says how many are deleted, and what is still there and why.
 
 ### Maps on the iPhone
 

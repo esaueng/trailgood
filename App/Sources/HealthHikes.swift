@@ -81,6 +81,10 @@ final class HealthHikes {
 
     /// False when it wasn't there.
     func remove(_ workout: UUID) async throws -> Bool { try await saver.remove(workout) }
+
+    func deleteAll(alsoFromHealth: Bool, except kept: Set<HikeRecording.ID>) async -> DeletedHikes {
+        await saver.deleteAll(alsoFromHealth: alsoFromHealth, except: kept)
+    }
 }
 
 /// Tries again when the app is opened, and right after a hike.
