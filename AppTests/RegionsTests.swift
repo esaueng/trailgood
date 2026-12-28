@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+
+@testable import TrailKit
+
+/// The map of the regions has to fit the trails the app comes with.
+struct RegionOutlineTests {
+    private static let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    private static let file = root.appending(path: "App/Resources/Regions/regions.geojson")
+    private let outlines = RegionOutline.read(file)
+
+    private func region(_ latitude: Double, _ longitude: Double, within reach: Double = 3000) -> Region.ID? {
+        RegionOutline.region(at: Coordinate(latitude: latitude, longitude: longitude), within: reach, of: outlines)
+    }
+
+    @Test func everyRegionHasItsOutline() throws {
+        struct Index: Decodable { let payload: Data }
+        struct Payload: Decodable {
+            struct Region: Decodable { let id: String }
+            let regions: [Region]
+        }
+        let index = try Data(contentsOf: Self.root.appending(path: "Pack/Trails/index-1.json"))
+        let payload = try JSONDecoder().decode(Payload.self, from: JSONDecoder().decode(Index.self, from: index).payload)
+        #expect(Set(outlines.map(\.id)) == Set(payload.regions.map(\.id)))
+        #expect(outlines.count == payload.regions.count)
+        let bytes = try #require(try Self.file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(bytes < 200_000)
+    }
+
+    @Test func aPlaceIsInItsRegion() {
+        #expect(region(44.763, -85.62) == "grand-traverse")
+        #expect(region(45.062, -83.433) == "northeast-michigan")
+        #expect(region(48.0, -88.8) == "isle-royale")
+        #expect(region(42.331, -83.046) == "southeast-michigan")
+        #expect(region(46.544, -87.395) == "central-upper-peninsula")
+        // Chicago, and the middle of Lake Michigan.
+        #expect(region(41.88, -87.63) == nil)
+        #expect(region(43.5, -87.0) == nil)
+        // A finger beside the island means the island.
+        #expect(region(48.15, -88.8) == nil)
+        #expect(region(48.15, -88.8, within: 25_000) == "isle-royale")
+    }
+
+    @Test func everySignIsInItsRegion() {
+        for outline in outlines {
+            #expect(region(outline.middle.latitude, outline.middle.longitude) == outline.id)
+            #expect(outline.distance(from: outline.middle) == 0)
+        }
+    }
+}
+
+/// "Only on Wi-Fi" and "Keep them up to date".
+@MainActor @Suite(.serialized)
+struct MapSwitchTests {
+    private func here(_ change: (inout TestEdition) -> Void = { _ in }) async throws -> (TestEdition, Library, Maps) {
+        var edition = try TestEdition()
+        change(&edition)
+        let root = edition.folder.deletingLastPathComponent().appending(path: "Library", directoryHint: .isDirectory)
+        let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
+        let library = Library.forTests(
+            root: root, bundle: edition.folder, from: edition.folder, key: key, pause: .milliseconds(edition.pause))
+        _ = try await library.open(isHiking: false)
+        let maps = Maps(library, connection: Connection(from: edition.folder))
+        await maps.follow()
+        return (edition, library, maps)
+    }
+
+    private func wait(until isSo: () async -> Bool) async throws -> Bool {
+        for _ in 0..<200 {
+            if await isSo() { return true }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    private func reset() { (Maps.onlyOnWiFi.value, Maps.keepsNew.value) = (true, true) }
+
+    @Test func aNewerMapComesByItselfOnlyWhenWanted() async throws {
+        let (edition, library, maps) = try await here()
+        defer {
+            edition.remove()
+            reset()
+        }
+        // An older map, as anything else than what is published now.
+        let old = edition.folder.deletingLastPathComponent().appending(path: "old")
+        try Data("old".utf8).write(to: old)
+        try await library.takeOver(basemap: old, terrain: old, as: TestEdition.northeast)
+        #expect(await library.map(of: TestEdition.northeast)?.hasNewer == true)
+
+        Maps.keepsNew.value = false
+        await maps.renew()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await library.map(of: TestEdition.northeast)?.download == nil)
+
+        Maps.keepsNew.value = true
+        await maps.renew()
+        #expect(try await wait { await library.map(of: TestEdition.northeast)?.hasNewer == false })
+        // Nothing comes that wasn't here.
+        #expect(await library.map(of: TestEdition.straits)?.files == nil)
+        #expect(await library.map(of: TestEdition.straits)?.download == nil)
+    }
+
+    @Test func onlyWhoSaysSoUsesCellular() async throws {
+        let (edition, library, maps) = try await here { $0.pause = 60_000 }
+        defer {
+            edition.remove()
+            reset()
+        }
+        Maps.onlyOnWiFi.value = true
+        let map = try #require(await library.map(of: TestEdition.straits))
+        maps.get(map)
+        #expect(try await wait { await library.map(of: map.id)?.download != nil })
+        #expect(await library.map(of: map.id)?.usesCellular == false)
+        #expect(try await wait { maps.regions.contains { $0.id == map.id && $0.download != nil } })
+        // Also for the one on its way.
+        maps.set(onlyOnWiFi: false)
+        #expect(try await wait { await library.map(of: map.id)?.usesCellular == true })
+        #expect(try await wait { maps.regions.contains { $0.id == map.id && $0.usesCellular } })
+        maps.set(onlyOnWiFi: true)
+        #expect(try await wait { await library.map(of: map.id)?.usesCellular == false })
+    }
+}
