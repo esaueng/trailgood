@@ -131,10 +131,10 @@ final class Frame {
 }
 
 extension Frame.Page {
-    /// It is about something else than the hills, from far out.
+    /// It is about something else than the hills, or it is where the kind of map is chosen.
     var hasOwnMap: Bool {
         switch self {
-        case .maps, .rain: true
+        case .maps, .rain, .kinds: true
         default: false
         }
     }

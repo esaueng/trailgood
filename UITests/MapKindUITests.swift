@@ -20,6 +20,8 @@ final class MapKindUITests: XCTestCase {
         }
         let button = app.buttons["map-kind"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20))
+        // A run that was stopped can have left the other one.
+        if button.value as? String != "Map" { choose("Map", in: app) }
         XCTAssertEqual(button.value as? String, "Map")
         open("Norway Ridge Pathway", in: app)
         let kinds = openTheKindsOfMap(in: app)
