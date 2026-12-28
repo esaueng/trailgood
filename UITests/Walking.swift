@@ -120,6 +120,27 @@ extension XCTestCase {
         XCTAssertFalse(handle.exists, "The sheet doesn’t go down")
     }
 
+    /// The button with the layers on the map, and what comes next to it.
+    @discardableResult
+    func openTheKindsOfMap(in app: XCUIApplication) -> XCUIElement {
+        let (button, kinds) = (app.buttons["map-kind"].firstMatch, app.descendants(matching: .any)["map-kinds"].firstMatch)
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        button.tap()
+        XCTAssertTrue(kinds.waitForExistence(timeout: 5))
+        return kinds
+    }
+
+    /// Puts the kinds of map away again.
+    func closeTheKindsOfMap(in app: XCUIApplication) {
+        app.buttons["map-kind"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["map-kinds"].firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// A setting as an argument for the app: it keeps each as JSON.
+    func setting(_ json: String) -> String { "<\(json.utf8.map { String(format: "%02x", $0) }.joined())>" }
+
+    func openTheRainMap(in app: XCUIApplication) { openTheKindsOfMap(in: app).buttons["Rain map"].firstMatch.tap() }
+
     /// Every trail of the state, with the sheet at half, wherever another test has left the hiker.
     func showAllOfMichigan(in app: XCUIApplication) {
         go(to: "find", in: app)

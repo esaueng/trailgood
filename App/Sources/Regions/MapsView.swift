@@ -97,7 +97,7 @@ struct MapsView: View {
             let percent = map.share.map { Int($0 * 100) }
             let text =
                 isDone
-                ? "" : state == .none ? Units.size(map.region.mapBytes) : percent.map { "\($0)%" } ?? ""
+                ? "" : state == .none ? Units.size(map.bytesToGet) : percent.map { "\($0)%" } ?? ""
             return (
                 map.id,
                 RegionLooks.Look(isHere: map.files != nil, share: percent.map { Double($0) / 100 }, text: text)
@@ -135,7 +135,10 @@ struct MapsView: View {
                 if map.files != nil, map.download == nil || state == .waitsForHike {
                     Flow(spacing: 8) {
                         if state == .hasNewer {
-                            Button("Update, \(Units.size(map.region.mapBytes))") { model.maps.get(map) }
+                            let size = Units.size(map.bytesToGet)
+                            Button(map.lacksOnlyLines ? "Get the height lines, \(size)" : "Update, \(size)") {
+                                model.maps.get(map)
+                            }
                         }
                         Button("Delete") { asksToDelete = map }
                     }
@@ -159,7 +162,7 @@ struct MapsView: View {
         let size = map.files == nil ? nil : "On this iPhone, \(Units.size(map.bytesOnPhone))."
         return [
             isHere ? "You’re here." : nil, "\(map.region.hikes) trails.", size,
-            map.hasNewer ? "There’s a newer map." : nil,
+            map.lacksOnlyLines ? "Its height lines aren’t here yet." : map.hasNewer ? "There’s a newer map." : nil,
         ].compactMap(\.self).joined(separator: " ")
     }
 
@@ -187,7 +190,7 @@ struct MapsView: View {
 
     @ViewBuilder private var all: some View {
         let missing = model.maps.regions.filter { $0.files == nil && $0.download == nil }
-        let bytes = missing.reduce(0) { $0 + $1.region.mapBytes }
+        let bytes = missing.reduce(0) { $0 + $1.bytesToGet }
         if missing.count > 1 {
             Button("Get all of Michigan, \(Units.size(bytes))\(missing.count < model.maps.regions.count ? " more" : "")") {
                 model.maps.getAll()
@@ -259,12 +262,13 @@ private struct RegionRow: View {
     }
 
     private func text(_ state: Maps.State) -> String {
-        let all = map.region.mapBytes
+        let all = map.bytesToGet
         func share(_ bytes: Int) -> String { "\(min(bytes, all) / 1_000_000) of \(Units.size(all))" }
         return switch state {
         case .none: "\(map.region.hikes) trails, \(Units.size(all))"
         case .here: "On this iPhone, \(Units.size(map.bytesOnPhone))"
-        case .hasNewer: "On this iPhone. There’s a newer map."
+        case .hasNewer:
+            map.lacksOnlyLines ? "On this iPhone, without its height lines" : "On this iPhone. There’s a newer map."
         case .running(let bytes): share(bytes)
         case .waitsForOthers: "Waiting"
         case .waitsForWiFi: "Waiting for Wi\u{2011}Fi"
@@ -274,4 +278,9 @@ private struct RegionRow: View {
         case .failed(let reason): reason
         }
     }
+}
+
+extension RegionMap {
+    /// There is nothing newer of its map but the height lines, which it was made without.
+    fileprivate var lacksOnlyLines: Bool { hasNewer && contoursToGet == bytesToGet }
 }

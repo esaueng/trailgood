@@ -284,7 +284,7 @@ final class SheetUITests: XCTestCase {
         ].filter(\.exists)
         XCTAssertEqual(things.count, 2)
         // A circle of 40 points can be seen of each button. The rest of its frame is only for the finger.
-        let circles = ["Compass", "Rain map", "Go to where you are"].map { app.buttons[$0].firstMatch }.filter(\.exists)
+        let circles = ["Compass", "Kind of map, and rain", "Go to where you are"].map { app.buttons[$0].firstMatch }.filter(\.exists)
         XCTAssertGreaterThanOrEqual(circles.count, 2)
         let covered =
             things.map { $0.frame.width * $0.frame.height }.reduce(0, +) + Double(circles.count) * 20 * 20 * .pi

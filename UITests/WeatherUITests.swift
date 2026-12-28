@@ -86,7 +86,7 @@ final class WeatherUITests: XCTestCase {
         let app = edition.app()
         launch(app)
         letItKnowWhere(app, at: Self.here)
-        app.buttons["Rain map"].firstMatch.tap()
+        openTheRainMap(in: app)
         // First what the radar saw, with its time.
         XCTAssertTrue(words("Radar, ", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(words("Dry where you are, seen at ", in: app).waitForExistence(timeout: 5))
@@ -107,7 +107,7 @@ final class WeatherUITests: XCTestCase {
         try edition.set("offline", true)
         try edition.setWeather(offline: true)
         launch(app)
-        app.buttons["Rain map"].firstMatch.tap()
+        openTheRainMap(in: app)
         XCTAssertTrue(time.waitForExistence(timeout: 5))
         time.adjust(toNormalizedSliderPosition: 1)
         XCTAssertTrue(words("Heavy rain ", in: app).waitForExistence(timeout: 5))
@@ -119,7 +119,7 @@ final class WeatherUITests: XCTestCase {
     func testTheRainMapPlaysOnce() throws {
         let app = try edition(.front).app()
         launch(app)
-        app.buttons["Rain map"].firstMatch.tap()
+        openTheRainMap(in: app)
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
@@ -187,7 +187,7 @@ final class WeatherUITests: XCTestCase {
         XCTAssertTrue(words("Old forecast, from ", in: app).waitForExistence(timeout: 20))
         go(to: "find", in: app)
         app.buttons["tab-find"].firstMatch.tap()
-        app.buttons["Rain map"].firstMatch.tap()
+        openTheRainMap(in: app)
         XCTAssertTrue(app.sliders["rain-time"].waitForExistence(timeout: 5))
         XCTAssertTrue(words("Old forecast, from ", in: app).exists)
     }
@@ -195,7 +195,7 @@ final class WeatherUITests: XCTestCase {
     func testWithoutWeatherItSaysWhatToDo() throws {
         let app = try edition().app()
         launch(app)
-        app.buttons["Rain map"].firstMatch.tap()
+        openTheRainMap(in: app)
         XCTAssertTrue(words("No rain map on this iPhone yet.", in: app).waitForExistence(timeout: 10))
         app.buttons["Look for newer weather"].tap()
         XCTAssertTrue(app.staticTexts["There’s no newer weather right now. Try again later."].waitForExistence(timeout: 10))

@@ -20,7 +20,7 @@ struct FrameView: View {
             let screen = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
             let bar = max(Bar.edge, space.safeAreaInsets.bottom - 8)
             let tops = Tops(
-                screen: screen, status: space.safeAreaInsets.top, home: space.safeAreaInsets.bottom,
+                width: space.size.width, screen: screen, status: space.safeAreaInsets.top, home: space.safeAreaInsets.bottom,
                 bar: isPage ? 0 : bar + Bar.height)
             ZStack(alignment: .bottom) {
                 map(tops)
@@ -49,7 +49,18 @@ struct FrameView: View {
         .onChange(of: textSize, initial: true) { frame.sheet.opensTall = textSize.isAccessibilitySize }
         .onChange(of: frame.tab, initial: true) { visited.insert(frame.tab) }
         // During a hike the numbers can be pulled up from where they are alone.
-        .onChange(of: frame.sheet.stop) { if frame.isHiking, frame.sheet.stop > .low { frame.isPutAway = false } }
+        .onChange(of: frame.sheet.stop) {
+            if frame.sheet.stop > .low { frame.map.isChoosing = false }
+            if frame.isHiking, frame.sheet.stop > .low { frame.isPutAway = false }
+        }
+        // With the sheet down there is room for the choice, and enough of the map to see what it does.
+        .onChange(of: frame.map.isChoosing) {
+            if frame.map.isChoosing, frame.sheet.stop > .low { frame.sheet.settle(at: .low) }
+        }
+        // A warning comes, or another screen.
+        .onChange(of: frame.band.isWide) { frame.map.isChoosing = false }
+        .onChange(of: frame.pages) { frame.map.isChoosing = false }
+        .onChange(of: frame.tab) { frame.map.isChoosing = false }
         .onChange(of: model.whereabouts.place, initial: true) { frame.map.place = model.whereabouts.place }
         .onAppear {
             frame.map.onTrail = { id in
@@ -70,6 +81,7 @@ struct FrameView: View {
 
     /// Heights of the screen and of what is always on it, points from the bottom.
     struct Tops: Equatable {
+        var width: Double
         var screen: Double
         var status: Double
         var home: Double
@@ -120,7 +132,7 @@ struct FrameView: View {
             map: frame.map, sheet: frame.sheet, edition: edition, ground: model.maps.ground(of: edition),
             covered: UIEdgeInsets(
                 top: max(tops.status, frame.band.bottom), left: 0, bottom: covered, right: 0), scene: frame.map.scene,
-            place: frame.map.place
+            place: frame.map.place, kind: MapKind.choice.value, isMetric: Units.isMetric
         )
         // Hidden in any other way, MapLibre’s own "Map, zoom 17x" was still there.
         .accessibilityRepresentation { EmptyView() }
@@ -139,13 +151,17 @@ struct FrameView: View {
         return Corner(frame: frame, tops: tops) {
             if let session = model.session, frame.isHiking {
                 MapCorner(
-                    map: frame.map, isOnTrail: true, locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
+                    map: frame.map, isOnTrail: true, kindsRoom: kindsRoom(tops, bottom: frame.lowPage),
+                    kindsFade: FadesUnder(sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
+                    locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
                     whole: frame.map.isMoved
                         ? MapArea(around: session.hike.lines.joined()).map { area in { frame.map.go(to: area) } } : nil)
             } else {
                 MapCorner(
                     map: frame.map,
                     rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
+                    kindsRoom: frame.pages.last?.hasOwnMap == true
+                        ? nil : kindsRoom(tops, bottom: max(tops.bar, frame.sheet.heights[min(frame.sheet.stop, .half)])),
                     locate: locate, isLooking: whereabouts.isLooking,
                     asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
                     whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
@@ -155,6 +171,16 @@ struct FrameView: View {
                     showsList: frame.sheet.stop != .low)
             }
         }
+    }
+
+    /// Beside the buttons, and from the second of them down to the scale and the credit, which stay in sight.
+    private func kindsRoom(_ tops: Tops, bottom: Double) -> CGSize {
+        CGSize(width: tops.width - 76, height: max(tops.screen - tops.status - 52 - bottom - 60, 160))
+    }
+
+    /// During a hike, the compass and the credit under it.
+    fileprivate static func hikeRoom(_ frame: Frame, _ tops: Tops) -> Double {
+        (frame.band.isWide ? frame.band.bottom : tops.status) + 84
     }
 
     private func locate() {
@@ -235,6 +261,7 @@ struct PageView: View {
         case .maps(let region): if let edition { MapsView(edition: edition, picked: region) }
         case .pace: PaceView()
         case .units: UnitsView()
+        case .kinds: MapKindView()
         case .warnings: WarningsView()
         case .health: HealthView()
         case .watch: if let edition { WatchView(edition: edition) }
@@ -253,10 +280,7 @@ private struct Corner<Things: View>: View {
     let tops: FrameView.Tops
     @ViewBuilder let things: Things
 
-    /// The compass, and the credit under it.
-    private var hikeRoom: Double? {
-        frame.isHiking ? (frame.band.isWide ? frame.band.bottom : tops.status) + 84 : nil
-    }
+    private var hikeRoom: Double? { frame.isHiking ? FrameView.hikeRoom(frame, tops) : nil }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -291,7 +315,7 @@ private struct Under: View {
 }
 
 /// Goes before a sheet that is nearly at its tallest could cover it.
-private struct FadesUnder: ViewModifier {
+struct FadesUnder: ViewModifier {
     let sheet: SheetModel?
     let screen: Double
     /// How far down it goes with the sheet at its highest, points from the top. During a hike the band is there too, and
@@ -424,7 +448,7 @@ private struct CreditSheet: View {
         AskSheet(
             title: "About the map",
             texts: [
-                "© OpenStreetMap contributors. The map is made with Protomaps, and the hills with heights from Mapterhorn.",
+                "© OpenStreetMap contributors. The map is made with Protomaps, and the hills and height lines with heights from Mapterhorn. Those come from a model of the ground, so they are about right and not exact.",
                 edition.attribution,
             ]
         ) { Button("Done", action: done).buttonStyle(.main) }

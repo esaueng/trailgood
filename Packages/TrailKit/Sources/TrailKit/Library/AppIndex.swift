@@ -26,10 +26,14 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     let trails: AppFile
     let basemap: AppFile
     let terrain: AppFile
+    /// The height lines. Nil in an edition from before there were any, when they could not be made, or when what it says
+    /// about them can't be used.
+    let contours: AppFile?
 
     /// What its map takes to download, and on the phone.
-    public var mapBytes: Int { mapFiles.reduce(0) { $0 + $1.bytes } }
-    var mapFiles: [AppFile] { [basemap, terrain] }
+    public var mapBytes: Int { map.bytes }
+    /// Its whole map.
+    var map: LibraryStore.Map { LibraryStore.Map(basemap: basemap, terrain: terrain, contours: contours) }
 
     public struct Area: Sendable, Hashable, Decodable {
         public let west, south, east, north: Double
@@ -51,8 +55,23 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, counties, hikes, trails, basemap, terrain
+        case id, name, counties, hikes, trails, basemap, terrain, contours
         case area = "bbox"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        counties = try values.decode([String].self, forKey: .counties)
+        hikes = try values.decode(Int.self, forKey: .hikes)
+        area = try values.decode(Area.self, forKey: .area)
+        trails = try values.decode(AppFile.self, forKey: .trails)
+        basemap = try values.decode(AppFile.self, forKey: .basemap)
+        terrain = try values.decode(AppFile.self, forKey: .terrain)
+        // The map is good without them, so what is wrong here doesn't cost anyone the new trails and closures.
+        let contours = try? values.decode(AppFile.self, forKey: .contours)
+        self.contours = contours?.isSafe == true ? contours : nil
     }
 }
 
@@ -133,7 +152,7 @@ struct AppIndex: Sendable {
         (overview, regions, self.signed) = (index.overview, index.regions, signed)
         guard !regions.isEmpty, Set(regions.map(\.id)).count == regions.count,
             regions.allSatisfy({ $0.id.wholeMatch(of: /[a-z0-9\-]{1,60}/) != nil }),
-            (stateFiles + regions.flatMap(\.mapFiles)).allSatisfy(\.isSafe)
+            (stateFiles + regions.flatMap(\.map.files)).allSatisfy(\.isSafe)
         else { throw .damaged(Self.name) }
     }
 }
@@ -179,6 +198,14 @@ public enum LibraryProblem: LocalizedError, Hashable {
         case .noRegion: "This region isn’t there any more."
         case .nothing: "TrailGood can’t read its trails. Look for an update of the app. Your hikes are still saved."
         case .other: "That didn’t work. Try again."
+        }
+    }
+
+    /// It is wrong on the server, so trying again right away doesn't help.
+    var isOfTheFile: Bool {
+        switch self {
+        case .missing, .damaged: true
+        default: false
         }
     }
 

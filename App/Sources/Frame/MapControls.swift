@@ -8,6 +8,10 @@ struct MapCorner: View {
     var isOnTrail = false
     /// Opens the rain map, on Find.
     var rain: (() -> Void)?
+    /// Whether it can be chosen here what kind of map it is, and what of the map that may cover.
+    var kindsRoom: CGSize?
+    /// During a hike there can be room for the compass only.
+    var kindsFade: FadesUnder?
     let locate: () -> Void
     var isLooking = false
     /// The hiker isn't on the map, or nobody has asked yet where they are.
@@ -17,6 +21,7 @@ struct MapCorner: View {
     /// Between the map and the list that does the same without it, while a route is drawn.
     var list: (() -> Void)?
     var showsList = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var turnsWithMe: Bool { MapModel.turnsWithMe.value && !map.isMoved }
 
@@ -37,10 +42,7 @@ struct MapCorner: View {
                 Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
                     .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")
             }
-            if let rain {
-                Button(action: rain) { Image(systemName: "cloud.rain") }.buttonStyle(OnMapCircle())
-                    .accessibilityLabel("Rain map")
-            }
+            if let kindsRoom { kinds(kindsRoom) }
             if asksWhere {
                 Button(action: locate) { Image(systemName: isLooking ? "location.fill" : "location") }
                     .buttonStyle(OnMapCircle())
@@ -55,18 +57,47 @@ struct MapCorner: View {
             }
         }
     }
+
+    /// Opens the kinds of map next to it.
+    @ViewBuilder private func kinds(_ room: CGSize) -> some View {
+        let button = Button { map.isChoosing.toggle() } label: { Image(systemName: "square.3.layers.3d") }
+            .buttonStyle(OnMapCircle(isOn: map.isChoosing))
+            .accessibilityLabel(rain == nil ? "Kind of map" : "Kind of map, and rain")
+            .accessibilityValue(MapKind.choice.value.name)
+            .accessibilityIdentifier("map-kind")
+            .overlay(alignment: .topTrailing) {
+                ZStack(alignment: .topTrailing) {
+                    if map.isChoosing {
+                        MapKindCard(map: map, room: room, rain: rain)
+                            .transition(
+                                reduceMotion
+                                    ? .opacity : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                    }
+                }
+                .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.25), value: map.isChoosing)
+                .frame(width: min(room.width, 292), alignment: .topTrailing)
+                .offset(x: -52)
+            }
+            // Over the buttons below it.
+            .zIndex(1)
+        if let kindsFade { button.modifier(kindsFade) } else { button }
+    }
 }
 
 /// A see-through circle of 40 points on a target of 48.
 struct OnMapCircle: ButtonStyle {
     var hasGround = true
+    /// What it opens is there.
+    var isOn = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 18, weight: .semibold)).foregroundStyle(.lake)
+            .font(.system(size: 18, weight: .semibold)).foregroundStyle(isOn ? Color.onLake : .lake)
             .frame(width: 40, height: 40)
             .background {
-                if hasGround {
+                if isOn {
+                    Circle().fill(.lake)
+                } else if hasGround {
                     Circle().fill(.ultraThinMaterial).overlay { Circle().fill(Color.paper.opacity(0.5)) }
                         .overlay { Circle().strokeBorder(.black.opacity(0.18), lineWidth: 0.5) }
                 }

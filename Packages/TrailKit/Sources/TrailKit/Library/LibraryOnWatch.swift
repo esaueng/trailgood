@@ -31,5 +31,5 @@ struct Nowhere: AssetSource {
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
         throw LibraryProblem.missing(piece.name)
     }
-    func stop(except keys: Set<String>) async {}
+    func stop(except files: [String: Bool]) async {}
 }

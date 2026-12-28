@@ -245,6 +245,46 @@ final class AccessibilityUITests: XCTestCase {
         app.terminate()
     }
 
+    func testKindsOfMap() throws { try auditKinds("L", "light") }
+
+    func testKindsOfMapInDarkColors() throws { try auditKinds("L", "dark") }
+
+    func testKindsOfMapWithTheLargestText() throws { try auditKinds("AccessibilityXXXL", "light") }
+
+    private func auditKinds(_ textSize: String, _ colors: String) throws {
+        var edition = try TestEdition()
+        addTeardownBlock { @MainActor [edition] in edition.remove() }
+        edition.mapsHaveLines = false
+        let arguments = [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            "-keepsMapsNew", setting("false"), "-mapKind", setting(#""mountain""#),
+        ]
+        let app = edition.app(arguments)
+        func check(_ screen: String) throws {
+            sleep(2)
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)")
+        }
+        app.launch()
+        open("Norway Ridge Pathway", in: app)
+        sheet(in: app).swipeDown()
+        try check("Mountain without height lines")
+        let kinds = openTheKindsOfMap(in: app)
+        let get = kinds.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the height lines, '")).firstMatch
+        XCTAssertTrue(get.waitForExistence(timeout: 5))
+        try check("Kinds of map without height lines")
+        // With the largest text it is further down.
+        for _ in 0..<4 where !get.isHittable { kinds.swipeUp() }
+        get.tap()
+        XCTAssertTrue(get.waitForNonExistence(timeout: 20))
+        try check("Kinds of map")
+        closeTheKindsOfMap(in: app)
+        try check("Mountain")
+        closePages(in: app)
+        openSettings("Kind of map", in: app)
+        try check("Kind of map in Settings")
+    }
+
     func testScreensOfTheWeather() throws { try auditWeather("L", "light") }
 
     func testScreensOfTheWeatherInDarkColors() throws { try auditWeather("L", "dark") }
@@ -463,6 +503,11 @@ final class AccessibilityUITests: XCTestCase {
             if element.label == "Whole map" || scale.contains(element.frame) { return issue.auditType == .contrast }
             // The same for the row at a trailhead, or with the offer of a map. Measured on a picture in dark colors it is 13 to 1.
             if onStrip.contains(element.frame), issue.auditType == .contrast { return true }
+            // The kinds of map have a picture over their name, and the check takes its colors for those of the word. That is
+            // Ink or Lake on Paper.
+            if ["Map", "Mountain"].contains(element.label), element.frame.height > 66, issue.auditType == .contrast {
+                return true
+            }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
         }

@@ -45,7 +45,7 @@
         private let state = Mutex(State())
         private let gate = Gate()
         /// Set once, in `init`: it needs `self`.
-        private nonisolated(unsafe) var session: URLSession!
+        private(set) nonisolated(unsafe) var session: URLSession!
 
         init(_ kind: Kind, base: URL = WebSource.base, index: String = AppIndex.name, parts: URL) {
             (self.base, indexName, self.parts) = (base, index, parts)
@@ -138,16 +138,20 @@
         private func wait(for piece: AssetPiece, _ received: @escaping @Sendable (Int) -> Void) async throws {
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { end in
-                    let task = state.withLock { state -> URLSessionDownloadTask? in
-                        guard !Task.isCancelled, state.waiting[piece.key] == nil else { return nil }
+                    let onCellular = piece.mayUseCellular()
+                    let (task, old) = state.withLock { state -> (URLSessionDownloadTask?, URLSessionDownloadTask?) in
+                        guard !Task.isCancelled, state.waiting[piece.key] == nil else { return (nil, nil) }
                         state.waiting[piece.key] = Waiting(end: end, received: received)
-                        // From before the app was closed.
-                        if let task = state.tasks[piece.key] { return task }
-                        let task = session.downloadTask(with: request(for: piece))
+                        // From before the app was closed. It has the permission from then.
+                        let old = state.tasks[piece.key]
+                        if let old, Self.isAsNow(old.originalRequest, onCellular) { return (old, nil) }
+                        let task = session.downloadTask(with: request(for: piece, onCellular))
                         task.taskDescription = piece.key
                         state.tasks[piece.key] = task
-                        return task
+                        return (task, old)
                     }
+                    // When it ends, `tasks` has the new one, which goes on.
+                    old?.cancel()
                     if let task { task.resume() } else { end.resume(throwing: URLError(.cancelled)) }
                 }
             } onCancel: {
@@ -155,23 +159,41 @@
             }
         }
 
+        /// Whether a request has the permission that holds now.
+        static func isAsNow(_ request: URLRequest?, _ onCellular: Bool) -> Bool {
+            request?.allowsExpensiveNetworkAccess == onCellular && request?.allowsConstrainedNetworkAccess == onCellular
+        }
+
         func setMost(_ pieces: Int?) { gate.setMost(pieces) }
 
-        private func request(for piece: AssetPiece) -> URLRequest {
+        private func request(for piece: AssetPiece, _ onCellular: Bool) -> URLRequest {
             var request = request(piece.name)
             if !piece.isWhole {
                 request.setValue(
                     "bytes=\(piece.range.lowerBound)-\(piece.range.upperBound - 1)", forHTTPHeaderField: "Range")
             }
-            request.allowsExpensiveNetworkAccess = piece.onCellular
-            request.allowsConstrainedNetworkAccess = piece.onCellular
+            request.allowsExpensiveNetworkAccess = onCellular
+            request.allowsConstrainedNetworkAccess = onCellular
             return request
         }
 
-        func stop(except keys: Set<String>) async {
+        func stopUnwaited() async {
             await adopt()
             let others = state.withLock { state in
-                let others = state.tasks.filter { !keys.contains(FileFetch.key(of: URL(filePath: $0.key))) }
+                let others = state.tasks.filter { state.waiting[$0.key] == nil }
+                for key in others.keys { state.tasks[key] = nil }
+                return others.values
+            }
+            for task in others { task.cancel() }
+        }
+
+        func stop(except files: [String: Bool]) async {
+            await adopt()
+            let others = state.withLock { state in
+                let others = state.tasks.filter { key, task in
+                    guard let onCellular = files[FileFetch.key(of: URL(filePath: key))] else { return true }
+                    return !Self.isAsNow(task.originalRequest, onCellular)
+                }
                 // So that asking for one of them again doesn't wait for a download that is about to end.
                 for key in others.keys where state.waiting[key] == nil { state.tasks[key] = nil }
                 return others.values

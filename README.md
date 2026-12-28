@@ -16,6 +16,9 @@ the [roadmap](ROADMAP.md).
   **Settings, Maps on this iPhone** shows every region on a map and in a list with its size, to get, update or delete.
   Several come one after the other, and newer ones by themselves unless you turn that off. Find offers the map of a
   region once you look closer than the coarse map goes.
+- Has two kinds of map, one tap on the map away: the plain one, and **Mountain** with height lines every 20 ft or 10 m,
+  stronger hills and colors by height. The lines come with the map of a region. For a map from before there were any, only
+  they are fetched.
 - Gets newer trails and closures by itself when you open it, never during a hike. Every file has to be signed by the data
   project and is checked before it is used. When something goes wrong, the last good ones stay.
 - Says when the closures were read, and warns when that is more than 7 days ago.
@@ -86,7 +89,7 @@ published trails and checks their signature.
 ```sh
 git submodule update --init      # MadeGood, for its GPS code
 mise install                     # Tuist
-scripts/get-pack.sh --maps       # the published trails, 18 MB, 9 MB for the watch, two maps for the UI tests, 97 MB
+scripts/get-pack.sh --maps       # the published trails, 18 MB, 9 MB for the watch, two maps for the UI tests, 110 MB
 tuist install && tuist generate
 ```
 
@@ -151,7 +154,8 @@ warn once) are the model for the off-trail warning.
 - What the app learns about your pace has only been tried with made-up hikers (`PaceBenchTests`), not with real ones. The
   times on a hike's page still go by the rule for everyone.
 - A file that is opened during a hike shows once the hike has ended.
-- The map has no height lines yet, only shaded hills.
+- The height lines come from a model of the ground with a point about every 15 yards, made smoother to keep the files
+  small. A small cliff or a sharp dune can be missing or lie a little off.
 - Nobody has walked with the screen on the trail yet, only simulated GPS. Whether it reads well in the sun is not known.
 - Closures are as new as the last time the app was opened with a connection. If a listed closure can't be placed on the route, the app says so and gives no way
   back to the start, as it could lead through the closed part.

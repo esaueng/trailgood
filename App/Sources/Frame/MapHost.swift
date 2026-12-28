@@ -12,6 +12,8 @@ struct TheMap: UIViewRepresentable {
     let covered: UIEdgeInsets
     let scene: MapScene
     let place: Coordinate?
+    let kind: MapKind
+    let isMetric: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,7 +25,9 @@ struct TheMap: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SizedMapView {
         let host = context.coordinator
-        let view = SizedMapView(frame: .zero, styleURL: host.styleURL(of: ground, dark: colorScheme == .dark))
+        host.use(kind)
+        let style = host.styleURL(of: ground, dark: colorScheme == .dark, isMetric: isMetric)
+        let view = SizedMapView(frame: .zero, styleURL: style)
         host.take(view)
         return view
     }
@@ -32,7 +36,8 @@ struct TheMap: UIViewRepresentable {
         let host = context.coordinator
         host.isCalm = reduceMotion
         host.covered = covered
-        host.useStyle(of: ground, dark: colorScheme == .dark)
+        host.use(kind)
+        host.useStyle(of: ground, dark: colorScheme == .dark, isMetric: isMetric)
         host.use(edition)
         host.trails.use(UIContentSizeCategory(textSize))
         host.draw(scene, place: place)
@@ -53,7 +58,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private let sheet: SheetModel
     private weak var view: SizedMapView?
     private var isDark = false
+    private var isMetric = false
     private var ground: Ground?
+    private var kind = MapKind.map
     var isCalm = false
     var covered = UIEdgeInsets.zero {
         didSet {
@@ -130,17 +137,34 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     // MARK: Its look
 
     /// Also when the map of a region has come or is deleted: it changes in place.
-    func useStyle(of ground: Ground, dark: Bool) {
-        guard isDark != dark || self.ground != ground else { return }
-        view?.styleURL = styleURL(of: ground, dark: dark)
+    func useStyle(of ground: Ground, dark: Bool, isMetric: Bool) {
+        guard isDark != dark || self.ground != ground || self.isMetric != isMetric else { return }
+        view?.styleURL = styleURL(of: ground, dark: dark, isMetric: isMetric)
     }
 
-    func styleURL(of ground: Ground, dark: Bool) -> URL? {
-        (isDark, self.ground, me) = (dark, ground, nil)
-        return MapStyle.url(of: ground, dark: dark)
+    func styleURL(of ground: Ground, dark: Bool, isMetric: Bool) -> URL? {
+        (isDark, self.isMetric, self.ground, me) = (dark, isMetric, ground, nil)
+        return MapStyle.url(of: ground, dark: dark, isMetric: isMetric, isMountain: kind == .mountain)
+    }
+
+    /// Both kinds are in the style, so the map stays as it is, and only what is different comes or goes.
+    func use(_ kind: MapKind) {
+        guard kind != self.kind else { return }
+        self.kind = kind
+        // Else it is still being loaded.
+        if me != nil, let style = view?.style { show(kind, in: style) }
+    }
+
+    private func show(_ kind: MapKind, in style: MLNStyle) {
+        for layer in style.layers {
+            if MapStyle.isMountain(layer.identifier) { layer.isVisible = kind == .mountain }
+            if MapStyle.isPlain(layer.identifier) { layer.isVisible = kind != .mountain }
+        }
     }
 
     func mapView(_ view: MLNMapView, didFinishLoading style: MLNStyle) {
+        style.setImage(MapLook.peakSign(dark: isDark), forName: "peak")
+        show(kind, in: style)
         let layers = MapLayers(style, isDark: isDark)
         for part in parts { part.add(to: layers) }
         let me = layers.source("me")
@@ -391,6 +415,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
         guard !reason.isDisjoint(with: Self.gestures) else { return }
+        if map.isChoosing { Task { map.isChoosing = false } }
         // Whoever moves the map is done with typing.
         view.window?.endEditing(true)
         (isUntouched, returning, goal, target) = (false, nil, nil, nil)
@@ -428,6 +453,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             let sight = MapSight(view: pose.moved(by: shift), size: seen.size)
             let isOut = map.place.map { !sight.shows($0) } ?? false
             if isOut != map.isPlaceOutOfSight { map.isPlaceOutOfSight = isOut }
+            if map.now.map({ !$0.isAsGoodAs(sight) }) ?? true { map.now = sight }
             // While a route is changed there is still a place to go back to.
             guard map.camera == .free || map.camera == .here && kept == nil, !isReturning,
                 map.sight.map({ !$0.isAsGoodAs(sight) }) ?? true
@@ -463,6 +489,11 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // Beside the keyboard a tap only takes that away.
         if sheet.isTyping {
             view.window?.endEditing(true)
+            return
+        }
+        // Beside the choice it only takes that away.
+        if map.isChoosing {
+            map.isChoosing = false
             return
         }
         let finger = tap.location(in: view)

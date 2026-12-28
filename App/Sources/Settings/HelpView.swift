@@ -44,6 +44,10 @@ struct HelpView: View {
                     "Yes. You then see the trail and where you are, but no paths, small roads or streams around it. A map that is still on its way waits during the hike, and goes on by itself after it."
                 ),
                 (
+                    "What do the lines on Mountain mean?",
+                    "Each one joins places that are about as high. Where they are close together, it is steep. The button with the layers on the map changes to Mountain and back."
+                ),
+                (
                     "Why can’t I start a hike?",
                     "A hike starts at the trail, so the app says when you are too far away. On a closed trail it can’t be started either."
                 ),

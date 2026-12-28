@@ -4,7 +4,7 @@
 # app gets the same in a folder of its own, without the coarse map: it draws its maps itself.
 #
 # Usage: scripts/get-pack.sh [--maps] [folder of trailgood-data]
-#   --maps   also gets two regional maps, 97 MB, for the UI tests. They never go into the app.
+#   --maps   also gets two regional maps, about 110 MB, for the UI tests. They never go into the app.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 maps=""
@@ -26,7 +26,10 @@ import base64, json, sys
 body = json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))
 for region in body["regions"]:
     if region["id"] in ("northeast-michigan", "straits"):
-        print(region["basemap"]["name"], region["terrain"]["name"])
+        # Editions from before there were height lines don't name any.
+        for part in ("basemap", "terrain", "contours"):
+            if part in region:
+                print(region[part]["name"])
 PY
     )
     mkdir -p "$new/Maps"

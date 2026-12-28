@@ -186,7 +186,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 | ✔ | Starting asks for location and then notifications, one after the other. The app doesn't say why it wants to notify. | One sentence first: we warn you when you leave the trail or come near a closed part. |
 | ✔ | A hike can start 36 miles away from its trail. | "You're 36 miles away", with directions. |
 | ✔ | On the trail, the button that stands out is **End Hike**. There is no pause. | The way back is the main action. Pause is easy, and ending takes a second step. |
-| | The forest is one flat green, with no trail names, junction numbers or height lines. | Trail names, junction numbers where we have them, and height lines. |
+| | The forest is one flat green, with no trail names, junction numbers or height lines. *Height lines are done.* | Trail names, junction numbers where we have them, and height lines. |
 | ✔ | Ending returns to the hike's page with no sign that it was saved. A false start is kept as "0.0 mi in 0:00". | A summary with map, distance and time, and the word "Saved". False starts are not kept. |
 
 - [ ] Use OpenHikes, Organic Maps and AllTrails on a real phone and do the five tasks. AllTrails isn't open source, but
@@ -195,7 +195,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
       prototype. Try it with three hikers before writing code.
 - [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [x] App: a map style of our own, in light and dark. Whether it reads well in the sun is still to be tried outside.
-- [ ] Data and app: height lines. They need contour data in the pack.
+- [x] Data and app: height lines, from the elevation we already use for the hills. A file for each region.
 - [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,287 of 2,831 have a climb.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
       the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
@@ -331,8 +331,9 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       Dogs only where a source says so.
 - [x] A height profile, where the heights are known. A finger on it shows the place on the map.
 - [ ] A photo where we may use one.
-- [ ] **Mountain**, a map with height lines, for everyone. **Satellite** pictures as an extra download. Both from our own
-      server, and both work with no signal.
+- [x] **Mountain**, a map with height lines, stronger hills and colors by height, for everyone. It comes with the map of a
+      region, from our own server, and works with no signal.
+- [ ] **Satellite** pictures as an extra download, in the same way.
 - [ ] "Something is wrong here", which writes an email. It needs no server, and shows what hikers want to report. Say
       first that we will see your address. A report in the app [replaces it in step 8](#8-hikers-add-data).
 

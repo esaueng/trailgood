@@ -20,6 +20,8 @@ struct MadeUpEdition {
     /// Changes the maps of a region.
     var maps = ["east": 1, "west": 1]
     var mapSize = 3000
+    /// Changes the height lines of a region. Those that aren't in it have none, as all had at first.
+    var contours: [String: Int] = [:]
     /// How long each hike is, m. At 2,000 each begins where the one before ends.
     var length = 1000.0
     /// Hikes with other trails than that, and those whose outline isn't quite their trail.
@@ -106,13 +108,17 @@ struct MadeUpEdition {
             var trails: [String: Any] = ["features": features]
             if !heights.isEmpty { trails["heights"] = heights.filter { ids.contains($0.key) } }
             if hasOtherHeights { trails["heights"] = ["a": ["later": 1]] }
-            regions.append([
+            var about: [String: Any] = [
                 "id": region, "name": region.capitalized, "counties": [region], "bbox": [-86, 44, -83, 46],
                 "hikes": ids.count,
                 "trails": add("trails-\(region)", "json.gz", try zipped(trails)),
                 "basemap": add("basemap-\(region)", "pmtiles", map("basemap")),
                 "terrain": add("terrain-\(region)", "pmtiles", map("terrain")),
-            ])
+            ]
+            if let number = contours[region] {
+                about["contours"] = add("contours-\(region)", "pmtiles", Data("contours \(region) \(number)".utf8))
+            }
+            regions.append(about)
         }
         payload["catalog"] = add("catalog", "json.gz", try zipped(["hikes": catalog]))
         payload["closures"] = add(
@@ -141,7 +147,7 @@ struct MadeUpEdition {
     func write(to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try index.write(to: folder.appending(path: AppIndex.name))
-        for (name, data) in files where !name.hasPrefix("basemap") && !name.hasPrefix("terrain") {
+        for (name, data) in files where !["basemap", "terrain", "contours"].contains(where: name.hasPrefix) {
             try data.write(to: folder.appending(path: name))
         }
     }
@@ -176,6 +182,8 @@ final class MadeUpServer: AssetSource {
         var missing: Set<String> = []
         /// Files that come damaged, and how often.
         var damaged: [String: Int] = [:]
+        /// Files at which the connection breaks.
+        var broken: Set<String> = []
         /// The connection breaks after this many pieces.
         var piecesLeft = Int.max
         /// Nothing comes until this is false.
@@ -187,10 +195,20 @@ final class MadeUpServer: AssetSource {
         /// iOS doesn't say yet what it still downloads.
         var isSlowToStop = false
         var asked: [String] = []
+        /// What the hiker of the phone has decided about cellular.
+        var rule = CellularRule()
+        /// By piece, whether the request under way may use cellular.
+        var underWay: [String: Bool] = [:]
+        /// How often it was to stop what nobody waits for.
+        var stopsOfUnwaited = 0
+        /// How many requests were made.
+        var requests = 0
+        /// What was asked for over cellular although the switch was on all the while.
+        var despiteTheSwitch: [String] = []
         /// How often it was asked for the index.
         var looks = 0
         /// The files iOS was last told to go on with. It stops all others.
-        var goesOnWith: Set<String>?
+        var goesOnWith: [String: Bool]?
     }
     let state: Mutex<State>
     let parts: URL
@@ -219,6 +237,14 @@ final class MadeUpServer: AssetSource {
     }
 
     func get(_ piece: AssetPiece, received: @escaping @Sendable (Int) -> Void) async throws {
+        let before = state.withLock(\.rule)
+        let onCellular = piece.mayUseCellular()
+        state.withLock { state in
+            state.requests += 1
+            state.underWay[piece.key] = onCellular
+            if onCellular, before.onlyOnWiFi, before == state.rule { state.despiteTheSwitch.append(piece.name) }
+        }
+        defer { state.withLock { $0.underWay[piece.key] = nil } }
         while state.withLock({ state in
             if state.isStuck || state.piecesUntilStuck <= 0 { return true }
             state.piecesUntilStuck -= 1
@@ -233,7 +259,9 @@ final class MadeUpServer: AssetSource {
         try Task.checkCancellation()
         let data = try state.withLock { state -> Data in
             state.asked.append(piece.name)
-            if state.isOffline || state.piecesLeft <= 0 { throw URLError(.networkConnectionLost) }
+            if state.isOffline || state.piecesLeft <= 0 || state.broken.contains(piece.name) {
+                throw URLError(.networkConnectionLost)
+            }
             state.piecesLeft -= 1
             guard !state.missing.contains(piece.name), var data = state.edition.files[piece.name] else {
                 throw LibraryProblem.missing(piece.name)
@@ -248,9 +276,11 @@ final class MadeUpServer: AssetSource {
         try data.write(to: parts.appending(path: piece.key), options: .atomic)
     }
 
-    func stop(except keys: Set<String>) async {
+    func stopUnwaited() async { state.withLock { $0.stopsOfUnwaited += 1 } }
+
+    func stop(except files: [String: Bool]) async {
         while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
-        state.withLock { $0.goesOnWith = keys }
+        state.withLock { $0.goesOnWith = files }
     }
 }
 
@@ -280,7 +310,9 @@ struct Phone {
     func library(disk: Disk = Disk()) -> Library {
         var store = store
         store.disk = disk
-        return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free })
+        return Library(
+            store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free },
+            rule: { [server] in server.state.withLock(\.rule) })
     }
 
     /// A disk that can be changed so many times, and is full then.
@@ -301,6 +333,11 @@ struct Phone {
 }
 
 extension Library {
+    /// - Parameter onCellular: "Use cellular now", said right now.
+    func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
+        try await getMap(of: region, cellularSaidAt: onCellular ? rule().timesTurnedOn : nil)
+    }
+
     /// Waits until nothing is downloaded any more.
     func rest() async -> [Region.ID: RegionMap] {
         await settle()

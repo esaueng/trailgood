@@ -17,7 +17,7 @@ final class Frame {
         /// A route on its way, on the map.
         case draw(RouteDrawing)
         /// Settings, and what is under it.
-        case settings, pace, units, warnings, health, watch, data, help, about, licenses
+        case settings, pace, units, kinds, warnings, health, watch, data, help, about, licenses
         /// The maps of the regions, with one picked. Nil for the one the hiker is in.
         case maps(Region.ID?)
         /// The rain map, for a place or for where the hiker is.
@@ -126,6 +126,16 @@ final class Frame {
             if hasNew { open(.saved(saved)) } else { show(.hikes, [.saved(saved)]) }
         } else {
             sheet.settle(at: stopUnder)
+        }
+    }
+}
+
+extension Frame.Page {
+    /// It is about something else than the hills, or it is where the kind of map is chosen.
+    var hasOwnMap: Bool {
+        switch self {
+        case .maps, .rain, .kinds: true
+        default: false
         }
     }
 }

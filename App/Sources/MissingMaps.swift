@@ -43,10 +43,10 @@ struct MapControls: View {
         let maps = model.maps
         switch maps.state(of: map) {
         case .none:
-            let get = Button("Get the map, \(Units.size(map.region.mapBytes))") { maps.get(map) }
+            let get = Button("Get the map, \(Units.size(map.bytesToGet))") { maps.get(map) }
             if isMain { get.buttonStyle(.main) } else { get.buttonStyle(.outline) }
         case .running(let bytes):
-            progress(bytes, "Getting the map")
+            progress(bytes, map.getsOnlyContours ? "Getting the height lines" : "Getting the map")
             Flow(spacing: 8) {
                 Button("Pause") { maps.pause(map) }
                 cancel
@@ -92,7 +92,7 @@ struct MapControls: View {
     private var cancel: some View { Button("Cancel") { model.maps.cancel(map) } }
 
     private func progress(_ bytes: Int, _ what: String) -> some View {
-        let all = map.region.mapBytes
+        let all = map.bytesToGet
         // Never more than all of it, and "46 of 46 MB" only when it is.
         let done = min(bytes, all)
         return VStack(alignment: .leading, spacing: 6) {

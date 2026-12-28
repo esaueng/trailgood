@@ -115,34 +115,43 @@ final class Maps {
 
     // MARK: What the hiker does
 
-    /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map.
-    static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
+    /// "Only on Wi-Fi". Whoever turns it off doesn't have to say it again for each map. The library reads it from any thread.
+    nonisolated static let onlyOnWiFi = Setting<Bool>("onlyOnWiFi") { true }
+    /// How often it was turned on.
+    private nonisolated static let timesTurnedOn = Setting<Int>("onlyOnWiFiTimes") { 0 }
+    /// Both as they are now, the switch first: whoever finds it on also finds that counted.
+    nonisolated static var cellularRule: CellularRule {
+        let onlyOnWiFi = onlyOnWiFi.value
+        return CellularRule(onlyOnWiFi: onlyOnWiFi, timesTurnedOn: timesTurnedOn.value)
+    }
     /// "Keep them up to date".
     static let keepsNew = Setting<Bool>("keepsMapsNew") { true }
 
     /// Also goes on with one that was paused, and tries again one that failed.
+    ///
+    /// - Parameter onCellular: "Use cellular now", for this one map.
     func get(_ map: RegionMap, onCellular: Bool = false) {
+        // The count from now, and not from when the library hears of it: the switch can be turned on right after this.
+        let (id, saidAt) = (map.id, onCellular ? Self.cellularRule.timesTurnedOn : nil)
+        act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, cellularSaidAt: saidAt) }
+    }
+
+    /// Only the height lines, for a map that is here without them.
+    func getLines(of map: RegionMap) {
         let id = map.id
-        let onCellular = onCellular || map.usesCellular || !Self.onlyOnWiFi.value
-        act(on: id) { library throws(LibraryProblem) in try await library.getMap(of: id, onCellular: onCellular) }
+        act(on: id) { library throws(LibraryProblem) in try await library.getContours(of: id) }
     }
 
     /// Every map that isn't here or on its way, one after the other.
     func getAll() { for map in regions where map.files == nil && map.download == nil { get(map) } }
 
-    /// Also for the maps on their way. One that is paused goes on with it later.
-    func set(onlyOnWiFi: Bool) {
+    /// Also for the maps on their way.
+    @discardableResult
+    func set(onlyOnWiFi: Bool) -> Task<Void, Never> {
+        // Before the library is told, as it reads them whenever it asks for something. The count ends "Use cellular now".
+        if onlyOnWiFi { Self.timesTurnedOn.value += 1 }
         Self.onlyOnWiFi.value = onlyOnWiFi
-        for map in regions {
-            switch map.download {
-            case .running, .waitsForOthers, .waitsForHike:
-                let id = map.id
-                act(on: id) { library throws(LibraryProblem) in
-                    try await library.getMap(of: id, onCellular: !onlyOnWiFi)
-                }
-            case .paused, .failed, nil: break
-            }
-        }
+        return Task { [library] in await library.cellularChanged() }
     }
 
     /// Gets the newer maps of the regions whose map is here, if the hiker lets it. Never during a hike.
