@@ -6,7 +6,7 @@ import Testing
 @testable import TrailKit
 
 /// A web server on this computer that knows byte ranges, and keeps what it was asked.
-private final class LocalServer: Sendable {
+final class LocalServer: Sendable {
     struct Request: Sendable {
         var path: String
         var headers: [String: String]

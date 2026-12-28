@@ -9,8 +9,10 @@
     /// accounts and no identifiers, and what a phone would say by itself, such as its language and the version of iOS, is
     /// replaced by the same words for everyone.
     final class WebSource: NSObject, AssetSource {
-        /// The only address. The index holds only the names of files.
+        /// The only address for trails and maps. The index holds only the names of files.
         static let base = URL(string: "https://github.com/esaueng/trailgood-data/releases/download/app-files/")!
+        /// The same place for the weather, which has an index of its own.
+        static let weather = URL(string: "https://github.com/esaueng/trailgood-data/releases/download/weather/")!
         /// GitHub keeps the files of a release on one of these, and sends each request on to there.
         private static let downloadHosts: Set = [
             "release-assets.githubusercontent.com", "objects.githubusercontent.com",
@@ -39,14 +41,15 @@
         }
 
         private let base: URL
+        private let indexName: String
         private let parts: URL
         private let state = Mutex(State())
         private let gate = Gate()
         /// Set once, in `init`: it needs `self`.
         private nonisolated(unsafe) var session: URLSession!
 
-        init(_ kind: Kind, base: URL = WebSource.base, parts: URL) {
-            (self.base, self.parts) = (base, parts)
+        init(_ kind: Kind, base: URL = WebSource.base, index: String = AppIndex.name, parts: URL) {
+            (self.base, indexName, self.parts) = (base, index, parts)
             super.init()
             session = URLSession(configuration: Self.configuration(kind), delegate: self, delegateQueue: nil)
         }
@@ -110,7 +113,7 @@
         // MARK: AssetSource
 
         func index() async throws -> Data {
-            let (bytes, response) = try await session.bytes(for: request(AppIndex.name))
+            let (bytes, response) = try await session.bytes(for: request(indexName))
             try check(response, status: 200)
             var data = Data()
             for try await byte in bytes {

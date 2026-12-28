@@ -30,7 +30,7 @@ struct MadeUpEdition {
     /// They are written in some other way than today.
     var hasOtherHeights = false
     var files: [String: Data] = [:]
-    private(set) var index = Data()
+    var index = Data()
 
     /// `change` can damage what is signed.
     static func make(
