@@ -223,13 +223,14 @@ struct PublishedTrailsTests {
         let open = hikes.enumerated().filter { $0 % 6 == part && $1.access.status != .closed && !$1.hasUnplacedClosure }
         for hike in open.map(\.element) {
             for _ in 0..<3 {
-                var builder = RouteBuilder(network: network)
-                for _ in 0..<4 {
-                    guard let place = hike.lines.randomElement(using: &dice)?.randomElement(using: &dice) else {
-                        continue
+                // From one end of a closed part to the other, where the way over it would be the shortest, else anywhere.
+                let places =
+                    hike.lines(.closed).randomElement(using: &dice).map { [$0[0], $0[$0.count - 1]] }
+                    ?? (0..<4).compactMap { _ in
+                        hike.lines.randomElement(using: &dice)?.randomElement(using: &dice)
                     }
-                    _ = builder.add(place, within: 60)
-                }
+                var builder = RouteBuilder(network: network)
+                for place in places { _ = builder.add(place, within: 60) }
                 if Bool.random(using: &dice) { builder.closeLoop() } else { builder.goBack() }
                 guard builder.isRoute, builder.length < 60_000 else { continue }
                 built += 1
