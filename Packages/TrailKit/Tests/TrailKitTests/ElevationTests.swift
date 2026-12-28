@@ -58,7 +58,8 @@ struct TrailHeightsTests {
 
     /// A line too many, one height alone, a number that doesn't end, what isn't a number, and a place in the sky.
     @Test(arguments: [
-        "cXAE@ iXp@ iXp@", "cXAE@", "cX iXp@", "cXAE iX_", "cX\nE iXp@", "cX é", "~~~~~~~~~~~~~~?A iXp@", "_ibE?  iXp@",
+        "cXAE@ iXp@ iXp@", "cXAE@", "cX iXp@", "cXAE iX_", "cX\nE iXp@", "cX é", "~~~~~~~~~~~~~~?A iXp@",
+        "cX~~~~? iXp@", "_ibE?  iXp@",
     ])
     func whatIsDamagedIsUnknown(_ text: String) { #expect(TrailHeights.decode(text, lines: 2) == nil) }
 

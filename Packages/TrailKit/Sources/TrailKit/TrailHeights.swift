@@ -42,7 +42,8 @@ public struct TrailHeights: Sendable {
                 continue
             }
             let bits = Int(byte) - 63
-            guard (0..<64).contains(bits), shift <= 30 else { return nil }
+            // No height needs more, and on a watch a number has only 32 bits.
+            guard (0..<64).contains(bits), shift <= 15 else { return nil }
             value |= (bits & 0x1F) << shift
             shift += 5
             guard bits < 0x20 else { continue }
