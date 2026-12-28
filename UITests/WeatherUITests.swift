@@ -165,6 +165,7 @@ final class WeatherUITests: XCTestCase {
 
     /// The hiker's own route, or a friend's, is no less a hike.
     func testARouteSaysTheAlertToo() throws {
+        try skipTheEndOfTheHour()
         let app = try edition(.front).app()
         launch(app)
         try openAFriendsRoute(in: app)
