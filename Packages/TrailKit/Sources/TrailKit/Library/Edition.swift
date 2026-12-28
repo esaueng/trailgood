@@ -66,7 +66,7 @@ public final class Edition: Sendable {
         guard let feature = try RegionTrails.feature(id, in: store.read(region.trails)) else {
             throw LibraryProblem.damaged(region.trails.name)
         }
-        return full(feature, in: region)
+        return full(feature.hike, in: region)
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -127,11 +127,11 @@ public final class Edition: Sendable {
         guard let trails = try? JSONDecoder().decode(RegionTrails.self, from: data) else {
             throw .damaged(region.trails.name)
         }
-        return trails.features.map { full($0, in: region) }
+        return trails.hikes.map { full($0, in: region) }
     }
 
-    private func full(_ feature: HikeCollection.Feature, in region: Region) -> Hike {
-        var hike = closures.applied(to: feature.hike)
+    private func full(_ hike: Hike, in region: Region) -> Hike {
+        var hike = closures.applied(to: hike)
         hike.region = region.id
         return hike
     }

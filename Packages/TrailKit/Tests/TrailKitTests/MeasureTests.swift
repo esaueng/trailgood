@@ -26,12 +26,23 @@ private let editionFolder = setting("EDITION").map { URL(filePath: $0, directory
         return result
     }
 
+    private static var keys: [SigningKey] {
+        setting("KEY").flatMap { SigningKey(id: "throwaway", base64: $0) }.map { [$0] } ?? SigningKey.builtIn
+    }
+
+    /// Before an edition with new heights goes out.
+    @Test(.enabled(if: editionFolder != nil, "set TRAILGOOD_EDITION")) func anEditionClimbsAsItSays() async throws {
+        let store = LibraryStore(root: try temporaryFolder(), bundle: editionFolder, keys: Self.keys)
+        let walks = try await walksWithTheirClimb(in: Edition(try #require(store.bundledIndex), in: store))
+        print("MEASURED \(walks) walks climb as much as their heights")
+        #expect(walks > 1000)
+    }
+
     /// The whole state: what the app does when it opens, and in a list.
     @Test(.enabled(if: editionFolder != nil, "set TRAILGOOD_EDITION")) func anEdition() async throws {
         let folder = try #require(editionFolder)
-        let keys = setting("KEY").flatMap { SigningKey(id: "throwaway", base64: $0) }.map { [$0] } ?? SigningKey.builtIn
         // As if it came with the app.
-        let store = LibraryStore(root: try temporaryFolder(), bundle: folder, keys: keys)
+        let store = LibraryStore(root: try temporaryFolder(), bundle: folder, keys: Self.keys)
         let index = try #require(store.bundledIndex)
         var edition: Edition?
         for _ in 0..<3 { edition = try Self.time("open the edition") { try Edition(index, in: store) } }

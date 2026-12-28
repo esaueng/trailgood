@@ -25,6 +25,10 @@ struct MadeUpEdition {
     /// Hikes with other trails than that, and those whose outline isn't quite their trail.
     var lines: [String: [Coordinate]] = [:]
     var outlines: [String: [Coordinate]] = [:]
+    /// By hike. Without any, the files are as they were before there were heights.
+    var heights: [String: String] = [:]
+    /// They are written in some other way than today.
+    var hasOtherHeights = false
     var files: [String: Data] = [:]
     private(set) var index = Data()
 
@@ -60,7 +64,7 @@ struct MadeUpEdition {
         let common: (String) -> [String: Any] = { id in
             [
                 "id": id, "name": "Hike \(id)", "place": "Somewhere", "shape": "one_way", "trail_miles": 0.7,
-                "walk_miles": 0.7, "confidence": "unverified",
+                "walk_miles": 0.7, "climb_ft": 100, "climb_back_ft": 40, "confidence": "unverified",
             ]
         }
         var payload: [String: Any] = ["format": format, "edition": number, "published": published]
@@ -99,10 +103,13 @@ struct MadeUpEdition {
                 Data((0..<mapSize).map { UInt8(truncatingIfNeeded: $0 * 7 + maps[region]! * 31 + kind.count) })
                     + Data("\(kind) \(region)".utf8)
             }
+            var trails: [String: Any] = ["features": features]
+            if !heights.isEmpty { trails["heights"] = heights.filter { ids.contains($0.key) } }
+            if hasOtherHeights { trails["heights"] = ["a": ["later": 1]] }
             regions.append([
                 "id": region, "name": region.capitalized, "counties": [region], "bbox": [-86, 44, -83, 46],
                 "hikes": ids.count,
-                "trails": add("trails-\(region)", "json.gz", try zipped(["features": features])),
+                "trails": add("trails-\(region)", "json.gz", try zipped(trails)),
                 "basemap": add("basemap-\(region)", "pmtiles", map("basemap")),
                 "terrain": add("terrain-\(region)", "pmtiles", map("terrain")),
             ])

@@ -9,6 +9,38 @@ import WaterKit
 private let folder = URL(filePath: #filePath).deletingLastPathComponent()
     .appending(path: "../../../../Pack/Trails", directoryHint: .isDirectory).standardizedFileURL
 
+/// Where the data has heights, every walk has a profile that climbs what the list and the page say, there and back as well.
+/// They round to 10 ft for each way, and the app takes its heights at other places along the walk, so a rise of about 2 m can
+/// count in one and not in the other. No walk has a climb where a height is missing. Returns how many walks have a profile.
+func walksWithTheirClimb(in edition: Edition) async throws -> Int {
+    var (known, near) = (0, 0)
+    for region in edition.regions {
+        let hikes = try await edition.hikes(in: region.id)
+        // Editions from before 2027 have none at all.
+        guard hikes.contains(where: { $0.heights != nil }) else { continue }
+        for hike in hikes {
+            guard let course = hike.course else {
+                // The app can't draw some walks as one line. Their climb is right as long as all heights are known.
+                #expect(hike.walk?.climbFeet == nil || hike.relief != nil, "\(hike.id): heights are missing")
+                continue
+            }
+            guard let profile = hike.elevation(along: course) else {
+                #expect(hike.walk?.climbFeet == nil, "\(hike.id) has a climb and no profile")
+                continue
+            }
+            #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
+            guard let walk = hike.walk, let feet = walk.climbFeet else { continue }
+            #expect(walk == edition.outline(hike.id)?.walk, "\(hike.id)")
+            let climb = profile.climb * 3.28084
+            #expect(abs(climb - feet) <= max(30, feet * 0.06), "\(hike.id): \(climb) ft, and in the data \(feet)")
+            known += 1
+            if abs(climb - feet) <= max(15, feet * 0.06) { near += 1 }
+        }
+    }
+    #expect(Double(near) >= Double(known) * 0.98, "\(near) of \(known)")
+    return known
+}
+
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: folder.path), "run scripts/get-pack.sh first"))
 struct PublishedTrailsTests {
     /// Opened once, by the key that the app has.
@@ -143,6 +175,10 @@ struct PublishedTrailsTests {
         let end = try #require(graph.nearest(to: line[line.count - 1]))
         let back = try #require(graph.distance(from: start, to: end))
         #expect(back < most, "\(back) of \(graph.length) m")
+    }
+
+    @Test func walksClimbAsMuchAsTheDataSays() async throws {
+        _ = try await walksWithTheirClimb(in: Self.edition.value)
     }
 
     // MARK: Routes
