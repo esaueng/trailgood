@@ -11,6 +11,10 @@ This product includes:
   See Shared/Resources/Fonts/OFL.txt.
 - Outlines of the regions in App/Resources/Regions/regions.geojson, made by scripts/make-regions.py from the county
   outlines of the U.S. Census Bureau, which are in the public domain.
+- Trails in site/public/data, site/public/michigan.svg, site/public/walk.svg and site/public/og.png, made by
+  scripts/make-site-trails.py from TrailGood Data (https://github.com/esaueng/trailgood-data), Open Database License 1.0.
+  (c) OpenStreetMap contributors, TrailGood Data, Michigan DNR, USDA Forest Service. Heights (c) Mapterhorn,
+  https://mapterhorn.com/attribution.
 - Noto Sans, SIL Open Font License 1.1. See App/Resources/MapAssets/fonts/OFL.txt.
 
 The offline pack is not part of this repository. It holds data under the Open Database License 1.0,

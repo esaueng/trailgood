@@ -14,36 +14,37 @@
     <meta property="og:image" content="https://trailgood.app/og.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="The TrailGood logo, a tilted arrow in two colors, and the words: Find a trail. Follow it with no signal.">
+    <meta property="og:image:alt" content="The TrailGood logo, the words “Find a trail. Follow it with no signal.” and Michigan, drawn by its trails.">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1b1f">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#115f68">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a434c">
+    <link rel="icon" sizes="48x48" href="/favicon.ico">
+    <link rel="icon" sizes="any" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preload" href="/fonts/national-park-extrabold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="wrap top">
-      <a class="brand" href="/">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="/logo-on-dark.svg">
-          <img src="/favicon.svg" alt="" width="36" height="36">
-        </picture>
-        TrailGood
-      </a>
-      <nav class="links" aria-label="Site">
-        <a href="/privacy" aria-current="page">Privacy</a>
-        <a href="/support">Support</a>
-      </nav>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/mark.svg" alt="" width="35" height="36">TrailGood</a>
+        <nav class="links" aria-label="Site">
+          <a href="/privacy" aria-current="page">Privacy</a>
+          <a href="/support">Support</a>
+        </nav>
+      </div>
     </header>
     <main id="main">
+      <div class="lake head">
+        <div class="wrap title">
+          <h1>Privacy policy</h1>
+          <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share one or allow Apple Health. TrailGood has no accounts, no ads and no tracking, and the app sends us nothing about you.</p>
+          <p class="date">December 28, 2026</p>
+        </div>
+      </div>
       <article class="wrap text">
-        <h1>Privacy policy</h1>
-        <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share one or allow Apple Health. TrailGood has no accounts, no ads and no tracking, and the app sends us nothing about you.</p>
-        <p class="date">December 28, 2026</p>
         <p>This policy covers the TrailGood app for iPhone, its app for Apple Watch, and this website, trailgood.app. “We” are the people who make TrailGood.</p>
 
         <h2 id="phone">What the app keeps on your iPhone</h2>
@@ -117,7 +118,8 @@
         <p>We use this only to run the test and to fix the app.</p>
 
         <h2 id="website">This website</h2>
-        <p>This website has no cookies, no scripts, no ads and no statistics. It loads nothing from other companies.</p>
+        <p>This website has no cookies, no ads and no statistics. It loads nothing from other companies.</p>
+        <p>The front page has two small scripts of our own, for the map and for the walk. They run in your browser, store nothing there, and don’t ask where you are. What you look for or tap on the map never leaves your browser: the page always gets the same file with all trails, and looks in it by itself. The other pages have no scripts.</p>
         <p>Cloudflare serves the pages. To deliver them and to protect against attacks, it handles technical data about each visit, such as your IP address, your browser and the page you asked for. We have turned off its logs of this website, and keep no logs or statistics ourselves. Cloudflare still counts requests to run its service, and keeps a list of some of them, <a href="#requests">as for the app</a>. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
 
         <h2 id="mail">When you write to us</h2>
@@ -135,9 +137,12 @@
     </main>
     <footer class="bottom">
       <div class="wrap">
-        <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
-        <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service.</p>
-        <p>© 2026 The TrailGood Authors</p>
+        <p class="sign"><img src="/favicon.svg" alt="" width="56" height="56" loading="lazy">TrailGood</p>
+        <div>
+          <p>TrailGood is not a substitute for posted signs or official notices. Trails change and close.</p>
+          <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, trails from the Michigan DNR and the USDA Forest Service, put together by <a href="https://github.com/esaueng/trailgood-data">TrailGood Data</a> under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>.</p>
+          <p>© 2026 The TrailGood Authors</p>
+        </div>
       </div>
     </footer>
   </body>

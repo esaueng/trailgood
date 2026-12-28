@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Break a copy of the website in one way at a time, and see that scripts/check-site says so."""
+from html.parser import HTMLParser
+import importlib.util
+from importlib.machinery import SourceFileLoader
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,22 +18,64 @@ PNG_TEXT = b"\x00\x00\x00\x04tEXtA\x00me" + b"\x00" * 4
 BREAKS = [
     ("wrangler.jsonc", '"trailgood-site"', '"another"', "name must be"),
     ("wrangler.jsonc", '"logpush": false,', '"logpush": false, "main": "worker.js",', "main must be left out"),
-    ("public/_headers", "default-src 'none';", "default-src 'none'; script-src 'self';", "Content-Security-Policy"),
-    ("public/index.html", "</main>", "<script></script></main>", "<script> is not allowed"),
+    ("public/_headers", "script-src 'self'", "script-src 'self' 'unsafe-inline'", "Content-Security-Policy"),
+    ("public/_headers", "script-src 'self'", "script-src 'self' 'unsafe-eval'", "Content-Security-Policy"),
+    ("public/_headers", "script-src 'self'", "script-src 'self' https://example.com", "Content-Security-Policy"),
+    ("public/_headers", "connect-src 'self'", "connect-src *", "Content-Security-Policy"),
+    ("public/index.html", "</main>", "<script></script></main>", "<script> may only have"),
+    ("public/index.html", "</main>", '<script type="module" src="/map.js">x()</script></main>', "inside of the page"),
+    ("public/index.html", 'type="module" src="/map.js"', 'type="module" async src="/map.js"', "<script> may only have"),
+    ("public/index.html", 'src="/map.js"', 'src="https://example.com/map.js"', "from elsewhere"),
+    ("public/index.html", 'src="/map.js"', 'src="/other.js"', "its scripts must be"),
+    ("public/support.html", "</head>", '<script type="module" src="/map.js"></script></head>', "its scripts must be []"),
     ("public/index.html", "<h1>", '<h1 onclick="x()">', "onclick"),
     ("public/index.html", "<h1>", '<h1 style="color: red">', "style"),
+    ("public/index.html", "</main>", "<form></form></main>", "<form> is not allowed"),
+    ("public/index.html", "</main>", '<iframe src="/privacy"></iframe></main>', "<iframe> is not allowed"),
+    ("public/index.html", 'id="trail" type="text"', 'id="trail" name="trail" type="text"', "have no name"),
+    ("public/index.html", 'id="trail" type="text"', 'id="trail" type="file"', "must be of type text"),
+    ("public/index.html", 'class="whole" type="button"', 'class="whole"', "must be of type button"),
+    ("public/index.html", 'rel="apple-touch-icon"', 'rel="prefetch"', "is not allowed"),
+    ("public/map.js", "fetch('/data/trails.json')", "fetch('/data/trails.json?q=' + input.value)", "fetch may only get"),
+    ("public/map.js", "fetch('/data/trails.json')", "fetch('/data/other.json')", "fetch may only get"),
+    ("public/map.js", "fetch('/data/trails.json')", "fetch('https://example.com/')", "fetch may only get"),
+    ("public/map.js", "fetch('/data/trails.json')", "fetch(`/data/${input.value}`)", "fetch may only get"),
+    ("public/map.js", b"", b"const get = fetch;\n", "fetch may only get"),
+    ("public/map.js", b"", b"localStorage.last = input.value;\n", "'localStorage' is not allowed"),
+    ("public/map.js", b"", b"/* x */ localStorage.last = input.value;\n", "'localStorage' is not allowed"),
+    ("public/map.js", b"", b"/* x\n */ localStorage.last = input.value;\n", "'localStorage' is not allowed"),
+    ("public/map.js", b"", b"const a = '//'; localStorage.last = input.value;\n", "'localStorage' is not allowed"),
+    ("public/map.js", b"", b"const a = '/*'; localStorage.last = 1; const b = '*/';\n", "'localStorage' is not allowed"),
+    ("public/map.js", b"", b"let a = 1\n* localStorage.length;\n", "'localStorage' is not allowed"),
+    ("public/trails.html", "</head>", '<script type="module" src="/map.js"></script></head>', "its scripts must be []"),
+    ("public/index.html", 'href="/trails"', 'href="/list"', "leads nowhere"),
+    ("public/map.js", b"", b"document.cookie = 'a=1';\n", "'cookie' is not allowed"),
+    ("public/map.js", b"", b"navigator.sendBeacon('/x', input.value);\n", "'sendBeacon' is not allowed"),
+    ("public/map.js", b"", b"navigator.geolocation.getCurrentPosition(say);\n", "'geolocation' is not allowed"),
+    ("public/map.js", b"", b"new Image().src = input.value;\n", "'src' is not allowed"),
+    ("public/map.js", b"", b"location.hash = input.value;\n", "'location' is not allowed"),
+    ("public/map.js", b"", b"window['loc' + 'ation'] = '/';\n", "hidden or put together"),
+    ("public/map.js", b"", b"import('/other.js');\n", "'import' is not allowed"),
+    ("public/map.js", b"", b"import x from 'https://example.com/x.js';\n", "'import' is not allowed"),
+    ("public/map.js", b"", b"eval('1');\n", "'eval' is not allowed"),
+    ("public/map.js", b"", b"card.innerHTML = input.value;\n", "'innerHTML' is not allowed"),
+    ("public/map.js", b"", b"setTimeout('x()');\n", "is not allowed"),
+    ("public/data/trails.json", '{"edition"', '{edition', "Expecting property name"),
+    ("public/data/trails.json", '"degree"', '"other"', "not in the form that map.js reads"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[["Too short"],[', "not in the form that map.js reads"),
+    ("public/data/trails.json", '"trails":[[', '"trails":[{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0},[', "not in the form that map.js reads"),
     ("public/index.html", 'src="/favicon.svg"', 'src="https://example.com/logo.svg"', "from elsewhere"),
-    ("public/index.html", 'src="/favicon.svg"', 'src="//example.com/logo.svg"', "from elsewhere"),
+    ("public/index.html", 'src="/mark.svg"', 'src="//example.com/logo.svg"', "from elsewhere"),
     ("public/index.html", "/screenshots/find-dark.webp", "/screenshots/gone.webp", "is missing"),
     ("public/index.html", 'href="/support"', 'href="/help"', "leads nowhere"),
     ("public/support.html", "/privacy#delete", "/privacy#gone", "no such part"),
-    ("public/index.html", 'alt="" width="36"', 'width="36"', "has no alt"),
-    ("public/index.html", 'alt="" width="36"', 'alt=""', "has no width"),
+    ("public/index.html", 'alt="" width="35"', 'width="35"', "has no alt"),
+    ("public/index.html", 'alt="" width="35"', 'alt=""', "has no width"),
     ("public/privacy.html", '<html lang="en">', "<html>", "needs a lang"),
     ("public/privacy.html", '<meta name="description"', '<meta name="other"', "needs a description"),
     ("public/styles.css", "/fold.svg", "https://example.com/fold.svg", "not a file of the site"),
     ("public/styles.css", "url(\"/fold.svg\")", "URL(\"/gone.svg\")", "not a file of the site"),
-    ("public/fold.svg", "<defs>", "<script/><defs>", "only shapes"),
+    ("public/fold.svg", "<path", "<script/><path", "only shapes"),
     ("public/apple-touch-icon.png", b"", PNG_TEXT, "holds metadata"),
 ]
 
@@ -41,6 +87,23 @@ class CheckSiteTests(unittest.TestCase):
     def test_the_site_passes(self):
         result = self.check(ROOT / "site")
         self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_no_other_script_or_data(self):
+        for name, message in [("extra.js", "not a script"), ("data/extra.json", "not data"), ("extra.mjs", "not a kind")]:
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as folder:
+                site = Path(folder) / "site"
+                shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+                (site / "public" / name).write_text("{}")
+                self.assertIn(message, self.check(site).stderr)
+
+    def test_metadata_inside_of_an_icon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder) / "site"
+            shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+            icon = site / "public/favicon.ico"
+            data = icon.read_bytes()
+            icon.write_bytes(data.replace(b"IDAT", b"tEXt", 1))
+            self.assertIn("holds metadata", self.check(site).stderr)
 
     def test_every_break_is_found(self):
         for name, old, new, message in BREAKS:
@@ -54,6 +117,61 @@ class CheckSiteTests(unittest.TestCase):
                 result = self.check(site)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(message, result.stderr)
+
+
+NASTY = """<script src="//x.example">'&' "A" & <b>B</b> &amp; Trail"""
+
+
+class Words(HTMLParser):
+    """What a browser shows of a page, and its tags."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.words, self.tags = [], []
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+        self.words.append("")
+
+    def handle_endtag(self, tag):
+        self.words.append("")
+
+    def handle_data(self, data):
+        # The text between two tags can come in parts.
+        self.words = [*self.words[:-1], (self.words or [""])[-1] + data]
+
+
+class MakeSiteTrailsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = str(ROOT / "scripts/make-site-trails.py")
+        loader = SourceFileLoader("make_site_trails", path)
+        cls.make = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cls.make)
+        cls.public = ROOT / "site/public"
+        cls.data = json.loads((cls.public / "data/trails.json").read_text(encoding="utf-8"))
+
+    def test_the_pages_have_the_trails_of_the_data(self):
+        for name, made in (("index.html", self.make.front_page), ("trails.html", self.make.list_page)):
+            page = (self.public / name).read_text(encoding="utf-8")
+            self.assertEqual(made(page, self.data), page, f"{name}: run scripts/make-site-trails.py again")
+
+    def test_every_trail_is_in_the_list(self):
+        shown = Words((self.public / "trails.html").read_text(encoding="utf-8")).words
+        for name, *_ in self.data["trails"]:
+            self.assertIn(name, shown)
+
+    def test_names_are_only_text(self):
+        def site(name):
+            return {"day": name, "regions": [[name, 1, 1, ""]], "places": [name], "trails": [[name, 0, 0, 0, "", ""]]}
+
+        for file, made, times in (("index.html", self.make.front_page, 2), ("trails.html", self.make.list_page, 4)):
+            page = (self.public / file).read_text(encoding="utf-8")
+            nasty, tame = (Words(made(page, site(name))) for name in (NASTY, "Tame"))
+            self.assertEqual(nasty.tags, tame.tags)
+            self.assertGreaterEqual(sum(NASTY in words for words in nasty.words), times)
 
 
 if __name__ == "__main__":
