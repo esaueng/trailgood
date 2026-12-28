@@ -92,4 +92,17 @@ struct LandWordsTests {
         #expect(text.contains("Paths near Test") && text.contains("Paths at Test") && !text.contains("Road Walk"))
         #expect(LandText(network.plan(Route(name: "Mine", savedAt: 0, line: Array(Self.trail[0...4])))) == nil)
     }
+
+    /// Of one of the two on the same trail the data has no doubt, so there are no dots there.
+    @Test func aRouteGivesNoReasonOfATrailWithoutDots() {
+        let network = TrailNetwork(hikes: [
+            hike("Shared Path", Self.trail[0...8], "It belongs to a club"), hike("Town Trail", Self.trail[0...8], nil),
+            hike("Paths at Test", Self.trail[8...20], Self.why),
+        ])
+        let plan = network.plan(Route(name: "Mine", savedAt: 0, line: Self.trail))
+        #expect(plan.isReady && plan.along.count == 3)
+        #expect(
+            LandText(plan)?.text
+                == "Paths at Test: \(Self.why). Follow the signs there. On the map that part of the line has dots.")
+    }
 }

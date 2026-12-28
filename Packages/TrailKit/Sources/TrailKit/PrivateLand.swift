@@ -1,28 +1,38 @@
 /// Where the trails around a route are on land that may be private. They belong to several hikes, and the data says it of
 /// some of them only.
 struct PrivateLand: Sendable, Hashable {
-    /// Points between the ends of such a trail. No other trail has them.
-    private var inside: Set<Coordinate> = []
-    /// From each end, where such trails go from there: others can end in the same place.
-    private var ends: [Coordinate: [Coordinate]] = [:]
+    /// The points of such trails, each with those next to it. A trail that only crosses one has a point with it in common,
+    /// but no piece between two.
+    private var next: [Coordinate: [Coordinate]] = [:]
+    /// The points of the other trails.
+    private var others: Set<Coordinate> = []
 
-    init(_ trails: [[Coordinate]]) {
-        for trail in trails where trail.count >= 2 {
-            inside.formUnion(trail.dropFirst().dropLast())
-            ends[trail[0], default: []].append(trail[1])
-            ends[trail[trail.count - 1], default: []].append(trail[trail.count - 2])
+    init(_ trails: [[Coordinate]], others: [[Coordinate]]) {
+        for (a, b) in trails.lazy.flatMap({ zip($0, $0.dropFirst()) }) where a != b {
+            next[a, default: []].append(b)
+            next[b, default: []].append(a)
         }
+        self.others = Set(others.joined())
     }
 
     private func has(_ a: Coordinate, _ b: Coordinate) -> Bool {
-        inside.contains(a) || inside.contains(b) || begins(a, b) || begins(b, a)
+        if isBeside(a, b) || isBeside(b, a) { return true }
+        // Both can be between two points, as a route may begin and end or turn there. No trail has such a point, so this
+        // is asked for few of them.
+        guard next[a] == nil, next[b] == nil, !others.contains(a), !others.contains(b) else { return false }
+        return next.contains { start, ends in
+            ends.contains { Self.isOn(start, $0, a) && Self.isOn(start, $0, b) }
+        }
     }
 
-    /// Whether `place` is on the first piece of such a trail from its end.
-    private func begins(_ end: Coordinate, _ place: Coordinate) -> Bool {
-        ends[end]?.contains { next in
-            place == next || end.distance(to: place) + place.distance(to: next) - end.distance(to: next) < 0.1
-        } ?? false
+    /// Whether `place` is on a piece that begins at `point`.
+    private func isBeside(_ point: Coordinate, _ place: Coordinate) -> Bool {
+        next[point]?.contains { place == $0 || Self.isOn(point, $0, place) } ?? false
+    }
+
+    /// Whether `place` is on the straight piece from `a` to `b`.
+    private static func isOn(_ a: Coordinate, _ b: Coordinate, _ place: Coordinate) -> Bool {
+        a.distance(to: place) + place.distance(to: b) - a.distance(to: b) < 0.1
     }
 
     /// `line` has the points of the trails, but for its ends, which can be anywhere on them.

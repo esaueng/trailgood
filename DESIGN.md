@@ -186,6 +186,8 @@ The data has trails on land that no record shows as public. The app shows them t
   there. On the map its line has dots.
 
 A route says it only when it goes over such land, with the names of those trails, and only that part of its line has dots.
+That is so from the first tap, while it is drawn, and on the map of all your routes. The line of where you have walked never
+has dots: it says where you were, not where a trail goes.
 Such a trail can be started like any other. At a trailhead the button says "Look".
 
 Of all other trails nothing is said about the land. Never write "public": that the data has no doubt isn't the same.

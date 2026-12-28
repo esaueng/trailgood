@@ -34,6 +34,7 @@ struct PlanView: View {
         .onMap(
             MapScene(
                 routes: model.routes.filter(\.isReady).map(\.route.line),
+                routeDots: model.routes.filter(\.isReady).flatMap(\.onPrivateLand),
                 label: "Map of the trails and your routes. Your routes are all in the list below.")
         )
         .task { await model.hurryRoutes() }

@@ -9,6 +9,8 @@ final class RouteDrawing {
     /// What it is so far, worked out once for each tap.
     struct SoFar: Equatable {
         var line: [Coordinate]
+        /// Its parts on land that may be private.
+        var onPrivateLand: [[Coordinate]]
         var length: Double
         var shape: Route.Shape
         /// Nil when it isn't known for all of it.
@@ -78,7 +80,7 @@ final class RouteDrawing {
         let old = max(first.stops - 1, 1)
         return MapScene.Drawing(
             network: builder?.network, reading: builder == nil ? 0 : reading, line: soFar?.line ?? [],
-            stops: Array(stops.prefix(1) + stops.dropFirst(old)), waiting: waiting?.place)
+            dots: soFar?.onPrivateLand ?? [], stops: Array(stops.prefix(1) + stops.dropFirst(old)), waiting: waiting?.place)
     }
 
     /// The map hasn't been touched yet, so it still shows all of the route to change.
@@ -214,7 +216,8 @@ final class RouteDrawing {
         let line = builder.line
         let climb = builder.network.elevation(along: line).map { Climb(up: $0.climb, down: $0.descent) }
         let route = Route(name: "", savedAt: 0, line: line)
-        soFar = SoFar(line: line, length: route.length, shape: route.shape, climb: climb)
+        soFar = SoFar(
+            line: line, onPrivateLand: builder.onPrivateLand, length: route.length, shape: route.shape, climb: climb)
     }
 
     // MARK: Leaving

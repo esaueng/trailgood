@@ -44,15 +44,54 @@ struct PrivateLandTests {
             #expect(abs(Route.length(of: parts.rest[0]) - 300) < 2)
             #expect(abs(Route.length(of: parts.mayBePrivate[0]) - 300) < 2)
         }
+        #expect(route.onPrivateLand.count == 1 && route.mayBePrivate.map(\.id) == ["b"])
+        #expect(abs(Route.length(of: route.onPrivateLand[0]) - 300) < 2)
         // The trails around it: the first one, and the three pieces of the other.
         let around = route.hike.byLand(route.hike.lines)
         #expect(abs(around.rest.reduce(0) { $0 + Route.length(of: $1) } - 400) < 2)
         #expect(abs(around.mayBePrivate.reduce(0) { $0 + Route.length(of: $1) } - 700) < 2)
     }
 
+    /// None of its points is one of the trail.
+    @Test func aRouteWithinOneStraightPieceIsFound() throws {
+        let long = TrailNetwork(hikes: [trail("a", [[at(0, 0), at(400, 0)]], why), trail("c", [[at(0, 50), at(400, 50)]])])
+        for places in [[at(100, 0), at(300, 0)], [at(100, 0), at(300, 0), at(200, 0)]] {
+            let route = try plan(places, long)
+            #expect(route.hike.mayBePrivate == why)
+            #expect(route.hike.byLand([route.route.line]).rest.isEmpty)
+        }
+        let beside = try plan([at(100, 50), at(300, 50)], long)
+        #expect(beside.hike.mayBePrivate == nil)
+        #expect(beside.hike.byLand([beside.route.line]).mayBePrivate.isEmpty)
+    }
+
+    /// Both have the point where they cross, and neither ends there.
+    @Test func aTrailThatOnlyCrossesItIsNotOnThatLand() throws {
+        let cross = TrailNetwork(hikes: [
+            trail("a", [[at(-200, 0), at(0, 0), at(200, 0)]], why), trail("b", [[at(0, -200), at(0, 0), at(0, 200)]]),
+        ])
+        let route = try plan([at(0, -150), at(0, 150)], cross)
+        #expect(route.hike.mayBePrivate == nil)
+        #expect(route.hike.byLand([route.route.line]).mayBePrivate.isEmpty)
+        let around = route.hike.byLand(route.hike.lines)
+        for lines in [around.rest, around.mayBePrivate] {
+            #expect(abs(lines.reduce(0) { $0 + Route.length(of: $1) } - 400) < 2)
+        }
+    }
+
+    @Test func theRouteThatIsDrawnIsPartedToo() {
+        var builder = RouteBuilder(network: network)
+        for place in [at(100, 0), at(700, 0), at(300, 0)] { #expect(builder.add(place, within: 5) == nil) }
+        #expect(builder.onPrivateLand.count == 1)
+        #expect(abs(Route.length(of: builder.onPrivateLand.flatMap(\.self)) - 600) < 2)
+        builder.undo()
+        builder.undo()
+        #expect(builder.onPrivateLand.isEmpty)
+    }
+
     @Test func aRouteBesideItSaysNothing() throws {
         let route = try plan([at(50, 0), at(350, 0)])
-        #expect(route.hike.mayBePrivate == nil)
+        #expect(route.hike.mayBePrivate == nil && route.onPrivateLand.isEmpty)
         #expect(route.hike.byLand([route.route.line]).mayBePrivate.isEmpty)
         // It is still drawn that way next to the route.
         #expect(!route.hike.byLand(route.hike.lines).mayBePrivate.isEmpty)

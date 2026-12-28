@@ -380,11 +380,11 @@ struct LandText {
         text = Self.text([NoticeText.sentence(why)], "its line")
     }
 
-    /// Of a route, only when it goes over such land. The same doubt about several trails is said once.
+    /// Of a route, only of the trails that it follows over such land. The same doubt about several is said once.
     init?(_ plan: RoutePlan) {
-        guard plan.hike.mayBePrivate != nil else { return nil }
+        guard !plan.mayBePrivate.isEmpty else { return nil }
         var said: [(why: String, names: [String])] = []
-        for hike in plan.along {
+        for hike in plan.mayBePrivate {
             guard let why = hike.mayBePrivate else { continue }
             if let i = said.firstIndex(where: { $0.why == why }) {
                 said[i].names.append(hike.name)
