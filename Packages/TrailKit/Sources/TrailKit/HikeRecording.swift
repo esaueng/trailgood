@@ -231,6 +231,24 @@ public struct HikeStore: Sendable {
         }
     }
 
+    /// All but those under way. One without its file isn't among them: it is still coming from the watch, and has a receipt, so
+    /// it would never come again.
+    func savedOrDamaged() -> [HikeRecording.ID] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap { folder in
+            guard let id = UUID(uuidString: folder.lastPathComponent),
+                FileManager.default.fileExists(atPath: folder.appending(path: Self.infoFile).path)
+            else { return nil }
+            return read(folder).map { $0.endedAt != nil } ?? true ? id : nil
+        }
+    }
+
+    func deleteFolder(of id: HikeRecording.ID) throws {
+        try Self.changes.withLock { _ in
+            try FileManager.default.removeItem(at: root.appending(path: id.uuidString, directoryHint: .isDirectory))
+        }
+    }
+
     /// Appends fixes to `recording`. One cut off mid-write is repaired first, so nothing after it is lost.
     public func writer(for recording: HikeRecording) throws -> RawStreamWriter {
         try repair(recording)

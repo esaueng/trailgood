@@ -285,6 +285,28 @@ struct WeatherAlertTests {
     }
 }
 
+struct NextRainTests {
+    @Test func whenItBeginsAndWhatItMayBe() async throws {
+        let weather = try await MadeUpWeather.weather {
+            $0.chance = { (5...6).contains($0) ? 60 : $0 == 3 ? 40 : 0 }
+            $0.falls = { $0 == 5 ? "rain" : $0 == 6 ? "snow" : "none" }
+            $0.thunder = { $0 == 4 ? 30 : 0 }
+        }
+        let forecast = try #require(
+            try weather.forecast(at: MadeUpWeather.place, from: MadeUpWeather.hour(1), to: MadeUpWeather.hour(12)))
+        func next(_ hours: Double, within: Double = 6) -> Date? {
+            forecast.nextRain(after: MadeUpWeather.hour(hours), within: within * 3600)?.start
+        }
+        #expect(next(1.5) == MadeUpWeather.hour(5) && next(1.5, within: 2) == nil)
+        #expect(forecast.nextRain(after: MadeUpWeather.hour(2), within: 21600)?.kinds == [.rain, .snow])
+        // It rains already, or no more.
+        #expect(next(5.5) == nil && next(8) == nil)
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 21600) == MadeUpWeather.hour(4))
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(4.5), within: 21600) == nil)
+        #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 3600) == nil)
+    }
+}
+
 struct RainMapTests {
     @Test func whatIsOverIsNotShown() async throws {
         let map = try #require(try await MadeUpWeather.weather().rain)
@@ -303,5 +325,20 @@ struct RainMapTests {
                 && map.frames[0].age(at: MadeUpWeather.hour(1.5)).isOld)
         #expect(try map.pixels(of: map.frames[3]) == Data([0, 9, 0, 255, 0, 0]))
         #expect(map.age(at: MadeUpWeather.hour(7)).isOld)
+    }
+
+    @Test func aPlaceIsFoundInThePicture() async throws {
+        let map = try #require(try await MadeUpWeather.weather().rain)
+        let radar = map.frames[0]
+        let pixels = try map.pixels(of: radar)
+        func step(_ latitude: Double, _ longitude: Double) -> RainMap.Step {
+            map.step(at: Coordinate(latitude: latitude, longitude: longitude), in: radar, pixels: pixels)
+        }
+        #expect(step(47, -87) == .heavyRain && step(47, -92) == .none && step(42, -87) == .none)
+        // The middle of the picture is north of the middle in degrees, as on every map of this kind.
+        #expect(step(45.05, -87) == .none && step(45.4, -87) == .heavyRain)
+        // Where the radar sees nothing, and outside.
+        #expect(step(42, -92) == .unseen && step(40, -87) == .unseen && step(47, -80) == .unseen)
+        #expect(map.step(at: MadeUpWeather.place, in: radar, pixels: Data()) == .unseen)
     }
 }

@@ -10,6 +10,8 @@ public struct ElevationProfile: Sendable, Hashable {
     private static let step = 20.0
     private static let smooth = 5
     private static let rise: Float = 2
+    /// The same for whoever has heights from somewhere else.
+    static let leastRise = Double(rise)
 
     /// A place on the way.
     public struct Point: Sendable, Hashable {
@@ -51,11 +53,13 @@ public struct ElevationProfile: Sendable, Hashable {
     private let up: [Float]
     private let down: [Float]
 
-    /// - Parameter heights: At even steps along the way, both ends included.
-    init?(heights: [Float], length: Double) {
+    /// - Parameters:
+    ///   - heights: At even steps along the way, both ends included.
+    ///   - rise: What is too small to count as a climb, m. More for heights that are less exact.
+    init?(heights: [Float], length: Double, rise: Float = Self.rise) {
         guard heights.count >= 2, length > 0, heights.allSatisfy(\.isFinite) else { return nil }
         (self.heights, self.length) = (heights, length)
-        (up, down) = Self.changes(Self.smoothed(heights))
+        (up, down) = Self.changes(Self.smoothed(heights), rise: rise)
         let step = length / Double(heights.count - 1)
         func point(_ index: Int) -> Point { Point(distance: Double(index) * step, height: Double(heights[index])) }
         lowest = point(heights.indices.min { heights[$0] < heights[$1] } ?? 0)
@@ -94,7 +98,7 @@ public struct ElevationProfile: Sendable, Hashable {
     }
 
     /// Goes from each turning point to the next. One is only where the way then goes at least `rise` the other way.
-    private static func changes(_ heights: [Float]) -> (up: [Float], down: [Float]) {
+    private static func changes(_ heights: [Float], rise: Float) -> (up: [Float], down: [Float]) {
         var turns: [Int] = []
         var (low, high) = (0, 0)
         /// Nil until the way has gone anywhere.
@@ -162,6 +166,26 @@ public struct ElevationProfile: Sendable, Hashable {
         let steps = max(Int(((end - start) / Self.step).rounded(.up)), 1)
         let heights = (0...steps).map { Float(height(at: start + (end - start) * Double($0) / Double(steps))) }
         return ElevationProfile(heights: from <= to ? heights : heights.reversed(), length: end - start)
+    }
+
+    /// The same walk as somebody walks it.
+    ///
+    /// - Parameters:
+    ///   - start: Where they begin, m. Before the beginning or past the end it goes on from the other one when that is the same
+    ///     place, and else begins there.
+    ///   - distance: How far they go, m.
+    ///   - isForward: Not the other way round.
+    ///   - isClosed: It ends where it begins.
+    func walked(from start: Double, for distance: Double, isForward: Bool, isClosed: Bool) -> ElevationProfile? {
+        guard distance > 0 else { return nil }
+        let steps = max(Int((distance / Self.step).rounded(.up)), 1)
+        let heights = (0...steps).map { step in
+            let gone = distance * Double(step) / Double(steps)
+            var place = isForward ? start + gone : start - gone
+            if isClosed, !(0...length).contains(place) { place -= (place / length).rounded(.down) * length }
+            return Float(height(at: place))
+        }
+        return ElevationProfile(heights: heights, length: distance)
     }
 
     /// The steepest stretch about this long, m, up or down. All of a shorter way.

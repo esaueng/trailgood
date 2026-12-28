@@ -56,6 +56,15 @@ public actor WeatherLibrary {
             let source = WebSource(.foreground, base: WebSource.weather, index: WeatherIndex.name, parts: store.parts)
             return WeatherLibrary(store: store, source: source, parts: parts)
         }
+
+        #if DEBUG
+            /// For tests of the app: the weather from a folder, signed with a throwaway key. Not in the app that people get.
+            public static func forTests(root: URL, from folder: URL, key: SigningKey) -> WeatherLibrary {
+                let store = LibraryStore(root: root, bundle: nil, keys: [key])
+                return WeatherLibrary(
+                    store: store, source: FolderSource(folder: folder, parts: store.parts, index: WeatherIndex.name))
+            }
+        #endif
     #endif
 
     private var pointer: URL { store.root.appending(path: "weather.json") }

@@ -17,13 +17,42 @@ enum HikeLink {
     /// notice, and with an older iPhone app the watch goes by the rule.
     static let pace = "pace"
 
-    static func context(_ pace: PersonalPace) -> [String: Any] {
-        (try? JSONEncoder().encode(pace)).map { [Self.pace: $0] } ?? [:]
+    /// How the hiker wants to read numbers, a `UnitChoice` as JSON in the same context. An older app on either side takes no
+    /// notice, and then the watch has its own.
+    static let units = "units"
+
+    /// Which warnings the hiker wants, `WarningChoices` as JSON. The same for an older app.
+    static let warnings = "warnings"
+
+    /// All that the context of the iPhone app can have in it. Whoever sends one has to send all of it, as each replaces the last.
+    /// What isn't in it stays on the watch as it was.
+    struct Word: Sendable, Equatable {
+        var pace: PersonalPace?
+        var units: UnitChoice?
+        var warnings: WarningChoices?
+
+        init(pace: PersonalPace? = nil, units: UnitChoice? = nil, warnings: WarningChoices? = nil) {
+            (self.pace, self.units, self.warnings) = (pace, units, warnings)
+        }
+
+        init(_ context: [String: Any]) {
+            func read<Value: Decodable>(_ key: String) -> Value? {
+                (context[key] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+            }
+            (pace, units, warnings) = (read(HikeLink.pace), read(HikeLink.units), read(HikeLink.warnings))
+        }
+
+        var context: [String: Any] {
+            [
+                HikeLink.pace: pace.flatMap { try? JSONEncoder().encode($0) },
+                HikeLink.units: units.flatMap { try? JSONEncoder().encode($0) },
+                HikeLink.warnings: warnings.flatMap { try? JSONEncoder().encode($0) },
+            ].compactMapValues(\.self)
+        }
     }
 
-    static func pace(in context: [String: Any]) -> PersonalPace? {
-        (context[Self.pace] as? Data).flatMap { try? JSONDecoder().decode(PersonalPace.self, from: $0) }
-    }
+    static func context(_ pace: PersonalPace) -> [String: Any] { Word(pace: pace).context }
+    static func pace(in context: [String: Any]) -> PersonalPace? { Word(context).pace }
 
     static func id(_ key: String, in message: [String: Any]?) -> UUID? {
         (message?[key] as? String).flatMap(UUID.init)

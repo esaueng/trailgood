@@ -66,6 +66,20 @@ struct SenderTests {
         #expect(HikeLink.pace(in: [HikeLink.pace: Data("[]".utf8)]) == .rule)
     }
 
+    /// It reads the same numbers as the iPhone. A word from an older app there leaves them as they are.
+    @Test func readsTheNumbersOfTheIPhone() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let units = Setting<UnitChoice>("units", in: defaults) {
+            UnitChoice(length: .miles, temperature: .fahrenheit)
+        }
+        let sender = HikeSender(store: store, trails: library, link: link, defaults: defaults, units: units)
+        let chosen = UnitChoice(length: .kilometers, pace: .speed, temperature: .celsius)
+        sender.take(HikeLink.Word(HikeLink.Word(units: chosen).context))
+        #expect(units.value == chosen && sender.pace == .rule)
+        sender.take(HikeLink.Word(HikeLink.context(.rule.set(byHand: 0.9))))
+        #expect(units.value == chosen && sender.pace != .rule)
+    }
+
     /// The system gives up on the last file, or has brought it to the iPhone.
     private func finish(hasFailed: Bool) throws {
         let last = try #require(link.sent.last)

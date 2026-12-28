@@ -20,13 +20,16 @@ enum PaceLearner {
     /// A hike this many times further out than usual counts half as much, and one twice as far out hardly.
     private static let farOut = 2.5
 
-    static func learn(from efforts: [HikeEffort]) -> PersonalPace {
+    static func learn(from efforts: [HikeEffort]) -> PersonalPace { find(from: efforts).pace }
+
+    /// What was learned, and from which hikes: not from those that are far out, and so say little about what is usual.
+    static func find(from efforts: [HikeEffort]) -> (pace: PersonalPace, counted: Set<HikeEffort.ID>) {
         // In one order, as sums depend on it in the last digit.
         let hikes = efforts.filter(\.isWorthLearningFrom).sorted {
             ($0.day, $0.id.uuidString) < ($1.day, $1.id.uuidString)
         }
         var pace = PersonalPace.rule
-        guard let newest = hikes.last?.day else { return pace }
+        guard let newest = hikes.last?.day else { return (pace, []) }
         let weights = hikes.map {
             pow(0.5, Double(newest - $0.day) / halfLife) * $0.time / ($0.time + halfTime)
         }
@@ -90,7 +93,7 @@ enum PaceLearner {
         pace.basis.hikesWithHeights = counted.filter { hikes[$0].hasHeights }.count
         pace.basis.distance = counted.reduce(0) { $0 + hikes[$1].distance }
         pace.basis.since = counted.first.map { HikeEffort.date(ofDay: hikes[$0].day) }
-        return pace
+        return (pace, Set(counted.map { hikes[$0].id }))
     }
 
     private static func byRule(_ hike: HikeEffort, _ pace: PersonalPace) -> Double {

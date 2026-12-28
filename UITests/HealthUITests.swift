@@ -11,7 +11,7 @@ final class HealthUITests: XCTestCase {
         defer { edition.remove() }
         let app = edition.app()
         app.terminate()
-        app.launch()
+        launchToHike(app)
         turnOff(in: app)
     }
 
@@ -33,7 +33,7 @@ final class HealthUITests: XCTestCase {
         XCTAssertEqual(health.value as? String, "0")
         XCTAssertFalse(addButton(in: app).exists)
         app.terminate()
-        app.launch()
+        launchToHike(app)
         openSettings(in: app)
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
         XCTAssertEqual(health.value as? String, "0")
@@ -68,7 +68,7 @@ final class HealthUITests: XCTestCase {
         // None is left to add twice, also after a restart.
         XCTAssertFalse(add.exists)
         app.terminate()
-        app.launch()
+        launchToHike(app)
         openSettings(in: app)
         XCTAssertTrue(health.waitForExistence(timeout: 5))
         XCTAssertEqual(health.value as? String, "1")
@@ -99,12 +99,12 @@ final class HealthUITests: XCTestCase {
     private func launchUnasked() throws -> XCUIApplication {
         place(Self.onTrail)
         let app = try appWithTrails()
-        app.launch()
+        launchToHike(app)
         turnOff(in: app)
         app.terminate()
         app.resetAuthorizationStatus(for: .health)
         sleep(2)
-        app.launch()
+        launchToHike(app)
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20))
         return app
     }

@@ -10,7 +10,7 @@ final class FollowHikeUITests: XCTestCase {
         let app = try appWithTrails()
         takeLocationAway(from: app)
         allowWhatIsAsked()
-        app.launch()
+        launchToHike(app)
         endAnyHike(in: app)
         if app.buttons["Find"].exists { app.buttons["Find"].tap() }
 
@@ -49,7 +49,7 @@ final class FollowHikeUITests: XCTestCase {
 
         // The app is killed mid-hike and goes on where it was.
         app.terminate()
-        app.launch()
+        launchToHike(app)
         stand(at: Self.offTrail, until: "Off the trail", in: app)
         stand(at: Self.trail[7], until: "On the trail", in: app)
 
@@ -64,7 +64,7 @@ final class FollowHikeUITests: XCTestCase {
         app.buttons["Pause or end"].tap()
         stand(at: Self.trail[7], until: "Paused", in: app)
         app.terminate()
-        app.launch()
+        launchToHike(app)
         stand(at: Self.trail[7], until: "Paused", in: app)
         app.buttons["Keep hiking"].tap()
         stand(at: Self.trail[7], until: "On the trail", in: app)
@@ -94,11 +94,39 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertEqual(saved.count, count - 1)
     }
 
+    /// Off the trail that goes first, and what comes later is said under it.
+    func testRainToComeIsToldDuringAHike() throws {
+        let minute = Calendar.current.component(.minute, from: .now)
+        try XCTSkipIf(minute > 56, "The hour of the rain would begin during the test.")
+        let edition = try TestEdition()
+        defer { edition.remove() }
+        var weather = TestWeather()
+        weather.chance = { $0 >= 1 ? 80 : 0 }
+        try edition.set(weather)
+        place(Self.onTrail)
+        let app = edition.app()
+        launchToHike(app, warnings: #"{"dark":false}"#)
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        walk(Array(Self.trail.dropLast(4)))
+        stand(at: Self.offTrail, until: "Off the trail", in: app)
+        let line = app.staticTexts["status-line"]
+        for second in 0..<40 where !line.label.contains("Rain at about") {
+            place((Self.offTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.offTrail.longitude))
+            sleep(1)
+        }
+        XCTAssertTrue(line.label.contains("Rain at about"), line.label)
+        XCTAssertEqual(app.staticTexts["status"].label, "Off the trail")
+        endAnyHike(in: app)
+    }
+
     /// Most likely started by accident, so it isn't kept without asking, nor thrown away.
     func testAsksBeforeStoppingAHikeThatHardlyBegan() throws {
         place(Self.onTrail)
         let app = try appWithTrails()
-        app.launch()
+        launchToHike(app)
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
         startHike(in: app)

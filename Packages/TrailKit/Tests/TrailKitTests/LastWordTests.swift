@@ -34,4 +34,13 @@ struct LastWordTests {
         }
         #expect(got.withLock { $0.last } == 2, "\(got.withLock { $0 })")
     }
+
+    /// The pace and the units go in one word, and come from different places.
+    @Test func aPartOfItChanges() {
+        let got = Mutex<[[Int]]>([])
+        let word = LastWord<[Int]> { value in got.withLock { $0.append(value) } }
+        word.change(from: [0, 0]) { $0[0] = 1 }
+        word.change(from: [0, 0]) { $0[1] = 2 }
+        #expect(got.withLock { $0 } == [[1, 0], [1, 2]])
+    }
 }

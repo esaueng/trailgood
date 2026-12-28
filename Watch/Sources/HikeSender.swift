@@ -41,8 +41,15 @@ final class HikeSender: NSObject {
     /// Newer trails have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
 
-    init(store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard) {
-        (self.store, self.trails, self.link, self.defaults) = (store, trails, link, defaults)
+    private let units: Setting<UnitChoice>
+    private let warnings: Setting<WarningChoices>
+
+    init(
+        store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard,
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
+    ) {
+        (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
+        self.warnings = warnings
         super.init()
     }
 
@@ -58,6 +65,13 @@ final class HikeSender: NSObject {
     }
 
     func take(pace: PersonalPace) { defaults.set(HikeLink.context(pace)[HikeLink.pace], forKey: Self.paceKey) }
+
+    /// What the iPhone last said. An older app there says less, and that stays as it is.
+    func take(_ word: HikeLink.Word) {
+        if let pace = word.pace { take(pace: pace) }
+        if let units = word.units, units != self.units.value { self.units.value = units }
+        if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
+    }
 
     func hold(_ hike: UUID) { held.insert(hike) }
 
@@ -155,16 +169,16 @@ extension HikeSender: WCSessionDelegate {
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
     ) {
         // It can have come while the app was closed.
-        let pace = HikeLink.pace(in: session.receivedApplicationContext)
+        let word = HikeLink.Word(session.receivedApplicationContext)
         Task { @MainActor in
-            if let pace { take(pace: pace) }
+            take(word)
             send()
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
-        guard let pace = HikeLink.pace(in: context) else { return }
-        Task { @MainActor in take(pace: pace) }
+        let word = HikeLink.Word(context)
+        Task { @MainActor in take(word) }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {

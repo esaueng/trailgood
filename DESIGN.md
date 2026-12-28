@@ -129,7 +129,8 @@ letter: "Start hike". No exclamation marks.
   as what is usual. Rests don't slow it down, but the breaks you usually take on such a walk are in it. It is always
   "about", and changes only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock
   time of the end, "2:35 PM", is as rough.
-- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
+- Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the hiker has
+  chosen them. VoiceOver says the units in full.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
 
@@ -196,6 +197,10 @@ below it says otherwise, the rule wins.
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
 | **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
+| **Dark at about 5:40 PM** | Amber | | The way back takes about 1¼ hours. | One long buzz |
+| **Thunder possible at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **Rain at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
+| **iPhone battery is low** | Amber | | 25% left. The way back takes about 35 min. | One long buzz |
 | **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
 | **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
@@ -216,6 +221,18 @@ below it says otherwise, the rule wins.
   at the map" and "Follow the yellow line." "The way you came" stays, as that is no guess.
 - A warning that comes while we are still finding you waits until we know where you are, and is then given if it still
   holds.
+- **What comes later** is said once, while there is time to turn around, and takes the band only while all is well: over
+  "On the trail", "On your route" and the way back. It stays for two minutes, or until "Way back". Off the trail or off
+  your route it goes in the line under the band: "Rain at about 3 PM." It waits while anything about a closed part is
+  said, while we are finding you, and during a break.
+  - Dark means that one needs a lamp. It is told when the way back takes until then, with a quarter of an hour to spare,
+    unless the walk ends before. When no way back is known, the time you've been out counts instead: "That's in about as
+    long as you've been out." Who starts in the dark isn't told.
+  - Rain, snow, thunder and severe official alerts are told an hour ahead, if you are still out then. They are from the
+    last forecast on the phone, which never gets a new one during a hike, and after a day it says nothing. An alert has
+    its own official name. One that held at the start was on the trail's page and isn't told again.
+  - The battery is told when it would hardly last for the way back, or at 15%, and not while it charges. Each device
+    tells its own. The watch has no weather, so it tells nothing of that.
 - After a break or a restart there is no way back until GPS says where you are now. "Finding you" then says "The map
   shows where you last were."
 - The one exception is a trail that is closed from end to end. Whoever is out on it still gets the way back, always with
@@ -273,6 +290,11 @@ sheet and the camera. The map itself is never a new one.
 - **Scale:** in the lower left corner, just over the sheet or the bar: a line with a mark in the middle, and over it
   what it is and how long that takes: "¼ mile, about 5 min". The time is by the hiker's own pace, from ¼ mile to 2
   miles. It takes round lengths only: 100, 200 and 500 ft, ¼, ½, 1, 2, 5, 10, 25 and 50 miles.
+  In meters 50, 100, 200 and 500 m, and 1, 2, 5, 10, 20, 50 and 100 km, with a time from 500 m to 2 km.
+- **What the rain map says** is "Heavy rain where you are" or "Dry where you are" for the time that is chosen, and of the
+  radar also when it saw that: "Dry where you are, seen at 2:10 PM". Where no radar reaches it says "Not known where you
+  are" and has a gray veil. Violet is rain, pink is rain with snow or ice, and blue is snow. More is darker on a light map
+  and brighter on a dark one. "Made from NOAA data" stands with it.
 - **Rain** is the button under the compass, on Find. A button to go to where you are is there only while you aren't on
   the map.
 - A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
@@ -335,6 +357,9 @@ sheet and the camera. The map itself is never a new one.
 - **Weather** is for the time the hike would take from now: "41°, rain from about 3 PM, while you're out." Then hour by
   hour. It always says from when it is: "Forecast from 10 AM", and when that is old. An official alert stands over it,
   in its own words, with who said it.
+- The line says "rain from about 3 PM" when rain is at least as likely as not, and "rain possible around 3 PM" from a
+  chance of 20% on. Thunder is "possible" from 30% on. Below that it is about the sky: "41°, partly cloudy". It never says
+  that it stays dry, nor that there are no alerts, as there can always be newer ones than the phone has.
 - **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
   it is a notice on Care ground.
 - The bookmark next to the close button keeps the trail for later. It is then in Plan.
@@ -376,6 +401,10 @@ sheet and the camera. The map itself is never a new one.
   long still, with how sure that is, "40 min to go, 35 to 45 min", how long you have been walking and your average; and
   what is ahead: rain, sunset, the end.
 - Your pace is that of the last few minutes of walking. During a break and right after one there is a dash.
+- What is ahead comes in the order of time: "Rain, about 3 PM", "Sunset, 5:40 PM", "End of the walk, about 12:15 PM". Rain
+  is there when it is likely to begin within 6 hours, by the last forecast on the phone. What has begun isn't ahead.
+- How much there is still to go up is only said where the heights along the walk are known. The climb of the whole walk
+  doesn't say where on it that is.
 - The main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause". So ending takes two taps: a
   break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under
@@ -390,17 +419,24 @@ sheet and the camera. The map itself is never a new one.
 
 ### Hikes and Settings
 
+- **What it says about a finished hike.** The pace of each mile leaves out the breaks, and the last bit has a line of its
+  own from a tenth of a mile on. The climb comes from the heights of the trails, or from GPS where that was good all along.
+  Otherwise it is "Not known". "Your pace is now 2.5 mph, from this hike and 8 others." When the hike taught nothing, say
+  why. A year has the number of its hikes and their distance, and their climb only when it is known for every one.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
 - **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for
-  some walks, and how it works in three sentences. "Forget what it learned" asks first.
+  some walks, and how it works in three sentences. "Forget what it learned" asks first. When it
+  couldn't be done, nothing is forgotten and it says "That didn't work. Try again."
 - **Settings is short, because everything starts out right.** One page, with a line for each thing that says how it is
   now: your pace, units, warnings and safety; colors, maps on this iPhone, turn the map with me, keep the screen on;
   Apple Health, Apple Watch; your data; help, about and sources. Something that doesn't work yet isn't there.
 - **Units** start out as the iPhone has them: miles and feet or kilometers and meters, pace as minutes or as speed, °F
   or °C. An example on top changes with them, and so does the watch.
-- **Warnings** can be turned off one by one, but not the one for a closed part. "Try a warning" shows, buzzes and sounds
-  as a real one, and says that it was only a try.
+- **Warnings** can be turned off one by one: leaving the trail or your route, dark before you're back, rain and storms,
+  low battery. The one for a closed part has no switch, only a line that says so. All are on at first, and the watch does
+  the same. Without the first the band still says "Off the trail", and nothing buzzes. The sound can be off, and it
+  vibrates all the same. "Try a warning" shows, buzzes and sounds as a real one, and says that it was only a try.
 - "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
   notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and don't use its
   icon.
@@ -410,6 +446,10 @@ sheet and the camera. The map itself is never a new one.
   rest.
 - **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
   delete.
+  - "Save all hikes" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
+    times, and hands over all of them in one go. It says how many, and which couldn't be saved.
+  - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
+    way stays, and so do the routes. It says how many are deleted, and what is still there and why.
 
 ### Maps on the iPhone
 

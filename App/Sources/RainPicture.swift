@@ -1,0 +1,94 @@
+import CoreGraphics
+import Foundation
+import TrailKit
+import WaterKit
+
+/// One step in time of the rain map: what the radar saw last, or what is expected at an hour.
+struct RainStep: Identifiable, Hashable {
+    let frame: RainMap.Frame
+    /// "Radar, 2:10 PM" or "3 PM". Goes next to the map, as neither is now.
+    let title: String
+
+    var id: Date { frame.time }
+    var isRadar: Bool { frame.source == .radar }
+
+    init(frame: RainMap.Frame, now: Date) {
+        self.frame = frame
+        title =
+            switch frame.source {
+            case .radar: "Radar, \(Units.clock(frame.time.timeIntervalSince1970))"
+            case .forecast: Units.hour(frame.time, seenAt: now)
+            }
+    }
+}
+
+/// A step as a picture for the map, which lies on it as it is.
+struct RainPicture: Sendable {
+    let step: RainStep
+    let image: CGImage
+    /// Its corners on the map: northwest, northeast, southeast, southwest.
+    let corners: [Coordinate]
+    private let map: RainMap
+    private let pixels: Data
+
+    /// "Heavy rain where you are" or "Dry where you are". Of the radar with the time it saw that.
+    func words(at place: Coordinate) -> String {
+        let here = Self.words[map.step(at: place, in: step.frame, pixels: pixels)] ?? Self.unseen
+        guard step.isRadar else { return "\(here) where you are" }
+        return "\(here) where you are, seen at \(Units.clock(step.frame.time.timeIntervalSince1970))"
+    }
+
+    private static let unseen = "Not known"
+    private static let words: [RainMap.Step: String] = [
+        .none: "Dry", .lightRain: "Light rain", .moderateRain: "Rain", .heavyRain: "Heavy rain",
+        .lightMix: "Light rain or snow", .moderateMix: "Rain or snow", .heavyMix: "Heavy rain or snow",
+        .lightSnow: "Light snow", .moderateSnow: "Snow", .heavySnow: "Heavy snow", .unseen: unseen,
+    ]
+
+    // MARK: Colors
+
+    /// For the map and what explains it: red, green, blue and how much covers the map, 0 to 255. On a light map more is darker,
+    /// on a dark one brighter, so that it doesn't take a color to tell.
+    static func color(of step: RainMap.Step, isDark: Bool) -> (red: Int, green: Int, blue: Int, alpha: Int) {
+        switch step {
+        case .none: (0, 0, 0, 0)
+        case .lightRain: isDark ? (108, 98, 200, 165) : (150, 140, 236, 150)
+        case .moderateRain: isDark ? (155, 144, 255, 200) : (104, 88, 214, 185)
+        case .heavyRain: isDark ? (221, 215, 255, 225) : (58, 38, 150, 210)
+        case .lightMix: isDark ? (170, 90, 160, 165) : (232, 150, 214, 150)
+        case .moderateMix: isDark ? (225, 135, 210, 200) : (196, 86, 174, 185)
+        case .heavyMix: isDark ? (255, 210, 245, 225) : (128, 32, 110, 210)
+        case .lightSnow: isDark ? (64, 130, 170, 165) : (130, 190, 226, 150)
+        case .moderateSnow: isDark ? (110, 190, 230, 200) : (52, 138, 190, 185)
+        case .heavySnow: isDark ? (205, 240, 255, 225) : (10, 74, 122, 210)
+        // Where no radar reaches it isn't dry.
+        case .unseen: isDark ? (150, 160, 160, 70) : (90, 100, 100, 60)
+        }
+    }
+
+    /// Unpacks and colors up to half a million points, so off the main thread.
+    @concurrent
+    static func make(of step: RainStep, in map: RainMap, isDark: Bool) async -> RainPicture? {
+        guard let pixels = try? map.pixels(of: step.frame) else { return nil }
+        let table = (0...255).map { byte -> [UInt8] in
+            let color = color(of: RainMap.Step(rawValue: UInt8(byte)) ?? .unseen, isDark: isDark)
+            // The colors count as much as they cover.
+            return [color.red, color.green, color.blue].map { UInt8($0 * color.alpha / 255) } + [UInt8(color.alpha)]
+        }
+        var bytes = Data(capacity: pixels.count * 4)
+        for pixel in pixels { bytes.append(contentsOf: table[Int(pixel)]) }
+        guard let provider = CGDataProvider(data: bytes as CFData),
+            let image = CGImage(
+                width: step.frame.width, height: step.frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: step.frame.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
+                decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        let area = map.area
+        return RainPicture(
+            step: step, image: image,
+            corners: [
+                (area.north, area.west), (area.north, area.east), (area.south, area.east), (area.south, area.west),
+            ].map { Coordinate(latitude: $0.0, longitude: $0.1) }, map: map, pixels: pixels)
+    }
+}

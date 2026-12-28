@@ -84,8 +84,9 @@ struct WristTests {
     }
 
     /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.
-    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) throws {
-        let hike = try #require(Self.pack?.hikes.first { $0.id == "high-country-pathway" })
+    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) async throws
+    {
+        let hike = try await hikeInTheApp("high-country-pathway")
         let line = try #require(hike.lines.max { $0.count < $1.count })
         var tracker = HikeTracker(graph: TrailGraph(lines: [line]), startedAt: 0)
         var times = 0
@@ -106,6 +107,24 @@ struct WristTests {
             }
         }
         #expect(times > 5)
+    }
+
+    /// What comes later has the face while all is well, and never says it in place of something about the trail.
+    @Test func whatComesLaterIsSaidWhileAllIsWell() async throws {
+        var said = 0
+        try await walk("high-country-pathway") { guidance, facing in
+            var later = guidance
+            later.caution = .battery(0.25, back: 2100)
+            let (face, usual) = (WristText(later, nil, facing: facing), WristText(guidance, nil, facing: facing))
+            if face.title == "Battery low" {
+                said += 1
+                #expect(face.number == "25%" && face.tone == .amber && face.sign == nil && usual.tone == .green)
+                #expect(usual.closed == nil && !guidance.isNearClosed)
+            } else {
+                #expect(face.title == usual.title && face.tone == usual.tone && face.closed == usual.closed)
+            }
+        }
+        #expect(said > 0)
     }
 
     @Test func theTapsCanBeToldApart() {

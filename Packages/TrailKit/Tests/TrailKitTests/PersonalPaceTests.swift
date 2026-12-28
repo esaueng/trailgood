@@ -259,6 +259,39 @@ struct PaceOnTheTrailTests {
         #expect(abs(try #require(level.time) - 3100 * PersonalPace.levelRule) < 80)
     }
 
+    /// Up in the first half and down in the second, walked from the end to the beginning.
+    @Test func theHeightsAreInTheOrderOfTheWalk() throws {
+        let heights = try #require(
+            ElevationProfile(heights: (0...300).map { Float($0 < 150 ? $0 : 300 - $0 * 2 / 2) }, length: 6000))
+        let course = try #require(RouteCourse(Self.line, kind: .oneWay)).with(heights)
+        var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0, course: course)
+        #expect(tracker.elevation(heights) == nil, "Not there yet")
+        for second in 0..<1800 { tracker.ingest(fix(Double(second), 6000 - Double(second), 0, speed: 1)) }
+        let (profile, here) = try #require(tracker.elevation(heights))
+        #expect(abs(here - 1800) < 25 && abs(profile.length - 6000) < 1)
+        #expect(abs(profile.height(at: here) - heights.height(at: 4200)) < 2)
+        #expect(abs(profile.highest.distance - 3000) < 40)
+        guard case .on(let place) = tracker.onRoute, let climb = place.climb else {
+            Issue.record("No climb")
+            return
+        }
+        // What the dot has still before it is what is still to go up.
+        let rest = profile.change(from: here, to: profile.length)
+        #expect(abs(climb.up - rest.climb) < 3 && abs(climb.down - rest.descent) < 3 && abs(climb.up - 60) < 5)
+        #expect(place.forecast?.isClimbKnown == true)
+    }
+
+    /// Only its sum is known, and that doesn't say where on the walk it is.
+    @Test func theRestOfTheClimbIsOnlySaidWithHeights() throws {
+        var tracker = try Self.tracker()
+        _ = Self.walk(&tracker, 0, 400, speed: 1, at: 0)
+        guard case .on(let place) = tracker.onRoute else {
+            Issue.record("Not on it")
+            return
+        }
+        #expect(place.climb == nil)
+    }
+
     /// Walked back, what went up goes down.
     @Test func hillsAreTheOtherWayRoundOnTheWayBack() throws {
         var course = try #require(RouteCourse(Self.line, kind: .oneWay))
@@ -395,6 +428,42 @@ struct PaceStoreTests {
         try pace.forget(at: -86400 * 3)
         try pace.update(from: hikes)
         #expect(pace.learned == .rule && pace.saved.forgottenAt == 10)
+    }
+
+    @Test func saysWhatItLearnedFromAHike() throws {
+        let first = try save(at: -86400 * 3)
+        #expect(pace.lesson(of: first.id) == nil, "Not looked at yet")
+        try pace.update(from: hikes)
+        #expect(
+            pace.lesson(of: first.id) == PaceLesson(result: .learned(others: 0), pace: pace.pace, isSetByHand: false))
+        let second = try save(at: -86400)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: second.id)?.result == .learned(others: 1))
+        // The same hike from the watch.
+        let twin = try save(at: -86400)
+        try pace.update(from: hikes)
+        let results = [second, twin].map { pace.lesson(of: $0.id)?.result }
+        #expect(results.contains(.twin) && results.contains(.learned(others: 1)))
+        try pace.set(byHand: 1.3)
+        let byHand = try #require(pace.lesson(of: first.id))
+        #expect(byHand.isSetByHand && byHand.pace.level != 1.3)
+        try pace.forget(at: -10)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: first.id) == nil)
+        // One that hardly went anywhere.
+        var short = HikeRecording(hike: testHike(), startedAt: 0)
+        short.end(.init(at: 300, distance: 200))
+        try hikes.save(short)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: short.id)?.result == .tooShort)
+    }
+
+    /// One with a small child among hikes at the usual pace.
+    @Test func saysWhichHikesAreFarOut() {
+        let usual = (0..<9).map { effort($0, pace: 0.9) }
+        let slow = effort(10, pace: 2.6)
+        let counted = PaceLearner.find(from: usual + [slow]).counted
+        #expect(counted == Set(usual.map(\.id)))
     }
 
     @Test func byHandAndBack() throws {
@@ -560,6 +629,9 @@ struct PaceStoreTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         #expect(throws: (any Error).self) { try pace.update(from: hikes) }
         #expect(throws: (any Error).self) { try pace.set(byHand: 1.2) }
+        #expect(throws: (any Error).self) { try pace.forget(at: 0) }
+        // Whoever has to know the difference is told that this isn't what was learned.
+        #expect(throws: (any Error).self) { try pace.read() }
         #expect(pace.pace == .rule)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         #expect(try Data(contentsOf: file) == before)

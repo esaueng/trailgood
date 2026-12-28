@@ -31,7 +31,12 @@ final class AppModel {
     enum Look: Equatable { case idle, looking, isNewest, failed(String) }
     private(set) var look = Look.idle
     /// The hike being followed.
-    var session: HikeSession?
+    var session: HikeSession? {
+        didSet {
+            guard let session, session !== oldValue else { return }
+            session.findWeather = { [forecasts] in await forecasts.weather(at: $0, during: $1) }
+        }
+    }
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -62,6 +67,11 @@ final class AppModel {
     private var waiting: URL?
     /// Where the saved hikes went that were on screen. A saved hike doesn't change.
     private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
+    /// How much the saved hikes went up, m, as far as it is known.
+    private var climbs: [HikeRecording.ID: Double] = [:]
+    /// Those that were looked at with this edition, also without finding anything.
+    @ObservationIgnored private var hasLookedForClimb: Set<HikeRecording.ID> = []
+    @ObservationIgnored private var climbsFrom: Int?
     private var openingRoutes: Task<Void, Never>?
     private var opening: Task<Void, Never>?
     /// Shows each edition that the library changes to.
@@ -77,6 +87,8 @@ final class AppModel {
     private static let lookEvery = 3600.0
 
     let maps: Maps
+    /// The weather for all of Michigan, as it is on this iPhone.
+    let forecasts: Forecasts
     private let library: Library
     /// What iOS has downloaded while the app was closed. Nil in a UI test.
     private let events: LibraryEvents?
@@ -99,10 +111,11 @@ final class AppModel {
         paces = Paces(hikes: store)
         #if DEBUG
             if let test = TestLibrary() {
-                (library, events) = (test.library, nil)
+                (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
                 maps = Maps(library, connection: Connection(from: test.folder))
                 (self.test, waiting) = (test, test.route)
                 health.onSaved = { [weak self] in self?.readHikes() }
+                forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
                 return
             }
         #endif
@@ -111,7 +124,11 @@ final class AppModel {
             root: URL.applicationSupportDirectory.appending(path: "Trails", directoryHint: .isDirectory),
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil))
         maps = Maps(library, connection: Connection())
+        forecasts = Forecasts(
+            .inApp(
+                root: URL.applicationSupportDirectory.appending(path: "Weather", directoryHint: .isDirectory)))
         health.onSaved = { [weak self] in self?.readHikes() }
+        forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
     }
 
     /// Opens the trails once, however often it is called, and waits until they are open.
@@ -128,6 +145,7 @@ final class AppModel {
             // Before anything for the screens, so that no fix is lost, and before the list shows, so that a tap on another
             // hike cannot get in the way.
             await resume(unfinished, in: edition)
+            await forecasts.open(isHiking: session != nil || forgotten != nil)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             await takeOverOldMap()
             #if DEBUG
@@ -144,6 +162,7 @@ final class AppModel {
         } catch {
             // Saved hikes do not need the trails.
             reload()
+            await forecasts.open(isHiking: false)
             state = .failed(error.localizedDescription)
         }
     }
@@ -180,6 +199,8 @@ final class AppModel {
     func cameToFront() async {
         await open()
         await library.appIsInFront(true)
+        // It waits for nothing, and nothing for it.
+        Task { await forecasts.look() }
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
     }
 
@@ -260,6 +281,7 @@ final class AppModel {
         guard session == nil, case .ready(let edition) = state else { return }
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
+        await forecasts.hikeBegan()
         await begin(hike)
         if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
     }
@@ -305,6 +327,7 @@ final class AppModel {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
             await library.hikeBegan(in: hike.regions)
+            await forecasts.hikeBegan()
         } catch {
             problem = "Couldn’t go on with your hike. \(error.localizedDescription)"
         }
@@ -313,6 +336,7 @@ final class AppModel {
     /// What has waited for the end of the hike is used now.
     private func release() async {
         sessionRegions = []
+        await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
     }
 
@@ -387,6 +411,35 @@ final class AppModel {
         return true
     }
 
+    /// Deletes every saved hike, and what the pace learned from them goes too. One that is under way stays, and so do the routes.
+    /// What came of it is in `DeletedHikes.text`.
+    ///
+    /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
+    func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
+        let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
+        let deleted = await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+        for id in deleted.gone {
+            (walked[id], climbs[id]) = (nil, nil)
+            SmallMaps.shared.forget(id)
+        }
+        try? FileManager.default.removeItem(at: Self.exports)
+        reload()
+        return deleted
+    }
+
+    /// Makes a GPX file of every saved hike, to share or save all of them at once. The files stay until the next time, or until
+    /// the app starts again. What is in them is in `HikeStore.Export.text`. It takes a moment: each recording is read.
+    func exportHikes() async throws -> HikeStore.Export { try await Self.export(from: store) }
+
+    private nonisolated static let exports = URL.temporaryDirectory.appending(path: "Hikes", directoryHint: .isDirectory)
+
+    @concurrent
+    private static func export(from store: HikeStore) async throws -> HikeStore.Export {
+        try? FileManager.default.removeItem(at: exports)
+        // A folder of its own, so that two at once don't write into the same.
+        return try store.export(to: exports.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    }
+
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
         if let lines = walked[recording.id] { return lines }
@@ -403,6 +456,53 @@ final class AppModel {
     @concurrent
     private static func readLines(of recording: HikeRecording, in store: HikeStore) async throws -> [[Coordinate]] {
         try store.lines(of: recording)
+    }
+
+    /// Mile by mile and up and down, for the page after a hike and that of a saved one. Nil when it can't be read. Ask again when
+    /// `Units.isMetric` changes: the parts are miles or kilometers.
+    func review(of recording: HikeRecording) async -> HikeReview? {
+        let heights = await heights(for: recording)
+        return try? await Self.review(of: recording, over: heights, every: Units.longUnit, in: store)
+    }
+
+    /// Reads the whole recording, so off the main thread.
+    @concurrent
+    private static func review(
+        of recording: HikeRecording, over heights: TrailHeights?, every unit: Double, in store: HikeStore
+    ) async throws -> HikeReview {
+        try store.review(of: recording, over: heights, every: unit)
+    }
+
+    /// Those of the trails it was on, as the newest data has them.
+    private func heights(for recording: HikeRecording) async -> TrailHeights? {
+        guard case .ready(let edition) = state else { return nil }
+        return await hike(of: recording, in: edition)?.hike.heights
+    }
+
+    /// The saved hikes of each year together, the newest first. A year has a climb once `countClimbs` has found it for all of its
+    /// hikes, and never when one isn't known.
+    var years: [HikeYear] { HikeYear.all(recordings, climbs: climbs) }
+
+    /// Looks up how much each saved hike climbed, one after the other. Call it when the page with the years shows. The first time
+    /// it reads every recording, and after that only new ones.
+    func countClimbs() async {
+        guard case .ready(let edition) = state else { return }
+        if climbsFrom != edition.number { (climbsFrom, hasLookedForClimb) = (edition.number, []) }
+        for recording in recordings where climbs[recording.id] == nil && !hasLookedForClimb.contains(recording.id) {
+            let heights = await heights(for: recording)
+            let climb = try? await Self.climb(of: recording, over: heights, in: store)
+            // The page is gone, or a newer edition has come.
+            guard !Task.isCancelled, climbsFrom == edition.number else { return }
+            hasLookedForClimb.insert(recording.id)
+            if let climb { climbs[recording.id] = climb.up }
+        }
+    }
+
+    @concurrent
+    private static func climb(
+        of recording: HikeRecording, over heights: TrailHeights?, in store: HikeStore
+    ) async throws -> HikeReview.Climbed? {
+        try store.climb(of: recording, over: heights)
     }
 
     /// Also when a hike has come from the watch.
@@ -434,6 +534,7 @@ final class AppModel {
     private func openRoutes() async {
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedRoute.folder)
+        try? FileManager.default.removeItem(at: Self.exports)
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))
