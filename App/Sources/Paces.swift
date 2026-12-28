@@ -39,8 +39,11 @@ final class Paces {
     /// - Parameter pace: On level ground, s for each metre, within `PersonalPace.settable`. Nil is automatic again.
     func set(byHand pace: Double?) { change { store, _ in try store.set(byHand: pace) } }
 
-    /// "Forget what you learned". The hikes stay, and what was set by hand does too.
-    func forget() { change { try $0.forget($1) } }
+    /// "Forget what it learned": nothing hiked until now counts again. The hikes stay, and what was set by hand does too.
+    func forget() {
+        let now = Date.now.timeIntervalSince1970
+        change { store, _ in try store.forget(at: now) }
+    }
 
     /// One after the other, so that the last one set is the one that is saved. None waits for the hikes to be read.
     private func change(_ change: @escaping Change) {
