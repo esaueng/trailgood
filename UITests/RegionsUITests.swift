@@ -40,7 +40,7 @@ final class RegionsUITests: XCTestCase {
 
         // Never over cellular by itself.
         let progress = app.descendants(matching: .any)["map-progress"].firstMatch
-        wait(for: progress, toSay: "Waiting for Wi-Fi")
+        wait(for: progress, toSay: "Waiting for Wi\u{2011}Fi")
         app.buttons["Use cellular now"].tap()
         wait(for: progress, toSay: "Getting the map")
         app.buttons["Pause"].tap()
@@ -127,6 +127,30 @@ final class RegionsUITests: XCTestCase {
         try edition.set("offline", false)
         app.launch()
         XCTAssertTrue(text("Closures read on", in: app).waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Closures are old"].exists)
+    }
+
+    /// The server has a newer map than the trails on the iPhone know of. The newer trails come with it by themselves, and
+    /// every screen has to show their closures.
+    func testAMapThatBringsNewerClosuresShowsThem() throws {
+        let edition = try TestEdition(daysOld: 0, daysOldInApp: 10, replacedMap: TestEdition.straits)
+        addTeardownBlock { @MainActor in edition.remove() }
+        try edition.set("offline", true)
+        let app = edition.app()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForExistence(timeout: 20))
+        open("Shingle Mill Pathway", in: app)
+        let get = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get the map'")).firstMatch
+        XCTAssertTrue(get.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Closures are old"].exists)
+        try edition.set("offline", false)
+        get.tap()
+        XCTAssertTrue(app.staticTexts["The map isn’t on this iPhone yet."].waitForNonExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["Closures are old"].waitForNonExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Find"].firstMatch.tap()
+        XCTAssertTrue(text("Closures read on", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Closures are old"].exists)
     }
 

@@ -264,6 +264,11 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   are now. Also on the way back, as the walk is not what matters then, and at the end.
 - On the trail: the band, the map, three numbers, two buttons. Nothing covers the map but one button and the credit.
   With the largest text sizes the map and the numbers scroll away under the band's words, and the buttons stay.
+- **Old closures** are said there too, for as long as the hike goes on and also after a restart: one small line under the
+  three numbers, `!` in Care and "Closures are old, last read on December 17." in Ink. It never takes the place of a
+  warning or a direction and never covers the map, which gives it the room. It doesn't move, buzz or come back, and
+  VoiceOver reads it after the numbers without announcing it. Where no source reports closures, nothing is said. The
+  watch uses the same words, below what is happening now.
 - Its main button is "Way back", and "Keep hiking" while that leads. Next to it is "Pause or end". So ending takes two
   taps: a break has "Keep hiking" and "End hike". Someone who is back, or at the end of the walk, gets "End hike" and "Walk on".
 - After "End hike" comes "Saved", with the map of where you walked, the distance and the time. Under 330 ft and ten
@@ -291,7 +296,8 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The same
   block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
   changes in place.
-- **Maps wait for Wi-Fi,** and say so, with "Use cellular now". What went wrong is said in words, with "Try again".
+- **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
+  What went wrong is said in words, with "Try again".
 - **Starting without the map** asks once: what is missing without it, and that it can't be had where there is no signal.
   Getting the map is the main button, "Start without it" is the other.
 - **Maps,** in Settings, lists every region: its counties, how many trails, how large it is and what can be done. Those on
@@ -307,7 +313,7 @@ Apple's symbols may only be used in apps for Apple products, and a sign has to l
   "Delete only here".
 - A small button for one of several steps is 48 points high, with an outline and round ends.
 - Ask for the location only after a tap on "Show the nearest first" or "Start hike". Without it, the hikes are listed
-  from A to Z.
+  from A to Z: by the first letter of the name, without the signs before it. Numbers come after Z.
 - On the map of an area a hike is a pin with its time. Where pins would cover each other, or there is no time to give, it
   is a dot.
 

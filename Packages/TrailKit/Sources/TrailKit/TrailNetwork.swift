@@ -89,7 +89,6 @@ public struct TrailNetwork: Sendable {
         let closed = near.filter { edge in edge.isClosed && !edge.owners.contains { hikes[$0].hasUnplacedClosure } }
         let isUnplaced = owners.contains(where: \.hasUnplacedClosure)
         let main = plan.along.first
-        let read = plan.along.map(\.access.asOf)
         let status: Hike.Access.Status =
             isUnplaced || !closed.isEmpty
             ? .partlyClosed : plan.along.contains { $0.access.asOf == nil } ? .unknown : .noClosureListed
@@ -99,7 +98,8 @@ public struct TrailNetwork: Sendable {
             shape: .network, trailMiles: near.reduce(0) { $0 + $1.length } / 1609.344,
             access: Hike.Access(
                 status: status, closedMiles: closed.reduce(0) { $0 + $1.length } / 1609.344, notes: [], season: [],
-                asOf: read.contains(nil) ? nil : read.compactMap(\.self).min(), isPlaced: !isUnplaced,
+                // Of those with a source: that nobody reports closures for one trail doesn't make the others' newer.
+                asOf: plan.along.compactMap(\.access.asOf).min(), isPlaced: !isUnplaced,
                 reasons: plan.reasons),
             parking: [], sources: [], confidence: main?.confidence ?? .needsReview, issues: [],
             lines: near.map(\.points),

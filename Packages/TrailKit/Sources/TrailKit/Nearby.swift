@@ -9,8 +9,24 @@ public struct Nearby: Sendable, Identifiable {
     public var id: Hike.ID { hike.id }
 }
 
+/// What the pin of a hike on the map of an area shows. While all are the same, the map needn't be drawn again.
+public struct AreaPin: Sendable, Hashable {
+    public let id: Hike.ID
+    public let place: Coordinate
+    public let isClosed: Bool
+    /// How long the walk takes. Nil when nobody knows.
+    public let hours: Double?
+
+    /// Nil when nothing says where to put it.
+    public init?(_ hike: Hike) {
+        guard let place = hike.mark else { return nil }
+        (id, self.place, isClosed, hours) = (hike.id, place, hike.access.status == .closed, hike.walk?.hours)
+    }
+}
+
 extension Hike {
-    fileprivate var startsWithLetter: Bool { name.first?.isLetter == true }
+    /// The name without the signs in front, so that "(North) Park" is under N.
+    fileprivate var nameInOrder: Substring { name.drop { !$0.isLetter && !$0.isNumber } }
 }
 
 extension [Hike] {
@@ -18,11 +34,14 @@ extension [Hike] {
     public func sorted(from place: Coordinate?) -> [Nearby] {
         guard let place else {
             // From A to Z, so ".38 Special" and "7-11 Loop" come after that.
-            let (named, others) = (filter(\.startsWithLetter), filter { !$0.startsWithLetter })
-            return [named, others].flatMap { hikes in
+            let named = map { (hike: $0, name: String($0.nameInOrder)) }
+            let (letters, others) = (
+                named.filter { $0.name.first?.isLetter == true }, named.filter { $0.name.first?.isLetter != true }
+            )
+            return [letters, others].flatMap { hikes in
                 hikes.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             }
-            .map { Nearby(hike: $0, away: nil) }
+            .map { Nearby(hike: $0.hike, away: nil) }
         }
         return map { Nearby(hike: $0, away: $0.distance(from: place)) }.sorted { ($0.away ?? 0) < ($1.away ?? 0) }
     }

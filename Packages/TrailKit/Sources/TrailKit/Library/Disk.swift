@@ -41,12 +41,18 @@ struct Disk: Sendable {
     }
 
     func copy(_ from: URL, to: URL) throws {
-        let next = to.appendingPathExtension("new")
-        try remove(next)
-        try willChange()
-        try files.copyItem(at: from, to: next)
-        try secure(next)
-        try rename(next, to: to)
+        // A hike can begin while an update copies the same file.
+        let next = to.appendingPathExtension("\(UUID()).new")
+        do {
+            try willChange()
+            // Takes no room and no time where the disk can share what is in both.
+            try files.copyItem(at: from, to: next)
+            try secure(next)
+            try rename(next, to: to)
+        } catch {
+            try? remove(next)
+            throw error
+        }
     }
 
     func remove(_ url: URL) throws {

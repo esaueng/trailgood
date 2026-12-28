@@ -271,6 +271,17 @@ struct Phone {
         return Library(store: store, quick: server, slow: server, space: FreeSpace { [free] _ in free })
     }
 
+    /// A disk that can be changed so many times, and is full then.
+    static func fullDisk(after changes: Int) -> Disk {
+        let left = Mutex(changes)
+        return Disk {
+            try left.withLock { left in
+                left -= 1
+                if left < 0 { throw POSIXError(.ENOSPC) }
+            }
+        }
+    }
+
     /// All files under a folder.
     func files(_ folder: String) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: folder).path)) ?? []).sorted()
