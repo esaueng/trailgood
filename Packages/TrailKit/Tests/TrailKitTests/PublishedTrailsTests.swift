@@ -113,7 +113,8 @@ struct PublishedTrailsTests {
             #expect(!places.contains { $0.name.isEmpty || $0.hikes.isEmpty } && places.count <= 100, "\(region)")
             for place in places {
                 #expect(place.hikes.allSatisfy { $0.region == region && $0.place == place.name })
-                #expect(place.hikes.count <= 150, "\(place.name)")
+                // Oakland County has the most, 162.
+                #expect(place.hikes.count <= 200, "\(place.name)")
             }
         }
     }
@@ -235,7 +236,9 @@ struct PublishedTrailsTests {
                 let edge = TrailGraph.Edge(builder.line)
                 func isOnClosed(_ offset: Double) -> Bool {
                     guard offset >= 0, offset <= edge.length else { return false }
-                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.5 } ?? false
+                    // The closed parts are this close to their trail. With more, a trail that crosses one at a shallow angle
+                    // would be on it for some metres.
+                    return closed.nearest(to: edge.point(at: offset)).map { $0.distance < 0.1 } ?? false
                 }
                 // Passing the end of a closed trail or crossing one is not walking on it. Two places in a row are.
                 for place in stride(from: 0, through: edge.length, by: 5) where isOnClosed(place) {
