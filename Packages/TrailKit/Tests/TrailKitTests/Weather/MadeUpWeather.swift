@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Testing
 import WaterKit
 
 @testable import TrailKit
@@ -199,6 +200,14 @@ struct WeatherPhone {
         change(&weather)
         let made = try weather.made()
         server.set { $0.edition = made }
+    }
+
+    /// One bit of a file on the phone is another one, so it is as long as before.
+    func change(_ file: AppFile) throws {
+        let url = try #require(store.url(of: file))
+        var data = try Data(contentsOf: url)
+        data[data.count - 1] ^= 1
+        try data.write(to: url)
     }
 
     func files(_ folder: String) -> [String] {

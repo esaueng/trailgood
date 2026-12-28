@@ -21,6 +21,8 @@ final class Forecasts {
     private(set) var weather: Weather? {
         didSet { onChange() }
     }
+    /// When it came, if that was since the app opened.
+    @ObservationIgnored private var cameAt: Date?
     /// Newer weather is in use, for the hike under way.
     @ObservationIgnored var onChange: () -> Void = {}
     private(set) var look = Look.idle
@@ -51,7 +53,9 @@ final class Forecasts {
         look = .looking
         do {
             switch try await library.update(asked: asked) {
-            case .new(let new): (weather, look) = (new, .isNewest)
+            case .new(let new):
+                cameAt = .now
+                (weather, look) = (new, .isNewest)
             case .upToDate:
                 weather = await library.weather
                 look = .isNewest
@@ -101,7 +105,11 @@ final class Forecasts {
     /// then is news.
     func weather(at place: Coordinate, during time: DateInterval) async -> HikeWeather? {
         guard hasOpened || weather != nil else { return nil }
-        return await Self.look(weather, at: place, during: time) ?? HikeWeather()
+        // Newer weather may come while this one is looked up.
+        let cameAt = cameAt
+        var found = await Self.look(weather, at: place, during: time) ?? HikeWeather()
+        found.cameAt = cameAt
+        return found
     }
 
     @concurrent

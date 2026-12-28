@@ -23,6 +23,8 @@ public actor WeatherLibrary {
     private let parts: Set<Weather.Part>
     private let now: @Sendable () -> Date
     private var current: Weather?
+    /// These parts of it were damaged on the phone, so it does without them until they have come again.
+    private var damaged: Set<Weather.Part> = []
     private var hasOpened = false
     private var isHiking = false
     private var lastAsked: Date?
@@ -84,20 +86,25 @@ public actor WeatherLibrary {
         hasOpened = true
         if let signed = try? Data(contentsOf: pointer), let index = try? WeatherIndex(signed: signed, keys: store.keys)
         {
-            // Whatever is damaged comes again with the next update. All of it is less than 1 MB, so reading it takes no time.
-            current = store.isWhole(files(of: index)) ? try? Weather(index, parts: parts, in: store) : nil
+            // What is damaged comes again with the next update. The rest stays in use: a warning is as good as it was when the radar
+            // can't be read. All of it is less than 1 MB, so reading it takes no time.
+            let damaged = parts.filter { index.parts[$0].map { !store.isIntact($0.file) } ?? false }
+            if damaged.isEmpty || damaged.count < files(of: index).count {
+                current = try? Weather(index, parts: parts.subtracting(damaged), in: store)
+            }
+            if current != nil { self.damaged = damaged }
         }
         cleanUp()
         return current
     }
 
-    private func files(of index: WeatherIndex) -> [AppFile] {
-        Weather.Part.allCases.filter(parts.contains).compactMap { index.parts[$0]?.file }
+    private func files(of index: WeatherIndex, without damaged: Set<Weather.Part> = []) -> [AppFile] {
+        Weather.Part.allCases.filter(parts.subtracting(damaged).contains).compactMap { index.parts[$0]?.file }
     }
 
     /// Files that are open stay readable for whoever still has them.
     private func cleanUp() {
-        try? store.removeFiles(except: current.map { files(of: $0.index) } ?? [])
+        try? store.removeFiles(except: current.map { files(of: $0.index, without: damaged) } ?? [])
         try? store.removeParts(except: [])
     }
 
@@ -121,7 +128,8 @@ public actor WeatherLibrary {
                 date.map { (0..<limit).contains(now.timeIntervalSince($0)) } ?? false
             }
             // One that is under way is worth waiting for.
-            if updating == nil, isWithin(Self.fresh, current?.published) || isWithin(Self.pause, lastAsked) {
+            let isFresh = damaged.isEmpty && isWithin(Self.fresh, current?.published)
+            if updating == nil, isFresh || isWithin(Self.pause, lastAsked) {
                 return .upToDate
             }
         }
@@ -153,13 +161,15 @@ public actor WeatherLibrary {
         let index = try WeatherIndex(signed: signed, keys: store.keys)
         if let current {
             guard index.edition >= current.number else { throw LibraryProblem.older }
-            guard index.edition > current.number else { return .upToDate }
+            guard index.edition > current.number || !damaged.isEmpty else { return .upToDate }
         }
-        let missing = files(of: index).filter { store.url(of: $0) == nil }.map {
+        let missing = files(of: index).filter { !store.isIntact($0) }.map {
             FileFetch(file: $0, owner: "weather", pieceSize: store.pieceSize)
         }
         try FreeSpace().check(for: missing.reduce(0) { $0 + $1.file.bytes }, keeping: FreeSpace.kept, at: store.root)
         try store.prepare()
+        // One that has changed on the phone would be taken for the right one, as it is as long.
+        for fetch in missing { try store.removeFile(fetch.file) }
         try await withThrowingTaskGroup { [store, source] group in
             for fetch in missing { group.addTask { try await fetch.run(in: store, from: source) { _ in } } }
             try await group.waitForAll()
@@ -167,7 +177,7 @@ public actor WeatherLibrary {
         let weather = try await Self.read(index, parts, in: store)
         try Task.checkCancellation()
         try store.disk.write(index.signed, to: pointer)
-        current = weather
+        (current, damaged) = (weather, [])
         cleanUp()
         return .new(weather)
     }

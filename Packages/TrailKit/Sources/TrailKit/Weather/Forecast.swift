@@ -143,7 +143,7 @@ public struct Forecast: Sendable, Hashable {
             thunder: thunder.max { $0.value < $1.value }, hours: hours)
     }
 
-    /// The hour, or few hours, in which rain or snow is likely to begin, and what may fall. Nil when none is within so long, s, and while it is already
+    /// The hour, or few hours, in which rain or snow is likely to begin, and what may fall then. Nil when none is within so long, s, and while it is already
     /// likely now: then it doesn't begin.
     public func nextRain(
         after now: Date, within: TimeInterval
@@ -152,7 +152,8 @@ public struct Forecast: Sendable, Hashable {
         guard let outlook = outlook(for: time), let first = outlook.wet.first, first.start > now,
             let begins = rain.first(where: { $0.chance >= Self.likely && $0.during.overlap(with: first) > 0 })?.during
         else { return nil }
-        let kinds = rain.filter { $0.chance >= Self.likely && $0.during.overlap(with: first) > 0 }.compactMap(\.kind)
+        // What it turns into later is not what begins then.
+        let kinds = rain.filter { $0.chance >= Self.likely && $0.during.overlap(with: begins) > 0 }.compactMap(\.kind)
         return (begins, Set(kinds))
     }
 

@@ -35,6 +35,25 @@ struct WeatherTests {
         #expect(await forecasts.weather(at: Self.place, during: time)?.forecast != nil)
     }
 
+    /// What was on the page of the trail is known at the start. What came a moment later isn't, though a hike may look at the
+    /// weather for the first time only then.
+    @Test func aHikeKnowsWhichAlertsAreNew() async throws {
+        let phone = try Phone { $0.alerts = [("Tornado Warning", "Take shelter now.", 0, 5)] }
+        defer { phone.remove() }
+        let time = DateInterval(start: Self.now, duration: 3600)
+        let forecasts = Forecasts(phone.library())
+        await forecasts.open(isHiking: true)
+        let start = Date.now
+        await forecasts.look(asked: true)
+        let found = try #require(await forecasts.weather(at: Self.place, during: time))
+        #expect(found.alerts.count == 1 && found.alertsKnown(at: start).isEmpty)
+        #expect(found.alertsKnown(at: .now) == found.alerts)
+        // The app was closed, and the hike goes on.
+        let later = Forecasts(phone.library())
+        await later.open(isHiking: true)
+        #expect(await later.weather(at: Self.place, during: time)?.alertsKnown(at: start).count == 1)
+    }
+
     private struct Phone {
         let root = URL.temporaryDirectory.appending(path: "Weather-\(UUID())", directoryHint: .isDirectory)
         let key = Curve25519.Signing.PrivateKey()

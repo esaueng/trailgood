@@ -298,7 +298,8 @@ struct NextRainTests {
             forecast.nextRain(after: MadeUpWeather.hour(hours), within: within * 3600)?.within.start
         }
         #expect(next(1.5) == MadeUpWeather.hour(5) && next(1.5, within: 2) == nil)
-        #expect(forecast.nextRain(after: MadeUpWeather.hour(2), within: 21600)?.kinds == [.rain, .snow])
+        // It turns into snow only an hour later.
+        #expect(forecast.nextRain(after: MadeUpWeather.hour(2), within: 21600)?.kinds == [.rain])
         // It rains already, or no more.
         #expect(next(5.5) == nil && next(8) == nil)
         #expect(forecast.nextThunder(after: MadeUpWeather.hour(2), within: 21600)?.start == MadeUpWeather.hour(4))

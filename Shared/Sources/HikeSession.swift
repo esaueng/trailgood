@@ -214,8 +214,10 @@ final class HikeSession: Identifiable {
         weatherLook = Task { [weak self] in
             let found = await findWeather(place, DateInterval(start: now, duration: 12 * 3600))
             guard let self, !Task.isCancelled else { return }
-            // What the hiker could read before the start. Newer weather only comes when they ask for it.
-            if weather == nil, let found { lookout.begin(with: found.alerts, at: now) }
+            if weather == nil, let found {
+                let start = Date(timeIntervalSince1970: recording.startedAt)
+                lookout.begin(with: found.alertsKnown(at: start), at: now)
+            }
             weather = found
         }
     }

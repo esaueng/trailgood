@@ -238,30 +238,68 @@ import WaterKit
         }
     }
 
-    /// Damaged on the phone itself: then there is none until it comes again.
+    /// Damaged on the phone itself: then nobody knows of alerts until they come again.
     @Test func whatWasLostComesAgain() async throws {
         let phone = try WeatherPhone(MadeUpWeather())
         _ = try await phone.library().update()
         let file = try #require(phone.files("files").first { $0.hasSuffix(".gz") })
         try Data("x".utf8).write(to: phone.root.appending(path: "files/\(file)"))
         let library = phone.library()
-        #expect(await library.open() == nil)
+        let weather = try #require(await library.open())
+        #expect(weather.alerts == nil && weather.forecastMade != nil)
         #expect(try new(await library.update()).alerts != nil)
     }
 
-    /// As long as before, and it can be read, but it isn't what was signed.
+    /// As long as before, and it can be read, but it isn't what was signed. The rest is still good, above all the warnings.
     @Test func whatWasChangedOnThePhoneIsNotUsed() async throws {
-        for number in 0..<Weather.Part.allCases.count {
+        for part in Weather.Part.allCases {
             let phone = try WeatherPhone(MadeUpWeather())
             _ = try await phone.library().update()
-            #expect(await phone.library().open() != nil)
-            let file = try phone.files("files").sorted()[number]
-            let url = phone.root.appending(path: "files/\(file)")
-            var data = try Data(contentsOf: url)
-            data[data.count - 1] ^= 1
-            try data.write(to: url)
-            #expect(await phone.library().open() == nil, "\(file)")
+            let file = try #require(await phone.library().open()?.index.parts[part]?.file)
+            try phone.change(file)
+            _ = phone.server.asked()
+            phone.server.set { $0.isOffline = true }
+            let library = phone.library(at: 1.5)
+            for _ in 0..<2 {
+                let weather = try #require(await library.open())
+                #expect((weather.forecastMade == nil) == (part == .forecast))
+                #expect((weather.rain == nil) == (part == .rain))
+                #expect((weather.alerts == nil) == (part == .alerts))
+                // Nothing of the rest was lost when it couldn't be fetched again.
+                await #expect(throws: LibraryProblem.noConnection) { try await library.update() }
+            }
+            // The weather is as new as it was, but not all of it is there. So only that comes, though nobody asks for it.
+            phone.server.set { $0.isOffline = false }
+            let whole = try new(await phone.library(at: 1.5).update())
+            #expect(phone.server.asked() == [file.name])
+            #expect(whole.forecastMade != nil && whole.rain != nil && whole.alerts != nil)
+            guard case .upToDate = try await phone.library(at: 1.5).update() else { return #expect(Bool(false)) }
         }
+    }
+
+    @Test func withNothingIntactThereIsNoWeather() async throws {
+        let phone = try WeatherPhone(MadeUpWeather())
+        _ = try await phone.library().update()
+        for (_, part) in try #require(await phone.library().open()).index.parts { try phone.change(part.file) }
+        #expect(await phone.library().open() == nil)
+        #expect(phone.files("files").isEmpty)
+    }
+
+    /// Newer weather may have a file that is here already. That is only good if it is still the same.
+    @Test func whatWasChangedWhileItIsOpenComesAgain() async throws {
+        let phone = try WeatherPhone(MadeUpWeather())
+        let library = phone.library(at: 2.1)
+        let alerts = try #require(try new(await library.update()).index.parts[.alerts]?.file)
+        try phone.change(alerts)
+        try phone.serve {
+            $0.edition = 2
+            $0.published = MadeUpWeather.hour(2)
+        }
+        _ = phone.server.asked()
+        let weather = try new(await library.update(asked: true))
+        #expect(weather.index.parts[.alerts]?.file == alerts)
+        #expect(phone.server.asked().contains(alerts.name))
+        #expect(await phone.library().open()?.alerts != nil)
     }
 
     @Test func aWatchTakesOnlyWhatItNeeds() async throws {

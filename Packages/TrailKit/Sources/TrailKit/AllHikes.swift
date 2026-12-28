@@ -100,7 +100,7 @@ extension HealthSaver {
         var result = DeletedHikes()
         let these = Set(store.savedOrDamaged())
         if alsoFromHealth {
-            for hike in store.all() where hike.endedAt != nil && !kept.contains(hike.id) {
+            for hike in store.all() where hike.endedAt != nil && these.contains(hike.id) && !kept.contains(hike.id) {
                 if let workout = hike.healthWorkout {
                     do {
                         if try await !remove(workout) { result.maybeInHealth += 1 }
