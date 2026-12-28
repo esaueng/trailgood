@@ -221,7 +221,9 @@ final class HikeSession: Identifiable {
             of: recording, on: TrailGraph(hike: hike), along: course.map { $0.with(heights) })
         let now = Date.now.timeIntervalSince1970
         // What has just come from the other device isn't old.
-        if recording.writer != ThisDevice.side.other || now - (lines.last?.ts ?? 0) > freshFor { tracker.resume(at: now) }
+        if recording.writer != ThisDevice.side.other || now - (lines.last?.ts ?? 0) > freshFor {
+            tracker.resume(at: now)
+        }
         return Ready(writer: writer, tracker: tracker, heights: heights, lines: lines, paper: paper)
     }
 
@@ -332,7 +334,8 @@ final class HikeSession: Identifiable {
     /// How it is here, for the other device.
     var live: HikeWord.Live {
         HikeWord.Live(
-            asOf: Date.now.timeIntervalSince1970, isStill: isStill, isBlind: issue != nil, isNotSaving: saveProblem != nil)
+            asOf: Date.now.timeIntervalSince1970, isStill: isStill, isBlind: issue != nil,
+            isNotSaving: saveProblem != nil)
     }
 
     /// The hike is over, and all of it is here.

@@ -204,7 +204,8 @@ final class WatchModel {
         if let hike = await Self.handed(recording, in: store) { return hike }
         // On others it would be led and warned wrongly.
         if !recording.began(on: edition) { return nil }
-        return recording.hasNoTrail ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
+        return recording.hasNoTrail
+            ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
     }
 
     @concurrent

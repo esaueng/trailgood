@@ -93,7 +93,9 @@
         func restart() {
             pair = HikePair(side: pair.side)
             guard var hike else { return }
-            if hike.recording.writer == pair.side { hike.recording.beginStretch(by: pair.side, after: hike.lines.count) }
+            if hike.recording.writer == pair.side {
+                hike.recording.beginStretch(by: pair.side, after: hike.lines.count)
+            }
             self.hike = hike
             pair.begin(hike, papers: [], at: now())
         }

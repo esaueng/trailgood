@@ -228,7 +228,7 @@ struct HikePages: View {
         .accessibilityLabel(
             session.hike.hasNoTrail
                 ? "Map of where you have walked and where you are"
-                :            "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
+                : "\(session.hike.lines(.closed).isEmpty ? "" : "A part of the trail is closed. ")Map of the trail and where you are"
         )
         .accessibilityIdentifier("map")
         .overlay(alignment: .bottom) {

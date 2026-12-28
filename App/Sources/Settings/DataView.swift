@@ -37,10 +37,13 @@ struct DataView: View {
                 if model.hasReadRoutes {
                     FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
                 }
-                FactLine("Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you.")
+                FactLine(
+                    "Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you."
+                )
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails you kept for later and which maps you have is only known here.")
+                    "The same for everyone. Which trails you kept for later and which maps you have is only known here."
+                )
             }
             GroupName("What leaves this iPhone")
             SettingsList {
@@ -62,17 +65,22 @@ struct DataView: View {
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
                 FactLine(
                     "Your Apple Watch", nil,
-                    "A hike under way is on both, if you have one. The two send it straight to each other, and not over our server.")
+                    "A hike under way is on both, if you have one. The two send it straight to each other, and not over our server."
+                )
                 FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
                 FactLine(
                     "Backups", nil,
-                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not.")
+                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not."
+                )
             }
             GroupName("Your location")
             SettingsList {
-                AwayLine(locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
+                AwayLine(
+                    locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
             }
-            SmallPrint("It is used for the trails near you, and to follow, warn and record during a hike. Only your own Apple Watch gets it too, during a hike.")
+            SmallPrint(
+                "It is used for the trails near you, and to follow, warn and record during a hike. Only your own Apple Watch gets it too, during a hike."
+            )
             GroupName("Take along or delete")
             SettingsList {
                 if hikes > 0 {
@@ -91,7 +99,9 @@ struct DataView: View {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 10)
                     .accessibilityIdentifier("data-result")
             }
-            SmallPrint("A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there.")
+            SmallPrint(
+                "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
+            )
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
                 .padding(.top, 14)
         }

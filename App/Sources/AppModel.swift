@@ -956,7 +956,9 @@ extension AppModel: HikeHost {
         close(saved: session.recording)
     }
 
-    func hasChanged() { standBy.update(isNeeded: session?.isFollowing ?? false && session?.recording.isPaused == false) }
+    func hasChanged() {
+        standBy.update(isNeeded: session?.isFollowing ?? false && session?.recording.isPaused == false)
+    }
 
     func askIfStillHiking() { forgotten = session?.recording }
 

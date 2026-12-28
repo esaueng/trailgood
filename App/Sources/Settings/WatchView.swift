@@ -43,7 +43,8 @@ struct WatchView: View {
                 case .ready(let held):
                     SettingsList {
                         FactLine("TrailGood on your watch", "Installed")
-                        FactLine("Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
+                        FactLine(
+                            "Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
                         FactLine("Pace, units and warnings", "As here")
                     }
                 }
@@ -52,7 +53,9 @@ struct WatchView: View {
             SmallPrint(
                 "Start a hike on either one, and it is on both while they are near each other. You can also leave the iPhone in the car: the watch guides you, warns you with a tap and records by itself, and the hike comes to this iPhone later."
             )
-            SmallPrint("The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures.")
+            SmallPrint(
+                "The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures."
+            )
         }
         .onMap(MapScene())
         .onChange(of: phase) { watch = .read() }

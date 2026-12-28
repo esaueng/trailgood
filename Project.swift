@@ -130,7 +130,8 @@ let project = Project(
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
             deploymentTargets: .watchOS("26.0"),
             sources: [
-                "WatchTests/**", "AppTests/OneHikeTests.swift", "UITests/TestEdition.swift", "UITests/TestWeather.swift",
+                "WatchTests/**", "AppTests/OneHikeTests.swift", "UITests/TestEdition.swift",
+                "UITests/TestWeather.swift",
             ],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
