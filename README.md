@@ -22,10 +22,12 @@ the [roadmap](ROADMAP.md).
 - Offers to start right away when it finds you at the start of a trail.
 - Says whether something is closed before anything else about a hike, who said so and when. A closed hike can't be
   started.
-- Follows a hike: one band of color with a sign says how it is going, readable at arm's length. Below it are the map,
-  how far you have walked, for how long, and how far it is back.
-- On a route of your own, and on a hike with only one way to walk it, those numbers are how far is left, about how long
-  that takes at your own pace, and about when you are done. It learns that pace on the phone, from the hikes saved there
+- Follows a hike on the same map: a small sign while all is well, and a large band of color when it matters, readable at
+  arm's length. The sheet under it says how far you have walked, for how long, and how far it is back. The map goes along
+  with you, with the way you walk up, or north if you tap the compass.
+- On a route of your own, and on a hike with only one way to walk it, those numbers are how far is left, about when you
+  are done, and your pace. Pulled up, the sheet has the elevation with where you are on it, how long it still takes and
+  how sure that is, and what is ahead: rain, sunset, the end. It learns that pace on the phone, from the hikes saved there
   and never from Apple Health. When you have it forget that, it keeps only the time you did. The map shows what is still
   to come. In a trail system without a set walk you get the same for the way back.
 - Warns when you leave the trail and points to it. Also tells, while there is time to turn around, that it gets dark, that
@@ -38,6 +40,8 @@ the [roadmap](ROADMAP.md).
   from others too, and says when a part isn't on a trail it knows. Every route is laid on the newest trails and closures
   when it is opened and when the hike starts, so one saved before a bridge closed no longer leads over it.
 - Takes breaks. Ending needs a second tap, and a hike that hardly began isn't saved.
+- Shows a hike when it is over, and later from Hikes: where you walked, how far, how long and how much up, the pace mile
+  by mile, and what it has learned from that.
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.

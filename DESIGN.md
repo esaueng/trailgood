@@ -389,10 +389,12 @@ sheet and the camera. The map itself is never a new one.
   a small sign on the map: the tick, "On the trail" and "0.6 of 2.1 mi". Everything amber, red or ink is the large band
   across the top, over the status bar, and so is anything about a closure. A warning comes at once, and only goes when
   it is over. "Keep going" and "Turn around" are the small sign, with "Follow the yellow line", as long as nothing is
-  wrong.
+  wrong. "You're back" and "End of the walk" are large, as they ask for something.
 - **The sheet at its lowest has three numbers:** what is left, when you are done, and your pace: "1.5 mi left", "12:15
   PM finish, about", "25:45 your pace, a mile". On the way back they are "0.7 mi back", "11:55 AM there, about" and your
-  pace. Then the two buttons. A tap on the bare map leaves only the numbers.
+  pace. Then the two buttons. A tap on the bare map leaves only the numbers, and the small sign while that leads back.
+- **The map goes along with you,** you a little below the middle, so that there is more to see of what comes. Once a finger
+  has moved it, it stays there, and the button to go to where you are is under the compass, with the one for all of it.
 - They change to how far you have walked, for how long, and how far it is back whenever we can't say how far it still
   is, instead of guessing: off the route or the trail, near or on a closed part, without GPS, during a break, and after
   a break or a restart until GPS says where you are now. Also where there is no walk to follow, and at its end. When the
