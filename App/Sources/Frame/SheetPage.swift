@@ -116,7 +116,8 @@ struct PageTitle<More: View>: View {
     }
 
     private func close(_ sign: String, _ label: String) -> some View {
-        Button { model.frame.close() } label: { Image(systemName: sign) }
+        // The sign is hidden, or iOS 26 finds it instead of the button once another page was on top of this one.
+        Button { model.frame.close() } label: { Image(systemName: sign).accessibilityHidden(true) }
             .buttonStyle(CircleButton()).accessibilityLabel(label)
     }
 }

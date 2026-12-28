@@ -300,11 +300,12 @@ private struct FilterChip: ButtonStyle {
     @Environment(\.dynamicTypeSize) private var textSize
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        // With the largest text "All of Michigan" is wider than the smallest iPhone.
+        ViewThatFits(in: .horizontal) {
+            configuration.label.lineLimit(1).fixedSize()
+            configuration.label.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
             .font(.custom("NationalPark-Bold", size: 16, relativeTo: .callout))
-            // With the largest text "All of Michigan" is wider than the smallest iPhone.
-            .lineLimit(textSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
-            .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
             .padding(.horizontal, 15).padding(.vertical, textSize.isAccessibilitySize ? 4 : 0).frame(minHeight: 44)
             .foregroundStyle(isOn ? Color.onLake : .ink)
             .background(isOn ? Color.lake : .clear, in: .rect(cornerRadius: 30))

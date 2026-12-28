@@ -30,6 +30,30 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(example.label.contains("2.9") && example.label.contains("64"), example.label)
     }
 
+    /// The buttons at the top of a page are still found after it was scrolled and another page was on top of it.
+    func testThePageUnderAnotherCanBeLeft() throws {
+        let app = try launched()
+        openSettings(in: app)
+        press("About and sources", in: app)
+        press("Licenses and thanks", in: app)
+        app.buttons["Close"].firstMatch.tap()
+        sleep(1)
+        func leave(_ button: String, to screen: String) {
+            let way = app.buttons[button].firstMatch
+            for _ in 0..<6 where way.frame.minY < sheet(in: app).frame.minY {
+                app.swipeDown()
+                sleep(1)
+            }
+            XCTAssertTrue(way.isHittable, "“\(button)” isn’t found")
+            way.tap()
+            XCTAssertTrue(app.staticTexts[screen].firstMatch.waitForExistence(timeout: 5), screen)
+            sleep(1)
+        }
+        leave("Back to Settings", to: "Colors")
+        leave("Close", to: "Hikes")
+        XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.isHittable)
+    }
+
     func testChoosesTheWarnings() throws {
         let app = try launched()
         openSettings("Warnings and safety", in: app)

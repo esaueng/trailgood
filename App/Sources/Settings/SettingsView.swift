@@ -57,6 +57,9 @@ struct SettingsView: View {
             SettingsList {
                 VStack(alignment: .leading, spacing: 10) {
                     LineFace(sign: "circle.lefthalf.filled", name: "Colors")
+                        // Not a button that makes one thing of it: iOS 26 reads the sign out here, hidden or not.
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Colors")
+                        .accessibilityAddTraits(.isStaticText)
                     Segments(
                         name: "Colors", choices: Colors.allCases.map { ($0, $0.name) }, chosen: $colors, isInList: true)
                 }

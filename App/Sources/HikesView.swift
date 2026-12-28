@@ -242,6 +242,7 @@ struct SavedHikeView: View {
                     preview: SharePreview("\(recording.hikeName).gpx")
                 ) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .semibold))
+                        .accessibilityHidden(true)
                 }
                 .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share GPX")
             }
