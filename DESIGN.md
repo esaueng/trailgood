@@ -21,11 +21,14 @@ the bare logo for light and dark grounds and in one color, and the three app ico
 | Part | From, top left | To, bottom right |
 |---|---|---|
 | Dark half (Lake) | `#053038` | `#157A80` |
+| Dark half on the ground of the light icon | `#5CC4C2` | `#35A6A7` |
 | Dark half on a dark ground | `#3FAEAF` | `#1C858C` |
 | Light half (Dune) | `#FFEBCB` | `#F0BE86` |
-| Ground of the light icon | `#F6F1E6` | `#F6F1E6` |
+| Ground of the light icon | `#187780` | `#073C45` |
 | Ground of the dark icon | `#04262D` | `#0C4E56` |
 
+- The icon never has a pale ground. Dune nearly disappears on it, most of all in a list on a white screen. Both halves have at
+  least 3 to 1 against the ground of the light icon. The website uses the same picture on its light pages.
 - It is always tilted the same way. It never turns, and it never points the way.
 - It stays off every screen of a hike under way. There an arrow is a direction. You on the map have the same shape, but
   upright and blue, and that one does turn.
@@ -421,9 +424,19 @@ sheet and the camera. The map itself is never a new one.
   What went wrong is said in words, with "Try again".
 - **Starting without the map** asks once: what is missing without it, and that it can't be had where there is no signal.
   Getting the map is the main button, "Start without it" is the other.
-- **Maps on this iPhone,** in Settings, lists every region: its counties, how many trails, how large it is and what can
-  be done. Those on the phone come first, and nothing changes its place while the page is open. Deleting asks first, and
-  says what stays.
+- **Maps on this iPhone,** in Settings, starts on the map itself: the whole state with its regions. A filled region with
+  a tick is on the phone, an outlined one says its size. A tap picks one, and a card says its name, how many trails it
+  has and "Get the map, 61 MB". It starts with the region the hiker is in, so nobody has to know what a region is
+  called. Names aren't written on this map: 13 of them have no room.
+- Under it is the list of all regions, those on the phone first, and nothing changes its place while the page is open.
+  "Get all of Michigan" is at its end, with what is still missing. Several maps come one after the other, and the rest
+  say "Waiting". The top line says how many are here, how large they are and how much room is free. Deleting asks first,
+  and says what stays.
+- "Only on Wi-Fi" and "Keep them up to date" are switches, both on at the start.
+- **Where the map is missing,** the offer comes to the hiker: over the bar in Find, once one looks closer than the rough
+  map goes ("Rough map only", the region, "Get, 61 MB"), on the page of the trail, and in Plan over the trails kept for
+  later. In time, while there is a signal, and never as a prompt.
+- **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 
