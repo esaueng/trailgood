@@ -277,7 +277,7 @@ struct NoticeText {
             text = all(reasons + ["Follow the signs there.", unplaced, read, old, season])
         case .outOfSeason:
             (title, brief, tone, mark) = ("Out of season", "Out of season", .care, "!")
-            text = all([season] + (hike.access.status == .unknown ? [unknown] : ["No closure is listed.", read, old]))
+            text = all([season, hike.access.status == .unknown ? unknown : "No closure is listed.", read, old])
         case .closuresUnknown:
             (title, brief, tone, mark) = ("Closures unknown", "Closures unknown", .care, "?")
             text = all([unknown, "Look at the sign at the start.", read, old])

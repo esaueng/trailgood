@@ -68,11 +68,10 @@ public struct Hike: Sendable, Hashable, Identifiable {
         public var readFrom: [Agency] {
             guard asOf != nil else { return [] }
             guard !notes(of: .parks).isEmpty else { return [.dnr] }
-            // In a park only the park's own word makes it closed, and without that nothing is known. The DNR gives longer reasons.
-            let isOfPark =
-                notes(of: .dnr).isEmpty && status != .noClosureListed
-                && reasons.allSatisfy { ["Park Closure", "Closed"].contains($0) }
-            return isOfPark ? [.parks] : [.dnr, .parks]
+            // The DNR has something to say wherever a status is known, unless the park alone closed it. Only the park gives
+            // that reason. Both can say just "Closed", and then the note may be about something else, such as a road.
+            let isClosedByPark = !reasons.isEmpty && reasons.allSatisfy { $0 == "Park Closure" }
+            return status == .unknown || isClosedByPark && notes(of: .dnr).isEmpty ? [.parks] : [.dnr, .parks]
         }
     }
 
