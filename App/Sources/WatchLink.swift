@@ -3,13 +3,20 @@ import TrailKit
 import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Hands it the newest trails and
-/// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health and what trails the watch has,
-/// nothing else goes either way.
+/// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
+/// usually is and what trails the watch has, nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
     /// Decides when the watch gets which files.
     private let trails: EditionSender
+    /// Sent once that is possible. From here and from the system's own thread, and the watch must not end up with an older
+    /// one, such as after "Forget".
+    private let pace = LastWord<PersonalPace> { pace in
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        // Fails without a watch or its app, and then nobody waits for it.
+        try? WCSession.default.updateApplicationContext(HikeLink.context(pace))
+    }
 
     @MainActor init(store: HikeStore, onHike: @escaping @MainActor () -> Void) {
         (self.store, self.onHike) = (store, onHike)
@@ -27,6 +34,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
+
+    /// The watch can't learn it by itself, as its hikes don't stay there.
+    func send(_ pace: PersonalPace) { self.pace.set(pace) }
 
     /// The file is gone when this returns, so the hike is saved right here.
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
@@ -50,10 +60,15 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?) {
         look()
+        pace.again()
     }
     func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) { look() }
     func sessionReachabilityDidChange(_ session: WCSession) { if session.isReachable { look() } }
-    func sessionWatchStateDidChange(_ session: WCSession) { look() }
+    /// The app can be new on the watch.
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        look()
+        pace.again()
+    }
 
     func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {
         let (file, hasFailed) = (transfer.file.fileURL, error != nil)

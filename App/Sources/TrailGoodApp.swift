@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // iOS also starts the app in the background to hand over a hike from the watch.
         watch.activate()
         model.onEdition = { [watch] in watch.offer($0) }
+        model.paces.onChange = { [watch] in watch.send($0) }
         Task { await model.open() }
         return true
     }

@@ -55,6 +55,17 @@ struct SenderTests {
         return recording
     }
 
+    /// It stays after the app is closed, and nothing the iPhone could send may break it.
+    @Test func knowsThePaceTheIPhoneHasLearned() {
+        #expect(sender.pace == .rule)
+        let pace = PersonalPace.rule.set(byHand: 0.9)
+        #expect(HikeLink.pace(in: HikeLink.context(pace)) == pace)
+        sender.take(pace: pace)
+        #expect(sender.pace == pace)
+        #expect(HikeLink.pace(in: [:]) == nil && HikeLink.pace(in: [HikeLink.pace: "fast"]) == nil)
+        #expect(HikeLink.pace(in: [HikeLink.pace: Data("[]".utf8)]) == .rule)
+    }
+
     /// The system gives up on the last file, or has brought it to the iPhone.
     private func finish(hasFailed: Bool) throws {
         let last = try #require(link.sent.last)

@@ -13,6 +13,11 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public var endedAt: Double?
     /// Distance hiked, m, saved at the end.
     public var distance: Double?
+    /// How long the hiker was on the move, s, saved at the end. Nil in hikes from before that was measured.
+    public var movingTime: Double?
+    /// How fast the hiker usually was when it began, for how long the rest takes. Only while the hike goes on: a finished
+    /// one says nothing about what the app has learned. Nil in hikes from before there was any.
+    public private(set) var pace: PersonalPace?
     /// The breaks in which nothing counted, in order. Only the last can still be going on. Nil in hikes from before
     /// there were any.
     public private(set) var pauses: [Pause]?
@@ -32,12 +37,17 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         public var to: Double?
     }
 
-    public init(id: UUID = UUID(), hike: Hike, startedAt: Double) {
+    public init(id: UUID = UUID(), hike: Hike, startedAt: Double, pace: PersonalPace? = nil) {
         self.id = id
         hikeID = hike.id
         hikeName = hike.name
         route = hike.route
         self.startedAt = startedAt
+        self.pace = pace
+    }
+
+    public mutating func end(_ end: HikeTracker.End) {
+        (endedAt, distance, movingTime, pace) = (end.at, end.distance, end.movingTime, nil)
     }
 
     public var isPaused: Bool { pauses?.last.map { $0.to == nil } ?? false }
@@ -302,9 +312,7 @@ public struct HikeStore: Sendable {
         let tracker = replay(fixes, of: recording)
         var closed = recording
         // The last one saved, even if too rough to count.
-        let end = tracker.end(at: lastTime(of: recording, fixes))
-        closed.endedAt = end.at
-        closed.distance = end.distance
+        closed.end(tracker.end(at: lastTime(of: recording, fixes)))
         try save(closed)
     }
 
@@ -330,28 +338,30 @@ public struct HikeStore: Sendable {
         replay(try fixes(of: recording), of: recording, on: graph, along: course)
     }
 
-    /// - Parameter onStep: Told the distance so far, m, at the time of each fix, and at both ends of each break.
+    /// - Parameter onStep: Shown the tracker at the time of each fix, and at both ends of each break.
     func replay(
         _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
-        along course: RouteCourse? = nil, onStep: (_ time: Double, _ distance: Double) -> Void = { _, _ in }
+        along course: RouteCourse? = nil, onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) -> HikeTracker {
-        var tracker = HikeTracker(graph: graph, startedAt: recording.startedAt, course: course)
+        // The pace it began with, and not what has been learned since.
+        var tracker = HikeTracker(
+            graph: graph, startedAt: recording.startedAt, course: course, pace: recording.pace ?? .rule)
         var pauses = (recording.pauses ?? [])[...]
         /// The breaks up to `time`, in the order in which they came.
         func takeBreaks(until time: Double) {
             while let pause = pauses.first, pause.from < time {
                 tracker.pause(at: pause.from)
-                onStep(pause.from, tracker.distance)
+                onStep(pause.from, tracker)
                 guard let to = pause.to, to <= time else { return }
                 tracker.goOn(at: to)
-                onStep(to, tracker.distance)
+                onStep(to, tracker)
                 pauses.removeFirst()
             }
         }
         for fix in fixes {
             takeBreaks(until: fix.t)
             tracker.ingest(fix)
-            onStep(fix.t, tracker.distance)
+            onStep(fix.t, tracker)
         }
         takeBreaks(until: .infinity)
         return tracker

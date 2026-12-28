@@ -119,10 +119,11 @@ letter: "Start hike". No exclamation marks.
 - Time: "About 2½ hours", to the nearest quarter hour, and "35 min" to the nearest 5 when it is under an hour. It is two
   miles an hour, and half an hour more for every 1,000 ft up. When the climb isn't known, say "on level ground". Give no
   time for more than 20 miles: that is more than a day.
-- How long it still takes on the trail starts out from the same rule. The longer you walk, the more your own pace on
-  this hike counts: after half an hour as much as the rule. Rests don't slow it down. It is always "about", and changes
-  only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock time of the end,
-  "2:35 PM", is as rough.
+- How long it still takes on the trail starts out from the same rule, or from how fast you were on your last hikes, or
+  from the pace you have set. The longer you walk, the more your own pace on this hike counts: after half an hour as much
+  as what is usual. Rests don't slow it down, but the breaks you usually take on such a walk are in it. It is always
+  "about", and changes only when it is clearly out: by 5 minutes, and by a quarter hour from about an hour on. The clock
+  time of the end, "2:35 PM", is as rough.
 - Distance: "1.3 mi". Under a quarter mile "240 ft", to the nearest 10. Kilometers and meters where the phone uses them.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
@@ -223,7 +224,8 @@ below it says otherwise, the rule wins.
 - "Turn around" under it needs a way back, and that way has to be behind you. Otherwise it is "It starts in 240 ft.
   Don't go past it."
 - "You're back" also comes a little off the trail, as the car may be there. Whoever taps "Walk on" gets the usual words.
-- The way back gets a time from a quarter mile on. Before that the distance says enough.
+- The way back gets a time from a quarter mile on. Before that the distance says enough. When its climb isn't known, it is
+  "About 35 min on level ground, there at about 2:35 PM."
 - **A walk to follow** is a route of your own, or the walk of a hike that has only one: a loop, there and back, or one
   way. There the band says "On the trail" as everywhere, with "1.2 of 3.6 mi along it", and at its end "End of the
   walk". A trail system has no walk to follow, and neither has a hike with a closed part. Its total is never shown as

@@ -370,18 +370,19 @@ struct BandText: Equatable {
                 title = "Go \(Units.direction(bearing))"
             }
             line = all(
-                Self.toStart(guidance), Self.time(estimate),
+                Self.toStart(guidance), Self.time(estimate, guidance),
                 guidance.isAllClosed ? "The trail is listed as closed." : nil)
         case .wayBackOnMap:
             (tone, title) = (.green, "Look at the map")
-            line = all("Follow the yellow line.", Self.toStart(guidance), Self.time(estimate))
+            line = all("Follow the yellow line.", Self.toStart(guidance), Self.time(estimate, guidance))
         case .allClosed:
             (tone, sign, title) = (.red, .closed, "This trail is closed")
             line = all(Self.back(guidance), "Follow posted signs.")
         case .onTrail:
             (tone, sign, title) = (.green, .tick, "On the trail")
             line = all(
-                guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack, Self.time(estimate))
+                guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack,
+                Self.time(estimate, guidance))
         case .offRoute(let distance, let toward):
             (tone, title) = (.amber, "Off your route")
             (sign, turn) = (toward?.turn.map { _ in .arrow }, toward?.turn.map(Self.eighth) ?? 0)
@@ -391,7 +392,7 @@ struct BandText: Equatable {
         case .routeEnd:
             (tone, sign) = (.green, .tick)
             title = guidance.isOwnRoute ? "End of your route" : "End of the walk"
-            line = all(Self.back(guidance), Self.time(estimate))
+            line = all(Self.back(guidance), Self.time(estimate, guidance))
         case .onRoute(let place):
             (tone, sign) = (.green, .tick)
             title = guidance.isOwnRoute ? "On your route" : "On the trail"
@@ -423,9 +424,12 @@ struct BandText: Equatable {
         return "\(Units.short(guidance.wayBack?.length ?? 0)) to \(to)."
     }
 
-    /// "About 35 min, there at about 2:35 PM."
-    private static func time(_ estimate: Estimate?) -> String? {
-        estimate.map { "About \(Units.duration(hours: $0.time / 3600)), there at about \(Units.clock($0.finish))." }
+    /// "About 35 min, there at about 2:35 PM.", and "on level ground" when nobody knows what the way back climbs.
+    private static func time(_ estimate: Estimate?, _ guidance: Guidance) -> String? {
+        let ground = guidance.forecast?.isClimbKnown == true ? "" : " on level ground"
+        return estimate.map {
+            "About \(Units.duration(hours: $0.time / 3600))\(ground), there at about \(Units.clock($0.finish))."
+        }
     }
 
     /// "1.1 mi back, the way you came."

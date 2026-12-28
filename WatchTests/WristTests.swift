@@ -83,6 +83,31 @@ struct WristTests {
         }
     }
 
+    /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.
+    @Test(arguments: [false, true]) func theTimeOfTheWayBackSaysWhenItIsForLevelGround(isClimbKnown: Bool) throws {
+        let hike = try #require(Self.pack?.hikes.first { $0.id == "high-country-pathway" })
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        var tracker = HikeTracker(graph: TrailGraph(lines: [line]), startedAt: 0)
+        var times = 0
+        for (i, place) in line.prefix(200).enumerated() {
+            tracker.ingest(
+                GPSFix(
+                    t: Double(i) * 20, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5,
+                    speed: 1))
+            for wantsWayBack in [false, true] {
+                let guidance = Guidance(
+                    tracker, on: hike, facing: 90, wantsWayBack: wantsWayBack, walksOn: false,
+                    climbAlong: { _ in isClimbKnown ? Climb(up: 10, down: 10) : nil })
+                guard let forecast = guidance.forecast else { continue }
+                let line = try #require(BandText(guidance, Estimate(forecast, at: 0)).line)
+                guard line.contains("there at about") else { continue }
+                times += 1
+                #expect(line.contains(" on level ground, there at about") == !isClimbKnown, "\(line)")
+            }
+        }
+        #expect(times > 5)
+    }
+
     @Test func theTapsCanBeToldApart() {
         let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
         let patterns = all.map { $0.pattern.map(\.tap) }
