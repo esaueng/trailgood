@@ -18,7 +18,9 @@ struct PlanView: View {
                 routes
                 heading("Trails for later")
                 later
-                Button { picksFile = true } label: {
+                Button {
+                    picksFile = true
+                } label: {
                     Text("Open a route from a file").font(.button).foregroundStyle(.lake).frame(minHeight: 48)
                 }
                 .buttonStyle(WordsButton()).padding(.top, 14)
@@ -32,7 +34,8 @@ struct PlanView: View {
         .onMap(
             MapScene(
                 routes: model.routes.filter(\.isReady).map(\.route.line),
-                label: "Map of the trails and your routes. Your routes are all in the list below."))
+                label: "Map of the trails and your routes. Your routes are all in the list below.")
+        )
         .task { await model.hurryRoutes() }
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
             if case .success(let url) = result { Task { await model.open(url) } }
@@ -40,7 +43,9 @@ struct PlanView: View {
     }
 
     private var draw: some View {
-        Button { model.draw() } label: {
+        Button {
+            model.draw()
+        } label: {
             HStack(spacing: 14) {
                 Image("plan").resizable().frame(width: 46, height: 46).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -70,8 +75,12 @@ struct PlanView: View {
             Text("A route you save shows up here.").foregroundStyle(.ink).padding(.top, 6)
         }
         ForEach(model.routes) { plan in
-            Button { model.frame.open(.route(plan.id)) } label: { RouteRow(plan: plan, edition: edition) }
-                .buttonStyle(.plain)
+            Button {
+                model.frame.open(.route(plan.id))
+            } label: {
+                RouteRow(plan: plan, edition: edition)
+            }
+            .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
     }

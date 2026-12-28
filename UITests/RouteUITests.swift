@@ -156,14 +156,16 @@ final class RouteUITests: XCTestCase {
         app.launch()
 
         let isWaiting = app.activityIndicators.firstMatch
-        let noRoutes = app.staticTexts.matching(NSPredicate(format: "label == 'A route you save shows up here.'")).firstMatch
+        let noRoutes = app.staticTexts.matching(NSPredicate(format: "label == 'A route you save shows up here.'"))
+            .firstMatch
         XCTAssertTrue(app.buttons["tab-plan"].firstMatch.waitForExistence(timeout: 20))
         go(to: "plan", in: app)
         XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
         XCTAssertTrue(isWaiting.exists)
         XCTAssertFalse(noRoutes.exists)
 
-        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No trail by that name'")).firstMatch
+        let nothing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No trail by that name'"))
+            .firstMatch
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
         search(for: "evening", in: app)
         XCTAssertTrue(isWaiting.waitForExistence(timeout: 5))

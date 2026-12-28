@@ -101,7 +101,9 @@ struct RouteView: View {
     private var changes: some View {
         VStack(spacing: 0) {
             // Otherwise it is the main button.
-            if plan.isReady { row("Change the route", "point.topleft.down.to.point.bottomright.curvepath") { change() } }
+            if plan.isReady {
+                row("Change the route", "point.topleft.down.to.point.bottomright.curvepath") { change() }
+            }
             row("Rename", "pencil") {
                 name = plan.route.name
                 asksForName = true

@@ -25,8 +25,12 @@ struct DrawView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button { drawing.leave { frame.close() } } label: { Image(systemName: "xmark") }
-                    .buttonStyle(CircleButton()).accessibilityLabel("Close")
+                Button {
+                    drawing.leave { frame.close() }
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(CircleButton()).accessibilityLabel("Close")
             }
             .padding(.top, 2).padding(.bottom, 8)
             // The map has to keep some room next to the words. In the list they are as large as anywhere.
@@ -94,7 +98,9 @@ struct DrawView: View {
         if isList {
             return drawing.listed.map { ("Where do you start?", $0.name) } ?? ("Where do you want to hike?", nil)
         }
-        return ("Tap a trail to start", frame.map.isFar ? "From here a tap looks closer." : "Your route follows the trails.")
+        return (
+            "Tap a trail to start", frame.map.isFar ? "From here a tap looks closer." : "Your route follows the trails."
+        )
     }
 
     /// What has just changed, for someone who can't see it.
@@ -130,13 +136,18 @@ struct DrawView: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.custom("NationalPark-Bold", size: 18, relativeTo: .title3)).lineLimit(1).minimumScaleFactor(0.7)
+        Text(text).font(.custom("NationalPark-Bold", size: 18, relativeTo: .title3))
+            .lineLimit(1).minimumScaleFactor(0.7)
     }
 
     private var undo: some View {
-        Button { drawing.undo() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 20, weight: .bold)) }
-            .buttonStyle(.outline).frame(width: 58)
-            .accessibilityLabel("Undo")
+        Button {
+            drawing.undo()
+        } label: {
+            Image(systemName: "arrow.uturn.backward").font(.system(size: 20, weight: .bold))
+        }
+        .buttonStyle(.outline).frame(width: 58)
+        .accessibilityLabel("Undo")
     }
 
     /// Asks only when there are two ways.
@@ -151,13 +162,21 @@ struct DrawView: View {
             }
             .menuStyle(.button).buttonStyle(.outline)
         } else {
-            Button { drawing.goBack() } label: { label("Back to start") }.buttonStyle(.outline)
+            Button {
+                drawing.goBack()
+            } label: {
+                label("Back to start")
+            }.buttonStyle(.outline)
                 .disabled(same == nil).opacity(same == nil ? 0.5 : 1)
         }
     }
 
     private var save: some View {
-        Button { drawing.save() } label: { label("Save route") }.buttonStyle(.main).disabled(!drawing.canSave)
+        Button {
+            drawing.save()
+        } label: {
+            label("Save route")
+        }.buttonStyle(.main).disabled(!drawing.canSave)
     }
 }
 
@@ -173,8 +192,11 @@ private struct DrawList: View {
             if let builder = drawing.builder, !builder.isEmpty {
                 places(to: builder)
             } else if let hike = drawing.listed {
-                if let builder = drawing.builder { starts(on: hike, of: builder) }
-                else if drawing.isReading { ProgressView().frame(maxWidth: .infinity).padding(.top, 16) }
+                if let builder = drawing.builder {
+                    starts(on: hike, of: builder)
+                } else if drawing.isReading {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 16)
+                }
                 if drawing.plan == nil, !drawing.isReading {
                     Button("Another trail") { drawing.chooseAnother() }.buttonStyle(.quiet)
                 }
@@ -190,7 +212,9 @@ private struct DrawList: View {
     private func places(to builder: RouteBuilder) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Until there is a route the first line says it.
-            if builder.isRoute { Text("Where to?").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader) }
+            if builder.isRoute {
+                Text("Where to?").font(.heading).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            }
             let choices = builder.choices
             ForEach(choices.filter { !$0.isBack } + choices.filter(\.isBack)) { choice in
                 ChoiceRow(text: ChoiceText(choice, of: builder.hikes.count)) { drawing.take(choice) }
