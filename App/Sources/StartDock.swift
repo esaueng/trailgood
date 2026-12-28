@@ -144,7 +144,7 @@ struct StartDock: View {
                 title: wanted.isEmpty ? "The map isn’t here yet" : "The map isn’t on this iPhone yet",
                 texts: [
                     "Without it you see the trail and where you are, but no paths, small roads or streams around it.",
-                    "You can’t get it on the way where there’s no signal.",
+                    "You can’t get it during the hike.",
                 ]
             ) {
                 if wanted.isEmpty {

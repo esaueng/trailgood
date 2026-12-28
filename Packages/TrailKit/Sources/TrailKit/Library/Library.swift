@@ -4,7 +4,8 @@ import Synchronization
 /// The trails of the whole state and the maps of the regions the hiker has chosen, and how both get onto the phone.
 ///
 /// The trails and their closures always come for the whole state, so nobody can tell from that where someone hikes. A map
-/// is only downloaded, or replaced by a newer one, when the hiker asks for it. During a hike nothing changes under it.
+/// is only downloaded, or replaced by a newer one, when the hiker asks for it. During a hike nothing changes under it, and
+/// nothing is fetched: a map on its way goes on by itself after it.
 ///
 /// Whatever is read before an `await` can be different after it. So what is decided there is looked up again behind it, and
 /// the disk and what is in memory change together, with no `await` between them.
@@ -66,12 +67,12 @@ public actor Library {
     private var maps: [Region.ID: LibraryStore.Map] = [:]
     private var downloads: [Region.ID: LibraryStore.Download] = [:]
     private var jobs: [Region.ID: Job] = [:]
+    /// The end of the downloads that a hike has stopped. The next ones wait for that.
+    private var stopping: Task<Void, Never>?
     /// How often the map of a region was asked for.
     private var requests: [Region.ID: Int] = [:]
     /// Maps that are here, whole, until they are in use.
     private var finished: [Region.ID: LibraryStore.Map] = [:]
-    /// Those of them that wait for the hike to end, as it uses the old ones.
-    private var ready: Set<Region.ID> = []
     private var problems: [Region.ID: LibraryProblem] = [:]
     private var updating: Task<Update, any Error>?
     private var unpacking: Task<Update, Never>?
@@ -119,7 +120,13 @@ public actor Library {
         }
         downloads = store.readDownloads().filter { newest?.region($0.key) != nil }
         cleanUp()
-        await slow.stop(except: Set(mapFetches.map(\.key)))
+        if hold == nil {
+            await slow.stop(except: Set(mapFetches.map(\.key)))
+        } else {
+            // Of what iOS has gone on with, a hike stops all, and before the hike goes on.
+            stopAll()
+            await stopping?.value
+        }
         for (id, download) in downloads where !download.isPaused { start(id) }
         // A newer one can be in use since iOS was asked.
         return current ?? edition
@@ -131,7 +138,7 @@ public actor Library {
         // A new version of the app can come with a newer edition, but not in the middle of a hike.
         if hold == nil { indexes.sort { $0.edition > $1.edition } }
         for index in indexes {
-            store.removeDamaged(of: index)
+            try? store.removeDamaged(of: index)
             if let edition = try? Edition(index, in: store), store.isWhole(index) { return edition }
         }
         throw .nothing
@@ -322,18 +329,22 @@ public actor Library {
         try space.check(for: store.disk.size(of: url) ?? 0, keeping: FreeSpace.keptForTrails, at: store.root)
         try store.prepare()
         try store.unpack(parcel, of: index)
+        // The phone has left out what the watch said it has, and that was only measured. What is wrong goes, and then the
+        // next `word` asks for it.
+        try store.removeDamaged(of: index)
         try store.keepCopies(of: index)
         return try Edition(index, in: store)
     }
 
     // MARK: Hikes
 
-    /// From now on neither the edition nor a map changes, and nothing is fetched but the maps the hiker has asked for.
-    /// `regions` are those whose map shows the hike.
+    /// From now on neither the edition nor a map changes, and nothing is fetched. `regions` are those whose map shows the
+    /// hike.
     public func hikeBegan(in regions: Set<Region.ID>) {
         hold = .maps(regions)
         updating?.cancel()
         unpacking?.cancel()
+        stopAll()
         forgetOldEdition()
         keepEdition()
     }
@@ -369,31 +380,46 @@ public actor Library {
         _ = try? useNext()
         if let bundled, bundled.number > current?.number ?? 0 { current = bundled }
         forgetOldEdition()
-        for id in ready { finish(id) }
+        goOn()
         publish()
         return current
     }
 
     // MARK: Maps
 
+    /// Stops every download at once, with what has come so far. The hike doesn't wait until iOS has done that.
+    private func stopAll() {
+        let (before, tasks) = (stopping, jobs.values.compactMap(\.task))
+        for task in tasks { task.cancel() }
+        jobs = [:]
+        stopping = Task { [slow] in
+            await before?.value
+            for task in tasks { await task.value }
+            // Also those from before the app was closed, which nobody has asked for again yet.
+            await slow.stop(except: [])
+        }
+        publish()
+    }
+
     /// Gets the map of a region, or a newer one, and goes on with one that was paused. It goes on by itself after a bad
-    /// signal and after the app was closed.
+    /// signal and after the app was closed. During a hike it only begins after that.
     ///
     /// - Parameter onCellular: The hiker doesn't want to wait for Wi-Fi.
     public func getMap(of region: Region.ID, onCellular: Bool) async throws(LibraryProblem) {
         guard newest?.region(region) != nil else { throw .noRegion }
         requests[region, default: 0] += 1
         let download = LibraryStore.Download(onCellular: onCellular)
-        if downloads[region] == download, jobs[region] != nil || ready.contains(region) { return }
+        if downloads[region] == download, jobs[region] != nil || hold != nil { return }
         try set(download, for: region)
         await stop(region)
         // Something else can have been decided meanwhile.
         if downloads[region] == download { start(region) }
+        publish()
     }
 
     /// Keeps what has come so far.
     public func pauseMap(of region: Region.ID) async throws(LibraryProblem) {
-        guard var download = downloads[region], !ready.contains(region) else { return }
+        guard var download = downloads[region] else { return }
         download.isPaused = true
         try set(download, for: region)
         await stop(region)
@@ -430,13 +456,15 @@ public actor Library {
     }
 
     /// Takes in a map that an earlier version of the app has unpacked, so that whoever had it needn't get it again. Leaves
-    /// the files where they are. Does nothing when there is a map already.
+    /// the files where they are. Does nothing when there is a map already, and throws during a hike.
     public func takeOver(basemap: URL, terrain: URL, as region: Region.ID) async throws(LibraryProblem) {
         guard maps[region] == nil, newest?.region(region) != nil else { return }
+        guard hold == nil else { throw .inUse }
         do {
             let map = try await Self.copy(basemap: basemap, terrain: terrain, of: region, to: store)
             // One can have come meanwhile.
             guard maps[region] == nil else { return }
+            guard hold == nil else { throw LibraryProblem.inUse }
             var changed = maps
             changed[region] = map
             try store.save(changed)
@@ -461,9 +489,9 @@ public actor Library {
 
     private func isInUse(_ region: Region.ID) -> Bool { maps[region] != nil && hold?.has(region) == true }
 
-    /// Tries again what has failed.
+    /// Tries again what has failed. Not during a hike.
     public func goOn() {
-        for (id, download) in downloads where !download.isPaused && jobs[id] == nil && !ready.contains(id) { start(id) }
+        for (id, download) in downloads where !download.isPaused && jobs[id] == nil { start(id) }
     }
 
     /// To be called when the app comes to the front, and when it goes away. In front, only a few pieces of a map are under
@@ -484,11 +512,13 @@ public actor Library {
     }
 
     private func start(_ region: Region.ID) {
-        guard jobs[region] == nil else { return }
+        guard hold == nil, jobs[region] == nil else { return }
         problems[region] = nil
         var job = Job()
         let (id, received) = (job.id, job.received)
-        job.task = Task {
+        job.task = Task { [stopping] in
+            // Else it would be stopped too.
+            await stopping?.value
             var problem: LibraryProblem?
             do { try await self.getFiles(of: region, received) } catch is CancellationError {} catch {
                 problem = LibraryProblem(error)
@@ -502,9 +532,11 @@ public actor Library {
 
     /// Waits until nothing of the download goes on.
     private func stop(_ region: Region.ID) async {
-        ready.remove(region)
         problems[region] = nil
-        guard let job = jobs[region] else { return }
+        guard let job = jobs[region] else {
+            await stopping?.value
+            return
+        }
         job.task?.cancel()
         await job.task?.value
     }
@@ -542,7 +574,7 @@ public actor Library {
                 finished[region] = LibraryStore.Map(basemap: fetches[0].file, terrain: fetches[1].file)
                 return
             } catch LibraryProblem.missing(let name) {
-                // The server may have a newer one instead. During a hike nobody looks for that: it is tried again after it.
+                // The server may have a newer one instead.
                 guard !isLast, hold == nil, (try? await update()) != nil, self.fetches(of: region) != fetches else {
                     throw LibraryProblem.missing(name)
                 }
@@ -550,14 +582,9 @@ public actor Library {
         }
     }
 
-    /// All files are here. Changes nothing under a hike, unless there was no map at all: then having one is only better.
+    /// All files are here. Never during a hike, which stops every download first.
     private func finish(_ region: Region.ID) {
-        guard let map = finished[region] else { return }
-        guard !isInUse(region) else {
-            ready.insert(region)
-            return
-        }
-        ready.remove(region)
+        guard hold == nil, let map = finished[region] else { return }
         do {
             var changed = maps
             changed[region] = map
@@ -595,14 +622,14 @@ public actor Library {
         state.usesCellular = download.onCellular
         func received() -> Int { fetches(of: id).reduce(0) { $0 + $1.received(in: store) } }
         state.download =
-            if ready.contains(id) {
+            if download.isPaused, jobs[id] == nil {
+                .paused(received: received())
+            } else if hold != nil {
                 .waitsForHike
             } else if let job = jobs[id] {
                 .running(received: job.received.bytes)
             } else if let problem = problems[id] {
                 .failed(problem, received: received())
-            } else if download.isPaused {
-                .paused(received: received())
             } else {
                 .running(received: received())
             }
@@ -671,7 +698,7 @@ public struct RegionMap: Sendable, Hashable, Identifiable {
         case running(received: Int)
         case paused(received: Int)
         case failed(LibraryProblem, received: Int)
-        /// It is here, and used once the hike has ended.
+        /// It goes on by itself once the hike has ended.
         case waitsForHike
     }
 

@@ -150,8 +150,8 @@ struct PowerCutTests {
             _ = try await library.open(isHiking: false)
             await library.hikeBegan(in: ["east"])
             try? await library.getMap(of: "east", onCellular: true)
-            _ = await library.rest()
             await library.hikeEnded()
+            _ = await library.rest()
         }
     }
 

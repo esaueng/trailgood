@@ -14,7 +14,8 @@ struct Ground: Hashable {
 
     /// The same for the same map, also after an update of the app has moved its files.
     var name: String {
-        ((hasGaps ? [overview].compactMap(\.self) : []) + maps.map(\.basemap)).map(\.lastPathComponent).joined(separator: " ")
+        ((hasGaps ? [overview].compactMap(\.self) : []) + maps.map(\.basemap)).map(\.lastPathComponent).joined(
+            separator: " ")
     }
 }
 
@@ -26,7 +27,7 @@ final class Maps {
         /// Bytes so far.
         case running(Int), waitsForWiFi(Int), waitsForConnection(Int), paused(Int)
         case failed(String)
-        /// It is here, and used once the hike has ended.
+        /// It goes on by itself once the hike has ended.
         case waitsForHike
         case here
         /// It is here, and there is a newer one.

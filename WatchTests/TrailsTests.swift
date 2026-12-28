@@ -83,10 +83,10 @@ final class TrailsFromTheIPhoneTests {
         return try #require(link.parcels.first)
     }
 
-    private func cutOffHike() throws {
+    private func cutOffHike(on edition: Int) throws {
         let start = Date.now.timeIntervalSince1970 - 700
         let written =
-            #"{"id": "\#(UUID())", "hikeID": "cedar-run-nature-trail", "hikeName": "Cedar", "startedAt": \#(start)}"#
+            #"{"id": "\#(UUID())", "hikeID": "cedar-run-nature-trail", "hikeName": "Cedar", "startedAt": \#(start), "edition": \#(edition)}"#
         let recording = try JSONDecoder().decode(HikeRecording.self, from: Data(written.utf8))
         try HikeStore(root: root.appending(path: "Hikes")).save(recording)
     }
@@ -122,7 +122,7 @@ final class TrailsFromTheIPhoneTests {
         let file = try await parcel()
         let before = try #require(edition?.number)
         // The hike goes on after a crash.
-        try cutOffHike()
+        try cutOffHike(on: before)
         let other = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp,
             key: try #require(SigningKey(id: "test", base64: published.publicKey)))
@@ -168,6 +168,23 @@ final class TrailsFromTheIPhoneTests {
         try library.keep(parcel: await parcel())
         await model.takeTrails()
         #expect(edition?.closureAge(at: .now).isOld == false)
+    }
+
+    /// The system wasn't ready for the word before the hike, and is in the middle of it. The iPhone would send newer trails.
+    @Test func nothingIsAskedForDuringAHike() async throws {
+        link.isActive = false
+        await model.open()
+        await model.begin(try #require(edition?.outline("cedar-run-nature-trail")))
+        #expect(model.session != nil && model.problem == nil)
+        #expect(HikeStore(root: root.appending(path: "Hikes")).all().first?.edition == edition?.number)
+        link.isActive = true
+        model.sender.send()
+        await model.takeTrails()
+        #expect(link.word == nil)
+        // After it the watch says what it has then.
+        model.discard()
+        for _ in 0..<100 where link.word == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(link.word?.edition == edition?.number)
     }
 
     /// The word waits until the system is ready for it.

@@ -461,8 +461,8 @@ sheet and the camera. The map itself is never a new one.
   same block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
   changes in place.
 - **Maps wait for Wi-Fi,** and say so, with "Use cellular now". The hyphen in "Wi-Fi" is one that never ends a line.
-  What went wrong is said in words, with "Try again".
-- **Starting without the map** asks once: what is missing without it, and that it can't be had where there is no signal.
+  What went wrong is said in words, with "Try again". During a hike a map on its way waits, and goes on by itself after it.
+- **Starting without the map** asks once: what is missing without it, and that it can't be had during the hike.
   Getting the map is the main button, "Start without it" is the other.
 - **Maps on this iPhone,** in Settings, starts on the map itself: the whole state with its regions. A filled region with
   a tick is on the phone, an outlined one says its size. A tap picks one, and a card says its name, how many trails it
@@ -477,6 +477,8 @@ sheet and the camera. The map itself is never a new one.
   map goes ("Rough map only", the region, "Get, 61 MB"), on the page of the trail, and in Plan over the trails kept for
   later. In time, while there is a signal, and never as a prompt.
 - **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
+- A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
+  and one sentence says so. On the watch too.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 

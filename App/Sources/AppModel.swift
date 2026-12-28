@@ -182,6 +182,9 @@ final class AppModel {
             } catch .noSpace {
                 // It is tried again the next time.
                 return
+            } catch .inUse {
+                // So is this, without a hike.
+                return
             } catch {}
         }
         try? FileManager.default.removeItem(at: root)
@@ -310,7 +313,8 @@ final class AppModel {
                 }
             }
             let isThere = whereabouts.isTooFar(from: now) == false
-            let new = try await HikeSession.start(now, isThere: isThere, pace: paces.pace, store: store)
+            let new = try await HikeSession.start(
+                now, from: edition, isThere: isThere, pace: paces.pace, store: store)
             (session, sessionRegions) = (new, regions)
         } catch is CancellationError {
             // The hiker has gone back.
@@ -320,9 +324,9 @@ final class AppModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, let hike = await hike(of: recording, in: edition) else {
-            return
-        }
+        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
+            let hike = await hike(of: recording, in: edition)
+        else { return }
         do {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
@@ -347,11 +351,15 @@ final class AppModel {
         Task { await release() }
     }
 
-    private func save(_ recording: HikeRecording) {
+    /// False when it could not be saved.
+    @discardableResult
+    private func save(_ recording: HikeRecording) -> Bool {
         do {
             try store.close(recording)
+            return true
         } catch {
             problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -661,10 +669,14 @@ final class AppModel {
     }
 
     /// Goes on with a hike the app was following when it was closed or the phone ran out of power. After more
-    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on, such as when a
-    /// newer edition no longer has it, is kept in My hikes.
+    /// than a short while the hiker may be at home, so the app asks first. One that can’t go on is kept in My hikes, such as
+    /// one from before an update of the app whose trails are gone: on others it would be led and warned wrongly.
     private func resume(_ unfinished: [HikeRecording], in edition: Edition) async {
         for unfinished in unfinished {
+            guard unfinished.began(on: edition) else {
+                if save(unfinished) { problem = unfinished.endedOnOtherTrails }
+                continue
+            }
             if session == nil, forgotten == nil, let (hike, regions) = await hike(of: unfinished, in: edition) {
                 if (try? await Self.isRecent(unfinished, in: store)) != true {
                     forgotten = unfinished

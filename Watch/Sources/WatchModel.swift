@@ -144,6 +144,10 @@ final class WatchModel {
     /// hour, and then only after asking.
     private func resume(_ recordings: [HikeRecording], in edition: Edition) async {
         for unfinished in recordings {
+            guard unfinished.began(on: edition) else {
+                if close(unfinished) { problem = unfinished.endedOnOtherTrails }
+                continue
+            }
             if session == nil, forgotten == nil, let hike = try? await edition.hike(unfinished.hikeID) {
                 if (try? await Self.isRecent(unfinished, in: store)) != true {
                     Self.log.notice("Asks about a hike that was never ended")
@@ -185,6 +189,7 @@ final class WatchModel {
     private func resume(_ recording: HikeRecording, on hike: Hike) async {
         do {
             session = try await HikeSession.resume(recording, hike: Self.tested(hike), store: store)
+            sender.isHiking = true
             Self.log.notice("The hike goes on")
         } catch {
             Self.log.error("The hike can't go on: \(error)")
@@ -206,7 +211,8 @@ final class WatchModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, let hike = try? await edition.hike(recording.hikeID)
+        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
+            let hike = try? await edition.hike(recording.hikeID)
         else { return }
         await resume(recording, on: hike)
         guard let session else { return }
@@ -222,12 +228,16 @@ final class WatchModel {
         sender.send()
     }
 
-    private func close(_ recording: HikeRecording) {
+    /// False when it could not be saved.
+    @discardableResult
+    private func close(_ recording: HikeRecording) -> Bool {
         Self.log.notice("Closes a hike that was never ended")
         do {
             try store.close(recording)
+            return true
         } catch {
             problem = "Couldn’t save your hike on \(recording.hikeName). \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -249,7 +259,9 @@ final class WatchModel {
 
     /// The hike is over. What has waited for that is used now.
     private func release() async {
-        if let edition = await library.hikeEnded() { await use(edition) }
+        let edition = await library.hikeEnded()
+        sender.isHiking = false
+        if let edition { await use(edition) }
         await takeTrails()
     }
 
@@ -350,6 +362,7 @@ final class WatchModel {
     func begin(_ hike: Hike) async {
         guard session == nil, !Task.isCancelled else { return }
         // From here on nothing changes under the hike.
+        sender.isHiking = true
         await library.hikeBegan(in: [])
         await record(hike)
         if session == nil { await release() }
@@ -381,7 +394,7 @@ final class WatchModel {
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
             let started = try await HikeSession.start(
-                Self.tested(hike), isThere: isThere, pace: sender.pace, store: store)
+                Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store)
             session = started
             // Recording doesn't wait for it.
             await workout.begin(started.recording)

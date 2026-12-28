@@ -189,6 +189,8 @@ final class MadeUpServer: AssetSource {
         var asked: [String] = []
         /// How often it was asked for the index.
         var looks = 0
+        /// The files iOS was last told to go on with. It stops all others.
+        var goesOnWith: Set<String>?
     }
     let state: Mutex<State>
     let parts: URL
@@ -248,6 +250,7 @@ final class MadeUpServer: AssetSource {
 
     func stop(except keys: Set<String>) async {
         while state.withLock({ $0.isSlowToStop }) { try? await Task.sleep(for: .milliseconds(2)) }
+        state.withLock { $0.goesOnWith = keys }
     }
 }
 

@@ -23,6 +23,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var pauses: [Pause]?
     /// The route it follows, as it was at the start. Nil in hikes without one and from before there were any.
     public private(set) var route: Route?
+    /// The number of the edition whose trails it began on. Nil in hikes from before there were any.
+    public private(set) var edition: Int?
     /// The workout in Apple Health that this hike is saved as. Nil when it isn't there.
     public var healthWorkout: UUID?
     /// Whether the watch saved that workout. The iPhone may not be able to remove it then: Apple only says that an app can
@@ -37,18 +39,24 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         public var to: Double?
     }
 
-    public init(id: UUID = UUID(), hike: Hike, startedAt: Double, pace: PersonalPace? = nil) {
+    public init(
+        id: UUID = UUID(), hike: Hike, startedAt: Double, edition: Int? = nil, pace: PersonalPace? = nil
+    ) {
         self.id = id
         hikeID = hike.id
         hikeName = hike.name
         route = hike.route
         self.startedAt = startedAt
-        self.pace = pace
+        (self.edition, self.pace) = (edition, pace)
     }
 
     public mutating func end(_ end: HikeTracker.End) {
         (endedAt, distance, movingTime, pace) = (end.at, end.distance, end.movingTime, nil)
     }
+
+    /// Whether it began on the trails of `edition`. On others it can't go on: a trail with the same name can be somewhere
+    /// else there, and then the way and the warnings would be wrong.
+    public func began(on edition: Edition) -> Bool { self.edition == edition.number }
 
     public var isPaused: Bool { pauses?.last.map { $0.to == nil } ?? false }
 

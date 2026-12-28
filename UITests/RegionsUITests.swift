@@ -27,7 +27,8 @@ final class RegionsUITests: XCTestCase {
     func testGetsAMap() throws {
         let edition = try edition {
             $0.maps = []
-            $0.pause = 1500
+            // All pieces come at the same time, so this is how long the whole map takes. On a busy Mac a tap needs seconds.
+            $0.pause = 8000
         }
         try edition.set("cellular", true)
         let app = edition.app()

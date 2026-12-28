@@ -38,6 +38,9 @@ final class HikeSender: NSObject {
     nonisolated private let trails: Library
     /// The trails on the watch, until the system has taken the word.
     private var word: EditionWord?
+    /// The watch asks for nothing during a hike, so what still waited to be said isn't said any more. After the hike it says
+    /// what it has then.
+    var isHiking = false { didSet { if isHiking { word = nil } } }
     /// Newer trails have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
 
@@ -153,7 +156,11 @@ final class HikeSender: NSObject {
     }
 
     /// Which trails the watch has, for the iPhone to know what to send. Waits until the system is ready.
-    func say(_ word: EditionWord) { self.word = link.isActive && link.say(word) ? nil : word }
+    func say(_ word: EditionWord) {
+        // The library can have given it just before the hike began.
+        guard !isHiking else { return }
+        self.word = link.isActive && link.say(word) ? nil : word
+    }
 
     /// What the iPhone sends can wake the app. It stays awake until that is dealt with.
     func takeAnswers() async {

@@ -68,6 +68,12 @@ struct TestEdition {
     /// What the weather is from now on. The app gets it when it comes to the front, but not twice in ten minutes.
     func set(_ weather: TestWeather) throws { try weather.write(to: self.weather, key: key) }
 
+    /// The next version of `app` comes with the published trails, and those from before are gone.
+    func updateWithoutTheOldTrails(_ app: XCUIApplication) throws {
+        try FileManager.default.removeItem(at: root)
+        app.launchEnvironment["TRAILS_IN_APP"] = folder.path
+    }
+
     func remove() { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
 
     // MARK: Making it

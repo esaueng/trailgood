@@ -568,3 +568,10 @@ struct BandText: Equatable {
     /// The nearest of eight directions, so that an arrow doesn't tremble.
     static func eighth(_ turn: Double) -> Double { (turn / 45).rounded() * 45 }
 }
+
+extension HikeRecording {
+    /// Why it was ended when the app was opened: `began(on:)` is false.
+    var endedOnOtherTrails: String {
+        "TrailGood’s trails were updated during your hike on \(hikeName), so the hike was ended and saved."
+    }
+}

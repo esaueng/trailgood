@@ -102,12 +102,14 @@ final class HikeSession: Identifiable {
     private var tooFarCheck: TooFarCheck?
 
     /// - Parameters:
+    ///   - edition: The one the hike is from. Only with that it can go on after the app was closed.
     ///   - isThere: The hiker is known to be near enough to start.
     ///   - pace: How fast the hiker usually is. The hike keeps it, whatever is learned meanwhile.
     static func start(
-        _ hike: Hike, isThere: Bool, pace: PersonalPace, store: HikeStore
+        _ hike: Hike, from edition: Edition, isThere: Bool, pace: PersonalPace, store: HikeStore
     ) async throws -> HikeSession {
-        let recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970, pace: pace)
+        let recording = HikeRecording(
+            hike: hike, startedAt: Date.now.timeIntervalSince1970, edition: edition.number, pace: pace)
         try store.save(recording)
         do {
             let ready = try await prepare(recording, hike: hike, store: store)
