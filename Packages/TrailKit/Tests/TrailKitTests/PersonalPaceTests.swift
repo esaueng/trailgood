@@ -124,6 +124,44 @@ struct PaceLearnerTests {
     }
 }
 
+/// What is in a damaged file, or comes of damaged fixes.
+struct ImpossibleNumbersTests {
+    @Test(arguments: [Int.max, .min, 1 << 40]) func aDay(day: Int) {
+        let usual = (0..<3).map { effort($0, pace: 0.9) }
+        #expect(PaceLearner.learn(from: usual + [effort(day, pace: 0.9)]) == PaceLearner.learn(from: usual))
+    }
+
+    @Test(arguments: [1e300, .infinity, .nan]) func anEffort(number: Double) {
+        let usual = (0..<3).map { effort($0, pace: 0.9) }
+        for odd in [
+            effort(3, number, pace: 0.9), effort(3, pace: 0.9, up: number, climbing: 0),
+            effort(3, pace: 0.9, breaks: number),
+        ] { #expect(PaceLearner.learn(from: usual + [odd]) == PaceLearner.learn(from: usual)) }
+    }
+
+    /// Numbers that can't be saved would keep all later hikes from being learned from.
+    @Test func aHeight() throws {
+        let folder = try temporaryFolder()
+        let store = HikeStore(root: folder.appending(path: "Hikes"))
+        let hike = try ReplayTests.save(0, in: store)
+        let fixes = try store.fixes(of: hike).map { fix in
+            var fix = fix
+            fix.altitude = 1e308
+            return fix
+        }
+        let effort = store.effort(of: hike, fixes)
+        #expect(!effort.isWorthLearningFrom)
+        #expect(throws: Never.self) { try JSONEncoder().encode(effort) }
+    }
+
+    @Test func aPaceSetByHand() throws {
+        let store = PaceStore(folder: try temporaryFolder())
+        try store.set(byHand: 1.2)
+        try store.set(byHand: .nan)
+        #expect(store.setByHand == 1.2)
+    }
+}
+
 struct PaceOnTheTrailTests {
     private static let line = [at(0, 0), at(6000, 0)]
 
@@ -283,7 +321,8 @@ struct HikeEffortTests {
     @Test func aDayIsWhereTheHikerIs() throws {
         let zone = try #require(TimeZone(identifier: "America/Detroit"))
         // 2026-12-28 at 02:00 in Greenwich.
-        #expect(HikeEffort.date(ofDay: HikeEffort.day(of: 1_798_423_200, in: zone)) == "2026-12-27")
+        #expect(HikeEffort.day(of: 1_798_423_200, in: zone).map(HikeEffort.date) == "2026-12-27")
+        for time in [1e30, -1e30, .infinity, .nan, 1e12] { #expect(HikeEffort.day(of: time, in: zone) == nil) }
     }
 }
 
@@ -384,6 +423,44 @@ struct PaceStoreTests {
         try Data("{".utf8).write(to: file)
         try pace.update(from: hikes)
         #expect(pace.learned == whole.learned && pace.setByHand == nil)
+    }
+
+    /// The clock was wrong, or the file is damaged. That must not end the app each time it is opened, nor keep it from
+    /// learning from the others.
+    @Test(arguments: [1e30, -1e30, 1e18, 1e300, -1e12]) func aHikeWithAnImpossibleDateTeachesNothing(start: Double)
+        throws
+    {
+        let good = try save(at: 0)
+        try pace.update(from: hikes)
+        let before = pace.pace
+        _ = try save(at: start)
+        try pace.update(from: hikes)
+        #expect(pace.pace == before && pace.pace.basis.hikes == 1)
+        #expect(!pace.saved.twins.contains(good.id))
+    }
+
+    /// The longer one of the two has no fixes any more.
+    @Test func aCopyThatTeachesNothingHidesNoOther() throws {
+        let phone = try save(at: 0)
+        var watch = try save(at: 60)
+        watch.distance = phone.distance! - 100
+        try hikes.save(watch)
+        try FileManager.default.removeItem(at: hikes.folder(of: phone).appending(path: "gps.ndjson.gz"))
+        try pace.update(from: hikes)
+        #expect(pace.pace.basis.hikes == 1 && pace.saved.twins.isEmpty)
+        #expect(pace.pace.level < PersonalPace.levelRule)
+    }
+
+    /// The watch brings its copy of a hike only after the hiker has had it forgotten.
+    @Test func aCopyOfAForgottenHikeIsNotLearned() throws {
+        let phone = try save(at: 0)
+        try pace.update(from: hikes)
+        try pace.forget(hikes)
+        var watch = try save(at: 60)
+        watch.distance = phone.distance! + 100
+        try hikes.save(watch)
+        try pace.update(from: hikes)
+        #expect(pace.pace == .rule)
     }
 
     /// Only finished hikes, and one that is still going on neither.

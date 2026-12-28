@@ -74,6 +74,8 @@ public struct PaceStore: Sendable {
     /// - Parameter pace: On level ground, s for each metre, within `PersonalPace.settable`. Nil is automatic again.
     public func set(byHand pace: Double?) throws {
         let range = PersonalPace.settable
+        // Not a number at all: nothing was set.
+        if let pace, !pace.isFinite { return }
         try change { $0.byHand = pace.map { min(max($0, range.lowerBound), range.upperBound) } }
     }
 
@@ -96,11 +98,15 @@ public struct PaceStore: Sendable {
         }
         // Read again, as one can have been deleted meanwhile. One that can't be read now isn't deleted.
         let left = finished(in: hikes)
-        let twins = Self.twins(among: left)
         try change { saved in
             saved.efforts.removeAll { !hikes.hasFolder($0.id) }
             saved.forgotten = saved.forgotten.filter(hikes.hasFolder)
-            saved.twins = twins.intersection(saved.efforts.map(\.id))
+            // One that teaches nothing, such as without its fixes, must not hide the other.
+            let useful = Set(saved.efforts.filter(\.isWorthLearningFrom).map(\.id))
+            saved.twins = Self.twins(
+                among: left.filter { useful.contains($0.id) || saved.forgotten.contains($0.id) },
+                forgotten: saved.forgotten
+            ).intersection(useful)
         }
     }
 
@@ -116,10 +122,15 @@ public struct PaceStore: Sendable {
 
     private func finished(in hikes: HikeStore) -> [HikeRecording] { hikes.all().filter { $0.endedAt != nil } }
 
-    /// Of two hikes at the same time only the longer one counts.
-    private static func twins(among hikes: [HikeRecording]) -> Set<HikeRecording.ID> {
+    /// Of two hikes at the same time only the longer one counts, and neither when one was forgotten.
+    private static func twins(
+        among hikes: [HikeRecording], forgotten: Set<HikeRecording.ID>
+    ) -> Set<HikeRecording.ID> {
         var twins: Set<HikeRecording.ID> = []
-        let sorted = hikes.sorted { ($0.distance ?? 0, $0.id.uuidString) > ($1.distance ?? 0, $1.id.uuidString) }
+        func rank(_ hike: HikeRecording) -> (Int, Double, String) {
+            (forgotten.contains(hike.id) ? 1 : 0, hike.distance ?? 0, hike.id.uuidString)
+        }
+        let sorted = hikes.sorted { rank($0) > rank($1) }
         for (i, hike) in sorted.enumerated() {
             guard let end = hike.endedAt else { continue }
             let isTwin = sorted[..<i].contains { other in

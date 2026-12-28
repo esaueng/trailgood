@@ -31,13 +31,31 @@ public struct HikeEffort: Sendable, Hashable, Codable, Identifiable {
     /// Slower or faster on average is not somebody hiking, m/s: about 0.8 and 5.6 miles an hour.
     static let hiking = 0.35...2.5
 
+    /// About the years 1833 to 2106. Another day comes from a damaged file.
+    private static let days = -50_000...50_000
+    /// More than this, m or s, is no hike either.
+    private static let most = 1e7
+
     var isWorthLearningFrom: Bool {
-        distance >= Self.least.distance && time >= Self.least.time && Self.hiking.contains(distance / time)
+        isPossible && distance >= Self.least.distance && time >= Self.least.time
+            && Self.hiking.contains(distance / time)
     }
 
-    static func day(of time: Double, in zone: TimeZone = .current) -> Int {
+    /// Damaged files and fixes can hold any number, also ones that can't be reckoned with or saved.
+    var isPossible: Bool {
+        Self.days.contains(day) && (0...Self.most).contains(breaks)
+            && parts.allSatisfy { part in
+                // Nobody climbs further than they walk.
+                [part.distance, part.time, part.climb.up, part.climb.down].allSatisfy { (0...Self.most).contains($0) }
+                    && max(part.climb.up, part.climb.down) <= part.distance
+            }
+    }
+
+    /// Nil when there is no such day.
+    static func day(of time: Double, in zone: TimeZone = .current) -> Int? {
         let shift = zone.secondsFromGMT(for: Date(timeIntervalSince1970: time))
-        return Int(((time + Double(shift)) / 86400).rounded(.down))
+        let day = ((time + Double(shift)) / 86400).rounded(.down)
+        return (Double(days.lowerBound)...Double(days.upperBound)).contains(day) ? Int(day) : nil
     }
 
     /// "2026-12-27".
@@ -153,9 +171,12 @@ private struct EffortSteps {
                 distance: $0.distance.rounded(),
                 climb: Climb(up: $0.climb.up.rounded(), down: $0.climb.down.rounded()), time: $0.time.rounded())
         }
-        return HikeEffort(
-            id: recording.id, day: HikeEffort.day(of: recording.startedAt), parts: parts, hasHeights: hasHeights,
+        let nothing = HikeEffort(id: recording.id, day: 0, parts: [], hasHeights: false, breaks: 0)
+        guard let day = HikeEffort.day(of: recording.startedAt) else { return nothing }
+        let effort = HikeEffort(
+            id: recording.id, day: day, parts: parts, hasHeights: hasHeights,
             breaks: steps.reduce(0) { $0 + $1.rest }.rounded())
+        return effort.isPossible ? effort : nothing
     }
 
     private func height(at index: Int, of steps: [Step]) -> Double? {
