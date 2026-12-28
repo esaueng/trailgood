@@ -55,8 +55,9 @@ struct RouteBuilderTests {
         #expect(abs(route.length - 200) < 1)
         route.undo()
         #expect(!route.isRoute && !route.isEmpty)
+        #expect(route.stops.count == 1 && route.stops.first == route.start)
         route.undo()
-        #expect(route.isEmpty)
+        #expect(route.isEmpty && route.stops.isEmpty)
         route.undo()
     }
 
@@ -516,6 +517,22 @@ struct RoutePlanTests {
         }
     }
 
+    /// The climb is that of the way as it is walked, and only of a route that can be.
+    @Test func knowsHowMuchARouteClimbs() throws {
+        var hill = hike("a", [[at(0, 0), at(400, 0)]])
+        hill.heights = TrailHeights(lines: hill.lines, text: heightText([[200, 210, 220, 230, 240]]))
+        let there = TrailNetwork(hikes: [hill]).plan(route([at(0, 0), at(400, 0)]))
+        let climb = try #require(there.climb)
+        #expect(climb.up > 30 && climb.up <= 40 && climb.down == 0)
+        let andBack = try #require(TrailNetwork(hikes: [hill]).plan(route([at(0, 0), at(400, 0), at(0, 0)])).climb)
+        #expect(abs(andBack.up - andBack.down) < 1 && andBack.up > 25)
+        // Not known, or not to be walked.
+        #expect(TrailNetwork(hikes: [hike("a", hill.lines)]).plan(route([at(0, 0), at(400, 0)])).climb == nil)
+        hill.sections = [.init(kind: .closed, lines: [[at(100, 0), at(200, 0)]])]
+        hill.access.status = .partlyClosed
+        #expect(TrailNetwork(hikes: [hill]).plan(route([at(0, 0), at(400, 0)])).climb == nil)
+    }
+
     /// The figure eight goes through its middle twice, straight on each time.
     @Test func keepsTheOrderOfARouteThatCrossesItself() {
         let eight = [
@@ -708,9 +725,23 @@ struct RouteStoreTests {
         #expect(Route.suggestedName(for: there + [at(0, 0)], on: nil, not: ["Other"]) == "My route")
     }
 
+    /// Changed later, a route keeps the name that the hiker gave it, and only that.
+    @Test(arguments: [
+        ("Bell Pathway, one way", true), ("Bell Pathway, one way 2", true), ("Bell Pathway, one way 2 b", false),
+        ("Bell Pathway, one way home", false), ("Bell Pathway, loop", false), ("Evening walk", false),
+    ])
+    func knowsItsOwnNames(name: String, isSuggested: Bool) {
+        let there = Route(name: name, savedAt: 0, line: [at(0, 0), at(1000, 0)])
+        #expect(there.hasSuggestedName(on: "Bell Pathway") == isSuggested)
+        #expect(!there.hasSuggestedName(on: "Other"))
+    }
+
     @Test func givesNoTimeForMoreThanADay() {
-        #expect(abs((route([at(0, 0), at(3218.688, 0)]).hours ?? 0) - 1) < 0.01)
-        #expect(route([at(0, 0), at(40_000, 0)]).hours == nil)
+        func time(_ metres: Double) -> Double? {
+            PersonalPace.rule.forecast(for: route([at(0, 0), at(metres, 0)]).length, climb: nil)?.time
+        }
+        #expect(abs((time(3218.688) ?? 0) - 3600) < 40)
+        #expect(time(40_000) == nil)
     }
 }
 

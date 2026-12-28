@@ -223,16 +223,13 @@ extension XCTestCase {
     }
 
     /// Closer on the map of Find than the rough map goes, around the hiker, until the map of the region is offered.
-    func lookCloser(in app: XCUIApplication) {
-        let show = app.buttons["Go to where you are"]
-        if show.waitForExistence(timeout: 5) { show.tap() }
-        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
-        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+    func lookCloser(at spot: Place, in app: XCUIApplication) {
+        letItKnowWhere(app, at: spot)
         let offer = app.descendants(matching: .any)["map-offer"].firstMatch
         for _ in 0..<4 where !offer.waitForExistence(timeout: 5) {
             app.descendants(matching: .any)["map"].firstMatch.pinch(withScale: 2.5, velocity: 2)
         }
-        XCTAssertTrue(offer.exists)
+        XCTAssertTrue(offer.exists, "No map is offered")
     }
 
     /// The words of a switch don't turn it.

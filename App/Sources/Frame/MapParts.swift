@@ -159,6 +159,11 @@ final class TrailsPart: MapPart {
                 if let file = await TrailLines.file(for: edition), edition.number == drawnEdition { trails.url = file }
             }
         }
+        if old?.areDotsOnlyFar != new.areDotsOnlyFar {
+            for layer in layers where layer is MLNCircleStyleLayer {
+                layer.maximumZoomLevel = new.areDotsOnlyFar ? 11.5 : 24
+            }
+        }
         if old?.without != new.without || old == nil {
             let isElsewhere = NSPredicate(format: "NOT (id IN %@)", Array(new.without))
             for layer in layers {
@@ -301,18 +306,20 @@ final class WalkPart: MapPart {
 
 /// Draws lines once, in as long as the camera needs to get there.
 @MainActor
-private final class Pen {
+final class Pen {
     private static let time = 0.4
 
     var lines: [[Coordinate]]
     private(set) var isDrawing = true
     private let draw: ([[Coordinate]]) -> Void
+    /// So much of them is there already, from 0 to 1.
+    private let first: Double
     private var link: CADisplayLink?
     private var began: CFTimeInterval?
 
-    init(_ lines: [[Coordinate]], draw: @escaping ([[Coordinate]]) -> Void) {
-        (self.lines, self.draw) = (lines, draw)
-        draw([])
+    init(_ lines: [[Coordinate]], from first: Double = 0, draw: @escaping ([[Coordinate]]) -> Void) {
+        (self.lines, self.first, self.draw) = (lines, first, draw)
+        if first == 0 { draw([]) }
         let link = CADisplayLink(target: self, selector: #selector(step))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -323,7 +330,8 @@ private final class Pen {
         self.began = began
         let share = min((link.timestamp - began) / Self.time, 1)
         // Each line from its own beginning. By points, as nobody sees a difference in so short a time.
-        draw(lines.map { Array($0.prefix(max(Int(Double($0.count) * share), 2))) })
+        let shown = first + (1 - first) * share
+        draw(lines.map { Array($0.prefix(share == 1 ? $0.count : max(Int(Double($0.count) * shown), 2))) })
         if share == 1 { stop() }
     }
 

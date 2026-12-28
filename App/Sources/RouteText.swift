@@ -11,19 +11,51 @@ extension Route.Shape {
     }
 }
 
-extension Route {
-    /// One line on how long it is, as for a hike.
-    var summary: String {
-        let length = "\(Units.long(length)) \(shape.text)"
-        return hours.map { "About \(Units.duration(hours: $0)), \(length)" } ?? length
+extension Climb {
+    /// Less than this, m, is called flat, as for the trails.
+    static let hardlyAny = 30 * 0.3048
+
+    /// "440 ft up".
+    var text: String { up < Self.hardlyAny ? "hardly any climb" : "\(Units.height(up)) up" }
+}
+
+extension PersonalPace {
+    /// What a time is: "about, for you" once the app knows how fast that is.
+    func about(isLevel: Bool) -> String {
+        let about = basis.hikes > 0 || basis.isSetByHand ? "about, for you" : "about"
+        return isLevel ? "\(about), on level ground" : about
     }
 }
 
+extension RoutePlan {
+    /// Nil when it is more than a day's walk, or when a part of it isn't on a trail we know.
+    func time(for pace: PersonalPace) -> TimeForecast? {
+        unknown.isEmpty ? pace.forecast(for: route.length, climb: climb) : nil
+    }
+
+    /// The first line of a row, as of a trail: "About 1¾ hours · 3.9 mi".
+    func lengthLine(for pace: PersonalPace) -> String {
+        let length = Units.long(route.length)
+        return time(for: pace).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" } ?? length
+    }
+
+    /// The second one: "Loop, 440 ft up".
+    var kindLine: String {
+        let kind = route.shape.text
+        return [kind.prefix(1).uppercased() + kind.dropFirst(), climb?.text].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// The third: "On 3 trails". Nil when it is on none we know.
+    var trailsLine: String? { along.isEmpty ? nil : along.count == 1 ? "On one trail" : "On \(along.count) trails" }
+}
+
 /// Why a place can't be added to a route.
-struct RefusalText {
+struct RefusalText: Equatable {
     let title: String
     let text: String
     let isClosed: Bool
+
+    init(title: String, text: String) { (self.title, self.text, isClosed) = (title, text, false) }
 
     init(_ refusal: RouteBuilder.Refusal) {
         switch refusal {

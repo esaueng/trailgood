@@ -26,29 +26,47 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Draw a route'")).firstMatch.tap()
             XCTAssertTrue(app.buttons["List"].waitForExistence(timeout: 5))
             sleep(2)
-            try audit(app, "Map to build on, \(colors), \(textSize)")
+            try audit(app, "Map to draw on, \(colors), \(textSize)")
             app.buttons["List"].tap()
-            let list = app.scrollViews["route-list"]
+            let list = app.descendants(matching: .any)["route-list"].firstMatch
             for question in ["Where do you want to hike?", "Where do you start?", "Where to?"] {
-                XCTAssertTrue(list.staticTexts[question].waitForTheTrails())
+                let asked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", question)).firstMatch
+                XCTAssertTrue(asked.waitForTheTrails())
                 sleep(1)
                 try audit(app, "\(question) \(colors), \(textSize)")
                 list.buttons.firstMatch.tap()
             }
-            XCTAssertTrue(app.buttons["Save route"].waitForExistence(timeout: 5))
-            app.buttons["Map"].tap()
+            let save = app.buttons["Save route"]
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            // Down to the map, where the sheet at its tallest leaves no button.
+            sheet(in: app).tap()
+            if sheet(in: app).value as? String != "Low" { sheet(in: app).tap() }
             sleep(2)
+            keepPicture(of: app, "Route so far, \(colors), \(textSize)")
             try audit(app, "Route so far, \(colors), \(textSize)")
-            app.buttons["Save route"].tap()
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Keep drawing"].waitForExistence(timeout: 5))
+            sleep(1)
+            try audit(app, "Leave, \(colors), \(textSize)", isSheet: true)
+            app.buttons["Keep drawing"].tap()
+            XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
+            save.tap()
+            let (rename, share) = (app.buttons["Rename"], app.buttons["Share this route"])
+            let delete = app.buttons["Delete this route"]
+            XCTAssertTrue(rename.waitForExistence(timeout: 10))
+            sleep(1)
+            keepPicture(of: app, "Route, \(colors), \(textSize)")
+            try audit(app, "Route, \(colors), \(textSize)")
+            scroll(to: rename, in: app)
+            rename.tap()
             XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
             sleep(1)
             try audit(app, "Name, \(colors), \(textSize)", isSheet: true)
             app.buttons["Save"].tap()
-            let delete = app.buttons["Delete this route"]
-            XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
-            sleep(1)
-            try audit(app, "Route, \(colors), \(textSize)")
-            app.buttons["Share"].tap()
+            XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
+            scroll(to: share, in: app)
+            try audit(app, "End of a route, \(colors), \(textSize)")
+            share.tap()
             XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
             sleep(1)
             try audit(app, "Share, \(colors), \(textSize)", isSheet: true)
@@ -202,20 +220,14 @@ final class AccessibilityUITests: XCTestCase {
 
         // The map of the region that is missing, over the bar.
         go(to: "find", in: app)
-        while sheet(in: app).exists {
-            sheet(in: app).swipeDown()
-            sleep(1)
-        }
-        lookCloser(in: app)
+        lowerTheSheet(in: app)
+        lookCloser(at: (45.163724, -84.462977), in: app)
         try check("Find with the offer of a map")
 
         openSettings("Maps on this iPhone", in: app)
         XCTAssertTrue(app.staticTexts["map-space"].waitForExistence(timeout: 5))
         try check("Maps")
-        for _ in 0..<4 where sheet(in: app).value as? String != "Tall" {
-            sheet(in: app).tap()
-            sleep(1)
-        }
+        raiseTheSheet(in: app)
         try check("Maps, the list")
         let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete, '")).firstMatch
         // In small steps, as the page forgets what is above it.
@@ -364,13 +376,12 @@ final class AccessibilityUITests: XCTestCase {
         let end = (bars.min() ?? .infinity) - 14
         // The check of the contrast can't always name such words, but there are never more of them than are there.
         let words = [app.scrollViews.staticTexts, app.scrollViews.buttons].flatMap(\.allElementsBoundByIndex)
-        // On a sheet at its tallest a page without a bar goes on below the screen, and what has scrolled out at the top is
-        // still there too.
+        // A page on the sheet goes on below the screen, and what has scrolled out at the top is still there too.
         let handle = sheet(in: app)
         let isTall = handle.exists && handle.value as? String == "Tall"
         let top = handle.exists ? handle.frame.maxY - 1 : 0
         let outOfSight = words.map(\.frame).count {
-            isTall && !isSheet
+            handle.exists && !isSheet
                 ? $0.maxY > min(end, app.frame.maxY) || $0.minY < top : $0.maxY > end && $0.minY < end + 90
         }
         var covered = outOfSight
@@ -392,10 +403,8 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
-            // What has scrolled out at the top of the sheet, all of it or half.
-            if issue.auditType == .contrast, element.frame.minY < top,
-                isTall || element.elementType == .staticText && element.frame.maxY > top
-            {
+            // What has scrolled out at the top of the sheet, halfway or all of it.
+            if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
                 return true
             }
             // The map's credit is small print, and stays small so that it covers no map.
@@ -406,11 +415,6 @@ final class AccessibilityUITests: XCTestCase {
             if element.label == "Whole map" || scale.contains(element.frame) { return issue.auditType == .contrast }
             // The same for the row at a trailhead, or with the offer of a map. Measured on a picture in dark colors it is 13 to 1.
             if onStrip.contains(element.frame), issue.auditType == .contrast { return true }
-            // Apple's bar at the top: Lake or Ink on Paper, of which the check takes the shine of the glass for the ground.
-            // Measured on a picture of the title in dark colors it is 20 to 1.
-            if element.frame.maxY < 110, ["Cancel", "List", "Map", "Build a route"].contains(element.label) {
-                return issue.auditType == .contrast
-            }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
         }

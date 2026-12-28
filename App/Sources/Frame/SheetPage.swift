@@ -18,6 +18,8 @@ extension EnvironmentValues {
 /// A screen on the sheet: content that scrolls once the sheet is at its tallest, and buttons that stay at the bottom of
 /// the screen. `lead` is what is in sight with the sheet at its lowest, together with the buttons.
 struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
+    /// The buttons are there from the start, or come later.
+    var hasButtons = true
     @ViewBuilder var lead: Lead
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
@@ -40,10 +42,10 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                 // What scrolls has to be hidden from within.
                 .accessibilityHidden(!isOpen)
             }
-            .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
+            .contentMargins(.bottom, max(showsButtons ? buttonsHeight : 0, room.home, room.bar) + 16, for: .scrollContent)
             .frame(height: max(room.height, 0))
             .modifier(GoesToItsTop(frame: model.frame))
-            if Buttons.self != EmptyView.self {
+            if showsButtons {
                 Dock { buttons }
                     .padding(.bottom, max(room.home - 12, 0))
                     .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
@@ -54,11 +56,12 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
         .onChange(of: low, initial: true) { if let low { model.frame.lowPage = low } }
     }
 
+    private var showsButtons: Bool { hasButtons && Buttons.self != EmptyView.self }
+
     /// Nil until all of it is measured: SwiftUI passes on only the first of two changes in the same moment.
     private var low: Double? {
-        let hasButtons = Buttons.self != EmptyView.self
-        guard isOpen, leadHeight > 0, !hasButtons || buttonsHeight > 0 else { return nil }
-        return leadHeight + buttonsHeight + 20
+        guard isOpen, leadHeight > 0, !showsButtons || buttonsHeight > 0 else { return nil }
+        return leadHeight + (showsButtons || hasButtons ? buttonsHeight : max(room.home, 12)) + 20
     }
 }
 

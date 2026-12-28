@@ -97,10 +97,26 @@ extension XCTestCase {
     func showTheList(in app: XCUIApplication) {
         go(to: "find", in: app)
         if !sheet(in: app).exists { pullUp(all: true, in: app) }
-        while sheet(in: app).value as? String != "Tall" {
+        raiseTheSheet(in: app)
+    }
+
+    /// As high as it goes, by taps on its handle.
+    func raiseTheSheet(in app: XCUIApplication) {
+        for _ in 0..<4 where sheet(in: app).value as? String != "Tall" {
             sheet(in: app).tap()
             sleep(1)
         }
+        XCTAssertEqual(sheet(in: app).value as? String, "Tall", "The sheet doesn’t go up")
+    }
+
+    /// Down behind the bar, with a finger on its handle.
+    func lowerTheSheet(in app: XCUIApplication) {
+        let handle = sheet(in: app)
+        for _ in 0..<4 where handle.exists {
+            handle.swipeDown()
+            sleep(1)
+        }
+        XCTAssertFalse(handle.exists, "The sheet doesn’t go down")
     }
 
     /// Every trail of the state, with the sheet at half, wherever another test has left the hiker.
@@ -180,6 +196,19 @@ extension XCTestCase {
                 return true
             }
             return false
+        }
+    }
+
+    /// The simulator can have taken the permission away in another test.
+    func letItKnowWhere(_ app: XCUIApplication, at spot: (latitude: Double, longitude: Double)) {
+        let locate = app.buttons["Go to where you are"]
+        guard locate.waitForExistence(timeout: 3) else { return }
+        locate.tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if prompt.waitForExistence(timeout: 3) { prompt.tap() }
+        for second in 0..<10 where locate.exists {
+            place((spot.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), spot.longitude))
+            sleep(1)
         }
     }
 

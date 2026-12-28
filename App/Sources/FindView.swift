@@ -69,7 +69,7 @@ struct FindView: View {
                 WeatherLine(sight: model.frame.map.sight)
                 ClosuresRead(edition: edition)
                 ForEach(routes) { plan in
-                    Button { model.show(plan.id) } label: { RouteRow(plan: plan, edition: edition) }
+                    Button { model.frame.open(.route(plan.id)) } label: { RouteRow(plan: plan, edition: edition) }
                         .buttonStyle(.plain)
                     Rectangle().fill(.rule).frame(height: 1)
                 }

@@ -7,7 +7,6 @@ struct PlanView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.sheetRoom) private var room
     @Environment(\.isOpen) private var isOpen
-    @State private var draft: RouteDraft?
     @State private var picksFile = false
 
     var body: some View {
@@ -19,7 +18,9 @@ struct PlanView: View {
                 routes
                 heading("Trails for later")
                 later
-                Button { picksFile = true } label: {
+                Button {
+                    picksFile = true
+                } label: {
                     Text("Open a route from a file").font(.button).foregroundStyle(.lake).frame(minHeight: 48)
                 }
                 .buttonStyle(WordsButton()).padding(.top, 14)
@@ -30,16 +31,21 @@ struct PlanView: View {
             .accessibilityHidden(!isOpen)
         }
         .contentMargins(.bottom, room.bar + 16, for: .scrollContent)
-        .onMap(MapScene())
+        .onMap(
+            MapScene(
+                routes: model.routes.filter(\.isReady).map(\.route.line),
+                label: "Map of the trails and your routes. Your routes are all in the list below.")
+        )
         .task { await model.hurryRoutes() }
-        .buildsRoute($draft)
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
             if case .success(let url) = result { Task { await model.open(url) } }
         }
     }
 
     private var draw: some View {
-        Button { draft = RouteDraft() } label: {
+        Button {
+            model.draw()
+        } label: {
             HStack(spacing: 14) {
                 Image("plan").resizable().frame(width: 46, height: 46).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -69,8 +75,12 @@ struct PlanView: View {
             Text("A route you save shows up here.").foregroundStyle(.ink).padding(.top, 6)
         }
         ForEach(model.routes) { plan in
-            Button { model.frame.open(.route(plan.id)) } label: { RouteRow(plan: plan, edition: edition) }
-                .buttonStyle(.plain)
+            Button {
+                model.frame.open(.route(plan.id))
+            } label: {
+                RouteRow(plan: plan, edition: edition)
+            }
+            .buttonStyle(.plain)
             Rectangle().fill(.rule).frame(height: 1)
         }
     }
@@ -80,6 +90,20 @@ struct PlanView: View {
         if hikes.isEmpty {
             Text("Tap the bookmark on a trail’s page to keep it here.").foregroundStyle(.ink).padding(.top, 6)
         }
+        offer(for: hikes)
         HikeRows(hikes: hikes.map { Nearby(hike: $0, away: nil) }, edition: edition)
+    }
+
+    /// In time, as on the way to a trail there may be no signal.
+    @ViewBuilder private func offer(for hikes: [Hike]) -> some View {
+        let missing = Set(model.maps.missing(Set(hikes.compactMap(\.region))).map(\.id))
+        let count = hikes.count { $0.region.map(missing.contains) ?? false }
+        if count > 0 {
+            Text(
+                "\(count == 1 ? "One trail here has" : "\(count) trails here have") no map yet. Get it while you have a signal."
+            )
+            .foregroundStyle(.ink).padding(.top, 6).padding(.bottom, 10)
+            MissingMaps(regions: missing)
+        }
     }
 }

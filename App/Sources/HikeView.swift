@@ -132,11 +132,9 @@ struct TrailNumbers: View {
         let walk = hike.walk
         ThreeFigures {
             if let walk, let time = pace.forecast(for: walk) {
-                let isTheirs = pace.basis.hikes > 0 || pace.basis.isSetByHand
-                let about = isTheirs ? "about, for you" : "about"
                 Figure(
                     value: Units.duration(hours: time.time / 3600),
-                    name: walk.climbFeet == nil ? "\(about), on level ground" : about)
+                    name: pace.about(isLevel: walk.climbFeet == nil))
             } else {
                 Figure(value: "Not known", name: "how long", isKnown: false)
             }

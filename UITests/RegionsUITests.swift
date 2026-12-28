@@ -146,15 +146,12 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
         go(to: "find", in: app)
         let offer = app.descendants(matching: .any)["map-offer"].firstMatch
-        lookCloser(in: app)
+        lookCloser(at: Self.awayFromTrails, in: app)
         XCTAssertTrue(button("Rough map only", in: offer).exists)
         // It covers no list.
         pullUp(in: app)
         XCTAssertFalse(offer.exists)
-        while sheet(in: app).exists {
-            sheet(in: app).swipeDown()
-            sleep(1)
-        }
+        lowerTheSheet(in: app)
         XCTAssertTrue(offer.waitForExistence(timeout: 5))
         // Its name leads to all maps, with this one picked.
         button("Rough map only", in: offer).tap()
@@ -345,19 +342,14 @@ final class RegionsUITests: XCTestCase {
     }
 
     /// The page opens with the map in sight, and the list is what the sheet is pulled up for.
-    private func showTheRegions(in app: XCUIApplication) {
-        for _ in 0..<4 where sheet(in: app).value as? String != "Tall" {
-            sheet(in: app).tap()
-            sleep(1)
-        }
-    }
+    private func showTheRegions(in app: XCUIApplication) { raiseTheSheet(in: app) }
 
     private func button(_ start: String, in element: XCUIElement) -> XCUIElement {
         element.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    /// In Northeast Michigan, with no trailhead near.
-    private static var awayFromTrails: Place { (44.86, -83.93) }
+    /// In Northeast Michigan, with no trailhead near, and far enough from the next region.
+    private static var awayFromTrails: Place { (44.95, -83.62) }
 
     private func region(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["region-\(id)"].firstMatch

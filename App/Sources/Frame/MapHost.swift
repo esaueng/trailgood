@@ -44,6 +44,8 @@ struct TheMap: UIViewRepresentable {
 final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// Farther out than this a finger covers many trails, and a tap looks closer.
     private static let near = 9.0
+    /// As far out as this, m for each point, trails can't be told apart.
+    private static let far = 20.0
     /// How long the map glides, s.
     private static let glide = 0.4
 
@@ -67,16 +69,22 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// On its way back there. Until it is, nothing it shows counts, so that the list on Find stays as it was.
     private var isReturning = false
     /// The map shows what it does by itself, and so goes to the hiker once it is known where they are.
-    private var isUntouched = true
+    private(set) var isUntouched = true
     private var begun: (size: CGSize, hasPlace: Bool)?
     /// How much of the map the sheet covered when it last came to rest.
     private var sheetCover: Double?
+    /// What the map went to last, until a finger moves it.
+    private var goal: Coordinate?
+    /// Where a glide ends. A sheet that settles twice in a row would otherwise move the map from halfway there.
+    private var target: MapPose?
+    /// How often the map was moved: only the end of the last glide counts.
+    private var moves = 0
 
     init(_ map: MapModel, _ sheet: SheetModel, edition: Edition, textSize: UIContentSizeCategory) {
         (self.map, self.sheet) = (map, sheet)
         self.edition = edition
         trails = TrailsPart(edition, textSize: textSize)
-        parts = [RegionsPart(), trails, WalkPart(), SpotPart(), quiet]
+        parts = [RegionsPart(), trails, RoutesPart(), WalkPart(), DrawPart(), SpotPart(), quiet]
         super.init()
         map.host = self
         sheet.onSettle = { [weak self] in self?.sheetSettled() }
@@ -164,19 +172,25 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     private func move(to pose: MapPose, animated: Bool = true, then: (() -> Void)? = nil) {
         guard let view else { return }
-        let center = pose.middle.location
+        moves += 1
+        let (move, center) = (moves, pose.middle.location)
         guard animated, !isCalm, view.style != nil else {
+            target = nil
             view.setCenter(center, zoomLevel: pose.zoom, direction: pose.direction, animated: false)
             then?()
             return
         }
+        target = pose
         let camera = MLNMapCamera(
             lookingAtCenter: center,
             altitude: MLNAltitudeForZoomLevel(pose.zoom, 0, center.latitude, view.bounds.size), pitch: 0,
             heading: pose.direction)
         view.setCamera(
-            camera, withDuration: Self.glide, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut),
-            completionHandler: then)
+            camera, withDuration: Self.glide, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut)
+        ) { [weak self] in
+            if self?.moves == move { self?.target = nil }
+            then?()
+        }
     }
 
     /// All of `area` in what can be seen, with room around it for the names and the buttons.
@@ -205,8 +219,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     func follow(_ camera: MapCamera) {
         guard view != nil else { return }
         switch camera {
+        case .here: break
         case .free:
-            guard let kept else { return }
+            // The sheet may have moved meanwhile, without the map.
+            guard let kept else { return sheetSettled() }
             self.kept = nil
             isReturning = true
             move(to: kept) { [weak self] in
@@ -215,6 +231,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             }
         case .around(let area):
             // Opened again on the way back, it is still that place to go back to.
+            // Not where it glides to: the sheet of the new screen may have begun to move it already.
             if kept == nil, !isReturning { kept = pose }
             isReturning = false
             move(to: pose(around: area))
@@ -226,10 +243,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         move(to: pose(around: area, closest: 13))
     }
 
-    func go(to place: Coordinate) {
-        isUntouched = false
+    func go(to place: Coordinate, zoom: Double = 11.6) {
+        (isUntouched, goal) = (false, place)
         guard let view else { return }
-        let new = MapPose(middle: place, zoom: max(view.zoomLevel, 11.6), direction: view.direction)
+        let new = MapPose(middle: place, zoom: max(view.zoomLevel, zoom), direction: view.direction)
         move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
     }
 
@@ -243,14 +260,31 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     /// What was in the middle of what can be seen stays there, or all of what the screen is about is shown again.
     private func sheetSettled() {
+        // What was tapped is drawn a moment later.
+        if map.camera == .here {
+            Task { [weak self] in self?.uncover() }
+            return
+        }
         let (old, new) = (sheetCover ?? coverOfSheet, coverOfSheet)
         sheetCover = new
         // On its way back the map goes to where it was with the sheet as it is now.
         guard old != new, begun != nil, !isReturning else { return }
         if case .around(let area) = map.camera, !map.isMoved { return move(to: pose(around: area)) }
         let (was, now) = (max(old, covered.bottom), max(new, covered.bottom))
-        guard map.camera == .free, kept == nil, let pose else { return rest() }
+        guard map.camera == .free, kept == nil, let pose = target ?? pose else { return rest() }
         move(to: pose.moved(by: CGPoint(x: 0, y: (now - was) / 2)))
+    }
+
+    /// A sheet that grows with its words can cover the end of the route, or the trail to begin with. The map moves only as
+    /// far as it has to.
+    private func uncover() {
+        guard let view, map.camera == .here, let end = map.scene.drawing?.stops.last ?? goal,
+            let pose = target ?? pose
+        else { return }
+        let y = view.bounds.midY + pose.offset(to: end).y
+        let lowest = seen.maxY - 50
+        guard y > lowest, y < view.bounds.maxY else { return }
+        move(to: pose.moved(by: CGPoint(x: 0, y: y - lowest)))
     }
 
     // MARK: What it tells
@@ -271,7 +305,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         guard !reason.isDisjoint(with: Self.gestures) else { return }
         // Whoever moves the map is done with typing.
         view.window?.endEditing(true)
-        (isUntouched, isReturning) = (false, false)
+        (isUntouched, isReturning, goal, target) = (false, false, nil, nil)
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
     }
@@ -283,6 +317,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private func tellScale() {
         guard let pose else { return }
         if map.direction != pose.direction { map.direction = pose.direction }
+        if map.isFar != (pose.metres > Self.far) { map.isFar.toggle() }
         if abs(map.metres - pose.metres) > map.metres * 0.001 { map.metres = pose.metres }
     }
 
@@ -295,7 +330,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             let sight = MapSight(view: pose.moved(by: shift), size: seen.size)
             let isOut = map.place.map { !sight.shows($0) } ?? false
             if isOut != map.isPlaceOutOfSight { map.isPlaceOutOfSight = isOut }
-            guard map.camera == .free, !isReturning, map.sight.map({ !$0.isAsGoodAs(sight) }) ?? true else { return }
+            // While a route is changed there is still a place to go back to.
+            guard map.camera == .free || map.camera == .here && kept == nil, !isReturning,
+                map.sight.map({ !$0.isAsGoodAs(sight) }) ?? true
+            else { return }
             map.sight = sight
         }
     }
@@ -330,13 +368,36 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         let place = view.convert(finger, toCoordinateFrom: view)
         let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
+        // Half of what a finger covers.
+        if let pose, map.onPlace(coordinate, 22 * pose.metres) { return }
         let dots = hikes(TrailsPart.tappable)
         guard let nearest = dots.min(by: { $0.away < $1.away })?.id ?? hikes(TrailsPart.lines).first?.id else {
             return map.onPick?(coordinate) ?? map.onBareMap(coordinate)
         }
-        guard view.zoomLevel < Self.near, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
+        guard isVeryFar, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
+        goCloser(to: coordinate)
+    }
+
+    /// A finger covers many trails.
+    var isVeryFar: Bool { (view?.zoomLevel ?? 0) < Self.near }
+
+    /// A part of the way, to tell them apart.
+    func goCloser(to place: Coordinate) {
         isUntouched = false
-        let new = MapPose(middle: coordinate, zoom: min(view.zoomLevel + 2.5, Self.near + 1.2), direction: 0)
+        guard let view else { return }
+        let new = MapPose(middle: place, zoom: min(view.zoomLevel + 2.5, Self.near + 1.2), direction: 0)
         move(to: new.moved(by: CGPoint(x: -shift.x, y: -shift.y)))
+    }
+}
+
+extension MLNCoordinateBounds {
+    /// The hiker and the nearest hikes, or all of them when none is near.
+    static func near(_ place: Coordinate?, of hikes: [Hike]) -> MLNCoordinateBounds? {
+        let marks = hikes.compactMap { $0.mark ?? $0.start }
+        guard let place else { return MLNCoordinateBounds(around: marks) }
+        let nearest = marks.map { ($0, place.distance(to: $0)) }.sorted { $0.1 < $1.1 }.prefix(12)
+        // Farther away than 100 km the map doesn't start at the hiker.
+        guard let closest = nearest.first, closest.1 < 100_000 else { return MLNCoordinateBounds(around: marks) }
+        return MLNCoordinateBounds(around: [place] + nearest.map(\.0))
     }
 }

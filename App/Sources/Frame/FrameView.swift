@@ -48,6 +48,11 @@ struct FrameView: View {
             frame.map.onTrail = { id in
                 if frame.pages.isEmpty { frame.open(.hike(id)) } else { frame.turn(to: .hike(id)) }
             }
+            frame.map.onPlace = { place, reach in
+                guard let drawing = frame.drawing else { return false }
+                drawing.tap(place, reach: reach, on: frame.map, of: edition)
+                return true
+            }
             frame.map.onBareMap = { _ in
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.36)) { frame.isPutAway.toggle() }
             }
@@ -65,7 +70,9 @@ struct FrameView: View {
     }
 
     private func heights(_ tops: Tops) -> SheetModel.Heights {
-        let tall = tops.screen - tops.status - 2
+        // Where the status bar is small, not up to it: iOS takes a pull that begins less than 40 points from the top for
+        // Notification Center, and the handle has to be below that.
+        let tall = tops.screen - max(tops.status + 2, 36)
         let share = isPage ? 0.64 : frame.tab == .plan ? 0.6 : 0.56
         let half = min(tops.screen * share, tall)
         // Behind the bar only the bar is there.
@@ -112,7 +119,11 @@ struct FrameView: View {
                 rain: nil,
                 locate: locate, isLooking: whereabouts.isLooking,
                 asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
-                whole: isPage && frame.map.isMoved && frame.map.camera != .free ? { frame.map.frameAgain() } : nil)
+                whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
+                    ? { frame.map.frameAgain() } : nil,
+                list: frame.drawing == nil
+                    ? nil : { frame.sheet.settle(at: frame.sheet.stop == .low ? frame.sheet.opening : .low) },
+                showsList: frame.sheet.stop != .low)
         }
     }
 
@@ -179,6 +190,7 @@ struct PageView: View {
             if let edition, let opened = model.opened {
                 RouteView(plan: opened.plan, edition: edition, opened: opened)
             }
+        case .draw(let drawing): if let edition { DrawView(drawing: drawing, edition: edition) }
         case .settings: if let edition { SettingsView(edition: edition) }
         case .maps(let region): if let edition { MapsView(edition: edition, picked: region) }
         case .pace: PaceView()

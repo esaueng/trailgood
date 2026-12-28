@@ -328,4 +328,22 @@ struct PublishedTrailsTests {
         // Which ones they are changes with the data. The UI tests walk the one named here.
         #expect(found.count >= 8 && found.contains("cedar-run-nature-trail"), "\(found.sorted())")
     }
+
+    /// Wherever the hiker taps, the trails there are joined around that place, with the next region's and all closures.
+    @Test func theTrailsAroundAPlaceAreAllThere() async throws {
+        let edition = try await Self.edition.value
+        let hike = try #require(edition.outline("cedar-run-nature-trail"))
+        let place = try #require(hike.mark)
+        #expect(edition.nearestTrail(to: place, within: 200)?.hike != nil)
+        #expect(edition.nearestTrail(to: Coordinate(latitude: 44.5, longitude: -87), within: 500) == nil)
+        let near = try await edition.network(around: place, within: 8_000)
+        let ids = Set(near.hikes.map(\.id))
+        #expect(ids.contains(hike.id))
+        // By the full lines, and well inside of the edge, as the outlines are a little beside them.
+        for other in try await edition.hikes(in: "northeast-michigan")
+        where other.lines.contains(where: { place.distance(to: $0) < 7_500 }) {
+            #expect(ids.contains(other.id), "\(other.id)")
+        }
+        #expect(near.hikes.allSatisfy { $0.lines.contains { place.distance(to: $0) < 8_500 } })
+    }
 }

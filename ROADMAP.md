@@ -343,10 +343,11 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 
 **Plan**
 
-- [x] Build a route by tapping where to go, on all trails that join, with length and estimated time. Also from a list,
+- [x] Draw a route by tapping where to go, on all trails that join, with length and estimated time. Also from a list,
       without the map.
-- [ ] Phone: the climb of such a route. The pack's terrain gives the climb we list for the hikes that have one, but
-      that was worked out from the same terrain, so it proves nothing. It needs a check against another source first.
+- [x] Phone: the climb of such a route, from the heights of the trails.
+- [ ] A check of those heights against another source. The climb we list for the hikes was worked out from the same
+      terrain, so that it fits proves nothing.
 - [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
       checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
       done.

@@ -33,8 +33,8 @@ the [roadmap](ROADMAP.md).
 - Warns when you leave the trail and points to it. Also tells, while there is time to turn around, that it gets dark, that
   rain or a storm comes by the last forecast on the phone, or that the battery gets low. Each of these can be turned off,
   but not the warning for a closed part. **Way back** leads you along the trail to where you started.
-- Builds a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
-  join, with its length and time. Go round a loop or back the same way in one tap. It never goes over a closed part. A
+- Draws a route of your own: tap where you want to go, and it follows the trails there, across trail systems where they
+  join, with its time, length and climb. Go round a loop or back the same way in one tap. It never goes over a closed part. A
   list does the same without the map, for VoiceOver.
 - Saves routes on the phone, and shares one as a GPX file with nothing in it but its name and its line. Opens such files
   from others too, and says when a part isn't on a trail it knows. Every route is laid on the newest trails and closures
@@ -137,7 +137,7 @@ warn once) are the model for the off-trail warning.
 ## Known limits
 
 - Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
-  route you built it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
+  route you drew it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
   walk around the outside is, but it can't show that walk on the map.
 - Where the heights of a trail aren't known, the time of a route on it is for level ground. Your own pace then counts more
   the longer you walk, but a hill that is still to come isn't in it.

@@ -12,6 +12,8 @@ struct MapScene: Equatable {
         var only: Set<Hike.ID>?
         /// These are drawn as something else, such as the walk.
         var without: Set<Hike.ID> = []
+        /// Dots only where no line can be told from another: closer, the lines are what is tapped.
+        var areDotsOnlyFar = false
     }
 
     /// The hike or route a screen is about.
@@ -39,8 +41,27 @@ struct MapScene: Equatable {
         }
     }
 
+    /// The route that is being drawn.
+    struct Drawing: Equatable {
+        /// The trails it can use, and a number for each time they were read. 0 until they are.
+        var network: TrailNetwork?
+        var reading = 0
+        var line: [Coordinate] = []
+        /// The start, the places that were tapped since, and where it has got to.
+        var stops: [Coordinate] = []
+        /// Tapped, while the trails there are still read.
+        var waiting: Coordinate?
+
+        static func == (a: Drawing, b: Drawing) -> Bool {
+            a.reading == b.reading && a.line == b.line && a.stops == b.stops && a.waiting == b.waiting
+        }
+    }
+
     var trails: Trails? = Trails()
+    /// Routes that can be walked, all alike.
+    var routes: [[Coordinate]] = []
     var walk: Walk?
+    var drawing: Drawing?
     /// A place on the walk, such as the one under the finger on the elevation.
     var spot: Coordinate?
     /// The regions, while a screen is about their maps.
@@ -55,6 +76,8 @@ enum MapCamera: Equatable {
     case free
     /// All of this in the part of the map that can be seen, until the hiker moves it.
     case around(MapArea)
+    /// Right where it is, whatever the sheet does: a finger is on it.
+    case here
 }
 
 /// A part of the world, with north up.
@@ -163,9 +186,13 @@ final class MapModel {
     /// What the scale needs and the compass shows. They follow the map while it moves.
     var direction = 0.0
     var metres = 0.0
+    /// So far out that a finger covers many trails, and a tap can only look closer.
+    var isFar = true
     /// A finger moved the map away from what the screen is about.
     var isMoved = false
 
+    /// Gets every tap first, with the place and how far a finger is out, m. False when it has no use for it.
+    @ObservationIgnored var onPlace: (Coordinate, Double) -> Bool = { _, _ in false }
     /// Tells what was tapped: a trail, or else the bare map and where.
     @ObservationIgnored var onTrail: (Hike.ID) -> Void = { _ in }
     @ObservationIgnored var onBareMap: (Coordinate) -> Void = { _ in }
@@ -185,6 +212,24 @@ final class MapModel {
     func turnNorth() { host?.turnNorth() }
     func goToPlace() { if let place { host?.go(to: place) } }
     func go(to area: MapArea) { host?.go(to: area) }
+    /// So close that one trail can be told from another.
+    func goClose(to place: Coordinate) { host?.go(to: place, zoom: 13.5) }
+    /// Before a trail can be tapped. Where the finger covers several, only a part of the way.
+    ///
+    /// - Returns: False when there is no trail to look at.
+    func goCloser(to place: Coordinate, reach: Double, of edition: Edition) -> Bool {
+        let marks = edition.hikes.lazy.compactMap(\.mark).filter { place.distance(to: $0) <= reach }
+        if let host, host.isVeryFar, marks.prefix(2).count > 1 {
+            host.goCloser(to: place)
+            return true
+        }
+        // Here nobody aims well.
+        guard let trail = edition.nearestTrail(to: place, within: 2 * reach) else { return false }
+        goClose(to: trail.coordinate)
+        return true
+    }
+    /// Nobody has moved the map yet, so it can go where it helps.
+    var isUntouched: Bool { host?.isUntouched ?? true }
     /// Back to what the screen is about.
     func frameAgain() {
         isMoved = false
