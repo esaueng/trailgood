@@ -397,6 +397,42 @@ struct PaceStoreTests {
         #expect(pace.learned == .rule && pace.saved.forgottenAt == 10)
     }
 
+    @Test func saysWhatItLearnedFromAHike() throws {
+        let first = try save(at: -86400 * 3)
+        #expect(pace.lesson(of: first.id) == nil, "Not looked at yet")
+        try pace.update(from: hikes)
+        #expect(
+            pace.lesson(of: first.id) == PaceLesson(result: .learned(others: 0), pace: pace.pace, isSetByHand: false))
+        let second = try save(at: -86400)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: second.id)?.result == .learned(others: 1))
+        // The same hike from the watch.
+        let twin = try save(at: -86400)
+        try pace.update(from: hikes)
+        let results = [second, twin].map { pace.lesson(of: $0.id)?.result }
+        #expect(results.contains(.twin) && results.contains(.learned(others: 1)))
+        try pace.set(byHand: 1.3)
+        let byHand = try #require(pace.lesson(of: first.id))
+        #expect(byHand.isSetByHand && byHand.pace.level != 1.3)
+        try pace.forget(at: -10)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: first.id) == nil)
+        // One that hardly went anywhere.
+        var short = HikeRecording(hike: testHike(), startedAt: 0)
+        short.end(.init(at: 300, distance: 200))
+        try hikes.save(short)
+        try pace.update(from: hikes)
+        #expect(pace.lesson(of: short.id)?.result == .tooShort)
+    }
+
+    /// One with a small child among hikes at the usual pace.
+    @Test func saysWhichHikesAreFarOut() {
+        let usual = (0..<9).map { effort($0, pace: 0.9) }
+        let slow = effort(10, pace: 2.6)
+        let counted = PaceLearner.find(from: usual + [slow]).counted
+        #expect(counted == Set(usual.map(\.id)))
+    }
+
     @Test func byHandAndBack() throws {
         _ = try save(at: 0)
         try pace.update(from: hikes)

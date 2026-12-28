@@ -36,6 +36,17 @@ final class Paces {
         }
     }
 
+    /// What the app has learned from a finished hike, once it has. Nil when it can't say, or when that was forgotten.
+    func lesson(of hike: HikeRecording.ID) async -> PaceLesson? {
+        await learning?.value
+        return await Self.lesson(of: hike, in: store)
+    }
+
+    @concurrent
+    private static func lesson(of hike: HikeRecording.ID, in store: PaceStore) async -> PaceLesson? {
+        store.lesson(of: hike)
+    }
+
     /// - Parameter pace: On level ground, s for each metre, within `PersonalPace.settable`. Nil is automatic again.
     func set(byHand pace: Double?) { change { store, _ in try store.set(byHand: pace) } }
 

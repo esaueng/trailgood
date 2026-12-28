@@ -98,6 +98,27 @@ public struct TrailHeights: Sendable {
         return grid.hasUnknown && !grid.isKnown(along: line) ? nil : heights
     }
 
+    /// The height of the trail that is nearest to each place. Nil for a place that is further than `limit` from all of them, m,
+    /// and where the height isn't known. No trail further than twice `reach` is looked at. For where somebody has walked: GPS is never right on the trail.
+    func heights(near places: [Coordinate?], within limit: Double) -> [Float?] {
+        let known = places.compactMap(\.self)
+        guard let first = known.first else { return places.map { _ in nil } }
+        let area = Bounds(known)
+        let grid = Grid(parts, around: area, middle: first)
+        let edges = parts.flatMap(\.lines).filter { $0.count >= 2 && area.meets(Bounds($0), margin: limit) }.map(
+            TrailGraph.Edge.init)
+        return places.map { place in
+            guard let place else { return nil }
+            var best: (distance: Double, coordinate: Coordinate)?
+            for edge in edges {
+                if let near = edge.nearest(to: place, within: best?.distance ?? limit) {
+                    best = (near.distance, near.point)
+                }
+            }
+            return best.flatMap { grid.height(at: $0.coordinate) }
+        }
+    }
+
     /// The pieces of the trails near a line, on a flat map in metres, and which of them are near a place.
     private struct Grid {
         private struct Cell: Hashable { var x, y: Int32 }

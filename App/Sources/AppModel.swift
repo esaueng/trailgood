@@ -62,6 +62,11 @@ final class AppModel {
     private var waiting: URL?
     /// Where the saved hikes went that were on screen. A saved hike doesn't change.
     private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
+    /// How much the saved hikes went up, m, as far as it is known.
+    private var climbs: [HikeRecording.ID: Double] = [:]
+    /// Those that were looked at with this edition, also without finding anything.
+    @ObservationIgnored private var hasLookedForClimb: Set<HikeRecording.ID> = []
+    @ObservationIgnored private var climbsFrom: Int?
     private var openingRoutes: Task<Void, Never>?
     private var opening: Task<Void, Never>?
     /// Shows each edition that the library changes to.
@@ -415,6 +420,53 @@ final class AppModel {
     @concurrent
     private static func readLines(of recording: HikeRecording, in store: HikeStore) async throws -> [[Coordinate]] {
         try store.lines(of: recording)
+    }
+
+    /// Mile by mile and up and down, for the page after a hike and that of a saved one. Nil when it can't be read. Ask again when
+    /// `Units.isMetric` changes: the parts are miles or kilometers.
+    func review(of recording: HikeRecording) async -> HikeReview? {
+        let heights = await heights(for: recording)
+        return try? await Self.review(of: recording, over: heights, every: Units.longUnit, in: store)
+    }
+
+    /// Reads the whole recording, so off the main thread.
+    @concurrent
+    private static func review(
+        of recording: HikeRecording, over heights: TrailHeights?, every unit: Double, in store: HikeStore
+    ) async throws -> HikeReview {
+        try store.review(of: recording, over: heights, every: unit)
+    }
+
+    /// Those of the trails it was on, as the newest data has them.
+    private func heights(for recording: HikeRecording) async -> TrailHeights? {
+        guard case .ready(let edition) = state else { return nil }
+        return await hike(of: recording, in: edition)?.hike.heights
+    }
+
+    /// The saved hikes of each year together, the newest first. A year has a climb once `countClimbs` has found it for all of its
+    /// hikes, and never when one isn't known.
+    var years: [HikeYear] { HikeYear.all(recordings, climbs: climbs) }
+
+    /// Looks up how much each saved hike climbed, one after the other. Call it when the page with the years shows. The first time
+    /// it reads every recording, and after that only new ones.
+    func countClimbs() async {
+        guard case .ready(let edition) = state else { return }
+        if climbsFrom != edition.number { (climbsFrom, hasLookedForClimb) = (edition.number, []) }
+        for recording in recordings where climbs[recording.id] == nil && !hasLookedForClimb.contains(recording.id) {
+            let heights = await heights(for: recording)
+            let climb = try? await Self.climb(of: recording, over: heights, in: store)
+            // The page is gone, or a newer edition has come.
+            guard !Task.isCancelled, climbsFrom == edition.number else { return }
+            hasLookedForClimb.insert(recording.id)
+            if let climb { climbs[recording.id] = climb.up }
+        }
+    }
+
+    @concurrent
+    private static func climb(
+        of recording: HikeRecording, over heights: TrailHeights?, in store: HikeStore
+    ) async throws -> HikeReview.Climbed? {
+        try store.climb(of: recording, over: heights)
     }
 
     /// Also when a hike has come from the watch.

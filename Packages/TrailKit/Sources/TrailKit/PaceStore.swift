@@ -70,6 +70,22 @@ public struct PaceStore: Sendable {
         saved.efforts.sorted { ($0.day, $0.id.uuidString) > ($1.day, $1.id.uuidString) }
     }
 
+    /// What the app has learned from one hike. Nil while it hasn't looked at that hike yet, or can't say now.
+    public func lesson(of id: HikeRecording.ID) -> PaceLesson? {
+        guard let saved = try? load(), let effort = saved.efforts.first(where: { $0.id == id }) else { return nil }
+        let (pace, counted) = PaceLearner.find(from: saved.efforts.filter { !saved.twins.contains($0.id) })
+        let result: PaceLesson.Result =
+            if saved.twins.contains(id) {
+                .twin
+            } else if !effort.isWorthLearningFrom {
+                effort.distance < HikeEffort.least.distance || effort.time < HikeEffort.least.time
+                    ? .tooShort : .unusual
+            } else {
+                counted.contains(id) ? .learned(others: counted.count - 1) : .unusual
+            }
+        return PaceLesson(result: result, pace: pace, isSetByHand: saved.byHand != nil)
+    }
+
     var saved: Saved { (try? load()) ?? Saved() }
 
     /// Throws when the file is there but can't be read now, such as on a locked phone: then it must not be written over.
@@ -163,4 +179,24 @@ public struct PaceStore: Sendable {
         where sorted[..<i].contains(where: { !twins.contains($0.id) && isSame(hike, $0) }) { twins.insert(hike.id) }
         return twins
     }
+}
+
+/// What one finished hike has taught the app about how fast the hiker is.
+public struct PaceLesson: Sendable, Hashable {
+    public enum Result: Sendable, Hashable {
+        /// The pace is from this hike and so many others.
+        case learned(others: Int)
+        /// Too short to say anything.
+        case tooShort
+        /// Much slower or faster than the others, or than anybody hikes. It says little about what is usual.
+        case unusual
+        /// The watch and the iPhone have both recorded it, and the other recording counts.
+        case twin
+    }
+
+    public let result: Result
+    /// What is learned by now from all hikes together.
+    public let pace: PersonalPace
+    /// The hiker has set another one, which goes on to count.
+    public let isSetByHand: Bool
 }

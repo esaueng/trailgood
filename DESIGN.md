@@ -396,6 +396,10 @@ sheet and the camera. The map itself is never a new one.
 
 ### Hikes and Settings
 
+- **What it says about a finished hike.** The pace of each mile leaves out the breaks, and the last bit has a line of its
+  own from a tenth of a mile on. The climb comes from the heights of the trails, or from GPS where that was good all along.
+  Otherwise it is "Not known". "Your pace is now 2.5 mph, from this hike and 8 others." When the hike taught nothing, say
+  why. A year has the number of its hikes and their distance, and their climb only when it is known for every one.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
 - **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for

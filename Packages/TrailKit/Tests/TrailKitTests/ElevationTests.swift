@@ -22,7 +22,7 @@ func heightText(_ lines: [[Double]]) -> String {
 }
 
 /// Heights every 20 m or less along lines, over ground that is a function of the metres east.
-private func ground(_ lines: [[Coordinate]], _ height: (Double) -> Double) -> String {
+func ground(_ lines: [[Coordinate]], _ height: (Double) -> Double) -> String {
     let east = at(1000, 0).longitude - at(0, 0).longitude
     return heightText(
         lines.map { line in
