@@ -9,6 +9,28 @@ import WaterKit
 private let folder = URL(filePath: #filePath).deletingLastPathComponent()
     .appending(path: "../../../../Pack/Trails", directoryHint: .isDirectory).standardizedFileURL
 
+/// Where the data has heights, every walk has a profile that climbs what the list and the page say, there and back as well.
+/// They round to 10 ft for each way, and the app takes its heights at other places along the walk, so a rise of about 2 m can
+/// count in one and not in the other. Returns how many walks there are.
+func walksWithTheirClimb(in edition: Edition) async throws -> Int {
+    var (known, near) = (0, 0)
+    for region in edition.regions {
+        for hike in try await edition.hikes(in: region.id) where hike.heights != nil {
+            guard let course = hike.course else { continue }
+            let profile = try #require(hike.elevation(along: course), "\(hike.id)")
+            #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
+            guard let walk = hike.walk, let feet = walk.climbFeet else { continue }
+            #expect(walk == edition.outline(hike.id)?.walk, "\(hike.id)")
+            let climb = profile.climb * 3.28084
+            #expect(abs(climb - feet) <= max(30, feet * 0.06), "\(hike.id): \(climb) ft, and in the data \(feet)")
+            known += 1
+            if abs(climb - feet) <= max(15, feet * 0.06) { near += 1 }
+        }
+    }
+    #expect(Double(near) >= Double(known) * 0.98, "\(near) of \(known)")
+    return known
+}
+
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: folder.path), "run scripts/get-pack.sh first"))
 struct PublishedTrailsTests {
     /// Opened once, by the key that the app has.
@@ -110,24 +132,8 @@ struct PublishedTrailsTests {
         #expect(back < most, "\(back) of \(graph.length) m")
     }
 
-    /// Where the data has heights, every walk has a profile that climbs what the list says, there and back as well.
     @Test func walksClimbAsMuchAsTheDataSays() async throws {
-        let edition = try await Self.edition.value
-        var (known, near) = (0, 0)
-        for region in edition.regions {
-            let hikes = try await edition.hikes(in: region.id)
-            guard hikes.contains(where: { $0.heights != nil }) else { continue }
-            for hike in hikes {
-                guard let course = hike.course, hike.heights != nil else { continue }
-                let profile = try #require(hike.elevation(along: course), "\(hike.id)")
-                #expect(profile.lowest.height > 170 && profile.highest.height < 610, "\(hike.id)")
-                guard let walk = hike.walk, let feet = walk.climbFeet else { continue }
-                #expect(walk == edition.outline(hike.id)?.walk, "\(hike.id)")
-                known += 1
-                if abs(profile.climb * 3.28084 - feet) <= max(15, feet * 0.06) { near += 1 }
-            }
-        }
-        #expect(Double(near) >= Double(known) * 0.95, "\(near) of \(known)")
+        _ = try await walksWithTheirClimb(in: Self.edition.value)
     }
 
     // MARK: Routes

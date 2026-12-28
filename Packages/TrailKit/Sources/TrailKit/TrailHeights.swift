@@ -37,11 +37,14 @@ public struct TrailHeights: Sendable {
 
     /// Far more heights than a line has: 20 m apart, it would be longer than Michigan. Only a damaged text has more.
     static let most = 1 << 15
+    /// And than all lines of a hike have together.
+    static let mostInAll = 1 << 17
 
     static func decode(bytes: some Sequence<UInt8>, lines count: Int) -> [[Float]?]? {
         var lines: [[Float]?] = []
         lines.reserveCapacity(count)
         var line: [Float] = []
+        var total = 0
         var (height, value, shift) = (0, 0, 0)
         /// Ends a line. One height alone would not say where it is.
         func end() -> Bool {
@@ -64,7 +67,8 @@ public struct TrailHeights: Sendable {
             guard bits < 0x20 else { continue }
             height += value & 1 == 1 ? ~(value >> 1) : value >> 1
             (value, shift) = (0, 0)
-            guard possible.contains(height), line.count < most else { return nil }
+            guard possible.contains(height), line.count < most, total < mostInAll else { return nil }
+            total += 1
             line.append(Float(height) / 2)
         }
         guard end(), lines.count == count else { return nil }
@@ -271,13 +275,13 @@ extension TrailHeights {
     /// What the data rounds heights to, m.
     private static let unit = 0.5
 
-    /// Nil when the heights of any line are not known, as the highest place could be there, and when the trails are only
-    /// scraps too short to say how steep they are.
+    /// Nil when the heights of any line are not known, as the highest place could be there, and when all trails together are
+    /// too short to say how steep they are.
     var relief: Relief? {
         var (low, high) = (
             (height: Float.infinity, place: Coordinate?.none), (height: -Float.infinity, place: Coordinate?.none)
         )
-        var (length, rise, steep, isTold) = (0.0, 0.0, 0.0, false)
+        var (length, rise, steep) = (0.0, 0.0, 0.0)
         for part in parts {
             guard let all = part.heights else { return nil }
             for (line, heights) in zip(part.lines, all) {
@@ -290,7 +294,6 @@ extension TrailHeights {
                 }
                 // Rounded to half a metre, the heights of a very short line would make it look steep.
                 let isShort = edge.length < Self.slope / 2
-                if !isShort { isTold = true }
                 let pieces = max(Int((edge.length / Self.slope).rounded()), 1)
                 for piece in 0..<pieces {
                     let (from, to) = (
@@ -303,7 +306,7 @@ extension TrailHeights {
                 }
             }
         }
-        guard let lowest = low.place, let highest = high.place, isTold else { return nil }
+        guard let lowest = low.place, let highest = high.place, length >= Self.slope / 2 else { return nil }
         return Relief(
             lowest: Double(low.height), highest: Double(high.height), lowestPlace: lowest, highestPlace: highest,
             averageGrade: rise / length, steepShare: steep / length)

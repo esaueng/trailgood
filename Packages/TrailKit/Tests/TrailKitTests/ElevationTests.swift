@@ -76,6 +76,23 @@ struct TrailHeightsTests {
         #expect(read <= TrailHeights.most + 1)
     }
 
+    /// Each line has no more than one can have, and all of them together far more than a hike.
+    @Test func manyLinesTogetherAreNotReadToTheirEnd() {
+        var read = 0
+        let endless = sequence(state: 0) { index -> UInt8? in
+            read += 1
+            defer { index += 1 }
+            return read > 3_000_000 ? nil : UInt8(ascii: index % 1001 == 1000 ? " " : "?")
+        }
+        #expect(TrailHeights.decode(bytes: endless, lines: 2000) == nil)
+        #expect(read <= TrailHeights.mostInAll * 1001 / 1000 + 1)
+        // As many as there may be are read.
+        let line = String(repeating: "?", count: TrailHeights.most)
+        let full = Array(repeating: line, count: TrailHeights.mostInAll / TrailHeights.most)
+        #expect(TrailHeights.decode(full.joined(separator: " "), lines: full.count)?.count == full.count)
+        #expect(TrailHeights.decode((full + ["??"]).joined(separator: " "), lines: full.count + 1) == nil)
+    }
+
     @Test func aLineOverSeveralTrailsHasTheirHeights() throws {
         // They meet, the last one with a gap of 8 m, and one is drawn the other way.
         let lines = [[at(0, 0), at(500, 0)], [at(1000, 0), at(500, 0)], [at(1008, 0), at(1500, 0)]]
@@ -166,6 +183,9 @@ struct TrailHeightsTests {
         var flat = testHike([[at(0, 0), at(40, 0)]] + [[at(40, 0), at(44, 0)]])
         flat.heights = TrailHeights(lines: flat.lines, text: heightText([[200, 200, 200], [200, 200.5]]))
         #expect(flat.relief?.steepShare == 0 && flat.relief?.averageGrade == 0)
+        // Together they are long enough, also without a long one.
+        let many = try #require(hike(short) { 200 + $0 / 4 }.relief)
+        #expect(many.steepShare > 0.99 && many.hilliness == .steep && many.averageGrade <= 0.25)
     }
 }
 
