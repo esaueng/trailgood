@@ -525,7 +525,8 @@ final class HikeSession: Identifiable {
     /// official alert doesn't wait until the rain or the battery has been told for long enough.
     private func lookOut(at now: Double) {
         if let since = caution?.since, now - since >= Self.cautionLasts {
-            caution = nil
+            // What had to wait for it is looked for right away.
+            (caution, lookedOutAt) = (nil, -.infinity)
             guide()
         }
         guard now - lookedOutAt >= Self.lookOutEvery, now - toldAt >= Self.quiet, mayTellCaution,
