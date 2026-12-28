@@ -32,6 +32,8 @@ final class Frame {
     var hasOffer = false
     /// Goes up when the cursor belongs into the search field.
     var wantsToType = 0
+    /// Goes up when the open page has something to show at its top.
+    var wantsTop = 0
     /// The hiker wants to be on the map, but iOS doesn't tell where they are.
     var asksForLocation = false
     /// The hike to start as soon as its page is open.

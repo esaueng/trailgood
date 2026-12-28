@@ -85,7 +85,7 @@ struct DataView: View {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 10)
                     .accessibilityIdentifier("data-result")
             }
-            SmallPrint("A single hike or route has its own “Delete” on its page. To delete everything, delete the app.")
+            SmallPrint("A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there.")
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
                 .padding(.top, 14)
         }

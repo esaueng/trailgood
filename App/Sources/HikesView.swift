@@ -151,14 +151,6 @@ struct HikesView: View {
     }
 }
 
-extension HikeYear {
-    /// "2025: 14 hikes, 52 mi, 6,200 ft up".
-    var summary: String {
-        let all = [hikes == 1 ? "1 hike" : "\(hikes) hikes", Units.far(distance), climb.map { "\(Units.height($0)) up" }]
-        return "\(year): \(all.compactMap(\.self).joined(separator: ", "))"
-    }
-}
-
 /// The numbers of a hike that is over.
 private struct WalkedFigures: View {
     let recording: HikeRecording

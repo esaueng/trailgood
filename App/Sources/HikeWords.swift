@@ -107,4 +107,25 @@ extension DeletedHikes {
     }
 }
 
+extension HikeYear {
+    /// "2025: 14 hikes, 52 mi, 6,200 ft up".
+    var summary: String {
+        let all = [hikes == 1 ? "1 hike" : "\(hikes) hikes", Units.far(distance), climb.map { "\(Units.height($0)) up" }]
+        return "\(year): \(all.compactMap(\.self).joined(separator: ", "))"
+    }
+}
+
+/// What "Your pace" comes from, in one line.
+extension PersonalPace {
+    var source: String {
+        if basis.isSetByHand { return "Set by you" }
+        if basis.hikes == 0 { return "The usual pace, until you’ve been on a few hikes" }
+        return "Learned from \(basis.hikes == 1 ? "1 hike" : "\(basis.hikes) hikes")"
+    }
+
+    /// s for each metre, from miles or kilometers an hour, and back.
+    static func fromHour(_ speed: Double) -> Double { 3600 / (speed * Units.longUnit) }
+    static func inAnHour(_ level: Double) -> Double { 3600 / level / Units.longUnit }
+}
+
 private func hikes(_ count: Int) -> String { "\(count) hike\(count == 1 ? "" : "s")" }

@@ -42,6 +42,7 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
             }
             .contentMargins(.bottom, max(buttonsHeight, room.home, room.bar) + 16, for: .scrollContent)
             .frame(height: max(room.height, 0))
+            .modifier(GoesToItsTop(frame: model.frame))
             if Buttons.self != EmptyView.self {
                 Dock { buttons }
                     .padding(.bottom, max(room.home - 12, 0))
@@ -64,6 +65,19 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
 extension SheetPage where Buttons == EmptyView {
     init(@ViewBuilder lead: () -> Lead, @ViewBuilder content: () -> Content) {
         self.init(lead: lead, content: content, buttons: { EmptyView() })
+    }
+}
+
+/// With the sheet at its lowest the top of the page is all there is room for, wherever it was scrolled to.
+private struct GoesToItsTop: ViewModifier {
+    let frame: Frame
+    @Environment(\.isOpen) private var isOpen
+    @State private var position = ScrollPosition()
+
+    func body(content: Content) -> some View {
+        content.scrollPosition($position)
+            .onChange(of: frame.sheet.stop == .low) { if isOpen, $1 { position.scrollTo(edge: .top) } }
+            .onChange(of: frame.wantsTop) { if isOpen { position.scrollTo(edge: .top) } }
     }
 }
 

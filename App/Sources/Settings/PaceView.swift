@@ -1,19 +1,6 @@
 import SwiftUI
 import TrailKit
 
-/// What "Your pace" comes from, in one line.
-extension PersonalPace {
-    var source: String {
-        if basis.isSetByHand { return "Set by you" }
-        if basis.hikes == 0 { return "The usual pace, until you’ve been on a few hikes" }
-        return "Learned from \(basis.hikes == 1 ? "1 hike" : "\(basis.hikes) hikes")"
-    }
-
-    /// An hour or a mile at a time is what the slider moves by: a tenth of what is said.
-    static func fromHour(_ speed: Double) -> Double { 3600 / (speed * Units.longUnit) }
-    static func inAnHour(_ level: Double) -> Double { 3600 / level / Units.longUnit }
-}
-
 /// How fast the hiker usually is: learned or set by hand, and what that means.
 struct PaceView: View {
     @Environment(AppModel.self) private var model

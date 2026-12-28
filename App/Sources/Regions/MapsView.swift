@@ -115,6 +115,7 @@ struct MapsView: View {
 
     private func pick(_ region: Region.ID) {
         (picked, hasPicked) = (region, true)
+        model.frame.wantsTop += 1
         // The card is in the part of the page that is always in sight.
         if model.frame.sheet.stop > .low, !model.frame.sheet.opensTall { model.frame.sheet.settle(at: .low) }
     }

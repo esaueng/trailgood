@@ -41,22 +41,24 @@ struct RegionOutline: Sendable {
 }
 
 extension RegionOutline {
-    static let all: [RegionOutline] = {
-        guard let url = Bundle.main.url(forResource: "regions", withExtension: "geojson"),
-            let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: data)
-        else { return [] }
+    static let all = Bundle.main.url(forResource: "regions", withExtension: "geojson").map(read) ?? []
+
+    static func read(_ url: URL) -> [RegionOutline] {
+        guard let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: data) else {
+            return []
+        }
         return file.features.map { feature in
             func place(_ pair: [Double]) -> Coordinate { Coordinate(latitude: pair[1], longitude: pair[0]) }
             return RegionOutline(
                 id: feature.properties.id, middle: place(feature.properties.at),
                 areas: feature.geometry.coordinates.compactMap { $0.first?.map(place) })
         }
-    }()
+    }
 
     /// The region a place is in, or the nearest one within `reach`, m: the outlines are simple, and a pier or a beach can
     /// lie outside of them.
-    static func region(at place: Coordinate, within reach: Double = 3000) -> Region.ID? {
-        let near = all.map { ($0.id, $0.distance(from: place)) }.min { $0.1 < $1.1 }
+    static func region(at place: Coordinate, within reach: Double = 3000, of outlines: [Self] = all) -> Region.ID? {
+        let near = outlines.map { ($0.id, $0.distance(from: place)) }.min { $0.1 < $1.1 }
         return near.flatMap { $0.1 <= reach ? $0.0 : nil }
     }
 
