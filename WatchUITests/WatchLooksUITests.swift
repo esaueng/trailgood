@@ -244,8 +244,9 @@ final class WatchLooksUITests: XCTestCase {
         picture("buttons-partly-closed\(end)")
         swipe(left: true, app)
 
+        let beside: Place = (45.1089, -84.3834)
         walk(Self.towardsDeadEnd)
-        stand(at: (45.1089, -84.3834), untilFaceSays: "Off the trail", in: app)
+        stand(at: beside, untilFaceSays: "Off the trail", in: app)
         sleep(7)
         openButtons(app)
         picture("buttons-off-near-closed\(end)")
@@ -255,9 +256,16 @@ final class WatchLooksUITests: XCTestCase {
         turnPage(app, down: true)
         XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
         swipe(left: true, app)
+        // Without a new fix it would be the signal that is lost.
+        for second in 0..<6 {
+            place((beside.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), beside.longitude))
+            sleep(1)
+        }
+        stand(at: beside, untilFaceSays: "Off the trail", in: app)
         turnTheCrown(1)
         XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
         picture("numbers-off-near-closed\(end)")
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Off the trail") == true, app.debugDescription)
         XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
         turnTheCrown(-1)
         endAnyHike(app)
