@@ -35,6 +35,8 @@ public struct HikePair: Sendable {
 
     /// How many fixes go at once, and how many bytes of a paper. WatchConnectivity takes some 65 KB.
     static let most = (fixes: 600, alongPaper: 100, bytes: 40_000)
+    /// A hike of no more bytes than this goes along unasked, so that it is on the other device at once.
+    static let unasked = 16_000
 
     /// The hike was ended on the other device, and the hiker has walked on since.
     public struct LateEnd: Sendable, Hashable {
@@ -301,8 +303,16 @@ public struct HikePair: Sendable {
 
         var steps: [Step] = []
         if let took = word.took, took == order?.id { order = nil }
+        let isUnasked = mine == nil && papers.isEmpty && reading == nil
+        if isUnasked, let piece = word.piece, piece.from == 0, !unreadable.contains(piece.hash),
+            let tag = word.offers.first(where: { $0.hash == piece.hash && $0.kind == .hike })
+        {
+            reading = (tag, Data())
+        }
         steps += read(word)
         steps += meet(word, at: now, known: known)
+        // It isn't one to show here.
+        if isUnasked, mine == nil, incoming == nil { (papers, reading) = ([], nil) }
         if let order = word.order, order.id != took { steps += take(order, at: now) }
         if let new = word.way, new.at > way?.at ?? -.infinity, word.hike?.outline.id == mine?.recording.id {
             way = new
@@ -592,6 +602,11 @@ public struct HikePair: Sendable {
             word.offers = papers.map(\.tag)
         }
         speakOfTheirs(&word)
+        if isRecording, word.piece == nil, theirs?.wants == nil, theirs?.hike?.outline.id != mine?.recording.id,
+            let paper = papers.first(where: { $0.tag.kind == .hike }), paper.data.count <= Self.unasked
+        {
+            word.piece = .init(hash: paper.tag.hash, from: 0, data: paper.data)
+        }
         return word
     }
 

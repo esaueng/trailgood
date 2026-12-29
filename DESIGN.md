@@ -614,8 +614,8 @@ sheet and the camera. The map itself is never a new one.
   sheet low. "Get" starts the map without leaving Find, and a ring then shows how much has come. A tap on the name opens
   all maps with this region picked. Once the map is there, the row goes.
 - **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
-- A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
-  and one sentence says so. On the watch too.
+- A hike goes on only with the trail and closures it began with. They are kept beside it, on both devices. Where they are
+  gone, as with a hike of an older version, it is ended and saved, and one sentence says so. On the watch too.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 

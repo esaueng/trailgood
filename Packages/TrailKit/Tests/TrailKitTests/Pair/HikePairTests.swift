@@ -127,6 +127,36 @@ struct HikePairTests {
         #expect(both.phone.shown?.recording.isPaused == false && !both.phone.isLocating && both.watch.isLocating)
     }
 
+    /// The link can take seconds. So one word is enough to show a hike.
+    @Test func oneWordIsEnough() throws {
+        var recording = HikeRecording(hike: hike, startedAt: 1000, pace: .rule)
+        recording.beginStretch(by: .phone, after: 0)
+        var (phone, watch) = (HikePair(side: .phone), HikePair(side: .watch))
+        phone.begin(
+            HikeCopy(recording, lines: []), papers: [try HikePaper(.hike, HandedHike(hike, recording))], at: 1000)
+        let first = phone.speak(at: 1000)
+        let word = try #require(first)
+        let steps = watch.hear(try HikeWord(encoded: word.encoded()), at: 1001)
+        guard case .follow(let copy, let handed)? = steps.first else { return #expect(Bool(false), "Shows nothing") }
+        #expect(copy.recording.id == recording.id && handed?.hike == hike && watch.isFollowing)
+        // Once that is known it isn't sent again.
+        let answer = watch.speak(at: 1001)
+        _ = phone.hear(try #require(answer), at: 1002)
+        #expect(phone.speak(at: 1040)?.piece == nil)
+        // One that was deleted here stays away, and doesn't stand in the way of the next one.
+        var other = HikePair(side: .watch)
+        var gone = recording.outline(fixes: 0)
+        gone.over = .init(at: 1000, distance: 0, isDropped: true)
+        #expect(other.hear(word, at: 1001) { _ in .dropped(gone) }.isEmpty && !other.isFollowing)
+        var next = HikeRecording(hike: hike, startedAt: 2000, pace: .rule)
+        next.beginStretch(by: .phone, after: 0)
+        var again = HikePair(side: .phone)
+        again.begin(HikeCopy(next, lines: []), papers: [try HikePaper(.hike, HandedHike(hike, next))], at: 2000)
+        let second = again.speak(at: 2000)
+        _ = other.hear(try #require(second), at: 2001)
+        #expect(other.isFollowing)
+    }
+
     /// A watch without a workout sleeps with the wrist down. Nobody could answer it then, so that isn't lost contact.
     @Test(arguments: [true, false]) func sleepIsNotSilence(hasSaidSomething: Bool) throws {
         let both = try started(on: .phone)
