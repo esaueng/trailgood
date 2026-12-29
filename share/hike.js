@@ -19,7 +19,10 @@ const EARTH = 6_371_000;
 /** What stays under a name whose line was taken back: nothing of the hike. A line that was still on its way can't be stored then. */
 export const MARK = JSON.stringify({ format: 1, takenBack: true });
 
-export const isMark = (text) => text === MARK;
+/** The same for a line that a person at TrailGood has looked at (looked.js). */
+export const LOOKED_AT = JSON.stringify({ format: 1, lookedAt: true });
+
+export const isMark = (text) => text === MARK || text === LOOKED_AT;
 
 /** The body to store. Throws when anything in it isn't as the app writes it. */
 export function rebuild(text) {

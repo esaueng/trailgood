@@ -182,16 +182,17 @@ struct HikeCutTests {
     /// Along a forest road: too slow for `HikeTracker` to call it a drive.
     @Test(arguments: [4.0, 5, 6.5], [600.0, 3000])
     func leavesOutASlowDrive(speed: Double, length: Double) throws {
-        for isMeasured in [true, false] {
-            for every in [1, 15] {
+        // Of so many fixes one has no measured speed: none, every third, or all.
+        for missing in [0, 3, 1] {
+            for every in [1, 15, 30] {
                 var walk = PacedWalk()
                 walk.go(to: (3000, 0))
                 walk.go(to: (3000, length), speed: speed)
                 walk.go(to: (6000, length))
                 walk.fixes = walk.fixes.enumerated().filter { $0.offset % every == 0 }.map(\.element)
-                if !isMeasured { for index in walk.fixes.indices { walk.fixes[index].speed = nil } }
+                for index in walk.fixes.indices where missing > 0 && index % missing == 0 { walk.fixes[index].speed = nil }
                 let cut = try cut(walk)
-                let what = "\(speed) \(length) \(isMeasured) \(every)"
+                let what = "\(speed) \(length) \(missing) \(every)"
                 #expect(cut.problem == nil, "\(what)")
                 // Nothing of the drive, and both of its ends as far as chosen.
                 #expect(nearest(cut, to: 3000, 0) >= 402, "\(what)")
@@ -201,7 +202,7 @@ struct HikeCutTests {
                 }
                 #expect(!isOnTheRoad, "\(what)")
                 // The hiker sees all of it on the map. Without a measured speed the way of a hike doesn't have the drive anyway.
-                #expect(!isMeasured || abs(cut.line.length + cut.lengthHere - 6000 - length) < 150, "\(what)")
+                #expect(missing > 0 || abs(cut.line.length + cut.lengthHere - 6000 - length) < 150, "\(what)")
             }
         }
     }
@@ -215,6 +216,27 @@ struct HikeCutTests {
         let cut = try cut(walk)
         #expect(!cut.line.pieces.joined().contains { at(4500, 1500).distance(to: $0) < 2200 })
         #expect(cut.problem == nil)
+    }
+
+    /// What GPS says right after a pause is about that moment, not about the pause.
+    @Test(arguments: [12.0, 20, 31, 45, 90, 300, 500], [4.0, 6, 8])
+    func aPauseIsNoDrive(pause: Double, reading: Double) throws {
+        var walk = PacedWalk()
+        walk.go(to: (84, 0))
+        walk.vanish(pause)
+        walk.go(to: (88, 0), speed: 4)
+        walk.fixes[walk.fixes.count - 1].speed = reading
+        walk.go(to: (4000, 0))
+        #expect(HikeCut.rides(in: walk.fixes).isEmpty)
+        // In the middle of a hike too, where a ride would leave a hole.
+        var later = PacedWalk()
+        later.go(to: (3000, 0))
+        later.vanish(pause)
+        later.go(to: (3004, 0), speed: 4)
+        later.fixes[later.fixes.count - 1].speed = reading
+        later.go(to: (6000, 0))
+        #expect(HikeCut.rides(in: later.fixes).isEmpty)
+        #expect(try cut(later).line.pieces.count == 1)
     }
 
     /// Hikers made up as for the pace, with hills, rests and GPS that wanders: none of them drives.

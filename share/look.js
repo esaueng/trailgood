@@ -2,7 +2,7 @@
 //
 //   node look.js <file.json> ... > hikes.geojson
 //
-// The marks of lines that were taken back have nothing to look at, and are left out.
+// The marks of lines that were taken back or looked at have nothing to look at, and are left out.
 // Don't open it on a website: that would hand on where somebody hiked.
 import { readFileSync } from "node:fs";
 import { isMark, rebuild } from "./hike.js";

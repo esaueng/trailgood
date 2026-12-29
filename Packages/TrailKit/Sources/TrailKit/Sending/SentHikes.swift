@@ -42,23 +42,23 @@ public struct SentHikes: Sendable {
     }
 
     private struct Saved: Equatable {
-        static let version = 1
+        static let version = 2
 
         var secret: Data?
         /// In the order in which they were sent.
         var hikes: [Entry] = []
-        /// Something in the file couldn't be read.
+        /// Something in the file couldn't be read, is missing, or is from another version of the app.
         var isDamaged = false
     }
 
-    /// The file is one of these after the other, as JSON, each with one of the three.
+    /// The file is one of these after the other, as JSON: first the version with how many lines follow, then the secret and each
+    /// hike.
     private struct Line: Codable {
         var version: Int?
+        var count: Int?
         var secret: Data?
         var hike: Entry?
     }
-
-    enum Problem: Error { case newer }
 
     /// Reading the file and writing it back changed is one step.
     private static let changes = Mutex(())
@@ -214,35 +214,33 @@ public struct SentHikes: Sendable {
 
     // MARK: The file
 
-    /// Throws when the file is there but can't be read now, such as on a locked phone, or was written by a newer app: then
-    /// it must not be written over, as the keys in it are the only ones.
+    /// Throws when the file is there but can't be read now, such as on a locked phone: then it must not be written over, as the
+    /// keys in it are the only ones.
     private func load() throws -> Saved {
         let data: Data
         do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return Saved() }
-        struct Version: Decodable { var version: Int? }
+        let texts = data.split(separator: 0x0A).map { Data($0) }
+        let lines = texts.map { try? JSONDecoder().decode(Line.self, from: $0) }
         var saved = Saved()
-        var hasVersion = false
-        for text in data.split(separator: 0x0A).map({ Data($0) }) {
-            if let version = (try? JSONDecoder().decode(Version.self, from: text))?.version {
-                if version > Saved.version { throw Problem.newer }
-                hasVersion = true
-            }
-            guard let line = try? JSONDecoder().decode(Line.self, from: text) else {
+        // Only a file that is understood in full may be written over without a copy.
+        if lines.first??.version != Saved.version || lines.first??.count != lines.count - 1 { saved.isDamaged = true }
+        for (index, line) in lines.enumerated() {
+            if let secret = line?.secret {
+                saved.secret = secret
+            } else if let hike = line?.hike {
+                saved.hikes.append(hike)
+            } else if index > 0 || line == nil {
                 saved.isDamaged = true
-                if let entry = Entry(whatIsLeftOf: text) { saved.hikes.append(entry) }
-                continue
+                if let entry = Entry(whatIsLeftOf: texts[index]) { saved.hikes.append(entry) }
             }
-            if let secret = line.secret { saved.secret = secret }
-            if let hike = line.hike { saved.hikes.append(hike) }
         }
-        if !hasVersion { saved.isDamaged = true }
         return saved
     }
 
     private func write(_ saved: Saved) throws {
-        var lines = [Line(version: Saved.version)]
-        if let secret = saved.secret { lines.append(Line(secret: secret)) }
+        var lines = saved.secret.map { [Line(secret: $0)] } ?? []
         lines += saved.hikes.map { Line(hike: $0) }
+        lines.insert(Line(version: Saved.version, count: lines.count), at: 0)
         // JSON has no line breaks of its own.
         try disk.write(Data(lines.map { try JSONEncoder().encode($0) }.joined(separator: [0x0A])), to: file)
     }
@@ -257,9 +255,22 @@ public struct SentHikes: Sendable {
         try disk.copy(file, to: folder.appending(path: "\(Self.copy)\(UUID()).json"))
     }
 
+    private var copies: [URL] {
+        disk.contents(of: file.deletingLastPathComponent()).filter { $0.lastPathComponent.hasPrefix(Self.copy) }
+    }
+
+    /// No hike is left on this iPhone. Once all that was sent is taken back too, nobody needs a copy any more.
+    func noHikeIsLeft() throws {
+        guard !copies.isEmpty else { return }
+        try Self.changes.withLock { _ in
+            let saved = try load()
+            guard saved.hikes.isEmpty, !saved.isDamaged else { return }
+            for copy in copies { try disk.remove(copy) }
+        }
+    }
+
     private func removeOldCopies() {
-        for copy in disk.contents(of: file.deletingLastPathComponent())
-        where copy.lastPathComponent.hasPrefix(Self.copy) {
+        for copy in copies {
             let made = (try? copy.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let made, -made.timeIntervalSinceNow > Self.keepsCopies { try? disk.remove(copy) }
         }

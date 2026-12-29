@@ -484,13 +484,74 @@ struct HikeSenderTests {
         #expect(sent.states.count == 3)
     }
 
-    /// The keys in it are the only ones.
-    @Test func neverWritesOverTheFileOfANewerApp() throws {
+    /// Whatever isn't as this version writes it is kept before anything is written over it, also when it is good JSON.
+    @Test(arguments: [
+        // All in one, as it once was.
+        #"{"version":1,"secret":"AAAA","hikes":[{"state":"sent","key":"AAAA","circles":[],"mayBeThere":true}]}"#,
+        #"{"version":2,"count":0,"hikes":[{"state":"sent"}]}"# + "\n{}",
+        #"{"version":1}"#, #"{"version":1,"count":0}"#, #"{"version":3,"count":0}"#, #"{"version":"2","count":0}"#,
+        // Without what says how many hikes there are, or without the hikes.
+        #"{"version":2}"#, #"{"version":2,"count":1}"#, #"{"count":0}"#, "{}", "[]", "",
+    ])
+    func aFileThatIsNotUnderstoodIsKept(text: String) throws {
         _ = try sent.secret()
-        let newer = Data(#"{"version":2,"hikes":"other"}"#.utf8)
-        try newer.write(to: file)
-        #expect(throws: (any Error).self) { try sent.secret() }
-        #expect(throws: (any Error).self) { try sent.takeBack(UUID()) }
-        #expect(try Data(contentsOf: file) == newer)
+        let strange = Data(text.utf8)
+        try strange.write(to: file)
+        #expect(sent.states.isEmpty)
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        #expect(sent.states == [hike.id: .waiting])
+        #expect(try copies.map { try Data(contentsOf: $0) } == [strange])
+    }
+
+    /// The hikes in it that can be read go on, from another version too.
+    @Test(arguments: [#"{"version":1}"#, #"{"version":3,"count":4}"#, #"{"version":2}"#, "?"])
+    func theHikesOfAnotherVersionStay(head: String) async throws {
+        let hikes = try await threeSent()
+        let secret = try sent.secret()
+        let strange = try damage { $0[0] = head }
+        #expect(sent.states.count == 3)
+        #expect(try sent.secret() == secret)
+        try sent.takeBack(hikes[0].id)
+        #expect(try copies.map { try Data(contentsOf: $0) } == [strange])
+        await run()
+        #expect(box.hikes.count == 2)
+    }
+
+    /// Cut off right between two hikes, so that each line is good.
+    @Test(arguments: 1...4) func noticesThatHikesAreMissing(kept: Int) async throws {
+        let hikes = try await threeSent()
+        let short = try damage { $0 = Array($0.prefix(kept)) }
+        #expect(sent.states.count == max(kept - 2, 0))
+        try sent.send(try hike(15_000).1, of: UUID())
+        #expect(try copies.map { try Data(contentsOf: $0) } == [short])
+        #expect(hikes.count == 3)
+    }
+
+    /// "Delete all hikes" takes the copies along, but not before what was sent is taken back.
+    @Test func noCopyStaysWithoutAnyHike() async throws {
+        let all = try await threeSent()
+        _ = try damage { $0[2] = "?" }
+        try sent.takeBack(all[2].id)
+        await run()
+        #expect(copies.count == 1)
+        for hike in all.dropLast() {
+            try hikes.delete(hike)
+            try sent.forget(hike.id)
+        }
+        await run()
+        // One hike is still here.
+        #expect(copies.count == 1)
+        try sent.send(try hikes.cut(of: all[2], leavingOut: .quarterMile, used: [], secret: sent.secret()), of: all[2].id)
+        await run()
+        try hikes.delete(all[2])
+        try sent.forget(all[2].id)
+        box.state.withLock { $0.problems = [.noConnection] }
+        #expect(await run() == .noConnection)
+        #expect(copies.count == 1)
+        await run()
+        #expect(sent.entries.isEmpty && copies.isEmpty)
+        // The secret is as good as before.
+        #expect(try sent.secret().count == 32)
     }
 }

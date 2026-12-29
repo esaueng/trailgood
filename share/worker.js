@@ -6,7 +6,7 @@
 // There is nothing else: nobody can read or list hikes here. What is stored is written anew from the numbers that were checked,
 // so nothing else that was in a request can get in. Nothing about a request is written down: no address, no header, no log.
 
-import { counted, isMark, LIMITS, MARK, rebuild } from "./hike.js";
+import { counted, LIMITS, LOOKED_AT, MARK, rebuild } from "./hike.js";
 
 const PATH = /^\/v1\/hikes\/([0-9a-f]{64})$/;
 const KEY = /^[0-9a-f]{64}$/;
@@ -42,9 +42,9 @@ async function put(request, name, hikes) {
   // Only if there is nothing yet, which the storage decides when it writes and not before (README.md). No metadata: the storage
   // itself notes when it came, for deleting it in time.
   if (await hikes.put(place(name), body, { onlyIf: new Headers({ "If-None-Match": "*" }) })) return say(201);
-  // The app asks again when it didn't hear the answer.
+  // The app asks again when it didn't hear the answer. Someone may have looked at the line since.
   const there = await (await hikes.get(place(name)))?.text();
-  return say(there === body ? 200 : isMark(there) ? 410 : 409);
+  return say(there === body || there === LOOKED_AT ? 200 : there === MARK ? 410 : 409);
 }
 
 async function remove(request, name, hikes) {

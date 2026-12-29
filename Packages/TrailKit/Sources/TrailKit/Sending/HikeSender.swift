@@ -90,6 +90,7 @@ public actor HikeSender {
                 return Task.isCancelled ? nil : error as? HikeBoxProblem ?? .notNow
             }
         }
+        if hikes.isEmpty { try? sent.noHikeIsLeft() }
         return nil
     }
 
