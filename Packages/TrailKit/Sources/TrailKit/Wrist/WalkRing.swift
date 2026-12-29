@@ -82,17 +82,26 @@ public struct WalkLine: Sendable, Hashable {
         return all
     }
 
-    /// Which way along the walk the way back goes. Nil when it goes another one, which can't be shown on it.
+    /// Which way along the walk the way back goes. Nil when it goes another one, which can't be shown on it, and when nobody can
+    /// tell: half way round a loop it is as long one way as the other.
     ///
     /// - Parameters:
-    ///   - length: Of the way back, m.
     ///   - total: Of the walk, m.
-    public func way(back length: Double, of total: Double) -> Way? {
+    ///   - ahead: What is still to come of the walk, from the hiker on.
+    public func way(back: TrailGraph.Way, of total: Double, ahead: [[Coordinate]], on course: RouteCourse) -> Way? {
         guard let here else { return nil }
         /// They are measured in different ways.
-        let limit = max(60, length / 10)
-        if abs(here * total - length) <= limit { return .toStart }
-        return abs((1 - here) * total - length) <= limit ? .toEnd : nil
+        let limit = max(60, back.length / 10)
+        let (before, after) = (abs(here * total - back.length), abs((1 - here) * total - back.length))
+        switch course.setsOff(back.line, ahead: ahead) {
+        case .onward: return after <= limit ? .toEnd : nil
+        case .backward: return before <= limit ? .toStart : nil
+        // The same trail there and back, so both are true, and one can be a step around the far end longer.
+        case .both: return min(before, after) > limit ? nil : before < after ? .toStart : .toEnd
+        case .another: return nil
+        // Then only what can't be anything else.
+        case nil: return (before <= limit) == (after <= limit) ? nil : before <= limit ? .toStart : .toEnd
+        }
     }
 
     /// How far it is to the next closed part, as a part of the whole. 0 on one. Nil when there is none ahead.
@@ -100,6 +109,62 @@ public struct WalkLine: Sendable, Hashable {
         guard let here else { return nil }
         return closed.filter { $0.upperBound > here }.map { max($0.lowerBound - here, 0) }.min()
     }
+}
+
+extension RouteCourse {
+    enum SettingOff: Sendable, Hashable {
+        /// Along what is still to come of the walk, or over what the hiker has walked.
+        case onward, backward
+        case both
+        /// Over no part of the walk next to the hiker.
+        case another
+    }
+
+    /// Which way along the course a line sets off from where the hiker is. Nil when nobody can tell which way they walk it, as at
+    /// the beginning of a loop, or the line is hardly one.
+    ///
+    /// - Parameter ahead: What is still to come, from the hiker on.
+    func setsOff(_ line: [Coordinate], ahead: [[Coordinate]]) -> SettingOff? {
+        guard line.count >= 2, let first = ahead.first, first.count >= 2 else { return nil }
+        let (line, next) = (TrailGraph.Edge(line), TrailGraph.Edge(first))
+        // All of a loop is ahead until the hiker has left its start, from its first point on and not from where they are.
+        let left = ahead.reduce(0) { $0 + TrailGraph.Edge($1).length }
+        guard !isClosed || left < length - 1 else { return nil }
+        let (far, step) = (min(Self.looks, line.length), min(Self.looks / 2, next.length))
+        guard far >= Self.looks / 4, step >= Self.looks / 4 else { return nil }
+
+        /// From one place on the course to another, m. A loop goes on over its beginning.
+        func along(_ from: Double, _ to: Double) -> Double {
+            let way = to - from
+            guard isClosed else { return way }
+            return way - (way / length).rounded() * length
+        }
+        func offsets(_ place: Coordinate) -> [Double] { passes(near: place, within: Self.beside).map(\.offset) }
+        let (begins, ends) = (offsets(line.point(at: 0)), offsets(line.point(at: far)))
+        let nexts = offsets(next.point(at: step))
+        var found: Set<SettingOff> = []
+        var isKnown = false
+        for here in offsets(next.point(at: 0)) {
+            for on in nexts.map({ along(here, $0) }) where abs(abs(on) - step) <= Self.beside {
+                isKnown = true
+                // The way back can begin a little further on: `ahead` is only as new as the last clear move.
+                for begin in begins where abs(along(here, begin)) <= Self.lag {
+                    for end in ends {
+                        let way = along(begin, end) * (on < 0 ? -1 : 1)
+                        if abs(way - far) <= Self.beside { found.insert(.onward) }
+                        if abs(way + far) <= Self.beside { found.insert(.backward) }
+                    }
+                }
+            }
+        }
+        guard isKnown else { return nil }
+        return found.count > 1 ? .both : found.first ?? .another
+    }
+
+    /// So far along both it looks, m, and a line this close to the course is on it.
+    private static let looks = 40.0
+    private static let beside = 10.0
+    private static let lag = 60.0
 }
 
 /// The line along the edge of a watch's screen, clockwise from the middle of its top. A place on it is a part of the whole, from

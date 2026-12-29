@@ -62,9 +62,87 @@ struct WalkRingTests {
         let line = WalkLine(here: 0.3, closed: [0.6...0.7])
         #expect(names(line.pieces(going: .toStart)) == ["back", "rest", "closed", "rest"])
         #expect(names(line.pieces(going: .toEnd)) == ["rest", "back", "closed", "back"])
-        #expect(line.way(back: 1220, of: 4000) == .toStart && line.way(back: 2700, of: 4000) == .toEnd)
-        // Over another trail.
-        #expect(line.way(back: 700, of: 4000) == nil && WalkLine().way(back: 1200, of: 4000) == nil)
+    }
+}
+
+/// Which way along the walk the way back goes, when it is about as long one way as the other.
+struct WayBackOnRingTests {
+    /// 1,000 m around.
+    private static let round = [at(0, 0), at(250, 0), at(250, 250), at(0, 250), at(0, 0)]
+    private static let trail = [at(0, 0), at(500, 0)]
+
+    /// - Parameters:
+    ///   - here: How far the hiker has walked, m.
+    ///   - isForward: Along the course, or the other way round.
+    private func way(
+        _ line: [Coordinate], _ kind: RouteCourse.Kind, at here: Double, back: [Coordinate], length: Double? = nil,
+        isForward: Bool = true
+    ) throws -> WalkLine.Way? {
+        let course = try #require(RouteCourse(line, kind: kind))
+        let whole = TrailGraph.Edge(isForward ? line : line.reversed())
+        return WalkLine(here: here / whole.length).way(
+            back: .init(length: length ?? TrailGraph.Edge(back).length, line: back), of: whole.length,
+            ahead: [whole.part(from: here, to: whole.length)], on: course)
+    }
+
+    private func part(_ line: [Coordinate], _ from: Double, _ to: Double) -> [Coordinate] {
+        TrailGraph.Edge(line).part(from: from, to: to)
+    }
+
+    @Test(arguments: [true, false]) func aLoopPastItsMiddle(isForward: Bool) throws {
+        let round = isForward ? Self.round : Self.round.reversed()
+        #expect(
+            try way(Self.round, .loop, at: 520, back: part(round, 520, 1000), isForward: isForward) == .toEnd)
+        // Something closed can make the longer one the way back.
+        #expect(try way(Self.round, .loop, at: 520, back: part(round, 520, 0), isForward: isForward) == .toStart)
+        #expect(try way(Self.round, .loop, at: 480, back: part(round, 480, 0), isForward: isForward) == .toStart)
+    }
+
+    @Test(arguments: [true, false]) func exactlyInTheMiddle(isForward: Bool) throws {
+        let round = isForward ? Self.round : Self.round.reversed()
+        #expect(
+            try way(Self.round, .loop, at: 500, back: part(round, 500, 1000), isForward: isForward) == .toEnd)
+        #expect(try way(Self.round, .loop, at: 500, back: part(round, 500, 0), isForward: isForward) == .toStart)
+    }
+
+    /// The place on the walk is a few steps older than the way back.
+    @Test func aFewStepsLater() throws {
+        #expect(try way(Self.round, .loop, at: 490, back: part(Self.round, 510, 1000)) == .toEnd)
+        #expect(try way(Self.round, .loop, at: 490, back: part(Self.round, 510, 0)) == .toStart)
+    }
+
+    /// The same trail twice. At its far end both are true.
+    @Test func thereAndBack() throws {
+        let line = Self.trail + [at(0, 0)]
+        for here in [200.0, 400, 480] {
+            #expect(try way(line, .thereAndBack, at: here, back: part(Self.trail, here, 0)) == .toStart)
+        }
+        for here in [500.0, 520, 600, 800] {
+            #expect(try way(line, .thereAndBack, at: here, back: part(Self.trail, 1000 - here, 0)) == .toEnd)
+        }
+    }
+
+    /// As long as the walk would be, but over another trail. Nothing wrong is drawn.
+    @Test func anotherWay() throws {
+        let across = [at(250, 250), at(400, 250), at(400, 0), at(0, 0)]
+        #expect(try way(Self.round, .loop, at: 500, back: across, length: 500) == nil)
+        // It sets off along the walk, and is far too short to go on along it.
+        #expect(try way(Self.round, .loop, at: 300, back: part(Self.round, 300, 700), length: 300) == nil)
+    }
+
+    /// All of a loop is ahead at its beginning, whichever way round the hiker goes. Then only its length can tell.
+    @Test func atTheBeginningOfALoop() throws {
+        let course = try #require(RouteCourse(Self.round, kind: .loop))
+        func way(at here: Double) -> WalkLine.Way? {
+            WalkLine(here: here / 1000).way(
+                back: .init(length: 1000 * min(here / 1000, 0.5), line: part(Self.round, here, 0)), of: 1000,
+                ahead: [Self.round], on: course)
+        }
+        #expect(way(at: 100) == .toStart && way(at: 500) == nil)
+        #expect(
+            WalkLine().way(
+                back: .init(length: 100, line: part(Self.round, 100, 0)), of: 1000, ahead: [Self.round], on: course)
+                == nil)
     }
 }
 

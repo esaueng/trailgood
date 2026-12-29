@@ -81,6 +81,11 @@ public struct ClosedWalk: Sendable {
         return next * length
     }
 
+    /// Which way along the walk the way back goes, as `WalkLine` has it.
+    public func way(back: TrailGraph.Way) -> WalkLine.Way? {
+        line.way(back: back, of: length, ahead: progress.ahead, on: progress.course)
+    }
+
     /// The heights of the walk as the hiker walks it. Nil where they aren't known.
     public var profile: ElevationProfile? {
         let (start, isForward, _, total) = begin

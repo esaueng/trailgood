@@ -77,6 +77,10 @@ final class HikeSession: Identifiable {
     /// The walk as the watch draws it: where on it the hiker is, and what is closed on it. What was last known stays while nobody can
     /// say where that is. Nil without one way to walk it, and always on the phone.
     private(set) var line: WalkLine?
+    /// Which way along it the way back goes, while that is shown. Nil when it goes another one, or nobody can tell.
+    private(set) var wayOnLine: WalkLine.Way?
+    /// The one way to walk the hike, when nothing on it is closed.
+    @ObservationIgnored private let course: RouteCourse?
     /// How long it is, and how far it is along it to the next closed part, m. Nil when nobody knows.
     private(set) var lineLength: Double?
     private(set) var closedIn: Double?
@@ -218,6 +222,7 @@ final class HikeSession: Identifiable {
     private struct Ready: Sendable {
         var writer: RawStreamWriter
         var tracker: HikeTracker
+        var course: RouteCourse?
         var heights: ElevationProfile?
         var closedWalk: ClosedWalk?
         var lines: [RawFormat.GPSLine]
@@ -237,7 +242,7 @@ final class HikeSession: Identifiable {
         resume(&tracker, of: copy.recording, lastFix: copy.lines.last?.ts)
         let recording = try store.take(copy, paper)
         return Ready(
-            writer: store.writer(forTaken: copy), tracker: tracker, heights: heights,
+            writer: store.writer(forTaken: copy), tracker: tracker, course: course, heights: heights,
             closedWalk: closedWalk(on: hike, after: copy.lines), lines: copy.lines, paper: paper, recording: recording)
     }
 
@@ -255,8 +260,8 @@ final class HikeSession: Identifiable {
         var tracker = try store.tracker(of: recording, on: TrailGraph(hike: hike), along: course)
         resume(&tracker, of: recording, lastFix: lines.last?.ts)
         return Ready(
-            writer: writer, tracker: tracker, heights: heights, closedWalk: closedWalk(on: hike, after: lines),
-            lines: lines, paper: paper)
+            writer: writer, tracker: tracker, course: course, heights: heights,
+            closedWalk: closedWalk(on: hike, after: lines), lines: lines, paper: paper)
     }
 
     /// Only the watch draws it.
@@ -286,7 +291,7 @@ final class HikeSession: Identifiable {
         self.recording = recording
         isFollowing = recording.writer == ThisDevice.side.other
         (self.places, opened, paper) = (places, ready.lines, ready.paper)
-        (tracker, writer, heights) = (ready.tracker, ready.writer, ready.heights)
+        (tracker, writer, course, heights) = (ready.tracker, ready.writer, ready.course, ready.heights)
         closedWalk = ready.closedWalk
         self.store = store
         savedStretches = recording.stretches
@@ -783,6 +788,8 @@ final class HikeSession: Identifiable {
             next = WalkLine()
         }
         if next != line { line = next }
+        let way = wayBackOnLine
+        if way != wayOnLine { wayOnLine = way }
         let ahead = tracker.status == .onTrail ? closedWalk?.closedAhead : nil
         if ahead != closedIn { closedIn = ahead }
 
@@ -798,10 +805,11 @@ final class HikeSession: Identifiable {
         if new != hill { hill = new }
     }
 
-    /// Which way along the walk the way back goes, when it is along it.
-    var wayOnLine: WalkLine.Way? {
-        guard let length = guidance.wayBack?.length, let lineLength else { return nil }
-        return line?.way(back: length, of: lineLength)
+    private var wayBackOnLine: WalkLine.Way? {
+        guard guidance.showsWayBack, let back = guidance.wayBack else { return nil }
+        if let closedWalk { return closedWalk.way(back: back) }
+        guard let course, let lineLength, let ahead = tracker.ahead else { return nil }
+        return line?.way(back: back, of: lineLength, ahead: ahead, on: course)
     }
 
     /// It gets later also while nothing else changes.
