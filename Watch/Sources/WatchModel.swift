@@ -410,6 +410,18 @@ final class WatchModel {
         }
     }
 
+    /// What is here already can have a closure on the way of this hike, and after its beginning it would wait until the end.
+    /// Nobody is kept from a hike for long by that: then it begins with what is in use, as if the rest had not come yet.
+    private func takeTrailsBeforeAHike() async {
+        var isDone = false
+        Task {
+            await takeTrails()
+            isDone = true
+        }
+        let end = ContinuousClock.now + .seconds(20)
+        while !isDone, !Task.isCancelled, .now < end { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
     /// To be waited for when the iPhone has woken the app.
     func takeFromPhone() async {
         await open()
@@ -543,6 +555,7 @@ final class WatchModel {
 
     /// - Parameter hike: As the hiker has seen it.
     func begin(_ hike: Hike) async {
+        await takeTrailsBeforeAHike()
         // One from the iPhone can be coming right now. That is shown in a moment.
         guard session == nil, !isBeginning, !Task.isCancelled else { return }
         isBeginning = true

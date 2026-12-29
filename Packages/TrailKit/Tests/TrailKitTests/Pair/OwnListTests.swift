@@ -32,6 +32,14 @@ private struct Own: Sendable {
     }
 }
 
+/// Changes something about a list in its file, but not the seal.
+private func breakSeal(of file: URL, _ change: [String: Any]) throws {
+    let read = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+    var parcel = try #require(read as? [String: Any])
+    parcel["word"] = try #require(parcel["word"] as? [String: Any]).merging(change) { $1 }
+    try PropertyListSerialization.data(fromPropertyList: parcel, format: .binary, options: 0).write(to: file)
+}
+
 struct OwnParcelTests {
     @Test func everythingArrivesAsItWas() throws {
         // One that was walked has places with more digits than the trails.
@@ -45,16 +53,16 @@ struct OwnParcelTests {
         try parcel.write(to: file)
         let read = try OwnParcel(contentsOf: file)
         #expect(try read.list() == list)
-        #expect(read.word == OwnWord(state: parcel.state, number: 7))
+        #expect(read.word == parcel.word && read.word.number == 7)
         // The same list is the same each time, and any other isn't.
-        #expect(try OwnParcel(list).state == parcel.state)
+        #expect(try OwnParcel(list).word.state == parcel.word.state)
         var other = list
         other.favorites.swapAt(0, 1)
-        #expect(try OwnParcel(other).state != parcel.state)
+        #expect(try OwnParcel(other).word.state != parcel.word.state)
         other = list
         other.routes[1].name = "Two"
-        #expect(try OwnParcel(other).state != parcel.state)
-        #expect(try OwnParcel(OwnList()).state.isEmpty)
+        #expect(try OwnParcel(other).word.state != parcel.word.state)
+        #expect(try OwnParcel(OwnList()).word.state.isEmpty)
     }
 
     @Test func whatHasNoStarIsAmongTheOthers() {
@@ -71,7 +79,7 @@ struct OwnParcelTests {
         try change(&object)
         let changed = try JSONSerialization.data(withJSONObject: object)
         var parcel = try OwnParcel(number: 1, list)
-        (parcel.contents, parcel.state) = (try Gzip.compress(changed), "")
+        (parcel.contents, parcel.word.state) = (try Gzip.compress(changed), "")
         return parcel
     }
 
@@ -172,7 +180,7 @@ struct OwnListStoreTests {
         var newer = try OwnParcel(number: 9, OwnList(routes: [made("Nine")]))
         newer.version = 2
         var wrong = newer
-        (wrong.version, wrong.state) = (1, "00")
+        (wrong.version, wrong.word.state) = (1, "00")
         let folder = try temporaryFolder()
         for (i, parcel) in [damaged, newer, wrong].enumerated() {
             try parcel.write(to: folder.appending(path: "\(i)"))
@@ -180,6 +188,15 @@ struct OwnListStoreTests {
         }
         try Data("nonsense".utf8).write(to: folder.appending(path: "text"))
         try store.keep(parcel: folder.appending(path: "text"))
+        // No newer one would come after these two, and the third looks like an empty list.
+        let changes: [[String: Any]] = [["number": Int64.max], ["number": Int64(1) << 53], ["state": ""]]
+        for (i, change) in changes.enumerated() {
+            let file = folder.appending(path: "changed \(i)")
+            try OwnParcel(number: 9, OwnList(routes: [made("Nine")])).write(to: file)
+            try breakSeal(of: file, change)
+            #expect(throws: OwnParcel.Problem.damaged) { try OwnParcel(contentsOf: file) }
+            try store.keep(parcel: file)
+        }
         // Together with a good one, which counts.
         try come(2, "Two")
         store.takeNew()
@@ -190,6 +207,12 @@ struct OwnListStoreTests {
         try come(3, "Three")
         store.takeNew()
         #expect(try names() == ["Three"])
+        // So is one whose number is.
+        try breakSeal(of: store.root.appending(path: "list"), ["number": Int64.max])
+        #expect(try store.held().word == OwnWord())
+        try come(4, "Four")
+        store.takeNew()
+        #expect(try names() == ["Four"])
     }
 
     @Test func aFullWatchKeepsItsListAndTriesAgain() throws {
@@ -458,24 +481,72 @@ struct OwnListSenderTests {
         #expect(watch.sent == 0)
     }
 
+    /// As if it was sent already.
+    private func note(_ word: OwnWord, isHandedOver: Bool = true) throws -> URL {
+        var sent = OwnListSender.Sent(
+            word: word, file: HikeOutbox.Sent("old.own", at: clock.now.timeIntervalSince1970, after: nil))
+        sent.isHandedOver = isHandedOver
+        let file = try #require(watch.folder).appending(path: "own.json")
+        try JSONEncoder().encode(sent).write(to: file)
+        return file
+    }
+
     @Test func oneThatWasCutOffIsSentAnew() async throws {
-        let list = OwnList(routes: [made("One")])
-        try own.routes.save(list.routes[0])
-        let cut = OwnListSender.Sent(
-            state: try OwnParcel(list).state, number: 1,
-            file: HikeOutbox.Sent("cut.own", at: clock.now.timeIntervalSince1970, after: nil))
-        try JSONEncoder().encode(cut).write(to: #require(watch.folder).appending(path: "own.json"))
+        let route = made("One")
+        try own.routes.save(route)
+        _ = try note(OwnParcel(number: 1, OwnList(routes: [route])).word, isHandedOver: false)
         await sender.look()
         #expect(watch.sent == 1)
+    }
+
+    /// The next one would be too large for any number, and the app would stop each time it opens.
+    @Test func aDamagedNumberDoesNotStopThePhone() async throws {
+        try own.routes.save(made("One"))
+        let file = try note(OwnWord(state: "ab", number: 5))
+        var text = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var word = try #require(text["word"] as? [String: Any])
+        word["number"] = Int64.max
+        text["word"] = word
+        try JSONSerialization.data(withJSONObject: text).write(to: file)
+        await sender.look()
+        try await watch.receive(from: sender)
+        #expect(watch.sent == 1 && watch.names == ["One"])
+        #expect(watch.ownWord?.number == Int64(clock.now.timeIntervalSince1970 * 1000))
+    }
+
+    /// The watch gets every list, but not in this order, and the clock of the iPhone stands still or was set back.
+    @Test(arguments: [0, -86_400.0]) func anOlderListThatComesLateStaysOut(clockMovesBy seconds: Double) async throws {
+        try await save(made("Start", savedAt: 0))
+        try await watch.receive(from: sender)
+        var copies: [URL] = []
+        for (i, name) in ["One", "Two", "Three"].enumerated() {
+            clock.now += seconds
+            try await save(made(name, savedAt: Double(i + 1)))
+            copies.append(try copy(of: #require(watch.onTheWay.last)))
+        }
+        try watch.store.keep(parcel: copies[2])
+        watch.store.takeNew()
+        #expect(watch.names == ["Three", "Two", "One", "Start"])
+        for file in copies[..<2] { try watch.store.keep(parcel: file) }
+        watch.store.takeNew()
+        #expect(watch.names == ["Three", "Two", "One", "Start"])
+        try watch.say()
+        await sender.look()
+        #expect(sender.isThere == true)
     }
 
     @Test func theWordOfTheWatchCanBeSent() throws {
         let word = OwnWord(state: "ab", number: 1_800_000_000_000)
         // Neither a Mac nor a simulator has the 32-bit `Int` of many watches, where this number would stop the app.
         let parcel = try OwnParcel(OwnList())
-        #expect(type(of: word.number) == Int64.self && type(of: parcel.number) == Int64.self)
+        #expect(type(of: word.number) == Int64.self && type(of: parcel.word.number) == Int64.self)
         #expect(OwnWord(word.message) == word)
         #expect(PropertyListSerialization.propertyList(word.message, isValidFor: .binary))
         #expect(OwnWord([:]) == nil && OwnWord(["state": 1, "number": 2]) == nil)
+        // A damaged one says nothing.
+        for (key, value) in [("number", Int64.max), ("number", -1), ("state", "ac"), ("seal", "")] as [(String, Any)] {
+            #expect(OwnWord(word.message.merging([key: value]) { $1 }) == nil)
+        }
+        #expect(OwnWord(["state": "ab", "number": word.number]) == nil)
     }
 }

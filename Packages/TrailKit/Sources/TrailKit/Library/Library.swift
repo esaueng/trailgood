@@ -477,6 +477,9 @@ public actor Library {
     public func hikeBegan(in regions: Set<Region.ID>) {
         hold = .maps(regions)
         store.notes?.app(isHiking: true)
+        // One that came right before the hike isn't blamed for what happens in it. `before.json` stays until it was shown.
+        using?.end()
+        using = nil
         updating?.cancel()
         unpacking?.cancel()
         stopAll()

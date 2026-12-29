@@ -130,6 +130,24 @@ final class OpensAnywayOnTheWatchTests {
         #expect(try isKept && edition(model).number == number)
     }
 
+    /// What is on the watch and not unpacked yet is taken in before a hike begins. If that stops the app, the next hike begins
+    /// without it.
+    @Test func aHikeBeginsWithoutWhatStoppedTheApp() async throws {
+        let model = await opened()
+        try await wait { self.left.isEmpty }
+        let (isKept, number) = try comes(to: model)
+        let parcels = root.appending(path: "Trails/parcels")
+        let file = try #require(FileManager.default.contentsOfDirectory(atPath: parcels.path).first)
+        #expect(isKept && file.hasSuffix(".\(number)"))
+        _ = notes().begin(.unpack, [.edition(number)])
+        let again = await opened()
+        let hike = try #require(edition(again).outline("cedar-run-nature-trail"))
+        await again.begin(hike)
+        #expect(try again.session != nil && edition(again).number == number - 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: parcels.path).isEmpty)
+        again.discard()
+    }
+
     // MARK: Routes
 
     @Test func aRouteThatStoppedTheAppTakesNoOtherAlong() async throws {

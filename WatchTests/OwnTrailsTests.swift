@@ -63,7 +63,8 @@ final class OwnTrailsTests {
         await model.takeTrails()
     }
 
-    private func newerClosures() async throws {
+    /// - Parameter isTaken: Else the system has only just handed them over.
+    private func newerClosures(isTaken: Bool = true) async throws {
         final class Phone: WatchEnd {
             var folder: URL?
             var word: EditionWord?
@@ -79,7 +80,7 @@ final class OwnTrailsTests {
         let there = Library.onWatch(root: root.appending(path: "Phone"), bundle: published.folder, key: key)
         await EditionSender(link: phone).offer(try await there.open(isHiking: false))
         try library.keep(parcel: #require(phone.parcel))
-        await model.takeTrails()
+        if isTaken { await model.takeTrails() }
     }
 
     // MARK: The list
@@ -203,6 +204,26 @@ final class OwnTrailsTests {
         #expect(model.session == nil && model.problem?.hasPrefix("This route can’t be walked now.") == true)
         let plan = await model.own.plan(route, in: try edition)
         #expect(!plan.isReady && NoticeText(plan).brief == "Closed part")
+    }
+
+    /// The system has handed them over, and nobody has looked at them yet. During the hike they would wait.
+    @Test(arguments: [true, false]) func closuresThatAreHereAlreadyCountForAHike(onARoute: Bool) async throws {
+        await model.open()
+        let route = try await alongCedarRun()
+        try await come(OwnList(routes: [route]), 1)
+        let seen =
+            onARoute
+            ? await model.own.plan(route, in: try edition).hike
+            : try #require(try edition.outline("cedar-run-nature-trail"))
+        let before = try edition.number
+        try await newerClosures(isTaken: false)
+        let still = try edition.number
+        #expect(still == before)
+        await model.begin(seen)
+        let now = try edition.number
+        #expect(now == before + 1 && model.session == nil && !model.sender.isHiking)
+        let why = onARoute ? "This route can’t be walked now." : "The closures on this trail have just"
+        #expect(model.problem?.hasPrefix(why) == true)
     }
 
     @Test func aRouteThatIsNotAsItWasSeenDoesNotStart() async throws {

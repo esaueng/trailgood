@@ -244,6 +244,21 @@ struct OpensAnywayTests {
         #expect(try await twice.library().library.open(isHiking: true).number == 1)
     }
 
+    /// Closures that were on the watch are taken in right before a hike begins, which then goes on on them.
+    @Test func whatCameRightBeforeAHikeIsNotBlamedForIt() async throws {
+        let watch = try Watch(.make())
+        let (library, _) = watch.library()
+        _ = try await library.open(isHiking: false)
+        try library.keep(parcel: await parcel(made(2, closed: ["a"])), of: 2)
+        _ = await library.unpackParcels()
+        #expect(watch.files("Notes").count == 1)
+        await library.hikeBegan(in: [])
+        #expect(watch.files("Notes").isEmpty)
+        // The app is stopped during the hike.
+        let (after, notes) = try Watch(after: watch).library()
+        #expect(try await after.open(isHiking: true).number == 2 && notes.aside.isEmpty)
+    }
+
     /// Only once it has been on the screen.
     @Test func theOneBeforeGoesWhenItIsNotNeededAnyMore() async throws {
         let watch = try Watch(.make())
@@ -377,7 +392,7 @@ struct OwnListOpensAnywayTests {
     @Test func aFileThatStopsTheAppIsNotTakenAgain() throws {
         let file = try temporaryFolder().appending(path: "one.own")
         let parcel = try OwnParcel(number: 5, named("One"))
-        for state in [nil, parcel.state] {
+        for state in [nil, parcel.word.state] {
             try parcel.write(to: file)
             _ = open().notes.begin(.keepOwn, [state.map { .init(.own, $0) } ?? .file(.list, file)])
             let (store, _) = open()

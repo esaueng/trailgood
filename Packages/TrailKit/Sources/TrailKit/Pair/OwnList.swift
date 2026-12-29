@@ -32,7 +32,11 @@ public struct OwnList: Sendable, Hashable {
     }
 }
 
-/// What a watch says about the list it has, so that the iPhone sends another only when it has to.
+/// Which list it is: what goes with every one, and what a watch says about the one it has, so that the iPhone sends another
+/// only when it has to.
+///
+/// It is written with a seal, and read only when that fits. A damaged number could otherwise be so high that no newer list
+/// came after it.
 public struct OwnWord: Sendable, Hashable, Codable {
     /// Of what is in it. Empty when nothing is.
     public var state: String
@@ -40,14 +44,36 @@ public struct OwnWord: Sendable, Hashable, Codable {
     /// Milliseconds, which are too many for the `Int` of a watch with 32-bit numbers (Series 6 to 8, SE 2).
     public var number: Int64
 
+    private enum CodingKeys: String, CodingKey { case state, number, seal }
+
     init(state: String = "", number: Int64 = 0) { (self.state, self.number) = (state, number) }
 
+    private var seal: String { SHA256.hash(data: Data("\(number) \(state)".utf8)).hex }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            state: try values.decode(String.self, forKey: .state),
+            number: try values.decode(Int64.self, forKey: .number))
+        guard try values.decode(String.self, forKey: .seal) == seal else {
+            throw DecodingError.dataCorruptedError(forKey: .seal, in: values, debugDescription: "The seal is broken.")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(state, forKey: .state)
+        try values.encode(number, forKey: .number)
+        try values.encode(seal, forKey: .seal)
+    }
+
     /// For WatchConnectivity.
-    public var message: [String: Any] { ["state": state, "number": number] }
+    public var message: [String: Any] { ["state": state, "number": number, "seal": seal] }
 
     public init?(_ message: [String: Any]) {
         guard let state = message["state"] as? String, let number = message["number"] as? Int64 else { return nil }
         self.init(state: state, number: number)
+        guard message["seal"] as? String == seal else { return nil }
     }
 }
 
@@ -61,12 +87,9 @@ struct OwnParcel: Sendable, Codable {
     enum Problem: Error { case newer, damaged, tooLarge }
 
     var version = OwnParcel.version
-    var number: Int64
-    /// The hash of `contents` before it was packed. Empty when nothing is in the list.
-    var state: String
+    /// Its state is the hash of `contents` before it was packed, and empty when nothing is in the list.
+    var word: OwnWord
     var contents: Data
-
-    var word: OwnWord { OwnWord(state: state, number: number) }
 
     init(number: Int64 = 0, _ list: OwnList) throws {
         let encoder = JSONEncoder()
@@ -81,8 +104,7 @@ struct OwnParcel: Sendable, Codable {
                 },
                 favorites: list.favorites.map(Star.init)))
         guard text.count <= Self.largest else { throw Problem.tooLarge }
-        self.number = number
-        state = list.isEmpty ? "" : SHA256.hash(data: text).hex
+        word = OwnWord(state: list.isEmpty ? "" : SHA256.hash(data: text).hex, number: number)
         contents = try Gzip.compress(text)
     }
 
@@ -105,7 +127,7 @@ struct OwnParcel: Sendable, Codable {
     /// Without what this app can't read: a route or star that is damaged or from a newer app doesn't take the others along.
     func list() throws -> OwnList {
         guard let text = try? Gzip.decompress(contents, limit: Self.largest),
-            state.isEmpty || SHA256.hash(data: text).hex == state,
+            word.state.isEmpty || SHA256.hash(data: text).hex == word.state,
             let read = try? JSONDecoder().decode(Read.self, from: text)
         else { throw Problem.damaged }
         var (ids, stars) = (Set<Route.ID>(), Set<Favorite>())
@@ -201,7 +223,7 @@ public struct OwnListStore: Sendable {
             let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             let parcel = try OwnParcel(number: number, list)
             try parcel.write(to: file)
-            try keep(parcel: file, state: parcel.state)
+            try keep(parcel: file, state: parcel.word.state)
         }
     #endif
 
@@ -214,7 +236,7 @@ public struct OwnListStore: Sendable {
             let (held, isInPlace): (Int64, Bool)
             do {
                 let current = try current()
-                (held, isInPlace) = (current?.parcel.number ?? 0, current?.file == file)
+                (held, isInPlace) = (current?.parcel.word.number ?? 0, current?.file == file)
             } catch { return }
             var best: (file: URL, number: Int64)?
             for file in files {
@@ -222,12 +244,12 @@ public struct OwnListStore: Sendable {
                     let state = file.pathExtension
                     let known = state.isEmpty ? [] : [Self.thing(state)]
                     let parcel = try read(file, [.file(.list, file)] + known).parcel
-                    guard parcel.number > max(held, best?.number ?? 0) else {
+                    guard parcel.word.number > max(held, best?.number ?? 0) else {
                         try? disk.remove(file)
                         continue
                     }
                     if let best { try? disk.remove(best.file) }
-                    best = (file, parcel.number)
+                    best = (file, parcel.word.number)
                 } catch is OwnParcel.Problem {
                     try? disk.remove(file)
                 } catch {
@@ -247,7 +269,7 @@ public struct OwnListStore: Sendable {
         defer { step?.end() }
         let parcel = try OwnParcel(contentsOf: file)
         // It can come again in another file.
-        let state = Self.thing(parcel.state)
+        let state = Self.thing(parcel.word.state)
         if notes?.isAside(state) == true { throw OwnParcel.Problem.damaged }
         step?.add(state)
         return (parcel, try parcel.list())
