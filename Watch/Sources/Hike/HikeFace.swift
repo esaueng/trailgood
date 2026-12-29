@@ -328,9 +328,9 @@ struct HikeWordsView: View {
                 let right = pair(time, words.timeName ?? "", .trailing)
                 // The left one is mostly narrow, which is room for the right one to stay on one line.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
                         left.fixedSize()
-                        Spacer(minLength: 0)
+                        Spacer(minLength: 8)
                         right.fixedSize()
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
