@@ -236,7 +236,7 @@ final class OpensAnywayOnTheWatchTests {
         let own = OwnListStore(root: root.appending(path: "Own"), notes: notes())
         try own.keep(OwnList(routes: [bad, good]), number: 1)
         await model.takeTrails()
-        try await wait { self.left.isEmpty }
+        try await seen(model)
         // The name of the thing is found the way the app does it: it is stopped while it looks at the route.
         let looking = Task { await model.own.look(at: bad, in: edition) }
         var note: String?
@@ -438,7 +438,7 @@ final class OpensAnywayOnTheWatchTests {
         var model = await opened()
         let number = try comes(to: model).number
         await model.takeTrails()
-        try await wait { self.left.isEmpty }
+        try await seen(model)
         let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
         let store = HikeStore(root: root.appending(path: "Hikes"))
         let start = Date.now.timeIntervalSince1970 - ago - 600
