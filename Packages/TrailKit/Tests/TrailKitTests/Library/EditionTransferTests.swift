@@ -474,10 +474,30 @@ struct EditionTransferTests {
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(try RegionTrails.feature("one", in: data)?.hike.name == #"}]} "two" \"#)
-            #expect(try RegionTrails.feature("two", in: data)?.hike.name == "]]")
-            #expect(try RegionTrails.feature("four", in: data) == nil)
+            #expect(try RegionTrails.features(["one"], in: data)["one"]?.hike.name == #"}]} "two" \"#)
+            #expect(try RegionTrails.features(["two"], in: data)["two"]?.hike.name == "]]")
+            #expect(try RegionTrails.features(["four"], in: data).isEmpty)
+            let all = try RegionTrails.features(["one", "two", "three/\u{e9}", "four"], in: data)
+            #expect(Set(all.keys) == ["one", "two", "three/\u{e9}"] && all["two"]?.hike.name == "]]")
         }
+    }
+
+    /// Unpacked, the trails of a region have up to 11 MB. Once for each trail nearby took more memory than a watch has.
+    @Test func theWatchReadsARegionOnceForAllTrailsAroundAPlace() async throws {
+        let edition = try MadeUpEdition.make {
+            $0.lines = [
+                "a": [at(100, 0), at(200, 0)], "b": [at(300, 0), at(400, 0)], "c": [at(500, 0), at(600, 0)],
+            ]
+        }
+        let watch = try Watch(edition)
+        let names = Mutex<[String]>([])
+        let disk = Disk(willRead: { name in names.withLock { $0.append(name) } })
+        let open = try await watch.open(disk: disk)
+        names.withLock { $0 = [] }
+        let around = try await open.surroundings(of: at(0, 0))
+        #expect(around.hike(named: "", withTrails: true).lines.count == 3)
+        let read = names.withLock { $0 }
+        #expect(!read.isEmpty && Set(read).count == read.count, "\(read)")
     }
 }
 

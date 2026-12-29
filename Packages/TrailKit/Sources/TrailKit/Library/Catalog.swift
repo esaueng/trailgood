@@ -129,13 +129,16 @@ struct RegionTrails: Decodable {
         }
     }
 
-    /// Only one hike. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
-    /// for the text of that hike and reads nothing else.
-    static func feature(_ id: Hike.ID, in data: Data) throws -> HikeCollection.Feature? {
-        let name = try JSONEncoder().encode(id)
-        return data.withUnsafeBytes { bytes -> HikeCollection.Feature? in
-            var (depth, start) = (0, 0)
-            var (isInText, isEscaped) = (false, false)
+    /// Only these hikes. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
+    /// for the text of each and reads nothing else. Those that aren't in it are left out.
+    static func features(_ ids: Set<Hike.ID>, in data: Data) throws -> [Hike.ID: HikeCollection.Feature] {
+        let encoder = JSONEncoder()
+        let names = Set(try ids.map { try encoder.encode($0) })
+        let lengths = Set(names.map(\.count))
+        return data.withUnsafeBytes { bytes in
+            var found: [Hike.ID: HikeCollection.Feature] = [:]
+            var (depth, start, textStart) = (0, 0, 0)
+            var (isInText, isEscaped, isNamed) = (false, false, false)
             for (i, byte) in bytes.enumerated() {
                 if isInText {
                     if isEscaped {
@@ -144,28 +147,31 @@ struct RegionTrails: Decodable {
                         isEscaped = true
                     } else if byte == UInt8(ascii: "\"") {
                         isInText = false
+                        if !isNamed, lengths.contains(i + 1 - textStart) {
+                            isNamed = names.contains(Data(bytes[textStart...i]))
+                        }
                     }
                     continue
                 }
                 switch byte {
-                case UInt8(ascii: "\""): isInText = true
+                case UInt8(ascii: "\""): (isInText, textStart) = (true, i)
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
                     // The file itself is an object, with a list of them in it.
-                    if depth == 3 { start = i }
+                    if depth == 3 { (start, isNamed) = (i, false) }
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
                     depth -= 1
-                    guard depth == 2 else { continue }
-                    let text = Data(bytes[start...i])
-                    guard text.range(of: name) != nil,
-                        let feature = try? JSONDecoder().decode(HikeCollection.Feature.self, from: text),
-                        feature.hike.id == id
-                    else { continue }
-                    return feature
+                    guard depth == 2, isNamed else { continue }
+                    let feature = autoreleasepool {
+                        try? JSONDecoder().decode(HikeCollection.Feature.self, from: Data(bytes[start...i]))
+                    }
+                    guard let feature, ids.contains(feature.hike.id) else { continue }
+                    found[feature.hike.id] = feature
+                    if found.count == ids.count { return found }
                 default: break
                 }
             }
-            return nil
+            return found
         }
     }
 }
