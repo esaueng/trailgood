@@ -71,25 +71,35 @@ public struct TrailNetwork: Sendable {
 
     /// Fits a route to the trails and closures of this pack. `plan.route` then follows today's trails.
     public func plan(_ route: Route) -> RoutePlan {
-        let fit = fit(route.line)
         var plan = RoutePlan(route: route)
-        plan.closed = fit.closed
-        plan.unknown = fit.unknown
-        plan.ends = fit.ends
-        plan.known = fit.pieces.map(graph.line)
-        plan.along = hikes(along: fit.pieces.flatMap(\.self) + fit.blocked)
-        let land = fit.pieces.flatMap(onPrivateLand)
+        let (pieces, blocked, crossed): ([[TrailGraph.Span]], [TrailGraph.Span], [Int])
+        /// Of a route that can be walked.
+        var line: [Coordinate]?
+        if route.walkedOn != nil {
+            let own = own(route.line)
+            (pieces, blocked, crossed) = (own.pieces, own.blocked, own.crossed)
+            (plan.closed, plan.own, plan.ends) = (own.closed, own.own, own.ends)
+            line = own.line
+        } else {
+            let fit = fit(route.line)
+            (pieces, blocked, crossed) = (fit.pieces, fit.blocked, fit.crossed)
+            (plan.closed, plan.unknown, plan.ends) = (fit.closed, fit.unknown, fit.ends)
+            line = pieces.first.map(graph.line)
+        }
+        plan.known = pieces.map(graph.line)
+        plan.along = hikes(along: pieces.flatMap(\.self) + blocked)
+        let land = pieces.flatMap(onPrivateLand)
         plan.onPrivateLand = land.map(graph.line)
         plan.mayBePrivate = hikes(along: land.flatMap(\.self))
-        for block in fit.blocked.compactMap({ block(of: $0.edge) }) + fit.crossed.compactMap(block) {
+        for block in blocked.compactMap({ block(of: $0.edge) }) + crossed.compactMap(block) {
             switch block {
             case .closed(let reasons): plan.reasons += reasons.filter { !plan.reasons.contains($0) }
             case .unplaced(let hike): if !plan.unplaced.contains(hike) { plan.unplaced.append(hike) }
             }
         }
-        plan.longest = fit.pieces.max { $0.reduce(0) { $0 + $1.length } < $1.reduce(0) { $0 + $1.length } } ?? []
-        plan.first = fit.pieces.first ?? []
-        if plan.isReady, let line = plan.known.first { plan.route.line = line }
+        plan.longest = pieces.max { $0.reduce(0) { $0 + $1.length } < $1.reduce(0) { $0 + $1.length } } ?? []
+        plan.first = pieces.first ?? []
+        if plan.isReady, let line { plan.route.line = line }
         plan.hike = hike(for: plan)
         if plan.isReady {
             plan.climb = plan.hike.elevation(along: plan.route.line).map { Climb(up: $0.climb, down: $0.descent) }
@@ -106,9 +116,11 @@ public struct TrailNetwork: Sendable {
         let closed = near.filter { edge in edge.isClosed && !edge.owners.contains { hikes[$0].hasUnplacedClosure } }
         let isUnplaced = owners.contains(where: \.hasUnplacedClosure)
         let main = plan.along.first
+        let own = plan.isReady ? Self.once(plan.own) : []
+        // Of a way that is on no trail nobody reports closures.
+        let isUnknown = !own.isEmpty || plan.along.contains { $0.access.asOf == nil }
         let status: Hike.Access.Status =
-            isUnplaced || !closed.isEmpty
-            ? .partlyClosed : plan.along.contains { $0.access.asOf == nil } ? .unknown : .noClosureListed
+            isUnplaced || !closed.isEmpty ? .partlyClosed : isUnknown ? .unknown : .noClosureListed
         var hike = Hike(
             // Of the hike it uses most, so that a hike along it is still found among those of the pack.
             id: main?.id ?? "", name: plan.route.name, place: main?.place ?? "",
@@ -119,15 +131,15 @@ public struct TrailNetwork: Sendable {
                 asOf: plan.along.compactMap(\.access.asOf).min(), isPlaced: !isUnplaced,
                 reasons: plan.reasons),
             parking: [], sources: [], confidence: main?.confidence ?? .needsReview, issues: [],
-            lines: near.map(\.points),
+            lines: near.map(\.points) + own,
             sections: closed.isEmpty ? [] : [Hike.Section(kind: .closed, lines: closed.map(\.points))])
         for parking in owners.flatMap(\.parking)
         where parking.coordinate.distance(to: line) <= Self.parking && !hike.parking.contains(parking) {
             hike.parking.append(parking)
         }
-        if plan.isReady { hike.route = plan.route }
+        if plan.isReady { (hike.route, hike.ownStretches) = (plan.route, own) }
         hike.privateLand = PrivateLand(
-            near.filter(mayBePrivate).map(\.points), others: near.filter { !mayBePrivate($0) }.map(\.points))
+            near.filter(mayBePrivate).map(\.points) + own, others: near.filter { !mayBePrivate($0) }.map(\.points))
         hike.mayBePrivate = plan.mayBePrivate.first?.mayBePrivate
         hike.region = main?.region
         hike.heights = TrailHeights(of: owners)
@@ -146,6 +158,8 @@ public struct RoutePlan: Sendable, Identifiable {
     public internal(set) var ends: [[Coordinate]] = []
     /// The parts that can be walked, in order.
     public internal(set) var known: [[Coordinate]] = []
+    /// Of a route from the hiker's own hike, the parts that are on no trail we know. They lead where the hiker walked then.
+    public internal(set) var own: [[Coordinate]] = []
     /// Hikes with a part that is closed and can't be placed, which the route uses.
     public internal(set) var unplaced: [String] = []
     /// Why something on the route is closed, in the agency's words.
@@ -155,6 +169,8 @@ public struct RoutePlan: Sendable, Identifiable {
     /// Its parts on land that may be private, and the hikes there, the one with the longest part first.
     public internal(set) var onPrivateLand: [[Coordinate]] = []
     public internal(set) var mayBePrivate: [Hike] = []
+    /// The trails around it can't be read, so nobody knows what is closed there.
+    public private(set) var isUnread = false
     /// The trails around it.
     public internal(set) var hike: Hike
     /// What goes up and down along it. Nil when that isn't known for all of it, or it can't be walked.
@@ -172,11 +188,23 @@ public struct RoutePlan: Sendable, Identifiable {
             confidence: .needsReview, issues: [], lines: [])
     }
 
-    /// The regions whose maps show it.
-    public var regions: Set<Region.ID> { Set(along.compactMap(\.region)) }
+    /// A route whose trails can't be read. It still shows, but nobody is led along it.
+    public init(unread route: Route) {
+        self.init(route: route)
+        (isUnread, unknown) = (true, [route.line])
+    }
 
-    /// It follows trails we know from end to end, and nothing on it is closed.
-    public var isReady: Bool { closed.isEmpty && unknown.isEmpty && unplaced.isEmpty && known.count == 1 }
+    /// The region that a route on no trail we know is in.
+    public var region: Region.ID?
+    /// The regions whose maps show it.
+    public var regions: Set<Region.ID> {
+        along.isEmpty ? Set([region].compactMap(\.self)) : Set(along.compactMap(\.region))
+    }
+
+    /// It follows trails we know, or the hiker's own steps, from end to end, and nothing on it is closed.
+    public var isReady: Bool {
+        closed.isEmpty && unknown.isEmpty && unplaced.isEmpty && (known.count == 1 || !own.isEmpty)
+    }
 
     public mutating func name(_ name: String) {
         route.name = Route.clean(name)
@@ -188,6 +216,7 @@ public struct RoutePlan: Sendable, Identifiable {
     public var unknownLength: Double { Self.length(unknown) }
     public var closedLength: Double { Self.length(closed) }
     public var endsLength: Double { Self.length(ends) }
+    public var ownLength: Double { Self.length(own) }
 
     private static func length(_ lines: [[Coordinate]]) -> Double {
         lines.reduce(0) { $0 + Route.length(of: $1) }

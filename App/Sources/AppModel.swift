@@ -64,8 +64,8 @@ final class AppModel {
 
     /// Which screen is open, and what is on the map.
     let frame = Frame()
-    /// The trails kept for later, the last one first.
-    private(set) var later: [Hike.ID] = []
+    /// The trails and routes with a star, the last one first.
+    private(set) var favorites: [Favorite] = []
     /// The saved routes, each checked against the closures of this edition. Newest first.
     private(set) var routes: [RoutePlan] = []
     /// Until then nothing may say that there are none.
@@ -113,7 +113,7 @@ final class AppModel {
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
-    private let kept = KeptTrails(
+    private let stars = Favorites(
         folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
 
     #if DEBUG
@@ -129,7 +129,7 @@ final class AppModel {
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
         sending = Sending(store)
-        later = kept.all
+        favorites = stars.all
         #if DEBUG
             if let test = TestLibrary() {
                 (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
@@ -360,8 +360,11 @@ final class AppModel {
     func regions(near place: Coordinate?) -> Set<Region.ID> {
         guard case .ready(let edition) = state else { return [] }
         guard let place else { return Set(edition.regions.map(\.id)) }
-        let near = edition.nearestTrail(to: place, within: 50_000).flatMap { edition.outline($0.hike)?.region }
-        return Set([near].compactMap(\.self))
+        return Set([Self.region(near: place, in: edition)].compactMap(\.self))
+    }
+
+    private nonisolated static func region(near place: Coordinate?, in edition: Edition) -> Region.ID? {
+        place.flatMap { edition.nearestTrail(to: $0, within: 50_000) }.flatMap { edition.outline($0.hike)?.region }
     }
 
     func goOn(with recording: HikeRecording) async {
@@ -592,7 +595,7 @@ final class AppModel {
         }
         if let route = recording.route {
             let plan = await Self.plan(route, in: edition)
-            if !plan.along.isEmpty { return (plan.hike, plan.regions) }
+            if plan.isReady || !plan.along.isEmpty { return (plan.hike, plan.regions) }
         }
         return (try? await edition.hike(recording.hikeID)).map { ($0, Set([$0.region].compactMap(\.self))) }
     }
@@ -602,18 +605,23 @@ final class AppModel {
     func hurryRoutes() async { await openingRoutes?.value }
 
     private func openRoutes() async {
+        // A trail is there already, so its link doesn't wait for the routes.
+        if let link = waiting, TrailLink.trail(link) != nil { await openWaiting() }
         // What was shared last time has been read by now.
-        try? FileManager.default.removeItem(at: SharedRoute.folder)
+        try? FileManager.default.removeItem(at: SharedFile.folder)
         try? FileManager.default.removeItem(at: Self.exports)
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))
         #endif
         await loadRoutes()
-        if let file = waiting {
-            waiting = nil
-            await open(file)
-        }
+        await openWaiting()
+    }
+
+    private func openWaiting() async {
+        guard let url = waiting else { return }
+        waiting = nil
+        await open(url)
     }
 
     private func loadRoutes() async {
@@ -634,9 +642,13 @@ final class AppModel {
     /// Only with the trails along the route: joining those of the whole state would take many seconds.
     @concurrent
     private static func plan(_ route: Route, in edition: Edition) async -> RoutePlan {
-        // Without its trails a route still shows, as one that can't be walked.
-        let network = (try? await edition.network(along: route.line)) ?? TrailNetwork(hikes: [])
-        return network.plan(route)
+        placed(await edition.plan(route), in: edition)
+    }
+
+    private nonisolated static func placed(_ plan: RoutePlan, in edition: Edition) -> RoutePlan {
+        var plan = plan
+        if plan.along.isEmpty { plan.region = region(near: plan.route.line.first, in: edition) }
+        return plan
     }
 
     /// To build a route on the trails around a hike, or to change one there. Nil when they can't be read.
@@ -690,6 +702,7 @@ final class AppModel {
             try routeStore.delete(route)
             frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
+            if favorites.contains(.route(route.id)) { star(.route(route.id), false) }
             readings += 1
             Task { await loadRoutes() }
         } catch {
@@ -706,15 +719,15 @@ final class AppModel {
         opened = nil
     }
 
-    // MARK: Trails for later
+    // MARK: Favorites
 
-    func keep(_ id: Hike.ID, _ isKept: Bool) {
+    func star(_ favorite: Favorite, _ hasStar: Bool) {
         do {
-            if isKept { try kept.keep(id) } else { try kept.remove(id) }
+            if hasStar { try stars.add(favorite) } else { try stars.remove(favorite) }
         } catch {
-            problem = "Couldn’t \(isKept ? "keep" : "remove") this trail. \(error.localizedDescription)"
+            problem = "Couldn’t change your favorites. \(error.localizedDescription)"
         }
-        later = kept.all
+        favorites = stars.all
     }
 
     /// - Parameter id: The route that gets it, whose name now isn't in the way.
@@ -722,19 +735,64 @@ final class AppModel {
         Route.suggestedName(for: line, on: hike?.name, not: routes.filter { $0.id != id }.map(\.route.name))
     }
 
-    /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
+    /// A route made of a finished hike, with a name to begin with. It is only saved when the hiker says so.
+    struct Walked: Identifiable {
+        var plan: RoutePlan
+        /// How much of the hike isn't in it, m, as GPS was missing in between.
+        var left: Double
+        var id: Route.ID { plan.id }
+    }
+
+    /// Nil when there is too little of it, or when it can't be read.
+    func route(of recording: HikeRecording) async -> Walked? {
+        guard case .ready(let edition) = state else { return nil }
+        guard var walked = try? await Self.route(of: recording, from: store, in: edition) else { return nil }
+        let (plan, taken) = (walked.plan, routes.map(\.route.name))
+        // What most of it is on names it, and else what the hike was called.
+        let isOnTrails = plan.ownLength <= plan.route.length / 2
+        walked.plan.name(
+            recording.route.map { Route.numbered($0.name, not: taken) }
+                ?? Route.suggestedName(
+                    for: plan.route.line, on: (isOnTrails ? plan.along.first?.name : nil) ?? recording.hikeName,
+                    not: taken))
+        return walked
+    }
+
+    @concurrent
+    private static func route(
+        of recording: HikeRecording, from store: HikeStore, in edition: Edition
+    ) async throws -> Walked? {
+        let walks = try store.walks(of: recording)
+        let network = try await edition.network(along: walks.joined().flatMap(\.line))
+        guard let walked = network.line(walked: walks) else { return nil }
+        let route = Route(
+            name: "", savedAt: Date.now.timeIntervalSince1970, line: walked.line, walkedOn: recording.id)
+        return Walked(plan: placed(network.plan(route), in: edition), left: walked.left)
+    }
+
+    /// The route that was made of a hike.
+    func plan(madeOf recording: HikeRecording) -> RoutePlan? { routes.first { $0.route.walkedOn == recording.id } }
+
+    /// Opens what a friend has sent: a link to a trail, or a file with a route. That is only saved when the hiker says so.
     func open(_ url: URL) async {
-        guard case .ready = state else {
+        guard case .ready(let edition) = state else {
             waiting = url
             return
         }
-        // Nothing drawn is lost by a file from somewhere else.
+        let arrival = Arrival(url) { edition.outline($0) != nil }
+        if arrival == .unknownTrail {
+            problem =
+                "TrailGood doesn’t know this trail. The link may not be complete, or the trail isn’t in our data any more."
+        }
+        guard arrival.opensAPage else { return }
+        // Nothing drawn is lost by a file or a link from somewhere else.
         if let drawing = frame.drawing, drawing.hasSomethingToLose {
             return drawing.leave { [weak self] in
                 self?.frame.close()
                 Task { await self?.open(url) }
             }
         }
+        if case .trail(let trail) = arrival { return frame.show(.find, [.hike(trail)]) }
         do {
             let file = try await Self.read(url)
             guard

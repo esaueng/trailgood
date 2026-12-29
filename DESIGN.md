@@ -104,11 +104,12 @@ letter: "Start hike". No exclamation marks.
 |---|---|
 | Hike (what you do and save: Start hike, Hikes) | Session, activity, recording, history |
 | Trail (the path on the ground, and what you look for: Find a trail, 23 on this map) | Segment, way, and hike |
-| Route (only what the hiker draws, or opens from a file) | Track, itinerary, plan, course |
+| Route (only what the hiker draws, makes of a hike of their own, or opens from a file) | Track, itinerary, plan, course |
 | Plan (only the tab, for what comes before a hike) | A plan |
 | The walk (what we suggest there) | Itinerary |
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
+| Your own way (the part of a route that goes where you once walked, on no trail we know) | Off-trail, custom path |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
 | Dirt path | Dirt Natural |
@@ -173,10 +174,25 @@ again right before the hike it is laid on the newest trails and closures on the 
 | A closed part on it | Closed part | **Closed part on this route.** The reason. The map shows where. Change the route to go around it. | `closed`, Stop |
 | A closure we can't place, where it runs | Partly closed | **Partly closed.** We can't show where on the map. So we lead nobody along this route. | `closed`, Stop |
 | A part that isn't on a trail we know | Not all on our trails | **Not all on our trails.** How much. The map shows where, in gray dots. We can't lead you along that. | !, Care |
+| Its trails can't be read right now | Can't check this route | **Can't check this route.** We don't know what is closed there and can't lead you along it. | !, Care |
 | A closed part beside it, or on the rest of those trails | Closed part nearby, or elsewhere | The same, and: A part of this pathway is closed, but not on this route. | `closed`, Stop |
 
-- The first three can't be started. The main button is then "Change the route".
+- The first four can't be started. The main button is then "Change the route", and where nothing of it is on a trail we can
+  show, "Draw another route".
 - Never put a trail in place of one that isn't there anymore. The hiker changes the route, nobody else does.
+
+**Your own way.** A route that you made of a hike may go where there is no trail we know: you have been there. So it can be
+hiked again, but the app never makes more of it than it is.
+
+- Its page has a second block, with ? in Care: **Your own way.** How much of it isn't on a trail we know, and that it goes
+  there the way you walked. We don't know whose land that is, or if it's closed. That part of the line has dots, as on land
+  that may be private. A row says "On 2 trails and your own way", or only "Your own way".
+- The notice counts it as a trail that no source reports closures for: **Closures unknown.** Only something worse on the
+  trails of the route goes before that.
+- Where the hike was on a trail, the route is on that trail, and what closes the trail closes the route. Its own part may
+  not go over or right beside a closed part either. Then the line in the table is: "We lead nobody along it, so you can't
+  follow this route now." There is nothing to draw around it with, so the main button is "Draw another route".
+- The same line in a file, also in your own, is a file from somebody: "Not all on our trails."
 
 ### Land that may be private
 
@@ -219,13 +235,14 @@ below it says otherwise, the rule wins.
 | **Look at the map** | Green | | Follow the yellow line. 1.1 mi to the start. About 35 min, there at about 2:35 PM. Closed part 80 ft to your left. | |
 | **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
 | **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
+| **Off your route**, on your own way | Amber | `arrow` to it | Your route is 200 ft to your left. | Two short taps |
 | **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
 | **Dark at about 5:40 PM** | Amber | | The way back takes about 1¼ hours. | One long buzz |
 | **Thunder possible at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
 | **Rain at about 3 PM** | Amber | | Forecast from 11 AM. The way back takes about 35 min. | |
 | **iPhone battery is low** | Amber | | 25% left. The way back takes about 35 min. | One long buzz |
 | **On your route** | Green | `tick` | 1.2 of 3.6 mi along it. | |
-| **Not on the trail yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
+| **Not on the trail yet**, or on your own way **Not on your route yet** | Ink | `arrow` to the trail | The trail is 220 ft northwest. | |
 | **On the trail** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
 | **Closed part nearby**, without a trail | Amber | `closed` | Stay off it, and follow posted signs. Closed part 120 ft to your left. | One long buzz, three taps |
 | **Hiking**, without a trail | Ink | | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | |
@@ -433,12 +450,15 @@ sheet and the camera. The map itself is never a new one.
 - **Daylight** says how much is left: "Dark at about 5:40 PM. That leaves 5 hours." When the hike would end in the dark,
   the notice at the top says so, "Dark before you're back", with how long the walk takes. Once it is dark, this block is
   on Care ground: "It's dark now. It gets light at about 7:40 AM."
-- The bookmark next to the close button keeps the trail for later. It is then in Plan.
+- Next to the close button are the star, which makes the trail a favorite, and the share button. A trail is sent as a link
+  with its name and place, and nothing about closures: the phone that opens it has its own, and may have newer ones.
 
 ### Plan
 
-- "Draw a route" is the main button. Under it "Your routes", "Trails for later" and "Open a route from a file". The map
-  over it shows your routes that can be walked.
+- "Draw a route" is the main button. Under it "Favorites", "Your routes" and "Open a route from a file". The map over it
+  shows your routes that can be walked.
+- **Favorites** are the trails and routes with a star, in one list, the last one first. A route is there or under "Your
+  routes", which then says "Your other routes", and never in both. Only the hiker sees what has a star.
 - A route's row is a trail's: "About 1¾ hours · 3.9 mi"; "Loop, 440 ft up"; "On 3 trails".
 - **Drawing** has the whole map. The first line says what to tap: "Tap a trail to start", then "Now tap where to go".
   From then on the sheet has how long, how far with its shape, and how much up, and they change with every tap. Under
@@ -455,10 +475,16 @@ sheet and the camera. The map itself is never a new one.
   reason, and can't be chosen.
 - Leaving with something drawn asks first: "Leave without saving? The route you drew is gone then."
 - A route starts out with a name, such as "Norway Ridge Pathway, loop". It can be renamed, is found by the search, and
-  is hiked like any other hike. Its page is a trail's page, with "Change the route", "Share this route" and "Delete this
-  route" at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
+  is hiked like any other hike. Its page is a trail's page, with "Change the route", "Rename" and "Delete this route"
+  at the end. Changed, it keeps a name you gave it, and one it got by itself goes with its new shape.
 - A trail that two hikes draw a little apart is one trail: what closes it for one of them closes it for routes on both.
-- Before a route is shared, say what is in the file: its name and its line, and nothing about the hiker.
+- **Sharing** is one tap on the button next to the name, and then AirDrop, Messages or whatever the phone has. A drawn route
+  goes right away, as its file has only its name and its line, and nothing about the hiker. One made of a hike, and a
+  hike, first say that the line is where you walked, and shows where your home is if it begins there. When you were where
+  is only in the file of a hike when you tap "Share it with the times". That is a button and no switch, which would still
+  be on for the next one who gets the file.
+- **A route made of a hike** looks like any other. "Made from" says which hike. It has no "Change the route" while a part of
+  it is your own way, as only trails can be drawn along. Deleting the hike leaves the route, and the question says so.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
 
 ### On the trail
@@ -496,8 +522,12 @@ sheet and the camera. The map itself is never a new one.
 - With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
   map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
 - After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
-  pace mile by mile, and what the app has learned from it. Under 330 ft and ten minutes it asks first, "You've hardly
-  left", as that was most likely started by accident. Then nothing is saved.
+  pace mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
+  stays on your iPhone." It asks for a name and starts out with one. If GPS was missing for a while, it says there that
+  only the longest part becomes the route, and how much that is. Afterwards the same place says "Open your route". A saved
+  hike in Hikes has it too. Nothing about it is sent, and sending a hike is never part of it.
+- Under 330 ft and ten minutes "End hike" asks first, "You've hardly left", as that was most likely started by accident.
+  Then nothing is saved.
 
 ### Hikes and Settings
 
@@ -681,7 +711,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | You, the logo's shape upright, the way you face | `#0A47A9`, right half `#062F73` | the same | White | 47 high with its edge. A dot of `#0A47A9` when the phone doesn't know. |
 | Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
-| Where the walk is on land that may be private, over it | `#FFFFFF` | `#0C1210` | None | Dots of 2.6, one every 9 |
+| Where the walk is on land that may be private, or your own way, over it | `#FFFFFF` | `#0C1210` | None | Dots of 2.6, one every 9 |
 | What is still to come of a walk to follow | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9. As the walk, but over where you walked: there and back, the same path is both. |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
 | What of a hike isn't sent to help the map | `#3C5155` | `#BACACC` | White | Dots of 3.4, one every 7, edge 5 |

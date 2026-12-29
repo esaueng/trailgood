@@ -660,6 +660,62 @@ img {
   }
 }
 
+/* The page of a shared trail. Its script moves the focus to the whole page, which needs no frame. */
+
+main:focus {
+  outline: 0;
+}
+
+.start > * {
+  min-width: 0;
+}
+
+.shared h1 {
+  font-size: clamp(min(2.25rem, 12vw), 1.4rem + 2.6vw, 3.75rem);
+}
+
+.shared p:not(.lead) {
+  max-width: 34rem;
+  margin-top: 0.75rem;
+  color: var(--foam);
+}
+
+.shared p.long,
+.shared p.listed {
+  color: #ffffff;
+  font: 700 1.1875rem/1.35 var(--display);
+}
+
+.shared p.long {
+  margin-top: 1.25rem;
+}
+
+.again {
+  min-height: 2.75rem;
+  margin-top: 1.25rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 1.375rem;
+  background: #ffffff;
+  color: #0a4f57;
+  font: 700 1rem/1 var(--display);
+}
+
+.list {
+  margin-top: 1rem;
+}
+
+.list a {
+  display: inline-block;
+  padding-block: 0.625rem;
+}
+
+@media (min-width: 56rem) {
+  .start:has(.shared) .map {
+    max-width: 36rem;
+  }
+}
+
 /* The short answers */
 
 .answers {

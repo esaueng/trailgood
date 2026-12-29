@@ -34,11 +34,13 @@ struct DataView: View {
             GroupName("What is on this iPhone")
             SettingsList {
                 FactLine("Hikes", "\(hikes)", "Where you walked and when, and your breaks.")
-                if model.hasReadRoutes { FactLine("Routes", "\(model.routes.count)") }
+                if model.hasReadRoutes {
+                    FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
+                }
                 FactLine("Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you.")
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails you kept for later and which maps you have is only known here.")
+                    "The same for everyone. Which trails and routes are your favorites and which maps you have is only known here.")
             }
             GroupName("What leaves this iPhone")
             SettingsList {
@@ -54,7 +56,7 @@ struct DataView: View {
                 )
                 FactLine(
                     "What you share", nil,
-                    "The file of a hike shows where you walked and when. The file of a route has only its name and its line. You choose who gets it."
+                    "The link to a trail says only which trail it is. The file of a hike shows where you walked, and when if you add that. The file of a route has only its name and its line. You choose who gets it."
                 )
                 FactLine(
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
@@ -73,8 +75,9 @@ struct DataView: View {
                 if hikes > 0 {
                     ActionLine(
                         isSaving ? "Making the files" : "Save all hikes as files",
-                        "Each hike is a GPX file. Other hiking apps can open it.") { Task { await save() } }
-                        .disabled(isSaving || isDeleting)
+                        "Each hike is a GPX file. Other hiking apps can open it."
+                    ) { Task { await save() } }
+                    .disabled(isSaving || isDeleting)
                     ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { asksToDelete = true }
                         .disabled(isSaving || isDeleting)
                 } else {
@@ -132,7 +135,7 @@ struct DataView: View {
         return AskSheet(
             title: "Delete all hikes?",
             texts: [
-                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay. You can’t undo this."
+                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay, also those you made of a hike. You can’t undo this."
             ]
                 + (inHealth.isEmpty
                     ? []

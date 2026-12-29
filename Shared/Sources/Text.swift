@@ -312,7 +312,14 @@ struct NoticeText {
             ])
         } else if !plan.closed.isEmpty {
             (title, brief, tone, mark) = ("Closed part on this route", "Closed part", .stop, nil)
-            text = all(reasons + ["The map shows where. Change the route to go around it.", read])
+            let now =
+                plan.own.isEmpty
+                ? "Change the route to go around it." : "We lead nobody along it, so you can’t follow this route now."
+            text = all(reasons + ["The map shows where.", now, read])
+        } else if plan.isUnread {
+            (title, brief, tone, mark) = ("Can’t check this route", "Can’t check this route", .care, "!")
+            text =
+                "The trails around it can’t be read right now, so we don’t know what is closed there and can’t lead you along it. Open TrailGood again when you have a signal."
         } else if !plan.isReady {
             (title, brief, tone, mark) = ("Not all on our trails", "Not all on our trails", .care, "!")
             text =
@@ -327,15 +334,18 @@ struct NoticeText {
                 ["A part of \(hike.name) is closed, but not on this route."] + hike.access.reasons.map(Self.sentence)
                     + ["Follow the signs there.", read])
         } else {
-            // The most severe of the trails it uses, and of those alike the one read longest ago.
+            // The most severe of the trails it uses, and of those alike the one read longest ago. Of the hiker's own way
+            // nobody reports closures.
             let order = Hike.Notice.allCases
-            let worst = plan.along.min {
+            let own = plan.own.isEmpty ? [] : [Hike.withoutTrail(named: "")]
+            let worst = (own + plan.along).min {
                 let (a, b) = (order.firstIndex(of: $0.notice(on: date)), order.firstIndex(of: $1.notice(on: date)))
                 return (a ?? 0, $0.access.asOf ?? .distantPast) < (b ?? 0, $1.access.asOf ?? .distantPast)
             }
-            let notice = NoticeText(worst ?? plan.hike, on: date)
+            let isOwn = worst?.hasNoTrail == true
+            let notice = isOwn ? NoticeText(ownWay: plan) : NoticeText(worst ?? plan.hike, on: date)
             (title, brief, tone, mark) = (notice.title, notice.brief, notice.tone, notice.mark)
-            let isOne = plan.along.count < 2 || notice.tone == .quiet || notice.brief == nil
+            let isOne = plan.along.count < 2 || isOwn || notice.tone == .quiet || notice.brief == nil
             // The worst can be one that no source reports closures for. Then those of the others can still be old.
             let others = lastRead.flatMap { read in
                 worst?.access.asOf == nil && ClosureAge(read: read, now: date).isOld
@@ -344,6 +354,12 @@ struct NoticeText {
             asksFirst = notice.asksFirst || others != nil
             text = all([isOne ? notice.text : "\(worst?.name ?? ""): \(notice.text)", others])
         }
+    }
+
+    private init(ownWay plan: RoutePlan) {
+        (title, brief, tone, mark) = ("Closures unknown", "Closures unknown", .care, "?")
+        let isWhere = plan.along.isEmpty ? "where this route goes" : "where this route is on no trail we know"
+        text = "None of our sources reports closures \(isWhere). Posted signs come first."
     }
 
     private static let old = "That is long ago, so more may have closed since."
@@ -411,6 +427,21 @@ struct LandText {
     }
 }
 
+/// That a route goes where its hiker once walked, on no trail we know. Nil when it doesn't.
+struct OwnWayText {
+    static let title = "Your own way"
+
+    let text: String
+
+    init?(_ plan: RoutePlan) {
+        guard !plan.own.isEmpty else { return nil }
+        text =
+            plan.known.isEmpty
+            ? "This route isn’t on a trail we know, so it follows the way you walked. We don’t know whose land that is, or if it’s closed. On the map its line has dots."
+            : "\(Units.short(plan.ownLength)) of it isn’t on a trail we know, so there it follows the way you walked. We don’t know whose land that is, or if it’s closed. On the map that part of the line has dots."
+    }
+}
+
 /// What the band says during a hike, in the words of DESIGN.md's table.
 struct BandText: Equatable {
     /// Green: you are right. Amber: look. Red: closed. Ink: the app isn't guiding you now.
@@ -466,13 +497,13 @@ struct BandText: Equatable {
             (tone, sign, title) = (.green, .tick, "You’re back")
             line = all(guidance.isParkingAtStart ? "This is the parking." : "This is where you started.")
         case .offTrail(let toTrail):
-            (tone, title) = (.amber, "Off the trail")
-            let to = Self.toTrail(toTrail, isAllClosed: guidance.isAllClosed)
+            (tone, title) = (.amber, guidance.isOwnWay ? "Off your route" : "Off the trail")
+            let to = Self.toTrail(toTrail, guidance)
             (sign, turn) = (to.sign, to.turn)
             line = all(to.text)
         case .notReached(let toTrail):
-            (tone, title) = (.ink, "Not on the trail yet")
-            let to = Self.toTrail(toTrail, isAllClosed: guidance.isAllClosed)
+            (tone, title) = (.ink, guidance.isOwnWay ? "Not on your route yet" : "Not on the trail yet")
+            let to = Self.toTrail(toTrail, guidance)
             (sign, turn) = (to.sign, to.turn)
             line = all(to.text)
         case .wayBack(let bearing, let way):
@@ -498,7 +529,7 @@ struct BandText: Equatable {
             (tone, sign, title) = (.red, .closed, "This trail is closed")
             line = all(Self.back(guidance), "Follow posted signs.")
         case .onTrail:
-            (tone, sign, title) = (.green, .tick, "On the trail")
+            (tone, sign, title) = (.green, .tick, guidance.isOwnWay ? "On your route" : "On the trail")
             line = all(
                 guidance.isAtStart ? "You’re at the start." : Self.back(guidance) ?? noWayBack,
                 Self.time(estimate, guidance))
@@ -605,18 +636,19 @@ struct BandText: Equatable {
     }
 
     private static func toTrail(
-        _ to: Guidance.ToTrail?, isAllClosed: Bool
+        _ to: Guidance.ToTrail?, _ guidance: Guidance
     ) -> (sign: Sign?, turn: Double, text: String?) {
+        let what = guidance.isOwnWay ? "Your route" : "The trail"
         switch to {
         case .toward(let trail, let isCloserPartClosed):
-            let but = isAllClosed ? ", but listed as closed" : ""
+            let but = guidance.isAllClosed ? ", but listed as closed" : ""
             let closer = isCloserPartClosed ? " The part closer to you is closed." : ""
             return (
                 trail.turn.map { _ in .arrow }, trail.turn.map(eighth) ?? 0,
-                "The trail is \(way(trail))\(but).\(closer)"
+                "\(what) is \(way(trail))\(but).\(closer)"
             )
         case .pastClosed(let distance):
-            return (.closed, 0, "The trail is \(Units.short(distance)) away, past a closed part. Stay off that part.")
+            return (.closed, 0, "\(what) is \(Units.short(distance)) away, past a closed part. Stay off that part.")
         case .unplacedClosure(let distance):
             return (
                 .closed, 0,

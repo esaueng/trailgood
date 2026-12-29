@@ -51,7 +51,7 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons["Keep drawing"].tap()
             XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
             save.tap()
-            let (rename, share) = (app.buttons["Rename"], app.buttons["Share this route"])
+            let rename = app.buttons["Rename"]
             let delete = app.buttons["Delete this route"]
             XCTAssertTrue(rename.waitForExistence(timeout: 10))
             sleep(1)
@@ -64,19 +64,9 @@ final class AccessibilityUITests: XCTestCase {
             try audit(app, "Name, \(colors), \(textSize)", isSheet: true)
             app.buttons["Save"].tap()
             XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
-            scroll(to: share, in: app)
+            scroll(to: delete, in: app)
             try audit(app, "End of a route, \(colors), \(textSize)")
             // The audit tries larger text, which leaves the page elsewhere.
-            scroll(to: share, in: app)
-            share.tap()
-            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
-            sleep(1)
-            try audit(app, "Share, \(colors), \(textSize)", isSheet: true)
-            for _ in 0..<4 where !app.buttons["Not now"].isHittable {
-                app.scrollViews.allElementsBoundByIndex.last?.swipeUp()
-            }
-            app.buttons["Not now"].tap()
-            XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
             scroll(to: delete, in: app)
             delete.tap()
             sleep(1)
@@ -129,6 +119,34 @@ final class AccessibilityUITests: XCTestCase {
         sleep(1)
         try audit(app, "Saved")
         app.buttons["Done"].tap()
+        // From its page, with the largest text too.
+        for (textSize, colors) in [("L", "dark"), ("XXXL", "light"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            go(to: "hikes", in: app)
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch
+            // The bar floats over the list, and would take the tap.
+            let bar = app.buttons["tab-hikes"].firstMatch.frame.minY - 20
+            for _ in 0..<8 where !row.exists || row.frame.midY > bar {
+                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            }
+            row.tap()
+            let share = app.buttons["Share"]
+            XCTAssertTrue(share.waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Saved hike, \(colors), \(textSize)")
+            raiseTheSheet(in: app)
+            keepPicture(of: app, "All of a saved hike, \(colors), \(textSize)")
+            try audit(app, "Saved hike, \(colors), \(textSize)")
+            share.tap()
+            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Share a hike, \(colors), \(textSize)")
+            try audit(app, "Share a hike, \(colors), \(textSize)", isSheet: true)
+        }
     }
 
     /// While the app looks for the hiker, on Find and at the start of a hike. Runs before the others, as they leave a
@@ -517,9 +535,9 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons["Try now"], app.buttons["Take it back"],
         ]
         if !isSheet {
-            under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
-                app.buttons[$0].firstMatch
-            }
+            under += [
+                "Save route", "Directions to the parking", "Directions to the start", "Start hike", "Delete this hike",
+            ].map { app.buttons[$0].firstMatch }
         }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
@@ -553,12 +571,21 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
+            // Nor can words be measured at the lower edge of the screen, with only their tops in sight or behind buttons.
+            if issue.auditType == .contrast, element.frame.minY > app.frame.maxY - 20 { return true }
             // What has scrolled out at the top of the sheet, halfway or all of it.
             if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
                 return true
             }
             // The filters go on beyond the side of the screen. Of one at the edge there is too little to measure.
             if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end { return true }
+            // With larger words the average moves from beside this title to below it, and the check takes both for cut. The
+            // picture with text of the size XXXL shows all of them.
+            if issue.auditType == .textClipped, !screen.contains("AccessibilityXXXL"),
+                element.label == "Pace, mile by mile" || element.label.hasSuffix(" a mile on average")
+            {
+                return true
+            }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.

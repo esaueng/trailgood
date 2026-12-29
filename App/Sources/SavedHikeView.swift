@@ -1,6 +1,5 @@
 import SwiftUI
 import TrailKit
-import UniformTypeIdentifiers
 
 /// A hike that is over: where the hiker walked on the map, and on the sheet how far, how long, how much up, how fast mile by
 /// mile and what the app has learned from it. The same page right after the hike and for a saved one.
@@ -28,6 +27,10 @@ struct SavedHikeView: View {
             if isNew { SavedTitle(name: recording.hikeName) } else { title }
             figures.padding(.top, 12).padding(.bottom, 14)
         } content: {
+            // Of a few steps there is nothing to walk again.
+            if recording.distance ?? 0 >= 100 {
+                RouteOfHike(recording: recording).padding(.bottom, 14)
+            }
             if let review = looked?.review, let pace = review.pace, !review.parts.isEmpty { paces(review, pace) }
             if let lesson { learned(lesson) }
             if let climb = looked?.review?.climb {
@@ -64,6 +67,9 @@ struct SavedHikeView: View {
             AskSheet(
                 title: "Delete this hike?",
                 texts: ["\(recording.hikeName), \(Units.long(recording.distance ?? 0)). You can’t undo this."]
+                    + (model.plan(madeOf: recording).map {
+                        ["The route you made of it, “\($0.route.name)”, stays in Plan, with the line you walked."]
+                    } ?? [])
                     + (recording.healthWorkout == nil
                         ? []
                         : [
@@ -99,14 +105,7 @@ struct SavedHikeView: View {
 
     private var title: some View {
         PageTitle(title: recording.hikeName, text: recording.began) {
-            ShareLink(
-                item: GPXFile(recording: recording, store: model.store),
-                preview: SharePreview("\(recording.hikeName).gpx")
-            ) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-            .buttonStyle(CircleButton(hasGround: false)).accessibilityLabel("Share GPX")
+            ShareHike(recording: recording, store: model.store)
         }
     }
 
@@ -135,7 +134,9 @@ struct SavedHikeView: View {
     }
 
     private func learned(_ lesson: PaceLesson) -> some View {
-        Button { model.frame.open(.pace, at: .tall) } label: {
+        Button {
+            model.frame.open(.pace, at: .tall)
+        } label: {
             HStack(spacing: 10) {
                 Text(lesson.text).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline))
                     .foregroundStyle(.ink).multilineTextAlignment(.leading)
@@ -147,6 +148,96 @@ struct SavedHikeView: View {
         }
         .buttonStyle(WordsButton()).accessibilityLabel(Units.spoken(lesson.text))
         .accessibilityHint("Opens your pace").padding(.bottom, 14)
+    }
+}
+
+/// Makes a route of a finished hike, to walk it again, and opens the one that was made of it.
+private struct RouteOfHike: View {
+    let recording: HikeRecording
+    @Environment(AppModel.self) private var model
+    @State private var made: AppModel.Walked?
+    @State private var name = ""
+    /// Works it out, which takes a moment.
+    @State private var making: Task<Void, Never>?
+    @State private var isSaving = false
+
+    var body: some View {
+        let saved = model.plan(madeOf: recording)
+        Button {
+            if let saved { model.show(saved.id) } else { make() }
+        } label: {
+            HStack(spacing: 14) {
+                Group {
+                    if making == nil {
+                        Image(
+                            systemName: saved == nil ? "point.topleft.down.to.point.bottomright.curvepath" : "checkmark"
+                        )
+                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(.lake)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(width: 28).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(saved == nil ? "Save as a route" : "Open your route")
+                        .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
+                    Text(saved?.route.name ?? "To hike it again later. It stays on your iPhone.")
+                        .font(.subheadline).foregroundStyle(.soft)
+                }
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").fontWeight(.bold).foregroundStyle(.lake).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 56)
+            .background(.mist, in: .rect(cornerRadius: 18))
+        }
+        .buttonStyle(WordsButton())
+        // Until the routes are read nobody knows whether there is one.
+        .disabled(making != nil || !model.hasReadRoutes)
+        .task { await model.hurryRoutes() }
+        .onDisappear { making?.cancel() }
+        .sheet(item: $made) { made in
+            NameSheet(title: "Name your route", texts: texts(of: made), name: $name) { save(made.plan.route) }
+        }
+    }
+
+    private func make() {
+        guard making == nil else { return }
+        making = Task {
+            let route = await model.route(of: recording)
+            making = nil
+            if Task.isCancelled { return }
+            guard let route else {
+                model.problem = "There’s too little of this hike to make a route of it."
+                return
+            }
+            (name, made) = (route.plan.route.name, route)
+        }
+    }
+
+    private func texts(of made: AppModel.Walked) -> [String] {
+        let plan = made.plan
+        var texts: [String] = []
+        if made.left > 0 {
+            let all = plan.route.length + made.left
+            texts.append(
+                "GPS was missing for a while, so the route is only the longest part of your hike: \(Units.long(plan.route.length)) of \(Units.long(all))."
+            )
+        }
+        if !plan.isReady {
+            texts.append("A part of it is closed now, so you can’t follow it until that is open again.")
+        }
+        return texts
+    }
+
+    private func save(_ route: Route) {
+        guard !isSaving else { return }
+        isSaving = true
+        var route = route
+        route.name = Route.clean(name)
+        Task {
+            _ = await model.save(route)
+            (isSaving, made) = (false, nil)
+        }
     }
 }
 
@@ -245,21 +336,5 @@ extension HikeRecording {
     var began: String {
         let date = Date(timeIntervalSince1970: startedAt)
         return "\(Units.day(date)), \(date.formatted(date: .omitted, time: .shortened))"
-    }
-}
-
-/// The hike as a GPX file, made when it is shared.
-private struct GPXFile: Transferable {
-    let recording: HikeRecording
-    let store: HikeStore
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .gpx) { file in
-            let xml = HikeGPX.string(name: file.recording.hikeName, fixes: try file.store.track(of: file.recording))
-            let name = file.recording.hikeName.replacing("/", with: "-")
-            let url = URL.temporaryDirectory.appending(path: "\(name).gpx")
-            try xml.write(to: url, atomically: true, encoding: .utf8)
-            return SentTransferredFile(url)
-        }
     }
 }
