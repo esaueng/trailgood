@@ -217,6 +217,7 @@ final class WatchLooksUITests: XCTestCase {
         turnPage(app, down: true)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
         picture("buttons-closed-lower\(end)")
+        XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
         swipe(left: true, app)
         XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
         turnTheCrown(1)
@@ -235,6 +236,29 @@ final class WatchLooksUITests: XCTestCase {
         return app.descendants(matching: .any).matching(identifier: "warning").allElementsBoundByIndex.first {
             $0.exists && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
         }
+    }
+
+    /// How many rows of the screen, down to the last one of the warning, have the color of a button in them.
+    /// Nil when no warning can be seen.
+    private func rowsOfAButtonBehindTheWarning() -> Int? {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let (width, height) = (image.width, image.height)
+        var pixels = [UInt8](repeating: 0, count: 4 * width * height)
+        let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let context else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func has(_ row: Int, _ isIt: (_ red: Int, _ green: Int, _ blue: Int) -> Bool) -> Bool {
+            (0..<width).contains {
+                let at = 4 * (row * width + $0)
+                return isIt(Int(pixels[at]), Int(pixels[at + 1]), Int(pixels[at + 2]))
+            }
+        }
+        // Only the warning is of this red: the sign of the watch for a missing iPhone is darker.
+        let last = (0..<height).last { has($0) { $0 > 230 && (120...185).contains($1) && (110...175).contains($2) } }
+        guard let last else { return nil }
+        return (0...last).filter { has($0) { $1 > 40 && $1 > $0 + 12 && $2 > $0 + 12 } }.count
     }
 
     /// Big number has no map on it, so the button opens the large one.
