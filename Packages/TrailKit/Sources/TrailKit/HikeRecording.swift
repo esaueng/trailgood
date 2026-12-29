@@ -25,6 +25,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var route: Route?
     /// The number of the edition whose trails it began on. Nil in hikes from before there were any.
     public private(set) var edition: Int?
+    /// The trail it began on couldn't be opened any more, and since then it goes on without one. For as long as it lasts the hiker has
+    /// to be told. Nil in every other hike.
+    public private(set) var hasLostTrail: Bool?
     /// The workout in Apple Health that this hike is saved as. Nil when it isn't there.
     public var healthWorkout: UUID?
     /// Whether the watch saved that workout. The iPhone may not be able to remove it then: Apple only says that an app can
@@ -168,7 +171,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// The same hike, that goes on as one without a trail: nobody can say any more where its trail is. Its name stays.
     public var withoutTrail: HikeRecording {
         var recording = self
-        (recording.hikeID, recording.route) = (Hike.ownWay, nil)
+        (recording.hikeID, recording.route, recording.hasLostTrail) = (Hike.ownWay, nil, true)
         return recording
     }
 

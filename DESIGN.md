@@ -693,7 +693,7 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
-| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
+| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
@@ -709,7 +709,8 @@ color of what is happening: Go, `#FFC12E` or Stop.
   tap doesn't start one then. With old closures it takes the place of "Open TrailGood on your iPhone to get new ones", as
   that wouldn't help. A route that has made the app close stays in the list as "Can't check this route". A hike from the
   iPhone that did so twice only goes on after "Still hiking?". One of the watch whose trail can't be opened any more goes on
-  as a hike without a trail, and the watch says that it can't lead along the trail and may not warn of closed parts.
+  as a hike without a trail, and the watch says that it can't lead along the trail and may not warn of closed parts. It says so
+  each time the app opens until the hike is over, and it stands under the buttons all along.
 - The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
   part is on a red line of its own, and the number gets smaller to make room.
 - The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which

@@ -74,7 +74,7 @@ private struct RootView: View {
                 if let session = model.session {
                     HikePages(session: session).id(session.id)
                 } else {
-                    StartView(edition: edition, nearby: model.nearby, own: model.own.list)
+                    StartView(edition: edition, nearby: model.nearby, own: model.own.list, word: model.own.word)
                 }
             }
         }

@@ -48,7 +48,8 @@ final class OpensAnywayOnTheWatchTests {
     }
 
     /// The app opens, with whatever an earlier one has left on the disk.
-    private func opened(isInFront: Bool = true) async -> WatchModel {
+    /// - Parameter moment: How long what is new is watched.
+    private func opened(isInFront: Bool = true, moment: Duration = .seconds(2)) async -> WatchModel {
         let notes = notes()
         let library = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp, notes: notes, key: key)
@@ -56,9 +57,23 @@ final class OpensAnywayOnTheWatchTests {
         let model = WatchModel(
             root: root.appending(path: "Hikes"), library: library,
             own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link)
+        model.moment = moment
         model.app(isInFront: isInFront)
         await model.open()
+        look(at: model)
         return model
+    }
+
+    /// The list of trails is on the screen, and says that it shows what there is now.
+    private func look(at model: WatchModel) {
+        guard model.session == nil, case .ready(let edition) = model.state else { return }
+        model.shows(.init(edition: edition.number, own: model.own.word))
+    }
+
+    /// The hiker looks at it until nothing is watched any more.
+    private func seen(_ model: WatchModel) async throws {
+        look(at: model)
+        try await wait { self.left.isEmpty }
     }
 
     private func edition(_ model: WatchModel) throws -> Edition {
@@ -88,7 +103,7 @@ final class OpensAnywayOnTheWatchTests {
         #expect(try comes(to: model).isKept)
         await model.takeTrails()
         #expect(try edition(model).number == comes(to: model).number && left.count == 1)
-        try await wait { self.left.isEmpty }
+        try await seen(model)
         model = await opened()
         #expect(try !edition(model).closureAge(at: .now).isOld && !model.hasLeftNewerAside)
         // On its way off the screen it doesn't wait.
@@ -98,7 +113,7 @@ final class OpensAnywayOnTheWatchTests {
         #expect(left.isEmpty)
         // It was opened for something in the background, and then the hiker looks.
         model = await opened(isInFront: false)
-        try await wait { self.left.isEmpty }
+        try await seen(model)
         model.app(isInFront: true)
         try await wait { !self.left.isEmpty }
         try await wait { self.left.isEmpty }
@@ -115,6 +130,51 @@ final class OpensAnywayOnTheWatchTests {
         let note = try #require(left.first)
         let text = try String(contentsOf: root.appending(path: "Steps/\(note)"), encoding: .utf8)
         #expect(text.contains("edition \(number)"))
+    }
+
+    /// Something from before is just being watched while the trails are sorted for the first time, and that takes longer.
+    @Test(arguments: [true, false]) func aSlowSortIsWatchedUntilItWasSeen(isCancelled: Bool) async throws {
+        let model = await opened(moment: .milliseconds(200))
+        _ = try comes(to: model)
+        await model.takeTrails()
+        let gate = Gate()
+        model.sort = {
+            await gate.wait()
+            return $0.sorted(from: $1)
+        }
+        look(at: model)
+        #expect(left.count == 1)
+        let sorting = Task { await model.sortTrails(from: Coordinate(latitude: 45, longitude: -84)) }
+        try await wait { self.left.count == 2 }
+        try await Task.sleep(for: .seconds(1))
+        // What was on the screen is done with, and the work isn't.
+        #expect(left.count == 1 && model.nearby.hikes.isEmpty)
+        if isCancelled { sorting.cancel() }
+        model.moment = .seconds(1)
+        await gate.open()
+        await sorting.value
+        // Of what nobody gets to see nothing is watched.
+        #expect(left.count == (isCancelled ? 0 : 1) && model.nearby.hikes.isEmpty == isCancelled)
+        try await seen(model)
+    }
+
+    private actor Gate {
+        private var isOpen = false
+        func open() { isOpen = true }
+        func wait() async { while !isOpen { try? await Task.sleep(for: .milliseconds(10)) } }
+    }
+
+    /// Newer trails wait below the finger, or another page lies over the list.
+    @Test func trailsThatAreNotOnTheScreenYetAreNotSeen() async throws {
+        let model = await opened(moment: .milliseconds(200))
+        _ = try comes(to: model)
+        await model.takeTrails()
+        for shown in [nil, WatchModel.Shown(edition: nil, own: model.own.word)] {
+            model.shows(shown)
+            try await Task.sleep(for: .seconds(1))
+            #expect(left.count == 1)
+        }
+        try await seen(model)
     }
 
     @Test func itSaysWhatItCouldNotOpen() async throws {
@@ -200,6 +260,32 @@ final class OpensAnywayOnTheWatchTests {
         #expect(again.own.list.routes.count == 2)
     }
 
+    /// The hiker is further down, where the list from before stays on the screen. If the new one then closes the app at the top, there
+    /// has to be one to go back to.
+    @Test func aListThatWaitsIsNotTakenForSeen() async throws {
+        var model = await opened(moment: .milliseconds(200))
+        let line = [Coordinate(latitude: 45, longitude: -84), Coordinate(latitude: 45.01, longitude: -84)]
+        let own = OwnListStore(root: root.appending(path: "Own"), notes: notes())
+        let before = root.appending(path: "Own/before").path
+        try own.keep(OwnList(routes: [Route(name: "Old", savedAt: 1, line: line)]), number: 1)
+        await model.takeTrails()
+        try await seen(model)
+        try own.keep(OwnList(routes: [Route(name: "New", savedAt: 2, line: line)]), number: 2)
+        // The view says nothing, as it still shows the old one.
+        await model.takeTrails()
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.own.list.routes.map(\.name) == ["New"])
+        #expect(left.count == 1 && FileManager.default.fileExists(atPath: before))
+        // Here it closes. The next time the old one is there again.
+        model = await opened(moment: .milliseconds(200))
+        #expect(model.own.list.routes.map(\.name) == ["Old"])
+        try own.keep(OwnList(routes: [Route(name: "Newer", savedAt: 3, line: line)]), number: 3)
+        await model.takeTrails()
+        #expect(FileManager.default.fileExists(atPath: before))
+        try await seen(model)
+        try await wait { !FileManager.default.fileExists(atPath: before) }
+    }
+
     // MARK: Words
 
     @Test func wordsThatStoppedTheAppAreTakenBack() async throws {
@@ -263,6 +349,88 @@ final class OpensAnywayOnTheWatchTests {
         twice.discard()
     }
 
+    /// The list from before is just being watched when a long hike comes from the iPhone, and opening that takes longer.
+    @Test func aHikeIsWatchedForAsLongAsItIsOpened() async throws {
+        let model = await opened(moment: .milliseconds(100))
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        let start = Date.now.timeIntervalSince1970 - 50_000
+        var recording = HikeRecording(hike: hike, startedAt: start, edition: try edition(model).number)
+        recording.beginStretch(by: .phone, after: 0)
+        let line = hike.lines[0]
+        let lines = (0..<40_000).map { i in
+            let place = line[i / 400 % line.count]
+            return RawFormat.GPSLine(
+                ts: start + Double(i), lat: place.latitude + Double(i % 7) * 1e-6, lon: place.longitude, alt: 180,
+                hacc: 5, spd: 1)
+        }
+        try await seen(model)
+        // It stands for one that began a moment before.
+        model.shows(nil)
+        model.app(isInFront: false)
+        model.app(isInFront: true)
+        look(at: model)
+        let copy = HikeCopy(recording, lines: lines)
+        let began = ContinuousClock.now
+        let following = Task { try await model.follow(copy, on: HandedHike(hike, recording)) }
+        var (isNoted, isLost) = (false, false)
+        while model.session == nil, ContinuousClock.now - began < .seconds(60) {
+            if isNoted, left.isEmpty { isLost = true }
+            if !left.isEmpty { isNoted = true }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let took = ContinuousClock.now - began
+        #expect(took > .milliseconds(300), "Too quick to say anything: \(took)")
+        #expect(isNoted && !isLost)
+        try await following.value
+        try await wait { self.left.isEmpty }
+        model.leave(isDeleted: true)
+    }
+
+    /// One that can't be opened isn't watched any longer.
+    @Test func aHikeThatCannotBeOpenedLeavesNoNote() async throws {
+        let model = await opened(moment: .seconds(60))
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        var recording = HikeRecording(hike: hike, startedAt: Date.now.timeIntervalSince1970 - 100, edition: 1)
+        recording.beginStretch(by: .phone, after: 0)
+        // Nothing can be saved there.
+        let hikes = root.appending(path: "Hikes")
+        try? FileManager.default.removeItem(at: hikes)
+        try Data().write(to: hikes)
+        await #expect(throws: (any Error).self) {
+            try await model.follow(HikeCopy(recording, lines: []), on: HandedHike(hike, recording))
+        }
+        #expect(model.session == nil && left.isEmpty)
+    }
+
+    /// The app opened with a hike, and the hiker comes to the list only after it.
+    @Test func theListIsWatchedAfterAHike() async throws {
+        var model = await opened(moment: .milliseconds(200))
+        _ = try comes(to: model)
+        await model.takeTrails()
+        // It is cut off in a hike on them, before the list was seen with them.
+        let edition = try edition(model)
+        let hike = try #require(try await edition.hike("cedar-run-nature-trail"))
+        var recording = HikeRecording(
+            hike: hike, startedAt: Date.now.timeIntervalSince1970 - 100, edition: edition.number)
+        recording.beginStretch(by: .watch, after: 0)
+        try HikeStore(root: root.appending(path: "Hikes")).save(recording)
+        try FileManager.default.removeItem(at: root.appending(path: "Steps"))
+        let before = root.appending(path: "Trails/before.json").path
+        try Data("{}".utf8).write(to: URL(filePath: before))
+        model = await opened(moment: .milliseconds(200))
+        #expect(model.session?.id == recording.id)
+        // The hike was seen, and nothing is watched during the rest of it. That says nothing about the list.
+        try await wait { self.left.isEmpty }
+        model.app(isInFront: false)
+        model.app(isInFront: true)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(left.isEmpty && FileManager.default.fileExists(atPath: before))
+        model.discard()
+        try await wait { !self.left.isEmpty }
+        try await seen(model)
+        try await wait { !FileManager.default.fileExists(atPath: before) }
+    }
+
     /// On a full watch there was no room to keep the trail beside the hike, and then the edition it began on is left aside.
     /// - Parameter isAside: Else that edition is gone for another reason, and the rule for those holds.
     @Test(arguments: [true, false], [60, 5 * 3600.0])
@@ -307,10 +475,16 @@ final class OpensAnywayOnTheWatchTests {
         #expect(said.contains(hike.name) && said.contains("goes on recording") && said.contains("can’t lead you"))
         #expect(said.contains("may not warn you of closed parts"))
 
-        // Closed once more, it is a hike without a trail like any other, and nothing is said again.
-        model = await opened()
-        session = try #require(model.session)
-        #expect(session.id == recording.id && session.hike.hasNoTrail && model.problem == nil)
+        let stands = try #require(model.lostTrail)
+        #expect(stands.contains("can’t lead you") && stands.contains("may not warn you of closed parts"))
+
+        // Closed once more, also where nobody could see it, each start still knows it.
+        for isInFront in [false, true] {
+            model = await opened(isInFront: isInFront)
+            session = try #require(model.session)
+            #expect(session.id == recording.id && session.hike.hasNoTrail)
+            #expect(model.problem == said && model.lostTrail == stands)
+        }
         model.end()
         let saved = try #require(store.saved(recording.id))
         #expect(saved.endedAt != nil && saved.hasNoTrail && saved.route == nil && saved.hikeName == hike.name)
@@ -343,6 +517,7 @@ final class OpensAnywayOnTheWatchTests {
         for _ in 0..<3 { stop(at: .init(.hike, recording.id.uuidString)) }
         let model = await opened()
         #expect(model.session?.id == recording.id && model.forgotten == nil)
+        #expect(model.lostTrail == nil && model.problem == nil)
         model.discard()
     }
 }

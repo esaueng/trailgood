@@ -20,11 +20,14 @@ struct StartView: View {
     @State private var list: NearbyList
     /// As the iPhone last sent them, but nothing moves under the finger.
     @State private var own: OwnList
+    /// Which list that is.
+    @State private var word: OwnWord?
 
-    init(edition: Edition, nearby: WatchModel.Order, own: OwnList) {
+    init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
         _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
         _own = State(initialValue: own)
+        _word = State(initialValue: word)
     }
 
     var body: some View {
@@ -80,7 +83,7 @@ struct StartView: View {
                 }
                 NavigationLink("About the data", value: Step.about).font(.words)
             }
-            .modifier(KeepsStill(list: $list, own: $own, edition: edition.number))
+            .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .hike(let id): HikeView(id: id, edition: edition)
@@ -174,7 +177,8 @@ struct StartView: View {
     }
 }
 
-/// Shows a new order of the trails only when it moves nothing under the finger (`NearbyList`).
+/// Shows a new order of the trails only when it moves nothing under the finger (`NearbyList`), and tells the model what is really on
+/// the screen: something new can wait here for long.
 private struct KeepsStill: ViewModifier {
     /// What decides whether there is something new to show.
     private struct Version: Equatable {
@@ -184,11 +188,25 @@ private struct KeepsStill: ViewModifier {
 
     @Binding var list: NearbyList
     @Binding var own: OwnList
+    @Binding var word: OwnWord?
+    /// The edition in use.
+    let inUse: Int
     /// The edition the list has shown first.
-    @State var edition: Int
+    @State private var edition: Int
     @Environment(WatchModel.self) private var model
     @State private var isMoving = false
     @State private var isAtTop = true
+    @State private var isThere = false
+
+    init(list: Binding<NearbyList>, own: Binding<OwnList>, word: Binding<OwnWord?>, edition: Int) {
+        (_list, _own, _word, inUse) = (list, own, word, edition)
+        _edition = State(initialValue: edition)
+    }
+
+    /// Nil under another page.
+    private var shown: WatchModel.Shown? {
+        isThere ? .init(edition: list.isWaiting ? nil : inUse, own: word) : nil
+    }
 
     private var moment: NearbyList.Moment { isMoving ? .moving : isAtTop ? .atTop : .furtherDown }
 
@@ -209,15 +227,28 @@ private struct KeepsStill: ViewModifier {
                     list.offer(new.hikes, from: place, at: moment)
                 }
             }
-            .onChange(of: model.own.list) { renewOwn() }
+            .onChange(of: model.own.word) { renewOwn() }
             .onChange(of: moment) {
                 list.settle(at: moment)
                 renewOwn()
             }
+            .onChange(of: shown) { model.shows($1) }
+            .onAppear {
+                renewOwn()
+                isThere = true
+            }
+            .onDisappear {
+                isThere = false
+                // It can be gone for good, and then nothing changes in it any more.
+                model.shows(nil)
+            }
     }
 
     /// They are on top, so everything else moves with them.
-    private func renewOwn() { if moment == .atTop, own != model.own.list { own = model.own.list } }
+    private func renewOwn() {
+        guard moment == .atTop || own == model.own.list else { return }
+        (own, word) = (model.own.list, model.own.word)
+    }
 }
 
 /// The name of a list, in it.

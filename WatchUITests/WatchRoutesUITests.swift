@@ -40,6 +40,12 @@ struct TestOwnList {
     }
 
     func use(in app: XCUIApplication) { app.launchEnvironment["OWN_FROM"] = folder.path }
+    /// It comes from the iPhone while the app is open with this one.
+    func follow(with next: TestOwnList) throws {
+        try FileManager.default.moveItem(at: next.folder, to: folder.appending(path: "Next"))
+    }
+    /// The app has the list from before still, to go back to.
+    var hasBefore: Bool { FileManager.default.fileExists(atPath: folder.appending(path: "OnWatch/before").path) }
     func remove() { try? FileManager.default.removeItem(at: folder) }
 }
 

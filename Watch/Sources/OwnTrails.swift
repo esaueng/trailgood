@@ -63,10 +63,10 @@ final class OwnTrails {
     @ObservationIgnored private var reading: Task<OwnWord?, Never>?
 
     private let notes: StepNotes?
-    /// What the iPhone knows this list by.
-    @ObservationIgnored private var word: OwnWord?
-    /// The list is on the screen for the first time.
-    @ObservationIgnored private var showing: StepNotes.Step?
+    /// What the iPhone knows this list by. Whoever shows the list says with it which one that is.
+    private(set) var word: OwnWord?
+    /// The note that a list is new and has not been on the screen yet, and which one.
+    @ObservationIgnored private var showing: (step: StepNotes.Step?, word: OwnWord)?
 
     /// - Parameter notes: What has stopped the app is left aside.
     init(store: OwnListStore, notes: StepNotes? = nil) { (self.store, self.notes) = (store, notes) }
@@ -92,7 +92,8 @@ final class OwnTrails {
         guard let held = await Self.held(in: store, takingNew: !isHiking) else { return nil }
         word = held.word
         if held.list != list {
-            willBeShown()
+            // During a hike no screen shows it.
+            if !isHiking { willBeShown() }
             list = held.list
             let ids = Set(list.routes.map(\.id))
             glances = glances.filter { ids.contains($0.key) }
@@ -106,19 +107,24 @@ final class OwnTrails {
         return try? store.held()
     }
 
-    /// Until `wasShown` the list is what stops the app, if anything does.
+    /// Until `wasShown` or `isNotShown` the list is what stops the app, if anything does.
     func willBeShown() {
-        guard let word else { return }
-        showing?.end()
-        showing = store.willBeShown(word)
+        isNotShown()
+        if let word { showing = (store.willBeShown(word), word) }
     }
 
-    /// - Parameter isSure: The hiker has seen it for a moment. Else the app only went to the background.
-    func wasShown(isSure: Bool) async {
-        showing?.end()
+    /// The hiker has seen the list for a moment.
+    /// - Parameter word: Of the list that the screen really shows. That can still be an older one, and then the note about the newer one
+    ///   stays, and so does the list to go back to.
+    func wasShown(_ word: OwnWord) async {
+        if showing?.word == word { isNotShown() }
+        await Self.wasShown(word, in: store)
+    }
+
+    /// The app has left the screen, or something else is on it.
+    func isNotShown() {
+        showing?.step?.end()
         showing = nil
-        // The one on the screen now. A newer one can be on the disk already.
-        if isSure, let word { await Self.wasShown(word, in: store) }
     }
 
     @concurrent
@@ -223,11 +229,27 @@ extension OwnListStore {
             }
             let store = OwnListStore(
                 root: folder.appending(path: "OnWatch", directoryHint: .isDirectory), notes: .ofTheApp)
+            keep(folder, in: store)
+            return store
+        }
+
+        private static func keep(_ folder: URL, in store: OwnListStore) {
             let routes = RouteStore(root: folder.appending(path: "Routes", directoryHint: .isDirectory))
             if let list = try? OwnList(routes: routes, favorites: Favorites(folder: folder)) {
                 try? store.keep(list, number: Int64(Date.now.timeIntervalSince1970 * 1000))
             }
-            return store
+        }
+
+        /// Another list, once the test has put it there: it comes while the app is open.
+        func keepNextOfATest() async -> Bool {
+            guard let folder = ProcessInfo.processInfo.environment["OWN_FROM"] else { return false }
+            let next = URL(filePath: folder, directoryHint: .isDirectory).appending(
+                path: "Next", directoryHint: .isDirectory)
+            while !FileManager.default.fileExists(atPath: next.path) {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return false }
+            }
+            Self.keep(next, in: self)
+            return true
         }
     #endif
 }

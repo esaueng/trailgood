@@ -80,6 +80,7 @@ final class HikeSender: NSObject {
     #if DEBUG
         /// The same as the system does, off the main thread too.
         private func handOver() {
+            Task { @concurrent in if await own.keepNextOfATest() { await MainActor.run { onTrails?() } } }
             Task { @concurrent in
                 guard let (file, metadata) = Library.sentByATest else { return }
                 let isKept = keep(file, metadata)

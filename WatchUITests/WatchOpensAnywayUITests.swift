@@ -167,6 +167,73 @@ final class WatchOpensAnywayUITests: XCTestCase {
         reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Northeast Michigan'")), in: app)
     }
 
+    /// Another list comes while the hiker is further down, where nothing moves for it. Until it was really on the screen the one from
+    /// before stays, to go back to.
+    func testAListThatComesFurtherDownIsNotTakenForSeen() throws {
+        let edition = try edition()
+        let star = ("Morning walk", Self.trail)
+        let own = try TestOwnList(trails: ["norway-ridge-pathway"], starred: [star], walked: [])
+        let next = try TestOwnList(trails: [], starred: [("Evening walk", Self.trail)], walked: [])
+        addTeardownBlock { @MainActor in
+            own.remove()
+            next.remove()
+        }
+        let app = launch(["-withoutLocation", "YES"], with: edition, and: own.use)
+        let old = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Morning walk'")).firstMatch
+        let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Evening walk'")).firstMatch
+        XCTAssertTrue(old.waitForExistence(timeout: 20), app.debugDescription)
+        sleep(4)
+        reach(app.buttons.matching(identifier: "About the data"), in: app, isFar: true)
+        XCTAssertFalse(own.hasBefore)
+        try own.follow(with: next)
+        for _ in 0..<40 where !own.hasBefore { usleep(250_000) }
+        XCTAssertTrue(own.hasBefore, "It never came")
+        // Longer than anything new is watched.
+        sleep(5)
+        XCTAssertTrue(own.hasBefore, "Nobody has seen the new one")
+        for _ in 0..<12 where !new.exists { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(new.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(old.exists)
+        for _ in 0..<20 where own.hasBefore { usleep(500_000) }
+        XCTAssertFalse(own.hasBefore, "It was on the screen")
+        picture("opens-anyway-next-list")
+    }
+
+    /// The hiker is told at each start, and it stands with the buttons for as long as the hike lasts.
+    func testAHikeWithoutItsTrailSaysSoAtEachStart() {
+        place(Self.onTrail)
+        var app = launch()
+        endAnyHike(app)
+        let start = app.buttons["Start hike"].firstMatch
+        if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
+        allow(in: app, standingAt: Self.onTrail) { start.exists }
+        start.tap()
+        if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
+        allow(in: app, standingAt: Self.onTrail) { face(app).exists }
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        XCTAssertFalse(app.staticTexts["lost-trail"].exists)
+        // Its trail is only gone the first time. Later nobody knows but the hike itself.
+        for (i, extra) in [["-withoutItsTrail", "YES"], []].enumerated() {
+            app = launch(extra)
+            let said = app.staticTexts.matching(
+                NSPredicate(
+                    format: "label BEGINSWITH 'The trails for your hike on ' AND label CONTAINS 'can’t lead you'")
+            ).firstMatch
+            XCTAssertTrue(said.waitForExistence(timeout: 20), "Start \(i): \(app.debugDescription)")
+            picture("lost-trail-alert-\(i)")
+            tap("OK", in: app)
+            stand(at: Self.onTrail, untilFaceSays: "Hiking", in: app)
+            turnPage(app, down: false)
+            let stands = app.staticTexts["lost-trail"].firstMatch
+            XCTAssertTrue(stands.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(stands.label.contains("may not warn you of closed parts"), stands.label)
+            readAll(stands, in: app, picture: "lost-trail-buttons-\(i)")
+        }
+        app = launch()
+        tap("OK", in: app)
+        endAnyHike(app)
+    }
+
     /// One route that closes the app takes neither the list nor the other rows along.
     func testARouteThatClosesTheApp() throws {
         let edition = try edition()
