@@ -7,7 +7,7 @@ import WatchConnectivity
 ///
 /// Sends finished hikes there, whenever it is near again, and deletes each one here once the iPhone has said that it is
 /// saved there. `HikeOutbox` decides when. The other way come newer trails and closures: this keeps them, and says which
-/// the watch has.
+/// the watch has. What is said about a hike under way goes on to `HikeCompanion`.
 @MainActor @Observable
 final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
@@ -43,6 +43,11 @@ final class HikeSender: NSObject {
     var isHiking = false { didSet { if isHiking { word = nil } } }
     /// Newer trails have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
+
+    /// Something about the hike under way.
+    @ObservationIgnored var onWord: ((Data) async -> Void)?
+    /// The iPhone can be reached now, or can't any more.
+    @ObservationIgnored var onReach: (() -> Void)?
 
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
@@ -126,15 +131,17 @@ final class HikeSender: NSObject {
             onTheWay: link.onTheWay, sent: sent, isNear: isNear, now: now)
     }
 
-    /// - Parameter workout: The one that the hike came to the iPhone with.
-    func isSaved(_ id: UUID, with workout: UUID?) {
+    /// - Parameters:
+    ///   - workout: The one that the hike came to the iPhone with.
+    ///   - end: When it was over there.
+    func isSaved(_ id: UUID, with workout: UUID?, endedAt end: Double? = nil) {
         guard let recording = store.saved(id) else { return sent[id] = nil }
-        // Its workout may still come, or has come since: then it goes there once more.
-        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout) else {
+        // Its workout may still come, or has come since, or the hike has gone on: then it goes there once more.
+        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout, endedAt: end) else {
             sent[id] = nil
             return send()
         }
-        try? store.delete(recording)
+        try? store.delete(recording, isElsewhere: true)
         sent[id] = nil
         waiting = finished().count
     }
@@ -180,7 +187,12 @@ extension HikeSender: WCSessionDelegate {
         Task { @MainActor in
             take(word)
             send()
+            onReach?()
         }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessageData word: Data) {
+        Task { @MainActor in await onWord?(word) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
@@ -189,13 +201,18 @@ extension HikeSender: WCSessionDelegate {
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        if session.isReachable { Task { @MainActor in send() } }
+        let isNear = session.isReachable
+        Task { @MainActor in
+            if isNear { send() }
+            onReach?()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
         guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
         let workout = HikeLink.id(HikeLink.workout, in: info)
-        Task { @MainActor in isSaved(id, with: workout) }
+        let end = HikeLink.time(HikeLink.ended, in: info)
+        Task { @MainActor in isSaved(id, with: workout, endedAt: end) }
     }
 
     /// The file is gone when this returns, so it is kept right here.

@@ -65,7 +65,12 @@ the [roadmap](ROADMAP.md).
 - Says in **Your data** what is on the phone, what leaves it and who sees that. Saves all hikes as GPX files, or deletes
   all of them, from there.
 
-**On Apple Watch**, with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
+**On both at once.** Start a hike on the iPhone or on the watch, and the other one shows it by itself, with the same
+trail, the same numbers and the same warnings. Pause it, turn back or end it on either. One of them uses GPS and tells
+the other. When they lose contact, the one still with you goes on alone, and afterwards it is one hike again. It goes
+straight from one device to the other, and is saved once.
+
+**On Apple Watch**, also with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
 trailhead or anywhere without a trail, one large sign that says whether you are on the trail and which way leads back, a
 drawn map, and a tap on the wrist when you leave the trail or come near a closed part. The hike is recorded on the
 watch, saved in Apple Health as a hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health
@@ -113,10 +118,17 @@ No test needs a connection. The UI tests make their own edition of the trails, w
 only a debug build accepts (`UITests/TestEdition.swift`), and their own weather with the same key
 (`UITests/TestWeather.swift`): `edition.set(TestWeather())` before the app starts.
 
+Simulators can't lose contact on time, so tests of a hike on both devices have a stand-in for the other one
+(`Shared/Sources/OtherDevice.swift`, only in debug builds). A debug build also takes it by hand:
+`-otherDevice begins -otherTrail cedar-run-nature-trail -otherLeaves 60` is a hike that starts there, with contact lost
+after a minute.
+
 The watch tests answer what watchOS asks. Its question about the location only comes up on a watch simulator that is
 paired with an iPhone. On another one, first run
 `xcrun simctl privacy <watch> grant location app.trailgood.watchkitapp`. Run the iPhone tests on a simulator without a
-paired watch: on one with, the tests can't take back the permission for the location.
+paired watch: on one with, the tests can't take back the permission for the location. And run the watch tests
+on a watch that isn't paired with a running iPhone, or with one that has TrailGood: else watchOS takes the watch app off
+again in the middle of them.
 
 Both apps have the HealthKit capability, so your app IDs need it too: the one of the iPhone app and the one of the watch
 app, which ends in `.watchkitapp`. Xcode adds it when it signs for you.
@@ -130,9 +142,10 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 |---|---|
 | `App/` | The iPhone app (SwiftUI, MapLibre) |
 | `App/Sources/Frame/` | What every screen of the iPhone app is on: the one map, the sheet over it and the bar. `MapModel.swift` says how a screen tells what it wants to show, and `MapParts.swift` how something new gets on the map. |
-| `AppTests/` | Tests of what the iPhone app says and works out, without its screens |
+| `AppTests/` | Tests of what the iPhone app says and works out, without its screens. `OneHikeTests.swift` runs on the watch too. |
 | `Watch/` | The watch app (SwiftUI, HealthKit) |
-| `Shared/` | What both apps use: a hike being followed, its words and warnings, colors, signs and fonts |
+| `Shared/` | What both apps use: a hike being followed, also on both at once (`HikeCompanion.swift`), its words and warnings, colors, signs and fonts |
+| `Packages/TrailKit/Sources/TrailKit/Pair/` | The rules for one hike on two devices: what they tell each other, who records, and which way counts when they were apart |
 | `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording, weather and daylight. No UI. |
 | `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
@@ -185,9 +198,13 @@ warn once) are the model for the off-trail warning.
   can't. Apple doesn't say whether it may.
 - The warnings for the dark, the weather and the battery have only been tried in tests and the simulator, which has no
   battery and doesn't vibrate. The watch has no weather, so it doesn't tell of rain or storms.
-- The watch has no routes of your own and no search yet, and its map only has the trails, no roads or water.
-- When the iPhone and the watch both record the same hike, both are kept. Hikes shows two, and so does Apple Health if
-  you let both save there.
+- The watch has no list of your own routes and no search yet. It follows a route that you start on the iPhone. Its map only has the trails, no roads or water.
+- A hike on both devices has only been tried in tests and on paired simulators. How fast one follows the other, what it
+  takes from the battery, and whether the iPhone can open the watch app without Apple Health have to be seen on real ones.
+- After losing the watch, the iPhone can only go on by itself in the background if the hike was open on it before. iOS
+  lets no app begin with GPS there. Otherwise it tells you that the watch is gone, and goes on once you open it.
+- When both went on apart, one of the two ways is kept as a whole: the one that walked further. The other isn't added.
+- An older version on one of the two knows nothing of this. Then each records by itself, as before.
 
 What comes next is in the [roadmap](ROADMAP.md).
 

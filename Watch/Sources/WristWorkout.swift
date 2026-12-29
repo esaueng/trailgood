@@ -135,9 +135,10 @@ final class WristWorkout: NSObject {
         session.stopActivity(with: end)
         do {
             try await builder.endCollection(at: end)
-            // Health keeps only one with the same name, whichever device saves it.
+            // Health keeps only one with the same name, whichever device saves it: the one with the greater version.
             try await builder.addMetadata([
-                HKMetadataKeySyncIdentifier: recording.id.uuidString, HKMetadataKeySyncVersion: 1,
+                HKMetadataKeySyncIdentifier: recording.id.uuidString,
+                HKMetadataKeySyncVersion: Self.version(of: recording),
             ])
             guard let workout = try await builder.finishWorkout() else { return nil }
             await save(track, in: workout)
@@ -146,6 +147,11 @@ final class WristWorkout: NSObject {
             Self.log.error("Workout not saved: \(error.localizedDescription, privacy: .public)")
             return nil
         }
+    }
+
+    /// A hike can go on after it was over, and be saved again. Then the longer one has to replace the first.
+    static func version(of recording: HikeRecording) -> Int {
+        max(1, Int((recording.endedAt ?? recording.startedAt) - recording.startedAt))
     }
 
     /// What a hike was already saved as, if anything. Health shows an app what it saved itself. Throws while Health can't

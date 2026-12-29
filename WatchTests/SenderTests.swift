@@ -35,12 +35,13 @@ struct SenderTests {
         root: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
     private let link = Link()
     private let library = Library.inTheApp()
-    private let sender: HikeSender
+    // The package has one too, for hikes that help the map.
+    private let sender: TrailGoodWatch.HikeSender
 
     init() throws {
         let defaults = try #require(UserDefaults(suiteName: "sender-tests"))
         defaults.removePersistentDomain(forName: "sender-tests")
-        sender = HikeSender(store: store, trails: library, link: link, defaults: defaults)
+        sender = TrailGoodWatch.HikeSender(store: store, trails: library, link: link, defaults: defaults)
     }
 
     /// Ended a minute ago.
@@ -72,7 +73,7 @@ struct SenderTests {
         let units = Setting<UnitChoice>("units", in: defaults) {
             UnitChoice(length: .miles, temperature: .fahrenheit)
         }
-        let sender = HikeSender(store: store, trails: library, link: link, defaults: defaults, units: units)
+        let sender = TrailGoodWatch.HikeSender(store: store, trails: library, link: link, defaults: defaults, units: units)
         let chosen = UnitChoice(length: .kilometers, pace: .speed, temperature: .celsius)
         sender.take(HikeLink.Word(HikeLink.Word(units: chosen).context))
         #expect(units.value == chosen && sender.pace == .rule)

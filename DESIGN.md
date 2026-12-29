@@ -519,6 +519,21 @@ sheet and the camera. The map itself is never a new one.
   warning or a direction and never covers the map. It doesn't move, buzz or come back, and VoiceOver reads it after the
   numbers without announcing it. Where no source reports closures, nothing is said. The watch has the same line under
   its two numbers, on the page of the buttons. On its face every line takes room from a direction or a warning.
+- **A hike is on the iPhone and the watch at once.** The usual screen comes up by itself on the other one, and nothing is
+  asked twice. One small line says where it is recorded, and nothing else is different: "Recorded on your Apple Watch",
+  in Soft under the three numbers, with the sign of that device. The one that records has no such line.
+- When contact is lost the line is in Ink and says since when: "No contact with your Apple Watch since 2:40 PM. Your iPhone
+  records now." It doesn't buzz or cover anything, as the hike goes on. Only an iPhone in a pocket that can't go on by
+  itself sends a notification, as something has to be done then. No line speaks of syncing or connecting.
+- A warning comes on the wrist. The iPhone stays quiet only once the watch has given the same one: rather two than none.
+- A hike that begins or ends on one device shows on the other once it is saved there too. On a full one the hike goes on as it
+  was, and the line that it can't be saved says what to do.
+- What was tapped on one device counts at once on both. Until the other has answered, a few seconds at most, the buttons
+  rest. Then this one does it alone.
+- Ended on one while the hiker still walks with the other, nothing ends without a word: "Still hiking? This hike was ended
+  on your Apple Watch at 2:40 PM, but you have walked on since." "Keep hiking" is the main button.
+- With a hike already under way, a second one doesn't start beside it: "A hike is already under way on your iPhone. Here it
+  is."
 - With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
   map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
 - After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
@@ -553,8 +568,8 @@ sheet and the camera. The map itself is never a new one.
     send without having come by it.
   - Without a signal it says "Waiting for a connection", never that something went wrong. What hasn't left can be kept here
     with "Don't send it", and what has with "Take it back". Deleting the hike takes it back too, and the question says so.
-  - A hike that begins on the iPhone stops all of it at once, and it goes on after the hike. The iPhone doesn't know of a hike
-    on the watch before that is over, so say "while it follows a hike on this iPhone".
+  - A hike that begins stops all of it at once, also one that comes from the watch, and it goes on after the hike. Without
+    contact the iPhone doesn't know of a hike on the watch, so say "while it follows a hike on this iPhone".
   - Say "a trail we draw with its help", never that the hike itself will be on the map.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
@@ -625,8 +640,8 @@ sheet and the camera. The map itself is never a new one.
   sheet low. "Get" starts the map without leaving Find, and a ring then shows how much has come. A tap on the name opens
   all maps with this region picked. Once the map is there, the row goes.
 - **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
-- A hike goes on only with the trails it began on. When those are gone after an update of the app, it is ended and saved,
-  and one sentence says so. On the watch too.
+- A hike goes on only with the trail and closures it began with. They are kept beside it, on both devices. Where they are
+  gone, as with a hike of an older version, it is ended and saved, and one sentence says so. On the watch too.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 
@@ -676,7 +691,7 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
-| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, and what is wrong with the workout, if anything. |
+| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
@@ -696,10 +711,14 @@ color of what is happening: Go, `#FFC12E` or Stop.
 - Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap
   gesture does what the main button does, but never the tap that ends a hike.
 - Before the first hike one question says what TrailGood needs and why. Then watchOS asks: location, notifications, and
-  last Apple Health, which has several pages. Nothing is asked for on the trail.
+  last Apple Health, which has several pages. Nothing is asked for on the trail. A hike that came from the other device is
+  there first, and then one sentence says what this one still needs, with "Allow" and "Not now".
 - When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
 - Buttons are at least 50 points high. The ground of every other screen is black.
 - With the wrist down the face stays, never the map.
+- The watch warns for both. The iPhone only stays quiet once the watch has said that it gave the same warning, and
+  otherwise warns too, some seconds later. Without a workout the wrist can't be tapped once it is down. Whatever hasn't been
+  played to the end by then comes as a notification.
 - A tap on the wrist is one of Apple's own: the long buzz is `notification`, the short tap `directionUp`.
 
 ## Map

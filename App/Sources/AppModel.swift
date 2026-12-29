@@ -50,6 +50,8 @@ final class AppModel {
     }
     /// A hike begins, and `session` isn't there yet.
     private var isBeginning = false
+    /// The hike that is being opened again, or for the watch.
+    private var reopened: HikeRecording.ID?
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -61,6 +63,14 @@ final class AppModel {
         /// Only the longest line of the file is used.
         var hasMore: Bool
     }
+
+    /// The same hike on the watch.
+    let companion: HikeCompanion
+    /// A hike is over that both devices had. The file from the watch may have waited for that.
+    @ObservationIgnored var onHikeOver: ((HikeRecording.ID) -> Void)?
+    private let standBy = StandBy()
+    /// What has waited for the end of the last hike is still being used.
+    private var releasing: Task<Void, Never>?
 
     /// Which screen is open, and what is on the map.
     let frame = Frame()
@@ -131,6 +141,11 @@ final class AppModel {
         sending = Sending(store)
         favorites = stars.all
         #if DEBUG
+            companion = HikeCompanion(wire: OtherDevice.inTheApp ?? WatchWire())
+        #else
+            companion = HikeCompanion(wire: WatchWire())
+        #endif
+        #if DEBUG
             if let test = TestLibrary() {
                 (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
                 maps = Maps(library, connection: Connection(from: test.folder))
@@ -182,6 +197,12 @@ final class AppModel {
             // On a hike nobody sees the lists.
             if session == nil { await SmallMaps.shared.open(scale: UITraitCollection.current.displayScale) }
             state = .ready(edition)
+            companion.begin(for: self)
+            #if DEBUG
+                if let id = UserDefaults.standard.string(forKey: "otherTrail") {
+                    OtherDevice.inTheApp?.trail = try await edition.hike(id)
+                }
+            #endif
             search = await Self.search(in: edition)
             openingRoutes = Task(priority: .utility) { await openRoutes() }
             following = Task { for await edition in await library.editions() { await use(edition) } }
@@ -227,6 +248,7 @@ final class AppModel {
     /// Looks for them on opening, and again when the last time is more than an hour ago.
     func cameToFront() async {
         await open()
+        hasChanged()
         await library.appIsInFront(true)
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
@@ -309,15 +331,23 @@ final class AppModel {
 
     /// - Parameter hike: As the hiker has seen it.
     func start(_ hike: Hike) async {
-        guard session == nil, case .ready(let edition) = state else { return }
+        // One from the watch can be coming right now. That is shown in a moment.
+        guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
         isBeginning = true
         sending.stop()
+        await releasing?.value
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
         await forecasts.hikeBegan()
         await begin(hike)
         isBeginning = false
-        if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
+        guard let session else {
+            let releasing = Task { await release() }
+            self.releasing = releasing
+            return await releasing.value
+        }
+        companion.began(session)
+        await library.hikeBegan(in: sessionRegions)
     }
 
     private func begin(_ hike: Hike) async {
@@ -368,14 +398,18 @@ final class AppModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, recording.began(on: edition) else { return }
-        isBeginning = true
-        defer { isBeginning = false }
+        // It is open all along, as the watch had recorded it.
+        if session?.id == recording.id { return companion.goOnAlone() }
+        guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
+        (isBeginning, reopened) = (true, recording.id)
+        defer { (isBeginning, reopened) = (false, nil) }
         sending.stop()
+        await releasing?.value
         guard let hike = await hike(of: recording, in: edition) else { return }
         do {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
+            if let session { companion.began(session) }
             await library.hikeBegan(in: hike.regions)
             await forecasts.hikeBegan()
         } catch {
@@ -393,6 +427,10 @@ final class AppModel {
 
     /// Ends and saves a hike that does not go on.
     func finish(_ recording: HikeRecording) {
+        if let session, session.id == recording.id {
+            if session.endWhereLastHeard() { showSaved(session) }
+            return
+        }
         save(recording)
         reload()
         Task { await release() }
@@ -403,6 +441,8 @@ final class AppModel {
     private func save(_ recording: HikeRecording) -> Bool {
         do {
             try store.close(recording)
+            // The file from the watch can have waited for that.
+            onHikeOver?(recording.id)
             return true
         } catch {
             problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
@@ -412,6 +452,12 @@ final class AppModel {
 
     /// Ends the hike without keeping it.
     func discard(_ session: HikeSession) {
+        if session.asksOther { return companion.ask(for: .drop) }
+        delete(session)
+        companion.dropped(session.id)
+    }
+
+    private func delete(_ session: HikeSession) {
         do {
             try session.discard()
         } catch {
@@ -422,8 +468,16 @@ final class AppModel {
 
     /// Ends and saves the hike, and opens its page. When it can't be saved the hike stays, and its screen says why.
     func end(_ session: HikeSession) {
-        guard session.end() else { return }
-        let recording = session.recording
+        if session.asksOther { return companion.ask(for: .end) }
+        if session.end() { showSaved(session) }
+    }
+
+    private func showSaved(_ session: HikeSession) {
+        // The one of the watch has the heart rate. Its file says which it is, or that there is none.
+        if companion.otherHasWorkout(of: session.id) {
+            store.expectWorkout(of: session.id, until: Date.now.timeIntervalSince1970 + 86_400)
+        }
+        let recording = store.saved(session.id) ?? session.recording
         // What is on the map already stays there. A drive home isn't part of the hike, so with one it is read again.
         if session.tracker.end(at: recording.endedAt ?? .infinity).distance == session.tracker.distance {
             walked[recording.id] = session.tracker.path.filter { $0.count >= 2 }
@@ -433,11 +487,17 @@ final class AppModel {
 
     private func close(saved: HikeRecording?) {
         frame.endHike(saved)
+        if let id = session?.id { onHikeOver?(id) }
+        if session?.id == forgotten?.id { forgotten = nil }
         session = nil
+        standBy.update(isNeeded: false)
+        standBy.heard(isNeeded: false)
         reload()
+        let releasing = Task { await release() }
+        self.releasing = releasing
         Task {
-            await release()
-            await cameToFront()
+            await releasing.value
+            if UIApplication.shared.applicationState != .background { await cameToFront() }
         }
     }
 
@@ -590,6 +650,12 @@ final class AppModel {
     /// without the route when a newer edition has something closed on it.
     private func hike(of recording: HikeRecording, in edition: Edition) async -> (hike: Hike, regions: Set<Region.ID>)?
     {
+        // As it was when it began, wherever that was. Only of one that isn't over.
+        if recording.endedAt == nil, let hike = await Self.handed(recording, in: store) {
+            return (hike, regions(of: hike, in: edition))
+        }
+        // On others it would be led and warned wrongly.
+        if recording.endedAt == nil, !recording.began(on: edition) { return nil }
         if recording.hasNoTrail {
             return (.withoutTrail(named: recording.hikeName), Set(edition.regions.map(\.id)))
         }
@@ -598,6 +664,17 @@ final class AppModel {
             if plan.isReady || !plan.along.isEmpty { return (plan.hike, plan.regions) }
         }
         return (try? await edition.hike(recording.hikeID)).map { ($0, Set([$0.region].compactMap(\.self))) }
+    }
+
+    @concurrent
+    private static func handed(_ recording: HikeRecording, in store: HikeStore) async -> Hike? {
+        (try? store.paper(of: recording.id)?.value(HandedHike.self))?.hike
+    }
+
+    private func regions(of hike: Hike, in edition: Edition) -> Set<Region.ID> {
+        if hike.hasNoTrail { return Set(edition.regions.map(\.id)) }
+        let region = hike.region ?? Self.region(near: hike.start ?? hike.lines.first?.first, in: edition)
+        return Set([region].compactMap(\.self))
     }
 
     /// For a screen that shows the routes. Whoever waits lends the work their priority, so that it isn't done in the
@@ -829,12 +906,13 @@ final class AppModel {
     /// one from before an update of the app whose trails are gone: on others it would be led and warned wrongly.
     private func resume(_ unfinished: [HikeRecording], in edition: Edition) async {
         for unfinished in unfinished {
-            guard unfinished.began(on: edition) else {
-                if save(unfinished) { problem = unfinished.endedOnOtherTrails }
+            guard let (hike, regions) = await hike(of: unfinished, in: edition) else {
+                if save(unfinished), !unfinished.began(on: edition) { problem = unfinished.endedOnOtherTrails }
                 continue
             }
-            if session == nil, forgotten == nil, let (hike, regions) = await hike(of: unfinished, in: edition) {
-                if (try? await Self.isRecent(unfinished, in: store)) != true {
+            if session == nil, forgotten == nil {
+                // One that the watch records can go on there all along.
+                if unfinished.writer != .watch, (try? await Self.isRecent(unfinished, in: store)) != true {
                     forgotten = unfinished
                     continue
                 }
@@ -854,5 +932,107 @@ final class AppModel {
     @concurrent
     private static func isRecent(_ recording: HikeRecording, in store: HikeStore) async throws -> Bool {
         try store.isRecent(recording, at: Date.now.timeIntervalSince1970)
+    }
+}
+
+// MARK: On the iPhone and the watch
+
+extension AppModel: HikeHost {
+    var mayLocate: Bool { standBy.isOn || UIApplication.shared.applicationState == .active }
+
+    /// The watch can wake the app only to say this.
+    func hear(_ word: Data) async {
+        let app = UIApplication.shared
+        let time = app.beginBackgroundTask()
+        await open()
+        await companion.hear(word)
+        app.endBackgroundTask(time)
+    }
+
+    /// The file of a hike that has ended on the watch, but isn't over here. When it isn't open either, such as one whose end this
+    /// iPhone had no room for, the file finishes it. The one that the hiker is asked about waits for the answer.
+    func hear(_ parcel: HikeParcel) async {
+        await open()
+        let hike = parcel.recording.id
+        if await companion.hear(parcel) || reopened == hike || forgotten?.id == hike { return }
+        onHikeOver?(hike)
+    }
+
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
+        await releasing?.value
+        // One that begins here meanwhile goes first, and then the two find out about each other.
+        guard session == nil, !isBeginning, case .ready(let edition) = state else { throw CancellationError() }
+        // It is a hike like any other from here on, so nothing connects.
+        (isBeginning, reopened) = (true, copy.recording.id)
+        defer { (isBeginning, reopened) = (false, nil) }
+        sending.stop()
+        if forgotten?.id == copy.recording.id { forgotten = nil }
+        let regions = regions(of: handed.hike, in: edition)
+        await library.hikeBegan(in: regions)
+        await forecasts.hikeBegan()
+        do {
+            let new = try await HikeSession.follow(copy, on: handed, store: store)
+            guard session == nil else { throw CancellationError() }
+            (session, sessionRegions) = (new, regions)
+        } catch {
+            isBeginning = false
+            if session == nil {
+                let releasing = Task { await release() }
+                self.releasing = releasing
+                await releasing.value
+            }
+            throw error
+        }
+        // One that was over here goes on.
+        readHikes()
+        standBy.update(isNeeded: true)
+    }
+
+    /// The hiker has said that iOS may ask, for a hike that is here already.
+    func allowToFollow() async {
+        if !Whereabouts.isAllowed { await whereabouts.lookBriefly(asking: true) }
+        await Announcer.ask()
+        hasChanged()
+    }
+
+    func perform(_ kind: HikeWord.Order.Kind) {
+        guard let session else { return }
+        switch kind {
+        case .pause: session.pause()
+        case .goOn: session.goOn()
+        case .end: end(session)
+        case .drop: discard(session)
+        }
+        hasChanged()
+    }
+
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool) {
+        if let session, session.end(at: end, fixes: fixes, isGuess: isGuess) { showSaved(session) }
+    }
+
+    func hasEnded() { if let session { showSaved(session) } }
+
+    func leave(isDeleted: Bool) {
+        guard let session else { return }
+        if isDeleted { return delete(session) }
+        // What there is of it is kept. The rest comes with the file from the watch.
+        if !session.end(isGuess: true) { problem = session.saveProblem }
+        close(saved: session.recording)
+    }
+
+    func hasChanged() {
+        standBy.update(isNeeded: session?.isFollowing ?? false && session?.recording.isPaused == false)
+    }
+
+    func askIfStillHiking() { forgotten = session?.recording }
+
+    func say(_ text: String) { problem = text }
+
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
+        Announcer.announce(warning, given: given)
+    }
+
+    func heard(from hike: HikeSession?) {
+        standBy.heard(isNeeded: hike.map { $0.isFollowing && !$0.isEnded && !$0.recording.isPaused } ?? false)
     }
 }

@@ -278,17 +278,17 @@ recommend most for the watch alone, and the one to beat.
 
 **One hike on both**
 
-- [ ] Start on the phone, and the watch shows the same hike by itself, with its taps and its workout. Start on the
+- [x] Start on the phone, and the watch shows the same hike by itself, with its taps and its workout. Start on the
       watch, and see the hike live on the phone. Nothing is asked twice.
-- [ ] Pause, go on, turn back or end it on either one. The other follows within seconds while the two are near each
+- [x] Pause, go on, turn back or end it on either one. The other follows within seconds while the two are near each
       other.
-- [ ] One of them looks where you are and tells the other, so a hike doesn't use the GPS of both. Both show the same, as
+- [x] One of them looks where you are and tells the other, so a hike doesn't use the GPS of both. Both show the same, as
       both work it out from the same places with the same tracker.
-- [ ] When they lose contact, such as with the phone left in the car, the one with you goes on by itself. Once they are
+- [x] When they lose contact, such as with the phone left in the car, the one with you goes on by itself. Once they are
       near each other again it is still one hike, with nothing missing and nothing counted twice.
-- [ ] It is saved once, on the phone and in Apple Health, with the heart rate of the watch. Until now, two are kept when
+- [x] It is saved once, on the phone and in Apple Health, with the heart rate of the watch. Until now, two are kept when
       both record.
-- [ ] All of it goes straight from one of your devices to the other, and never over a server.
+- [x] All of it goes straight from one of your devices to the other, and never over a server.
 - [ ] Try it on a real iPhone and a real watch. A simulator can't show how quick it is, or what it takes from the
       battery.
 

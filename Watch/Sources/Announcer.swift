@@ -1,7 +1,11 @@
+import TrailKit
 import UserNotifications
 import WatchKit
 
 enum ThisDevice {
+    static let side = HikeSide.watch
+    /// The one a hike can be on as well.
+    static let other = "iPhone"
     static let name = "Apple Watch"
     /// How often to look whether GPS is lost and it has got later. Rarer than on the phone, for the battery.
     static let tick = Duration.seconds(5)
@@ -50,7 +54,24 @@ enum Announcer {
         }
     }
 
-    private static var playing: (taps: Taps, task: Task<Void, Never>)?
+    private static let queue: TapQueue = {
+        let queue = TapQueue(mayTap: { mayTap }) { WKInterfaceDevice.current().play($0) }
+        func on(_ name: Notification.Name, _ act: @escaping @MainActor () -> Void) {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated(act)
+            }
+        }
+        on(WKApplication.didBecomeActiveNotification) { isGoingDown = false }
+        // Right then, as watchOS can stop the app soon after.
+        on(WKApplication.willResignActiveNotification) {
+            isGoingDown = true
+            queue.look()
+        }
+        on(WKApplication.didEnterBackgroundNotification) { queue.look() }
+        return queue
+    }()
+    /// The wrist goes down, and watchOS is about to say so.
+    private static var isGoingDown = false
 
     static func prepare() {}
 
@@ -70,28 +91,118 @@ enum Announcer {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    static func announce(_ warning: Warning) {
-        if let taps = Taps(warning) { play(taps) }
-        // Only a workout lets an app tap the wrist with the screen off. Without one a notification has to do it.
-        if !WristWorkout.shared.isRunning, WKApplication.shared().applicationState != .active,
-            let notification = warning.notification
-        {
-            UNUserNotificationCenter.current().add(notification)
+    /// Only a workout lets an app tap the wrist with the screen off. Without one a notification has to do it.
+    private static var mayTap: Bool {
+        WristWorkout.shared.isRunning || (WKApplication.shared().applicationState == .active && !isGoingDown)
+    }
+
+    /// - Parameter given: Called once the hiker has got it: when the last of its taps was played, or watchOS shows it.
+    static func announce(_ warning: Warning, given: @escaping @MainActor () -> Void = {}) {
+        guard let taps = Taps(warning) else { return }
+        queue.add(taps, given: given) {
+            guard let notification = warning.notification else { return }
+            let shown = UNUserNotificationCenter.current().give(notification)
+            Task { if await shown.value { given() } }
         }
     }
 
-    /// One after the other. Only one about a closed part doesn't wait.
-    static func play(_ taps: Taps) {
-        let before = playing
-        if taps == .closed, before?.taps != .closed { before?.task.cancel() }
-        let task = Task {
-            await before?.task.value
-            for (tap, pause) in taps.pattern {
-                if Task.isCancelled { return }
-                WKInterfaceDevice.current().play(tap)
-                try? await Task.sleep(for: pause)
-            }
+}
+
+/// Plays taps one after the other. Only one about a closed part doesn't wait. What that cuts off comes again after it, from the
+/// beginning, so that no warning is ever lost to another one. Whether the wrist can be tapped is only known when it is one's turn, and
+/// can change while it is played. When it can't be, the warning goes its other way.
+@MainActor
+final class TapQueue {
+    private struct Item {
+        let taps: Announcer.Taps
+        let given: @MainActor () -> Void
+        let otherwise: @MainActor () -> Void
+    }
+    private var waiting: [Item] = []
+    /// Nil too once `look` has sent it its other way.
+    private var playing: (item: Item, task: Task<Bool, Never>, isGiven: Bool)?
+    private var isOn = false
+    private let mayTap: () -> Bool
+    private let tap: (WKHapticType) -> Void
+    private let wait: (Duration) async throws -> Void
+
+    init(
+        mayTap: @escaping () -> Bool = { true },
+        wait: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        tap: @escaping (WKHapticType) -> Void
+    ) { (self.mayTap, self.wait, self.tap) = (mayTap, wait, tap) }
+
+    /// - Parameters:
+    ///   - given: Called once all of it was played, and can't be cut off any more.
+    ///   - otherwise: Called instead when the wrist can't be tapped, or not to the end.
+    func add(
+        _ taps: Announcer.Taps, given: @escaping @MainActor () -> Void,
+        otherwise: @escaping @MainActor () -> Void = {}
+    ) {
+        let item = Item(taps: taps, given: given, otherwise: otherwise)
+        if taps == .closed {
+            putAfterClosed(item)
+            if mayTap(), let playing, playing.item.taps != .closed { playing.task.cancel() }
+        } else {
+            waiting.append(item)
         }
-        playing = (taps, task)
+        look()
+        if !isOn, !waiting.isEmpty {
+            isOn = true
+            Task { await playAll() }
+        }
+    }
+
+    /// Whether the wrist can be tapped may have changed. When it can't be any more, all that is left goes its other way before this
+    /// returns: watchOS can stop the app right after.
+    func look() {
+        guard !mayTap() else { return }
+        var left = waiting
+        waiting = []
+        if let playing, !playing.isGiven {
+            playing.task.cancel()
+            left.insert(playing.item, at: 0)
+            self.playing = nil
+        }
+        for item in left { item.otherwise() }
+    }
+
+    private func putAfterClosed(_ item: Item) {
+        waiting.insert(item, at: waiting.prefix { $0.taps == .closed }.count)
+    }
+
+    private func playAll() async {
+        while true {
+            look()
+            if waiting.isEmpty { break }
+            let item = waiting.removeFirst()
+            let task = Task { await play(item) }
+            playing = (item, task, false)
+            if await !task.value, playing != nil { putAfterClosed(item) }
+            playing = nil
+        }
+        isOn = false
+    }
+
+    /// False when it was cut off.
+    private func play(_ item: Item) async -> Bool {
+        let pattern = item.taps.pattern
+        for (i, (type, pause)) in pattern.enumerated() {
+            if Task.isCancelled || !mayTap() { return false }
+            tap(type)
+            // Nothing cuts this one off, and the iPhone waits to hear of it.
+            if item.taps == .closed, i == pattern.count - 1 { give(item) }
+            try? await wait(pause)
+        }
+        if item.taps == .closed { return true }
+        if Task.isCancelled || !mayTap() { return false }
+        give(item)
+        return true
+    }
+
+    /// The hiker has got it by its taps. From then on it doesn't go its other way too, also not before `playAll` takes the next.
+    private func give(_ item: Item) {
+        playing?.isGiven = true
+        item.given()
     }
 }

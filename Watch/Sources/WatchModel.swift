@@ -4,6 +4,7 @@ import OSLog
 import Observation
 import TrailKit
 import UserNotifications
+import WatchKit
 import WaterKit
 
 @MainActor @Observable
@@ -17,10 +18,12 @@ final class WatchModel {
     /// What has to be asked or said before a hike starts.
     enum Ask: Identifiable {
         case tooFar(Hike), warned(Hike), permission(Hike)
+        /// It was started on the iPhone, and nobody has said yet what this watch may.
+        case permissionToFollow(Hike)
 
         var hike: Hike {
             switch self {
-            case .tooFar(let hike), .warned(let hike), .permission(let hike): hike
+            case .tooFar(let hike), .warned(let hike), .permission(let hike), .permissionToFollow(let hike): hike
             }
         }
         var id: String {
@@ -28,6 +31,7 @@ final class WatchModel {
             case .tooFar: "far"
             case .warned: "warned"
             case .permission: "permission"
+            case .permissionToFollow: "follow"
             }
         }
     }
@@ -69,17 +73,37 @@ final class WatchModel {
 
     let whereabouts = Whereabouts()
     let sender: HikeSender
-    private let store: HikeStore
+    /// The same hike on the iPhone.
+    let companion: HikeCompanion
+    let store: HikeStore
+    private let source: @MainActor () -> any PlaceSource
+    /// What has waited for the end of the last hike is still being used.
+    private var releasing: Task<Void, Never>?
+    /// A hike is being opened, by the hiker or from the iPhone. Never two at the same time.
+    private var isBeginning = false
     private let library: Library
     private let workout = WristWorkout.shared
 
     init(
         root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
-        library: Library = .ofTheApp, link: any PhoneLink = SystemLink()
+        library: Library = .ofTheApp, link: any PhoneLink = SystemLink(), wire: (any HikeWire)? = nil,
+        places: @escaping @MainActor () -> any PlaceSource = { SystemPlaces() },
+        now: @escaping () -> Double = { Date.now.timeIntervalSince1970 }
     ) {
+        source = places
+        #if DEBUG
+            companion = HikeCompanion(wire: wire ?? OtherDevice.inTheApp ?? PhoneWire(), now: now)
+        #else
+            companion = HikeCompanion(wire: wire ?? PhoneWire(), now: now)
+        #endif
         (store, self.library) = (HikeStore(root: root), library)
         sender = HikeSender(store: store, trails: library, link: link)
         sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
+        sender.onWord = { [weak self] word in
+            await self?.open()
+            await self?.companion.hear(word)
+        }
+        sender.onReach = { [weak self] in self?.companion.reachabilityChanged() }
         // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
         // wake the app only to send them.
         for hike in store.all() where hike.healthWorkout == nil { sender.hold(hike.id) }
@@ -106,6 +130,12 @@ final class WatchModel {
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             places = await edition.places()
             state = .ready(edition)
+            companion.begin(for: self)
+            #if DEBUG
+                if let id = UserDefaults.standard.string(forKey: "otherTrail") {
+                    OtherDevice.inTheApp?.trail = try await edition.hike(id)
+                }
+            #endif
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -153,12 +183,13 @@ final class WatchModel {
     /// hour, and then only after asking.
     private func resume(_ recordings: [HikeRecording], in edition: Edition) async {
         for unfinished in recordings {
-            guard unfinished.began(on: edition) else {
-                if close(unfinished) { problem = unfinished.endedOnOtherTrails }
+            guard let hike = await hike(of: unfinished, in: edition) else {
+                if close(unfinished), !unfinished.began(on: edition) { problem = unfinished.endedOnOtherTrails }
                 continue
             }
-            if session == nil, forgotten == nil, let hike = await hike(of: unfinished, in: edition) {
-                if (try? await Self.isRecent(unfinished, in: store)) != true {
+            if session == nil, forgotten == nil {
+                // One that the iPhone records can go on there all along.
+                if unfinished.writer != .phone, (try? await Self.isRecent(unfinished, in: store)) != true {
                     Self.log.notice("Asks about a hike that was never ended")
                     forgotten = unfinished
                     continue
@@ -171,7 +202,17 @@ final class WatchModel {
     }
 
     private func hike(of recording: HikeRecording, in edition: Edition) async -> Hike? {
-        recording.hasNoTrail ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
+        // As it was when it began, wherever that was.
+        if let hike = await Self.handed(recording, in: store) { return hike }
+        // On others it would be led and warned wrongly.
+        if !recording.began(on: edition) { return nil }
+        return recording.hasNoTrail
+            ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
+    }
+
+    @concurrent
+    private static func handed(_ recording: HikeRecording, in store: HikeStore) async -> Hike? {
+        (try? store.paper(of: recording.id)?.value(HandedHike.self))?.hike
     }
 
     /// The workout goes on without the app. Takes it back for the hike it belongs to. The hike doesn't wait for that.
@@ -190,7 +231,7 @@ final class WatchModel {
 
     private func accompany(_ session: HikeSession) async {
         await workout.begin(session.recording)
-        if session.recording.isPaused { workout.pause() } else { workout.goOn() }
+        hasChanged()
     }
 
     /// Reads the whole recording, so off the main thread.
@@ -201,7 +242,7 @@ final class WatchModel {
 
     private func resume(_ recording: HikeRecording, on hike: Hike) async {
         do {
-            session = try await HikeSession.resume(recording, hike: Self.tested(hike), store: store)
+            session = try await HikeSession.resume(recording, hike: Self.tested(hike), store: store, places: source())
             sender.isHiking = true
             Self.log.notice("The hike goes on")
         } catch {
@@ -224,17 +265,26 @@ final class WatchModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
-            let hike = await hike(of: recording, in: edition)
-        else { return }
+        // It is open all along, as the iPhone had recorded it.
+        if session?.id == recording.id { return companion.goOnAlone() }
+        guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        await releasing?.value
+        guard let hike = await hike(of: recording, in: edition) else { return }
         await resume(recording, on: hike)
         guard let session else { return }
+        companion.began(session)
         await library.hikeBegan(in: [])
         await accompany(session)
     }
 
     /// Ends and saves a hike that does not go on.
     func finish(_ recording: HikeRecording) async {
+        if let session, session.id == recording.id {
+            if session.endWhereLastHeard() { keep(session) }
+            return
+        }
         close(recording)
         await release()
         if let closed = store.saved(recording.id), closed.endedAt != nil { await saveWorkout(of: closed) }
@@ -385,12 +435,17 @@ final class WatchModel {
 
     /// - Parameter hike: As the hiker has seen it.
     func begin(_ hike: Hike) async {
-        guard session == nil, !Task.isCancelled else { return }
+        // One from the iPhone can be coming right now. That is shown in a moment.
+        guard session == nil, !isBeginning, !Task.isCancelled else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        await releasing?.value
         // From here on nothing changes under the hike.
         sender.isHiking = true
         await library.hikeBegan(in: [])
         await record(hike)
-        if session == nil { await release() }
+        guard let session else { return await release() }
+        companion.began(session)
     }
 
     /// All of a hike from the edition in use, if its closures are still those the hiker has seen.
@@ -420,10 +475,11 @@ final class WatchModel {
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
             let started = try await HikeSession.start(
-                Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store)
+                Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store,
+                places: source())
             session = started
             // Recording doesn't wait for it.
-            await workout.begin(started.recording)
+            await accompany(started)
             mayNotify = await Announcer.mayNotify()
         } catch is CancellationError {
             // The hiker has gone back.
@@ -440,22 +496,39 @@ final class WatchModel {
 
     func pause() {
         session?.pause()
-        workout.pause()
+        hasChanged()
     }
 
     func goOn() {
         session?.goOn()
-        workout.goOn()
+        hasChanged()
+    }
+
+    /// The workout has the same breaks as the hike.
+    func hasChanged() {
+        guard let session, !session.isEnded else { return }
+        if session.recording.isPaused { workout.pause() } else { workout.goOn() }
+        companion.has(workout: workout.isRunning)
     }
 
     /// Saves the hike first. Its workout comes after, and only then is it sent to the iPhone.
     func end() {
-        guard let session, session.end() else { return }
+        guard let session else { return }
+        if session.asksOther { return companion.ask(for: .end) }
+        if session.end() { keep(session) }
+    }
+
+    /// It has ended, here or on the iPhone.
+    private func keep(_ session: HikeSession) {
         let recording = session.recording
         // Right now, or it could be sent before the task begins.
         sender.hold(recording.id)
-        Task { await saveWorkout(of: recording) }
-        Task { await release() }
+        Task {
+            await saveWorkout(of: recording)
+            // It can go on again, or the next one have begun, while Health still had this workout.
+            if let session = self.session, !session.isEnded, !workout.isRunning { await accompany(session) }
+        }
+        releasing = Task { await release() }
     }
 
     private func saveWorkout(of recording: HikeRecording) async {
@@ -487,6 +560,12 @@ final class WatchModel {
     /// Ends the hike without keeping it.
     func discard() {
         guard let session else { return }
+        if session.asksOther { return companion.ask(for: .drop) }
+        delete(session)
+        companion.dropped(session.id)
+    }
+
+    private func delete(_ session: HikeSession) {
         do {
             try session.discard()
         } catch {
@@ -494,9 +573,102 @@ final class WatchModel {
         }
         workout.discard()
         self.session = nil
-        Task { await release() }
+        if ask?.id == "follow" { ask = nil }
+        releasing = Task { await release() }
     }
 
     /// The hiker has seen what was saved.
     func close() { session = nil }
+}
+
+// MARK: On the iPhone and the watch
+
+extension WatchModel: HikeHost {
+    /// It is either in front, or a workout keeps it running.
+    var mayLocate: Bool { workout.isRunning || WKApplication.shared().applicationState == .active }
+
+    /// The iPhone has opened the app, as a hike has started there.
+    func wake() async {
+        await open()
+        await sender.takeAnswers()
+        companion.hello()
+    }
+
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
+        await releasing?.value
+        // One that begins here meanwhile goes first, and then the two find out about each other.
+        guard !isBeginning else { throw CancellationError() }
+        // What was saved can still be on the screen.
+        if session?.isEnded == true { close() }
+        guard session == nil else { throw CancellationError() }
+        isBeginning = true
+        defer { isBeginning = false }
+        cancelStart()
+        if forgotten?.id == copy.recording.id { forgotten = nil }
+        ask = nil
+        sender.isHiking = true
+        await library.hikeBegan(in: [])
+        do {
+            let handed = HandedHike(Self.tested(handed.hike), handed.recording)
+            let new = try await HikeSession.follow(copy, on: handed, store: store, places: source())
+            guard session == nil else { throw CancellationError() }
+            session = new
+        } catch {
+            if session == nil { await release() }
+            throw error
+        }
+        mayNotify = await Announcer.mayNotify()
+        // Nothing the iPhone has asked is asked again. Only what this watch may do nobody else can say.
+        if await !unanswered().isEmpty { ask = .permissionToFollow(handed.hike) }
+        if let session, !session.isEnded { await accompany(session) }
+    }
+
+    /// The hiker has said that watchOS may ask, for a hike that is on this watch already.
+    func allowToFollow() async {
+        if !Whereabouts.isAllowed { await whereabouts.lookBriefly(asking: true) }
+        await Announcer.ask()
+        await workout.ask()
+        mayNotify = await Announcer.mayNotify()
+        if let session, !session.isEnded { await accompany(session) }
+    }
+
+    func perform(_ kind: HikeWord.Order.Kind) {
+        switch kind {
+        case .pause: pause()
+        case .goOn: goOn()
+        case .end: end()
+        case .drop: discard()
+        }
+    }
+
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool) {
+        if let session, session.end(at: end, fixes: fixes, isGuess: isGuess) { keep(session) }
+    }
+
+    func hasEnded() { if let session { keep(session) } }
+
+    func leave(isDeleted: Bool) {
+        guard let session else { return }
+        if isDeleted { return delete(session) }
+        if session.end(isGuess: true) {
+            keep(session)
+        } else {
+            // On a full watch. What is on it is saved when the app opens next.
+            problem = session.saveProblem
+            workout.discard()
+            releasing = Task { await release() }
+        }
+        self.session = nil
+    }
+
+    func askIfStillHiking() { forgotten = session?.recording }
+
+    func say(_ text: String) { problem = text }
+
+    /// With the wrist down only a workout can tap it, or else a notification.
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
+        Announcer.announce(warning, given: given)
+    }
+
+    func heard(from hike: HikeSession?) {}
 }
