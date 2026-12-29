@@ -478,8 +478,10 @@ final class OpensAnywayOnTheWatchTests {
         let stands = try #require(model.lostTrail)
         #expect(stands.contains("can’t lead you") && stands.contains("may not warn you of closed parts"))
 
-        // Closed once more, also where nobody could see it, each start still knows it.
+        // Closed once more, also where nobody could see it, each start still knows it. Even where the trail is there again: it would lead
+        // along a trail that the hiker is told it can't lead along.
         for isInFront in [false, true] {
+            if isInFront { try store.save(HikePaper(.hike, HandedHike(hike, recording)), of: recording.id) }
             model = await opened(isInFront: isInFront)
             session = try #require(model.session)
             #expect(session.id == recording.id && session.hike.hasNoTrail)

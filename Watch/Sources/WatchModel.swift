@@ -368,6 +368,8 @@ final class WatchModel {
     /// On a full watch there is no room to keep the trail beside a hike, and then the edition it began on is all there is. When that has
     /// stopped the app, the hiker is still walking, so the watch goes on recording, as without a trail.
     private func way(of recording: HikeRecording, in edition: Edition) async -> Way? {
+        // For as long as it lasts, whatever is there by now: the hiker was told so at each start, and is told again.
+        if recording.hasLostTrail == true { return (recording, .withoutTrail(named: recording.hikeName)) }
         #if DEBUG
             if UserDefaults.standard.string(forKey: Self.lostByATest) == recording.id.uuidString {
                 UserDefaults.standard.removeObject(forKey: Self.lostByATest)
