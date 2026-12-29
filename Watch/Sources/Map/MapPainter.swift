@@ -291,7 +291,7 @@ extension MapLine {
         switch look {
         case .noneListed: [other]
         case .mayBePrivate: [otherDots]
-        case .somewhereClosed: [otherPartlyClosed, otherPartlyClosedStart]
+        case .somewhereClosed: [otherPartlyClosed, otherPartlyClosedMiddle, otherPartlyClosedStart]
         case .closed: [otherClosed]
         }
     }
