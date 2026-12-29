@@ -717,7 +717,8 @@ color of what is happening: Go, `#FFC12E` or Stop.
 - Buttons are at least 50 points high. The ground of every other screen is black.
 - With the wrist down the face stays, never the map.
 - The watch warns for both. The iPhone only stays quiet once the watch has said that it gave the same warning, and
-  otherwise warns too, some seconds later.
+  otherwise warns too, some seconds later. Without a workout the wrist can't be tapped once it is down. Whatever hasn't been
+  played to the end by then comes as a notification.
 - A tap on the wrist is one of Apple's own: the long buzz is `notification`, the short tap `directionUp`.
 
 ## Map

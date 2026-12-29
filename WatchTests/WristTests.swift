@@ -201,4 +201,32 @@ struct WristTests {
         let all = (Announcer.Taps.closed.pattern + Announcer.Taps.offTrail.pattern).map(\.tap)
         #expect(taps == Array(repeating: .directionUp, count: played) + all)
     }
+
+    /// The wrist goes down before a warning's turn has come, or while it is played. Then it comes as a notification, and right away.
+    /// Only what was played to the end is given by taps.
+    @Test(arguments: 0...5) func aWarningGoesItsOtherWayOnceTheWristIsDown(played: Int) async throws {
+        var (taps, given, shown): ([WKHapticType], [Announcer.Taps], [Announcer.Taps]) = ([], [], [])
+        var isUp = true
+        var queue: TapQueue?
+        queue = TapQueue(mayTap: { isUp }, wait: { _ in try await Task.sleep(for: .milliseconds(20)) }) {
+            taps.append($0)
+            if taps.count == played {
+                isUp = false
+                // As watchOS says it, in a moment of its own.
+                Task { queue?.look() }
+            }
+        }
+        for warning in [Announcer.Taps.closed, .offTrail] {
+            queue?.add(warning) {
+                given.append(warning)
+            } otherwise: {
+                shown.append(warning)
+            }
+        }
+        if played == 0 { isUp = false }
+        for _ in 0..<200 where given.count + shown.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(taps.count == played)
+        #expect(given == (played < 4 ? [] : [.closed]))
+        #expect(shown == (played < 4 ? [.closed, .offTrail] : [.offTrail]))
+    }
 }
