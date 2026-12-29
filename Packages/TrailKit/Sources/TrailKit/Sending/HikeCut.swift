@@ -104,8 +104,6 @@ public struct HikeCut: Sendable, Hashable {
     /// One or two fast readings can be wrong, so it takes this many. Two of them do where no reading was slower than `rideEnds`, and
     /// the places aren't either: around wrong ones in a pause or on a walk something is slow.
     static let enoughReadings = 3
-    /// Readings further apart than this, s, say nothing about the time between them.
-    static let mostBetween = 300.0
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
     /// Shorter pieces are left out, m. They would be crumbs between two circles, or along the edge of one.
@@ -414,17 +412,10 @@ extension HikeCut {
             }
         }
         // Those in a row that agree aren't wrong, however close together the bends put the places.
-        var rows: [[Int]] = [[]]
-        for index in fixes.indices {
-            guard let speed = fixes[index].speed else { continue }
-            if speed < ride || rows[rows.count - 1].last.map({ fixes[index].t - fixes[$0].t > mostBetween }) ?? false {
-                rows.append([])
-            }
-            if speed >= ride { rows[rows.count - 1].append(index) }
-        }
-        for row in rows where row.count >= enoughReadings {
-            let (first, last) = (row[0], row[row.count - 1])
-            guard fixes[last].t - fixes[first].t >= rideAfter else { continue }
+        for row in fixes.indices.filter({ fixes[$0].speed != nil }).split(whereSeparator: { fixes[$0].speed! < ride }) {
+            guard let first = row.first, let last = row.last, row.count >= enoughReadings,
+                fixes[last].t - fixes[first].t >= rideAfter
+            else { continue }
             rides.append(marks.lastIndex { $0 <= first }!...(marks.firstIndex { $0 >= last } ?? marks.count - 1))
         }
         // Both ends to where it was slow.

@@ -283,14 +283,11 @@ struct HikeCutTests {
 
     /// Half a minute in which each reading is wrong, but the places are those of a walk.
     @Test func aWalkWithOnlyWrongReadingsIsNoDrive() {
-        var walk = PacedWalk()
-        walk.go(to: (45, 0), speed: 1.5)
-        walk.fixes = walk.fixes.filter { $0.t.truncatingRemainder(dividingBy: 5) == 0 }
-        walk.fixes.insert(walk.fixes[0], at: 0)
-        walk.fixes[0].t = 0
-        for (index, speed) in [4, nil, nil, 4, nil, nil, 2.4].enumerated() { walk.fixes[index].speed = speed }
-        #expect(walk.fixes.count == 7)
-        #expect(HikeCut.rides(in: walk.fixes).isEmpty)
+        let speeds = [4, nil, nil, 4, nil, nil, 2.4]
+        let fixes = speeds.enumerated().map {
+            fix(Double($0.offset) * 5, Double($0.offset) * 7.5, 0, speed: $0.element)
+        }
+        #expect(HikeCut.rides(in: fixes).isEmpty)
     }
 
     /// 240 m of road a minute, and only 40 m further. One fix a minute, and every other one without a speed.
@@ -301,14 +298,11 @@ struct HikeCutTests {
         #expect(HikeCut.rides(in: fixes) == [0...4])
     }
 
-    /// Wrong readings a quarter of an hour apart, and none between them.
-    @Test func threeWrongReadingsFarApartAreNoDrive() {
-        var walk = PacedWalk()
-        walk.go(to: (2520, 0))
-        for index in walk.fixes.indices {
-            walk.fixes[index].speed = [0, 899, 1799].contains(index) ? 4 : nil
-        }
-        #expect(HikeCut.rides(in: walk.fixes).isEmpty)
+    /// A place every 10 s, but in six minutes no speed.
+    @Test func leavesOutADriveWithoutReadingsInItsMiddle() {
+        let speeds = [0: 2.4, 1: 4.2, 3: 4.2, 39: 4.2]
+        let fixes = (0..<40).map { fix(Double($0) * 10, Double($0) * 21, 0, speed: speeds[$0]) }
+        #expect(HikeCut.rides(in: fixes) == [0...39])
     }
 
     /// Around a lake and back to where it began, so that both ends are the same place.
