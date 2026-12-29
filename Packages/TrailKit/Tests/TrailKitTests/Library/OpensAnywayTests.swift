@@ -117,11 +117,14 @@ struct OpensAnywayTests {
         while let once = try await stop(start, at: place, third) {
             // What is on the watch can be used, and it isn't what came with the app.
             let (after, notes) = try await use(nil, on: Watch(after: once.watch))
-            #expect([2, 3].contains(after.number) || !notes.aside.isEmpty, "place \(place)")
+            // Only when the second one itself couldn't be opened is it the one in the app. While a newer one comes, that one is
+            // blamed, although the second is still in use.
+            let isOpen = !once.watch.files("Trails/parcels").isEmpty
+            #expect([2, 3].contains(after.number) || !isOpen && notes.isAside(.edition(2)), "place \(place)")
             if isInFront, once.isReading {
                 reads += 1
                 let left = try Watch(after: once.watch).notes().aside
-                #expect(!left.isEmpty, "place \(place)")
+                #expect(!left.isEmpty && !(isOpen && left.contains(.edition(2))), "place \(place)")
             }
             // The file comes again, and it stops wherever it is by then.
             for again in [1, 4, 7, 11] {
