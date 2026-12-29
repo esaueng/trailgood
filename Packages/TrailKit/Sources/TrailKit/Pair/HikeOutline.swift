@@ -124,6 +124,7 @@ public struct HikeCopy: Sendable {
     }
 
     public var outline: HikeOutline { recording.outline(fixes: lines.count) }
+    public var isOver: Bool { recording.endedAt != nil }
 
     /// How far the hiker walked after so many fixes, m. The same on both devices, as it doesn't depend on the trail or on when the
     /// app was open.
@@ -159,6 +160,22 @@ public struct HikeCopy: Sendable {
         case .apart where lines.count == common: true
         case .apart: HikeBranch.wins(other, over: self, side: side)
         }
+    }
+
+    /// Both have recorded parts of the same hike, and nobody knows a part better than the device that recorded it. So where the two
+    /// aren't the same in what they should share, it is as that one has it.
+    func lines(correctedBy other: HikeCopy, from side: HikeSide) -> [RawFormat.GPSLine] {
+        let common = outline.common(with: other.outline).fixes
+        guard lines.prefix(common) != other.lines.prefix(common) else { return lines }
+        var (lines, stretches) = (lines, other.outline.stretches[...])
+        while let stretch = stretches.popFirst() {
+            let part =
+                min(
+                    stretch.from.fixes, common)..<max(
+                    min(stretch.from.fixes, common), min(stretches.first?.from.fixes ?? common, common))
+            if stretch.by == side { lines.replaceSubrange(part, with: other.lines[part]) }
+        }
+        return lines
     }
 
     func isTiny(at now: Double) -> Bool {

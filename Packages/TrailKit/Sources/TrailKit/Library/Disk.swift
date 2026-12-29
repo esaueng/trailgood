@@ -46,6 +46,15 @@ struct Disk: Sendable {
         guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
+    /// Each takes the place of the other, in one step. Folders too.
+    func swap(_ one: URL, _ other: URL) throws {
+        try willChange()
+        try willWrite()
+        guard renamex_np(one.path, other.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
+    }
+
     func copy(_ from: URL, to: URL) throws {
         // A hike can begin while an update copies the same file.
         let next = to.appendingPathExtension("\(UUID()).new")

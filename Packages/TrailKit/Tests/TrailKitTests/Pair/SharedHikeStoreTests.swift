@@ -60,7 +60,7 @@ struct SharedHikeStoreTests {
     }
 
     /// At whatever moment the power goes, it is either the old one or the new one.
-    @Test(arguments: 0..<12) func isNeverHalfOfEach(cutAt: Int) throws {
+    @Test(arguments: 0..<30) func isNeverHalfOfEach(cutAt: Int) throws {
         let (old, new) = (went(copy(100), by: .phone, 50), went(copy(100), by: .watch, 300))
         var hike = new
         hike.recording.id = old.recording.id
@@ -82,6 +82,39 @@ struct SharedHikeStoreTests {
         let copy = try phone.copy(of: there)
         #expect(copy.lines.count == (there.stretches == stretches ? 400 : 150))
         #expect(there.stretches == stretches || there.stretches == old.recording.stretches)
+    }
+
+    /// With no room left, at whatever moment, the way that was here stays and can go on. Nothing is left lying around either.
+    @Test(arguments: 0..<20) func aFullDiskChangesNothing(fullAt: Int) throws {
+        let common = copy(100)
+        let (mine, theirs) = (went(common, by: .phone, 50), went(common, by: .watch, 50))
+        try phone.take(mine)
+        var full = phone
+        let left = Counter(fullAt)
+        full.disk.willWrite = { if left.next() { throw CocoaError(.fileWriteOutOfSpace) } }
+        var isTaken = true
+        do { try full.take(theirs) } catch { isTaken = false }
+        let saved = try #require(phone.saved(mine.recording.id))
+        let writer = try phone.writer(for: saved)
+        writer.append(line(151, 151))
+        #expect(writer.flushAndWait())
+        let now = try phone.copy(of: #require(phone.saved(mine.recording.id)))
+        #expect(now.recording == (isTaken ? theirs : mine).recording)
+        #expect(now.lines == (isTaken ? theirs : mine).lines + [line(151, 151)])
+        let rest = try FileManager.default.contentsOfDirectory(atPath: phone.root.appending(path: "Next").path)
+        #expect(rest.isEmpty && phone.all().count == 1)
+    }
+
+    /// Each part is as the device has it that recorded it, whichever of the two copies stays.
+    @Test(arguments: [HikeSide.phone, .watch]) func everyPartIsFromWhoRecordedIt(last: HikeSide) throws {
+        let both = ended(went(went(copy(100), by: .phone, 100), by: last, 100))
+        var (here, there) = (both, both)
+        here.lines[50] = line(51, 5)
+        there.lines[150] = line(151, 5)
+        try phone.take(here)
+        #expect(try phone.receive(parcel(there)))
+        let saved = try #require(phone.all().first)
+        #expect(try phone.copy(of: saved).lines == both.lines)
     }
 
     /// What the iPhone had recorded by itself stays there for as long as the hike goes on.
@@ -111,6 +144,20 @@ struct SharedHikeStoreTests {
         let saved = try #require(phone.all().first)
         #expect(phone.all().count == 1 && saved.stretches?.count == 1)
         #expect(try phone.fixes(of: saved).count == 300)
+    }
+
+    /// As many fixes, begun by the same device, and yet not the same: on a full iPhone fixes of the watch once came after others.
+    /// Whatever was recorded on the watch is only let go there when it is here.
+    @Test func neverTakesAMixedFileForTheHike() throws {
+        let hike = copy(100)
+        let (mine, theirs) = (went(hike, by: .phone, 200, speed: 0), went(hike, by: .watch, 200))
+        // By its stretches it is the way of the watch, but its fixes are those of the iPhone.
+        var mixed = theirs
+        mixed.lines = mine.lines
+        try phone.take(ended(mixed))
+        #expect(try phone.receive(parcel(ended(theirs))))
+        let saved = try #require(phone.all().first)
+        #expect(try phone.all().count == 1 && phone.copy(of: saved).lines == theirs.lines)
     }
 
     @Test func theOneThatWalkedFurtherStays() throws {
