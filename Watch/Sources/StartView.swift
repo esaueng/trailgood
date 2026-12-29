@@ -4,7 +4,7 @@ import TrailKit
 /// What can be opened from the list.
 private enum Step: Hashable {
     case hike(Hike.ID), route(Route.ID), favorites, routes, regions, region(Region.ID), place(Region.ID, TrailPlace.ID),
-        about
+        map, about
 }
 
 /// The favorites, the trails near the hiker, and the way to all others by region. At a trailhead one tap starts a hike.
@@ -22,6 +22,7 @@ struct StartView: View {
     @State private var own: OwnList
     /// Which list that is.
     @State private var word: OwnWord?
+    @State private var path: [Step] = []
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
@@ -36,9 +37,11 @@ struct StartView: View {
         let here = near.first.flatMap { $0.isThere ? $0 : nil }
         // Not once more what is on top already.
         let favorites = own.shown(in: edition).filter { $0 != here.map { .trail($0.id) } }
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let here { hereCard(here) }
+                NavigationLink(value: Step.map) { MapRow() }
+                    .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
                 if !favorites.isEmpty {
                     Heading("Favorites")
                     FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
@@ -108,6 +111,7 @@ struct StartView: View {
                     }
                 case .region(let id): RegionView(region: id, edition: edition)
                 case .place(let region, let id): PlaceView(region: region, place: id)
+                case .map: MapPage(edition: edition) { path.append(.hike($0)) }
                 case .about: AboutView(edition: edition)
                 }
             }
@@ -474,7 +478,7 @@ private struct RouteRow: View {
 }
 
 /// The word and sign for a closure, as in a list.
-private struct NoticeFlag: View {
+struct NoticeFlag: View {
     let notice: NoticeText
 
     var body: some View {
@@ -488,7 +492,7 @@ private struct NoticeFlag: View {
 }
 
 /// For a trail on land that may be private, in a list and on its page.
-private struct LandTitle: View {
+struct LandTitle: View {
     var title = LandText.title
     let font: Font
 

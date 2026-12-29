@@ -696,6 +696,7 @@ number.
 | On the watch | |
 |---|---|
 | Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Before the list comes "Start a hike, no trail needed". Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
+| Map | One row at the top of the list, and only the trail of a trailhead is above it. The full map behind it opens around you, or with all of Michigan while the watch may not know where you are. |
 | Favorites | On top of all that, only below a trailhead: the trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
 | A route | Like a trail, with "Your route, 3 mi away" under its name. Until it was laid on the closures on the watch it says "Checking closures", and has no button. One that can't be walked has "Find another trail" and says why, and its map shows where. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
@@ -758,7 +759,18 @@ number.
   there first, and then one sentence says what this one still needs, with "Allow" and "Not now".
 - When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
 - Buttons are at least 50 points high, with corners of 25. The ground of every screen but a warning and a map is black.
-  There are no woods and no water on the watch yet, so the trail lies on Land alone.
+  On the hike screens the trail lies on Land alone. Woods, water, roads and names are on the full map.
+- **The full map is for looking around**, before a hike from "Map" at the top of the list, and during one with a tap on the
+  hike's map. North is up. A finger moves it, the crown and two taps bring it closer, from all of Michigan to 0.5 m a point.
+  It opens around you and stays with you until you move it. Then a button takes you back.
+- Two buttons lie over it, see-through circles of 30 to 32 that can be touched on 48 or more: "Close the map" next to
+  the clock, and the way back to you at the bottom right, only when it has something to do. The scale is at the bottom
+  left.
+- A tap on a trail draws it as the walk with a white edge, its closed parts still red, and a card at the bottom has its
+  name, length, how far away it is and what is closed. Nearer than 30 m it says "You're here". Where several trails
+  share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's page. During a hike the card only
+  tells, as no second hike can begin.
+- A warning comes to the front over the full map too, whatever it shows.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
   in the dark-mode color. Nothing moves, and it is drawn again only when it says something else or you are 30 m on.
 - watchOS draws the clock white, and an app can't change that. On amber it therefore has a small dark ground of its own.
@@ -842,7 +854,10 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   small ones.
 - On the map of the regions the outlines are Lake. A region on the phone is filled with Lake, with a tick, and the one
   that is picked has a thicker outline. While a map comes, its region says how many percent have come.
-- The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
+- The watch always uses the dark map, with lines 1.3 times as wide and no height lines. Around a hike it has only what
+  you follow and the trails nearby. The full map has woods, water, roads, tracks and names too, never one name over another,
+  and more of them the closer you are. From far away its trails are thin lines without dashes, and one that has something
+  closed is red, also when only a part of it is: from there nobody can tell the parts.
 
 ## Website
 

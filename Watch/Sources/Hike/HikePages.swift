@@ -379,15 +379,19 @@ private struct HikeUnderWay: View {
         return session.guidance.offersWayBack ? ("Way back", { session.lead(back: true) }) : nil
     }
 
-    private func bigMap(_ text: WristText, _ look: Loudness.Look) -> some View {
+    @ViewBuilder private func bigMap(_ text: WristText, _ look: Loudness.Look) -> some View {
         let isShut = !session.hike.lines(.closed).isEmpty
-        return BigMap(
-            map: map, start: session.tracker.start,
-            label: session.hike.hasNoTrail
-                ? "Map of where you have walked and where you are"
-                : "\(isShut ? "A part of the trail is closed. " : "")Map of the trail and where you are",
-            edge: look == .none ? nil : text.tone.strong
-        ) { over = nil }
+        if case .ready(let edition) = model.state {
+            FullMap(
+                edition: edition,
+                hiking: .init(
+                    map: map, start: session.tracker.start,
+                    label: session.hike.hasNoTrail
+                        ? "Map of where you have walked and where you are"
+                        : "\(isShut ? "A part of the trail is closed. " : "")Map of the trail and where you are",
+                    edge: look == .none ? nil : text.tone.strong)
+            ) { over = nil }
+        }
     }
 
     // MARK: A break

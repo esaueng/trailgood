@@ -177,96 +177,12 @@ struct NumbersPage: View {
     }
 }
 
-/// The map as large as the screen, with north up. The crown makes it larger and smaller.
-struct BigMap: View {
-    let map: HikeMap
-    let start: Coordinate?
-    let label: String
-    /// In the color of what is wrong, if anything.
-    var edge: Color?
-    let close: () -> Void
-    @Environment(\.screen) private var screen
-    /// Of all steps, from the whole walk, 0, to the closest look, 1.
-    @State private var zoom: Double?
-    @FocusState private var isFocused: Bool
-
-    private static let closest = 0.6
-    /// Points for each meter, to begin with.
-    private static let usual = 0.12
-    private var margin: EdgeInsets { EdgeInsets(top: 40, leading: 26, bottom: 30, trailing: 26) }
-
-    /// All of the walk.
-    private var least: Double {
-        let box = map.ground.hasNoTrail && !map.walked.isEmpty ? map.ground.box(of: map.walked) : map.ground.box
-        return min(DrawnMap.scale(of: box, in: screen.size, margin), Self.closest / 2)
-    }
-
-    var body: some View {
-        let least = least
-        let steps = log2(Self.closest / least)
-        let now = zoom ?? min(max(log2(Self.usual / least) / steps, 0), 1)
-        let scale = least * exp2(now * steps)
-        let across = screen.between(28, 32)
-        ZStack {
-            drawn(now == 0 || map.me == nil ? .whole : .north(scale: scale))
-                .accessibilityElement().accessibilityLabel(label).accessibilityIdentifier("map")
-                .accessibilityValue(now == 0 ? "Whole map" : "Around you")
-                .accessibilityAdjustableAction { zoom = min(max(now + ($0 == .increment ? 0.2 : -0.2), 0), 1) }
-                .accessibilityAction(.escape, close)
-            LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.26))
-                .allowsHitTesting(false)
-            if let edge { RingView(shown: .warning(edge)).equatable() }
-            bar(now)
-            ScaleBar(scale: scale).padding(.leading, screen.between(24, 30)).padding(.bottom, screen.between(14, 18))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.lake)
-                    .frame(width: across, height: across).background(.mist, in: .circle).padding(8).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close the map")
-            // All of it is on the screen, though the time is higher on a small watch.
-            .position(x: screen.side(ringed: false) + 14, y: max(screen.clock.midY, across / 2 + 4))
-        }
-        .frame(width: screen.width, height: screen.height)
-        .focusable().focused($isFocused)
-        .digitalCrownRotation(
-            Binding {
-                now
-            } set: {
-                zoom = $0
-            }, from: 0, through: 1, by: 0.02, sensitivity: .medium,
-            isContinuous: false, isHapticFeedbackEnabled: true
-        )
-        .digitalCrownAccessory(.hidden)
-        .onAppear { isFocused = true }
-    }
-
-    private func drawn(_ sight: DrawnMap.Sight) -> DrawnMap {
-        var drawn = map.drawn(sight, margin: margin)
-        drawn.start = start
-        return drawn
-    }
-
-    /// How close the map is, next to the crown.
-    private func bar(_ zoom: Double) -> some View {
-        let high = screen.height * 0.28
-        return Capsule().fill(.white.opacity(0.25)).frame(width: 5, height: high)
-            .overlay(alignment: .bottom) {
-                Capsule().fill(.lake).frame(width: 5, height: 14).offset(y: -zoom * (high - 14))
-            }
-            .padding(.trailing, edge == nil ? 6 : 16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-private struct ScaleBar: View {
+struct ScaleBar: View {
     /// Points for each meter.
     let scale: Double
 
     var body: some View {
-        if let long = Units.scales.first(where: { $0.metres * scale >= 30 }) {
+        if let long = Units.scales.first(where: { $0.metres * scale >= 30 }) ?? Units.scales.last {
             VStack(alignment: .leading, spacing: 2) {
                 Path { path in
                     path.addLines([

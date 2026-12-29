@@ -1,0 +1,407 @@
+import SwiftUI
+import TrailKit
+
+/// All of Michigan on the wrist: a finger moves the map, the crown and a double tap bring it closer, and a tap on a trail says
+/// what it is. Before a hike, and during one with the hike over it.
+struct FullMap: View {
+    /// What is drawn over the map of a hike, and what is said of it.
+    struct Hiking {
+        var map: HikeMap
+        var start: Coordinate?
+        var label: String
+        /// In the color of what is wrong, if anything.
+        var edge: Color?
+    }
+
+    let edition: Edition
+    var hiking: Hiking?
+    /// Opens the page of a trail. Nil during a hike, when no other can be started.
+    var open: ((Hike.ID) -> Void)?
+    let close: () -> Void
+
+    @Environment(WatchModel.self) private var model
+    @Environment(\.screen) private var screen
+    @Environment(\.displayScale) private var scale
+    @State private var engine: MapEngine?
+
+    var body: some View {
+        ZStack {
+            Color(hex: Shade.land.dark)
+            if let engine {
+                MapScreen(engine: engine, edition: edition, hiking: hiking, open: open, close: close)
+            }
+        }
+        .frame(width: screen.width, height: screen.height)
+        .task(id: edition.number) { if engine == nil { engine = made() } }
+        .onDisappear { engine?.isSeen = false }
+    }
+
+    private func made() -> MapEngine {
+        let place = hiking?.map.me?.place ?? hiking?.start ?? model.whereabouts.place
+        let camera = place.map {
+            MapCamera(middle: WorldPoint($0), zoom: hiking == nil ? MapScreen.around : MapScreen.onTheTrail)
+        }
+        let new = MapEngine(
+            model.mapTrails.studio(for: edition, scale: scale), camera: camera ?? .wholeState(screen.size),
+            size: screen.size, scale: scale)
+        new.hiker(at: place.map { WorldPoint($0) })
+        // Also before the watch knows where that is: it goes there once it does, unless the hiker moves the map first.
+        if hiking == nil || hiking?.map.me != nil { new.follow(zoom: new.camera.zoom) }
+        return new
+    }
+}
+
+struct MapScreen: View {
+    /// How close it is around the hiker at first: 3 miles from side to side.
+    static let around = 12.5
+    /// During a hike a mile.
+    static let onTheTrail = 13.75
+    /// From farther out no trail can be told from the next, so a tap comes closer.
+    private static let tellsTrails = 9.5
+    /// How far from a finger a trail can be, points.
+    private static let reach = 22.0
+
+    @Bindable var engine: MapEngine
+    let edition: Edition
+    let hiking: FullMap.Hiking?
+    let open: ((Hike.ID) -> Void)?
+    let close: () -> Void
+
+    @Environment(WatchModel.self) private var model
+    @Environment(\.screen) private var screen
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.isLuminanceReduced) private var isDimmed
+    @Environment(\.accessibilityReduceMotion) private var isCalm
+    @FocusState private var isFocused: Bool
+    @State private var picked: Picked?
+    @State private var cardHeight = 0.0
+
+    /// The trails on the path that was tapped, and which of them the card shows.
+    struct Picked {
+        var trails: [Int]
+        var index = 0
+        /// Of the one shown.
+        var ground: MapGround
+        var trail: Int { trails[index] }
+    }
+
+    private var me: Coordinate? { hiking == nil ? model.whereabouts.place : hiking?.map.me?.place }
+
+    var body: some View {
+        let size = screen.size
+        ZStack {
+            if engine.isGliding {
+                TimelineView(.animation) { time in
+                    Color.clear.onChange(of: time.date) { engine.step() }
+                }
+            }
+            MapPicturesView(engine: engine, size: size, scale: displayScale)
+            overlay
+            MapNamesView(engine: engine, size: size)
+            touch
+            trailsInSight
+            if !isDimmed { furniture }
+            if isDimmed { Color.black.opacity(0.5).allowsHitTesting(false) }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .focusable().focused($isFocused)
+        .digitalCrownRotation(
+            Binding {
+                engine.zoom
+            } set: {
+                engine.turn(to: $0)
+            }, from: engine.zooms.lowerBound, through: engine.zooms.upperBound, by: 0.05, sensitivity: .medium,
+            isContinuous: false, isHapticFeedbackEnabled: false
+        )
+        .digitalCrownAccessory(.hidden)
+        .onAppear {
+            isFocused = true
+            engine.isSeen = phase == .active && !isDimmed
+        }
+        .onChange(of: screen.size, initial: true) { engine.resize(screen.size) }
+        .onChange(of: isCalm, initial: true) { engine.isCalm = isCalm }
+        .onChange(of: phase) { engine.isSeen = phase == .active && !isDimmed }
+        .onChange(of: isDimmed) { engine.isSeen = phase == .active && !isDimmed }
+        .onChange(of: me, initial: true) { old, new in
+            engine.hiker(at: new.map { WorldPoint($0) })
+            // The first time the watch knows where they are.
+            if old == nil, new != nil, engine.isFollowing { engine.follow(zoom: closeEnough) }
+        }
+        .onChange(of: taken, initial: true) { engine.clear = taken }
+        // From close up an outline would lie beside its trail, and it doesn't know where something is closed.
+        .task(id: picked?.trail) {
+            guard let trail = picked?.trail, let full = try? await edition.hike(edition.hikes[trail].id),
+                picked?.trail == trail
+            else { return }
+            picked?.ground = MapGround(full)
+        }
+        // The card has its name already.
+        .onChange(of: picked?.trail) { engine.unnamed = picked.map { [$0.trail] } ?? [] }
+    }
+
+    private var closeEnough: Double { hiking == nil ? Self.around : Self.onTheTrail }
+
+    // MARK: What is on the map
+
+    /// The hike or the trail that was tapped, and the hiker.
+    @ViewBuilder private var overlay: some View {
+        let sight = DrawnMap.Sight.over(engine.camera)
+        ZStack {
+            // Under the hike, whose closed parts nothing may cover.
+            if let picked { DrawnMap(ground: picked.ground, sight: sight, isPicked: true) }
+            if let hiking { drawn(hiking, sight) }
+            if hiking == nil, let me {
+                DrawnMap(ground: .nothing, me: DrawnMap.Me(place: me), sight: sight)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func drawn(_ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight) -> DrawnMap {
+        var drawn = hiking.map.drawn(sight)
+        drawn.start = hiking.start
+        return drawn
+    }
+
+    // MARK: Gestures
+
+    private var touch: some View {
+        Color.clear.contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { engine.drag(by: $0.translation) }
+                    .onEnded { engine.endDrag(speed: $0.velocity) }
+            )
+            .gesture(
+                SpatialTapGesture(count: 2).onEnded { engine.comeCloser(around: $0.location) }
+                    .exclusively(before: SpatialTapGesture().onEnded { tap(at: $0.location) })
+            )
+            .accessibilityElement()
+            .accessibilityLabel(hiking?.label ?? MapWords.title)
+            .accessibilityValue(sightText)
+            .accessibilityIdentifier("map")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: engine.turn(to: engine.zoom + 1)
+                case .decrement: engine.turn(to: engine.zoom - 1)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(.escape, close)
+    }
+
+    private func tap(at point: CGPoint) {
+        guard engine.camera.zoom >= Self.tellsTrails else {
+            // To the next zoom where they can be told.
+            return engine.comeCloser(around: point, by: max(Self.tellsTrails + 0.5 - engine.camera.zoom, 1))
+        }
+        Task {
+            let found = await engine.trails(at: point, within: Self.reach)
+            pick(found.sorted { edition.hikes[$0].trailMiles < edition.hikes[$1].trailMiles }, at: point)
+        }
+    }
+
+    private func pick(_ trails: [Int], at point: CGPoint? = nil) {
+        guard let first = trails.first else { return picked = nil }
+        picked = Picked(trails: trails, ground: MapGround(pickedOutline: edition.hikes[first]))
+        // Not under the card.
+        if let point, point.y > size(ofCard: true).minY - 16 {
+            engine.move(by: CGSize(width: 0, height: point.y - size(ofCard: true).minY + 40))
+        }
+    }
+
+    /// The next trail on the same path.
+    private func showNext() {
+        guard var now = picked, now.trails.count > 1 else { return }
+        now.index = (now.index + 1) % now.trails.count
+        now.ground = MapGround(pickedOutline: edition.hikes[now.trail])
+        picked = now
+    }
+
+    // MARK: Around the map
+
+    private var margin: Double { screen.between(5, 7) }
+    /// Of a button that can be seen. More of it can be touched.
+    private var across: Double { screen.between(30, 32) }
+
+    /// Where the card is, or would be.
+    private func size(ofCard isShown: Bool) -> CGRect {
+        let height = isShown ? max(cardHeight, screen.between(66, 72)) : 0
+        return CGRect(
+            x: margin, y: screen.height - margin - height, width: screen.width - 2 * margin, height: height)
+    }
+
+    /// What names have to stay clear of.
+    private var taken: [CGRect] {
+        let button = across + 8
+        let middle = closeButton
+        var taken = [
+            screen.clock.insetBy(dx: -4, dy: -3),
+            CGRect(x: middle.x - button / 2, y: middle.y - button / 2, width: button, height: button),
+        ]
+        if picked != nil {
+            taken.append(size(ofCard: true).insetBy(dx: 0, dy: -3))
+        } else {
+            taken.append(CGRect(x: 0, y: screen.height - 48, width: screen.between(88, 98), height: 48))
+            if offersWayBack {
+                taken.append(
+                    CGRect(x: backButton.x - button / 2, y: backButton.y - button / 2, width: button, height: button))
+            }
+        }
+        // The hiker is where they are followed. Elsewhere a name may lie beside them.
+        if let me, engine.isFollowing {
+            let point = engine.camera.point(WorldPoint(me), in: screen.size)
+            taken.append(CGRect(x: point.x.rounded() - 14, y: point.y.rounded() - 14, width: 28, height: 28))
+        }
+        return taken
+    }
+
+    private var closeButton: CGPoint {
+        CGPoint(x: screen.side(ringed: false) + 14, y: max(screen.clock.midY, across / 2 + 4))
+    }
+    private var backButton: CGPoint {
+        CGPoint(x: screen.width - screen.between(24, 28), y: screen.height - screen.between(24, 28))
+    }
+
+    @ViewBuilder private var furniture: some View {
+        LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))
+            .allowsHitTesting(false)
+        if let edge = hiking?.edge { RingView(shown: .warning(edge)).equatable() }
+        MapButton(sign: "xmark", name: MapWords.close, across: across, action: close).position(closeButton)
+        if let picked {
+            let hike = edition.hikes[picked.trail]
+            MapCard(
+                hike: hike, away: me.map(hike.distance), index: picked.index, count: picked.trails.count,
+                open: open.map { open in { open(hike.id) } }, next: showNext
+            ) { self.picked = nil }
+            .onGeometryChange(for: Double.self) {
+                $0.size.height
+            } action: {
+                cardHeight = $0
+            }
+            .padding(margin)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        } else {
+            ScaleBar(scale: 1 / engine.camera.metres)
+                .padding(.leading, screen.between(24, 30)).padding(.bottom, screen.between(14, 18))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            if offersWayBack {
+                MapButton(
+                    sign: "location.fill", name: me == nil ? MapWords.findMe : MapWords.toMe, across: across
+                ) { goToMe() }
+                .disabled(model.whereabouts.isLooking && me == nil)
+                .position(backButton)
+            }
+            if hiking == nil, me == nil, let issue = model.whereabouts.issue {
+                Text(MapWords.location(issue)).font(.words).foregroundStyle(.care).multilineTextAlignment(.center)
+                    .padding(8).background(.careGround, in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, 14).allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Also from so far out that nobody could tell where they are.
+    private var offersWayBack: Bool { !engine.isFollowing || me == nil || engine.camera.zoom < closeEnough - 3 }
+
+    private func goToMe() {
+        engine.follow(zoom: closeEnough)
+        guard hiking == nil else { return }
+        // The question only comes now, after a tap that asks for it. Without a hike the place can be a minute old.
+        Task { await model.whereabouts.look(asking: true) }
+    }
+
+    // MARK: VoiceOver
+
+    private var sightText: String {
+        let camera = engine.camera
+        let middle = CGPoint(x: screen.width / 2, y: screen.height / 2)
+        let town = engine.names.filter(\.isTown).min {
+            let (a, b) = (camera.point($0.place, in: screen.size), camera.point($1.place, in: screen.size))
+            return hypot(a.x - middle.x, a.y - middle.y) < hypot(b.x - middle.x, b.y - middle.y)
+        }
+        return MapWords.sight(
+            isAroundYou: engine.isFollowing && me != nil, town: town?.text, across: camera.metres * screen.width,
+            isAll: camera.zoom <= engine.zooms.lowerBound + 0.01)
+    }
+
+    /// Something to find for whoever can't see the lines.
+    private var trailsInSight: some View {
+        ForEach(engine.inSight.prefix(8), id: \.trail) { trail, place in
+            let hike = edition.hikes[trail]
+            let point = engine.camera.point(place, in: screen.size)
+            Color.clear.frame(width: 30, height: 30)
+                .accessibilityElement()
+                .accessibilityLabel([hike.name, NoticeText(hike).brief].compactMap(\.self).joined(separator: ", "))
+                .accessibilityIdentifier("trail-\(hike.id)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { pick([trail]) }
+                .position(x: min(max(point.x, 15), screen.width - 15), y: min(max(point.y, 15), screen.height - 15))
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// The pictures of the map. Where they are only changes with the map, so moving it draws nothing.
+private struct MapPicturesView: View {
+    let engine: MapEngine
+    let size: CGSize
+    let scale: Double
+
+    var body: some View {
+        let camera = engine.camera
+        ZStack(alignment: .topLeading) {
+            ForEach(engine.pictures, id: \.id) { picture in
+                let frame = frame(picture.id, in: camera)
+                Image(decorative: picture.image, scale: scale).resizable().interpolation(.low)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// From its pixels in the world it was drawn for to the points of the screen now.
+    private func frame(_ id: MapPictureID, in camera: MapCamera) -> CGRect {
+        let pixels = id.pixels(scale)
+        let world = MapCamera.world(at: id.zoom) * scale
+        let grown = camera.world / world
+        return CGRect(
+            x: pixels.minX * grown - camera.middle.x * camera.world + size.width / 2,
+            y: pixels.minY * grown - camera.middle.y * camera.world + size.height / 2, width: pixels.width * grown,
+            height: pixels.height * grown)
+    }
+}
+
+private struct MapNamesView: View {
+    let engine: MapEngine
+    let size: CGSize
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let (camera, names) = (engine.camera, engine.names)
+        Canvas { context, size in
+            for name in names {
+                let frame = name.frame(in: camera, size)
+                // On whole pixels, or the letters would be soft.
+                let corner = CGPoint(
+                    x: (frame.minX * scale).rounded() / scale, y: (frame.minY * scale).rounded() / scale)
+                context.draw(
+                    Image(decorative: name.picture, scale: scale), in: CGRect(origin: corner, size: frame.size))
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+extension MapGround {
+    @MainActor static let nothing = MapGround(nil)
+
+    /// A trail that was tapped, until its exact lines are there. Of one that is closed in part the outline can't tell where, so
+    /// nothing is drawn of it: the closed part would look like a way to follow.
+    convenience init(pickedOutline hike: Hike) {
+        self.init([.partlyClosed, .rerouted].contains(hike.access.status) ? nil : hike)
+    }
+}

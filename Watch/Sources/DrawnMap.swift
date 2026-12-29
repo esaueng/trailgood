@@ -17,8 +17,8 @@ struct DrawnMap: View {
         case whole
         /// Around the hiker, with so many points for each meter. `height` is where on the screen they are, from 0, the top, to 1.
         case around(scale: Double, height: Double)
-        /// The same with north up, for a map that is looked at and not only glanced at.
-        case north(scale: Double)
+        /// Over the full map, which has the land and all other trails.
+        case over(MapCamera)
     }
     /// With the wrist down only the lines are left, thin and dark.
     enum Mood { case bright, faded, dimmed }
@@ -39,8 +39,12 @@ struct DrawnMap: View {
     /// Free of the walk at the edges of a whole map.
     var margin = EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)
 
-    /// How much wider the lines are than on the phone.
-    private var wide: Double { mood == .dimmed ? 0.75 : 1.3 }
+    /// How much wider the lines are than on the phone. From far away the full map needs thinner ones.
+    private var wide: Double {
+        if case .over(let camera) = sight { return 1.3 * MapPainter.mix(camera.zoom, (8, 0.5), (13, 1)) }
+        return mood == .dimmed ? 0.75 : 1.3
+    }
+    private var isOverMap: Bool { if case .over = sight { true } else { false } }
 
     var body: some View {
         Canvas { context, size in
@@ -50,7 +54,7 @@ struct DrawnMap: View {
             context.opacity = 0.55
             context.drawLayer { draw(in: $0, size) }
         }
-        .background(mood == .dimmed ? .black : Color(hex: Shade.land.dark))
+        .background(isOverMap ? .clear : mood == .dimmed ? .black : Color(hex: Shade.land.dark))
     }
 
     private func draw(in context: GraphicsContext, _ size: CGSize) {
@@ -68,13 +72,23 @@ struct DrawnMap: View {
                 style: StrokeStyle(
                     lineWidth: line.width * wide, lineCap: .round, lineJoin: .round, dash: dash.map { $0 * wide }))
         }
-        stroke(ground.other, .other)
-        stroke(ground.otherDots, .otherDots)
+        if isPicked {
+            // Under all lines of it, also where nothing of it looks like a way to follow.
+            let halo = StrokeStyle(lineWidth: 13 * wide, lineCap: .round, lineJoin: .round)
+            for lines in [ground.walk, ground.other, ground.otherDots, ground.closed] {
+                context.stroke(lines.path(in: view, size: size), with: .color(.ink), style: halo)
+            }
+        }
+        // The full map has them already.
+        if !isOverMap || isPicked {
+            stroke(ground.other, .other)
+            stroke(ground.otherDots, .otherDots)
+        }
         stroke(ground.unknown, .unknown)
         // On a walk to follow only what is still to come looks like it.
         if ahead == nil {
             stroke(ground.walk, .walk)
-        } else {
+        } else if !isOverMap {
             stroke(ground.quietWalk.rest, .other)
             stroke(ground.quietWalk.dots, .otherDots)
         }
@@ -104,8 +118,7 @@ struct DrawnMap: View {
         switch (sight, me) {
         // Up is the way the hiker walks.
         case (.around(let scale, let height), let me?): return around(me, scale, height: height, turn: me.facing ?? 0)
-        case (.north(let scale), let me?) where scale > whole(size).scale:
-            return around(me, scale, height: 0.5, turn: 0)
+        case (.over(let camera), _): return ground.view(in: camera, size)
         default:
             let (box, scale) = whole(size)
             return CGAffineTransform(
@@ -127,6 +140,8 @@ struct DrawnMap: View {
             max(size.height - margin.top - margin.bottom, 1) / max(box.height, 1), 1.5)
     }
 
+    /// The trail stands out from all others on the full map.
+    var isPicked = false
     /// After the hike the map is as large as the way the hiker went.
     var isOver = false
 
@@ -216,7 +231,12 @@ final class MapGround {
                 for piece in pieces where screen.intersects(piece.box.applying(view).insetBy(dx: -1, dy: -1)) {
                     // Going on where the last piece ended keeps the dashes even.
                     if piece.points[0] != last { path.move(to: piece.points[0].applying(view)) }
-                    for point in piece.points.dropFirst() { path.addLine(to: point.applying(view)) }
+                    // From far away all of it can be one dot.
+                    if max(piece.box.width, piece.box.height) * abs(view.a) < 2, view.b == 0 {
+                        path.addLine(to: piece.points[piece.points.count - 1].applying(view))
+                    } else {
+                        for point in piece.points.dropFirst() { path.addLine(to: point.applying(view)) }
+                    }
                     last = piece.points.last
                 }
             }
@@ -275,9 +295,18 @@ final class MapGround {
 
     private static let metre = 180 / (.pi * 6_371_000.0)
 
+    /// As on the flat map of the world (`WorldPoint`), so that the lines fit the full map however far they go.
     private static func point(_ place: Coordinate, from middle: Coordinate, _ narrow: Double) -> CGPoint {
-        CGPoint(
-            x: (place.longitude - middle.longitude) * narrow / metre, y: (middle.latitude - place.latitude) / metre)
+        let across = 360 * narrow / metre
+        let (place, middle) = (WorldPoint(place), WorldPoint(middle))
+        return CGPoint(x: (place.x - middle.x) * across, y: (place.y - middle.y) * across)
+    }
+
+    /// From meters to the points of the full map.
+    func view(in camera: MapCamera, _ size: CGSize) -> CGAffineTransform {
+        let place = camera.point(WorldPoint(middle), in: size)
+        let scale = camera.world / (360 * narrow / Self.metre)
+        return CGAffineTransform(translationX: place.x, y: place.y).scaledBy(x: scale, y: scale)
     }
 
     /// Meters east and south of the middle.

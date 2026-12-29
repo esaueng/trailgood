@@ -40,6 +40,8 @@ final class WatchModel {
     }
 
     private(set) var state = State.opening
+    /// The trails of the full map, once it was opened.
+    @ObservationIgnored let mapTrails = MapTrailsKeeper()
     /// Every trail of the state in outline, the nearest first, from where, and from which edition. Empty until the watch
     /// knows where the hiker is: the list then begins with the regions.
     struct Order {

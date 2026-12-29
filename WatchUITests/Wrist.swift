@@ -140,6 +140,18 @@ extension XCTestCase {
 
     func map(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["map"].firstMatch }
 
+    /// What VoiceOver says is on the full map.
+    func sight(_ app: XCUIApplication) -> String { map(app).value as? String ?? "" }
+
+    /// Turns the crown until the whole state is on the screen.
+    func seeAll(_ app: XCUIApplication) {
+        for _ in 0..<12 where sight(app) != "All of Michigan" {
+            XCUIDevice.shared.rotateDigitalCrown(delta: -2)
+            sleep(1)
+        }
+        XCTAssertEqual(sight(app), "All of Michigan")
+    }
+
     /// Scrolls down a little at a time until it can be tapped.
     /// - Parameters:
     ///   - isFar: It is some screens down.
