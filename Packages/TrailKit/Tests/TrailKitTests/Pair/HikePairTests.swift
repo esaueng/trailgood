@@ -68,6 +68,40 @@ struct HikePairTests {
         #expect(both[side.other].way?.wantsWayBack == false)
     }
 
+    /// The watch couldn't open the trail any more, and goes on without it. The iPhone still has the trail and its closures, and nothing it
+    /// says about them changes. Whoever records, the watch keeps in mind that it can't.
+    @Test func aTrailThatOnlyTheWatchHasLost() throws {
+        let both = try started(on: .watch)
+        both.run(200)
+        let id = try #require(both.phone.shown?.recording.id)
+        both.watch.quit()
+        both.run(5)
+        let lost = try #require(both.watch.shown?.recording.withoutTrail)
+        both.watch.shown?.recording = lost
+        both.watch.paper = nil
+        both.watch.open(at: both.now)
+        both.run(200)
+        func check(_ phone: HikeRecording?, _ watch: HikeRecording?) {
+            #expect(phone?.id == id && phone?.hikeID == hike.id && phone?.hasLostTrail == nil)
+            #expect(watch?.id == id && watch?.hasNoTrail == true && watch?.hasLostTrail == true)
+        }
+        #expect(both.phone.pair.isFollowing)
+        check(both.phone.shown?.recording, both.watch.shown?.recording)
+        // The iPhone goes on alone, and the watch then shows what comes from there.
+        both.isConnected = false
+        both.watch.quit()
+        both.run(400)
+        both.isConnected = true
+        both.watch.open(at: both.now)
+        both.run(120)
+        check(both.phone.shown?.recording, both.watch.shown?.recording)
+        both.phone.press(.end, at: both.now)
+        both.run(5)
+        check(both.phone.saved[id]?.recording, both.watch.saved[id]?.recording)
+        both.bringFile(of: id)
+        check(both.phone.saved[id]?.recording, both.watch.saved[id]?.recording)
+    }
+
     /// The hiker takes the watch along, and leaves the iPhone in the car.
     @Test func thePhoneInTheCarLoses() throws {
         let both = try started(on: .phone)

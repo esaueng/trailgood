@@ -3,6 +3,8 @@
 # request, but watchOS ignores such a block without a word. The watch app has no reason to ask for anything, so it
 # may not even link what it would need. Every build of the watch app runs this.
 #
+# In a Release build it also looks for the switch with which UI tests have the app stop itself (`StepNotes`).
+#
 #   scripts/check-watch-offline.sh <TrailGoodWatch.app>
 set -euo pipefail
 app="$1"
@@ -18,6 +20,10 @@ for binary in "$app/TrailGoodWatch" "$app/TrailGoodWatch.debug.dylib" "$app"/Fra
     libraries=$(xcrun otool -L "$binary" | grep -E '/(CFNetwork|Network|WebKit|CloudKit|AVFoundation|AVKit|MultipeerConnectivity)\.framework/' || true)
     if [ -n "$names$libraries" ]; then
         echo "error: $(basename "$binary") can use a connection: $names $libraries" >&2
+        found=1
+    fi
+    if [ "${CONFIGURATION:-Release}" = Release ] && grep -aq TRAILGOOD_STOP_AT "$binary"; then
+        echo "error: $(basename "$binary") can be told to stop itself" >&2
         found=1
     fi
 done

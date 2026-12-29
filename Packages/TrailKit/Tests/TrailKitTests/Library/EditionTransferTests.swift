@@ -13,6 +13,7 @@ private final class Watch: WatchEnd {
     /// Where the phone keeps what is about this watch.
     var folder: URL?
     var word: EditionWord?
+    var aside = AsideWord()
     /// What the phone has sent and hasn't arrived yet.
     var onTheWay: [URL] = []
     var sent = 0
@@ -49,7 +50,7 @@ private final class Watch: WatchEnd {
         if let word = await library.word { self.word = word }
     }
 
-    func send(_ parcel: URL) {
+    func send(_ parcel: URL, of edition: Int) {
         onTheWay.append(parcel)
         sent += 1
     }

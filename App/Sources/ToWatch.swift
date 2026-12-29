@@ -9,7 +9,8 @@ protocol WatchFiles {
     var folder: URL? { get }
     /// What the watch app has said last.
     var context: [String: Any] { get }
-    func send(_ file: URL, as kind: ToWatch.Kind)
+    /// - Parameter id: Says what is in it, before anyone opens it.
+    func send(_ file: URL, as kind: ToWatch.Kind, id: String)
     /// Takes back what is still on its way of one kind.
     func takeBack(_ kind: ToWatch.Kind)
 }
@@ -27,7 +28,8 @@ final class ToWatch {
             self = kind
         }
 
-        var metadata: [String: Any] { [rawValue: true] }
+        /// An older watch app only looks for the name. An older iPhone app sent no text with it.
+        func metadata(_ id: String) -> [String: Any] { [rawValue: id] }
     }
 
     private let trails: EditionSender
@@ -73,9 +75,11 @@ private struct PairedWatch: WatchEnd, OwnListEnd {
     var word: EditionWord? { EditionWord(files.context) }
     var ownWord: OwnWord? { (files.context[HikeLink.own] as? [String: Any]).flatMap(OwnWord.init) }
 
-    func send(_ parcel: URL) { files.send(parcel, as: .edition) }
+    var aside: AsideWord { AsideWord(message: files.context[HikeLink.aside] as? [String: Any]) }
+
+    func send(_ parcel: URL, of edition: Int) { files.send(parcel, as: .edition, id: "\(edition)") }
     func takeBack() { files.takeBack(.edition) }
-    func send(ownList: URL) { files.send(ownList, as: .own) }
+    func send(ownList: URL, state: String) { files.send(ownList, as: .own, id: state) }
     func takeBackOwnLists() { files.takeBack(.own) }
 }
 
@@ -90,7 +94,9 @@ struct SystemFiles: WatchFiles {
     }
     var context: [String: Any] { session.receivedApplicationContext }
 
-    func send(_ file: URL, as kind: ToWatch.Kind) { session.transferFile(file, metadata: kind.metadata) }
+    func send(_ file: URL, as kind: ToWatch.Kind, id: String) {
+        session.transferFile(file, metadata: kind.metadata(id))
+    }
 
     func takeBack(_ kind: ToWatch.Kind) {
         for transfer in session.outstandingFileTransfers where ToWatch.Kind(transfer.file.metadata) == kind {

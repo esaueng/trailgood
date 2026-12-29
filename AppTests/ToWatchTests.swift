@@ -9,10 +9,13 @@ private final class FakeFiles: WatchFiles {
     var context: [String: Any] = [:]
     var onTheWay: [(file: URL, kind: ToWatch.Kind)] = []
     var sent: [ToWatch.Kind] = []
+    /// What the last one was sent as.
+    var id: String?
 
     init() throws { folder = try temporaryFolder() }
 
-    func send(_ file: URL, as kind: ToWatch.Kind) {
+    func send(_ file: URL, as kind: ToWatch.Kind, id: String) {
+        self.id = id
         onTheWay.append((file, kind))
         sent.append(kind)
     }
@@ -101,10 +104,28 @@ struct ToWatchTests {
         await toWatch.isDone(with: first, .own, hasFailed: true)
         #expect(files.sent.count == 2)
         #expect(
-            ToWatch.Kind(ToWatch.Kind.own.metadata) == .own && ToWatch.Kind(ToWatch.Kind.edition.metadata) == .edition)
+            ToWatch.Kind(ToWatch.Kind.own.metadata("")) == .own
+                && ToWatch.Kind(ToWatch.Kind.edition.metadata("7")) == .edition)
         #expect(ToWatch.Kind(nil) == nil && ToWatch.Kind(["later": true]) == nil)
         // The names that go over the air, and that an app already out there knows.
         #expect(ToWatch.Kind.edition.rawValue == HikeLink.edition && ToWatch.Kind.own.rawValue == HikeLink.own)
+    }
+
+    /// What has stopped the watch app isn't sent for ever, but once more to the next build of it.
+    @Test func whatTheWatchHasLeftAsideWaits() async throws {
+        try routes.save(Route(name: "One", savedAt: 1, line: line))
+        await toWatch.ownListHasChanged()
+        let sent = files.onTheWay.removeLast()
+        let state = try #require(files.id)
+        #expect(!state.isEmpty)
+        let before = files.context
+        files.context[HikeLink.aside] = AsideWord([.init(.own, state)]).message
+        await toWatch.isDone(with: sent.file, sent.kind, hasFailed: false)
+        for _ in 0..<3 { await toWatch.look() }
+        #expect(files.sent == [.own] && toWatch.hasOwnList == false)
+        files.context = before
+        for _ in 0..<3 { await toWatch.look() }
+        #expect(files.sent == [.own, .own])
     }
 
     /// An older watch app says nothing about a list, and what it says about its trails is still read.

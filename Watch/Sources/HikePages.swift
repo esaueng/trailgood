@@ -174,6 +174,14 @@ struct HikePages: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let text = model.lostTrail {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        MarkSign(mark: "!", color: .care)
+                        Text(text).font(.words).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("lost-trail")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let line = model.companion.line {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Image(systemName: model.companion.isLineImportant ? "iphone.slash" : "iphone")

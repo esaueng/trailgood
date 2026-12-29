@@ -128,9 +128,14 @@ extension NearbyList {
     func pins() -> [AreaPin] { list.hikes.compactMap { AreaPin($0.hike) } }
     let before = pins()
     #expect(before.map(\.id) == ["west", "middle", "east"] && !before[0].isClosed)
+    #expect(!list.isWaiting)
     list.renew(newer.sorted(from: place), from: place, at: .moving)
-    #expect(pins() == before)
+    #expect(pins() == before && list.isWaiting)
     list.settle(at: .furtherDown)
+    // Trails that are new wait until the list is at its top.
+    #expect(list.isWaiting)
     #expect(pins() != before && pins()[0].isClosed)
     #expect(pins().map(\.id) == before.map(\.id))
+    list.settle(at: .atTop)
+    #expect(!list.isWaiting)
 }
