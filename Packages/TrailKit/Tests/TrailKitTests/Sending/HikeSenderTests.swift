@@ -15,6 +15,11 @@ final class FakeHikeBox: HikeBox {
         /// It takes the hike, and the answer gets lost.
         var losesAnswers = false
         var asked: [String] = []
+        /// Those that were taken back. None is taken under such a name any more.
+        var marks: Set<String> = []
+        /// The connection breaks before the hike has arrived, which it still does later.
+        var isLate = false
+        var late: [String: Data] = [:]
     }
     let state = Mutex(State())
     /// Runs while a hike is on its way.
@@ -28,17 +33,34 @@ final class FakeHikeBox: HikeBox {
         let problem = state.withLock { state -> HikeBoxProblem? in
             state.asked.append("put")
             let problem = state.problems.isEmpty ? nil : state.problems.removeFirst()
-            if problem == nil { state.hikes[name] = body }
-            return problem ?? (state.losesAnswers ? .broken : nil)
+            if let problem { return problem }
+            if state.isLate {
+                state.late[name] = body
+                return .broken
+            }
+            if state.marks.contains(name) { return .refused }
+            state.hikes[name] = body
+            return state.losesAnswers ? .broken : nil
         }
         if let problem { throw problem }
+    }
+
+    /// What the connection held back arrives.
+    func arriveLate() {
+        state.withLock { state in
+            for (name, body) in state.late where !state.marks.contains(name) { state.hikes[name] = body }
+            state.late = [:]
+        }
     }
 
     func remove(_ name: String, key: Data) async throws(HikeBoxProblem) {
         let problem = state.withLock { state -> HikeBoxProblem? in
             state.asked.append("remove")
             let problem = state.problems.isEmpty ? nil : state.problems.removeFirst()
-            if problem == nil, SHA256.hash(data: key).hex == name { state.hikes[name] = nil }
+            if problem == nil, SHA256.hash(data: key).hex == name {
+                state.hikes[name] = nil
+                state.marks.insert(name)
+            }
             return problem
         }
         if let problem { throw problem }
@@ -64,7 +86,7 @@ struct HikeSenderTests {
         var walk = PacedWalk(from: (0, north))
         walk.go(to: (4000, north), speed: 2.5)
         let hike = try walk.saved(in: hikes)
-        return (hike, try hikes.cut(of: hike, leavingOut: .quarterMile, used: sent.circles, secret: sent.secret()))
+        return (hike, try hikes.cut(of: hike, leavingOut: .quarterMile, used: try sent.circles, secret: sent.secret()))
     }
 
     @discardableResult
@@ -137,7 +159,7 @@ struct HikeSenderTests {
         #expect(try sent.send(cut, of: hike.id))
         await run()
         #expect(box.hikes.count == 1 && box.hikes.keys.first != first)
-        #expect(Set(sent.circles) == Set(cut.circles.map(\.middle)))
+        #expect(try Set(sent.circles) == Set(cut.circles.map(\.middle)))
     }
 
     /// Whatever became of the answer, nothing stays there that the hiker took back.
@@ -169,6 +191,84 @@ struct HikeSenderTests {
             #expect(box.hikes.isEmpty)
             #expect(sent.states[hike.id] == .takenBack)
         }
+    }
+
+    /// The connection broke while the hike was on its way, and the hiker took it back before it had arrived. Whatever the service
+    /// says to the next try, it has to hear of that, or the hike would stay there and nobody would have its key.
+    @Test(arguments: [nil, HikeBoxProblem.refused, .noConnection, .broken])
+    func whatArrivesAfterItWasTakenBackDoesNotStay(next: HikeBoxProblem?) async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        box.state.withLock { $0.isLate = true }
+        #expect(await run() == .broken)
+        #expect(box.hikes.isEmpty)
+        box.state.withLock {
+            $0.isLate = false
+            if let next { $0.problems = [next] }
+        }
+        // While it is tried once more.
+        box.onPut.withLock { onPut in onPut = { [sent] in try? sent.takeBack(hike.id) } }
+        await run()
+        await run()
+        #expect(sent.states == [hike.id: .takenBack])
+        box.arriveLate()
+        #expect(box.hikes.isEmpty)
+    }
+
+    @Test func aHikeThatBeginsStopsWhatIsOnItsWay() async throws {
+        let (one, cut) = try hike()
+        let (two, other) = try hike(5000)
+        try sent.send(cut, of: one.id)
+        try sent.send(other, of: two.id)
+        let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
+        box.state.withLock { $0.isLate = true }
+        box.onPut.withLock { onPut in
+            onPut = {
+                hasBegun.yield()
+                // A slow connection.
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+        async let first = sender.run { true }
+        for await _ in began { break }
+        // Another round waits behind it.
+        async let second = sender.run { true }
+        try await Task.sleep(for: .milliseconds(300))
+        let stopped = ContinuousClock.now
+        sender.stop()
+        let problems = [await first, await second]
+        #expect(ContinuousClock.now - stopped < .seconds(10))
+        #expect(problems == [nil, nil])
+        #expect(box.asked == ["put"])
+        #expect(sent.states == [one.id: .waiting, two.id: .waiting])
+
+        // After the hike, also when the first has arrived meanwhile.
+        box.arriveLate()
+        box.state.withLock { $0.isLate = false }
+        box.onPut.withLock { $0 = nil }
+        #expect(await run() == nil)
+        #expect(sent.states == [one.id: .sent, two.id: .sent])
+        #expect(box.hikes.count == 2)
+    }
+
+    /// The same with a real connection: it is closed at once.
+    @Test func aHikeThatBeginsClosesTheConnection() async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        let server = try await Listener()
+        defer { server.stop() }
+        server.isSilent.withLock { $0 = true }
+        let sender = HikeSender(hikes: hikes, sent: sent, box: WebHikeBox(base: server.base))
+        async let problem = sender.run { true }
+        for _ in 0..<500 where server.got.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        sender.stop()
+        #expect(await problem == nil)
+        #expect(sent.entries.first?.state == .waiting && sent.entries.first?.mayBeThere == true)
+        for _ in 0..<500 where server.closed.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.closed.withLock { $0 } == 1)
+        // Taken back during the hike, it still has to be taken back there.
+        try sent.takeBack(hike.id)
+        #expect(sent.states == [hike.id: .takingBack])
     }
 
     @Test func deletingAHikeTakesItsCopyBack() async throws {
@@ -244,6 +344,144 @@ struct HikeSenderTests {
         #expect(try SentHikes(folder: file.deletingLastPathComponent()).secret() == secret)
         let values = try file.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(values.isExcludedFromBackup == true)
+    }
+
+    // MARK: A file that can't be read
+
+    private var copies: [URL] {
+        ((try? FileManager.default.contentsOfDirectory(
+            at: file.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent != "sent.json" }
+    }
+
+    /// Three hikes that were sent.
+    private func threeSent() async throws -> [HikeRecording] {
+        var all: [HikeRecording] = []
+        for north in [0.0, 5000, 10_000] {
+            let (hike, cut) = try hike(north)
+            try sent.send(cut, of: hike.id)
+            all.append(hike)
+        }
+        await run()
+        #expect(box.hikes.count == 3)
+        return all
+    }
+
+    /// Changes the text of the file from the outside.
+    private func damage(_ change: (inout [String]) -> Void) throws -> Data {
+        var lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+        change(&lines)
+        let damaged = Data(lines.joined(separator: "\n").utf8)
+        try damaged.write(to: file)
+        return damaged
+    }
+
+    @Test func oneDamagedHikeDoesNotTakeTheOthersAlong() async throws {
+        let hikes = try await threeSent()
+        let secret = try sent.secret()
+        let damaged = try damage { $0[$0.count - 2] = String($0[$0.count - 2].dropLast(20)) }
+        #expect(sent.states == [hikes[0].id: .sent, hikes[2].id: .sent])
+        #expect(try sent.secret() == secret)
+        // Looking changes nothing.
+        #expect(try Data(contentsOf: file) == damaged && copies.isEmpty)
+        // The next change keeps what was there.
+        try sent.takeBack(hikes[2].id)
+        #expect(try copies.map { try Data(contentsOf: $0) } == [damaged])
+        await run()
+        #expect(sent.states == [hikes[0].id: .sent, hikes[2].id: .takenBack])
+        #expect(box.hikes.count == 2)
+        #expect(copies.count == 1)
+        let folder = try file.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(folder.isExcludedFromBackup == true)
+    }
+
+    /// As long as its key can be read, a hike can be taken back.
+    @Test(arguments: ["line", "circles", "state", "mayBeThere", "hike"])
+    func aHikeWithAKeyCanStillBeTakenBack(damaged: String) async throws {
+        let hikes = try await threeSent()
+        _ = try damage { lines in
+            // The outer "hike" is before an object, and this is the id in it.
+            let field = damaged == "hike" ? #""hike":""# : #""\#(damaged)":"#
+            let broken = damaged == "hike" ? field + "?" : field + #""?","was":"#
+            #expect(lines[3].contains(field))
+            lines[3] = lines[3].replacing(field, with: broken)
+        }
+        let isKnown = damaged != "hike"
+        #expect(sent.entries.count == 3)
+        #expect(sent.states.count == (isKnown ? 3 : 2))
+        if damaged == "state" { #expect(sent.states[hikes[1].id] == .takingBack) }
+        if damaged == "line" { #expect(sent.states[hikes[1].id] == .sent) }
+        // Nobody could take back one without an id, so that happens by itself.
+        if isKnown { try sent.takeBack(hikes[1].id) }
+        await run()
+        #expect(box.hikes.count == 2)
+    }
+
+    @Test func aDamagedSecretIsMadeAnewAndTheRestStays() async throws {
+        let hikes = try await threeSent()
+        let circles = try sent.circles
+        let damaged = try damage { $0[1] = "{\"secret\":\"" }
+        #expect(try sent.secret().count == 32)
+        #expect(try copies.map { try Data(contentsOf: $0) } == [damaged])
+        #expect(sent.states.count == 3 && Set(sent.states.keys) == Set(hikes.map(\.id)))
+        // The next hike from there still gets the circle it had.
+        #expect(try sent.circles == circles)
+    }
+
+    @Test func nothingButDamageIsKeptToo() throws {
+        _ = try sent.secret()
+        let damaged = Data([0xFF, 0x00, 0x0A, 0x7B])
+        try damaged.write(to: file)
+        #expect(sent.states.isEmpty)
+        #expect(try sent.secret().count == 32)
+        #expect(try copies.map { try Data(contentsOf: $0) } == [damaged])
+        // Once, and not with every change.
+        try sent.send(try hike().1, of: UUID())
+        #expect(copies.count == 1)
+    }
+
+    @Test func writesNothingWhenItCannotKeepACopy() throws {
+        let secret = try sent.secret()
+        let damaged = Data("?".utf8)
+        try damaged.write(to: file)
+        var full = sent
+        full.disk.willWrite = { throw CocoaError(.fileWriteOutOfSpace) }
+        #expect(throws: (any Error).self) { try full.secret() }
+        #expect(try Data(contentsOf: file) == damaged)
+        #expect(try sent.secret() != secret)
+    }
+
+    @Test func aCopyGoesOnceNoKeyInItIsGoodForAnything() throws {
+        _ = try sent.secret()
+        for days in [365.0, 367] {
+            let copy = file.deletingLastPathComponent().appending(path: "sent-damaged-\(days).json")
+            try Data().write(to: copy)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -days * 86_400)], ofItemAtPath: copy.path)
+        }
+        // The app opens again, and nothing is sent.
+        _ = SentHikes(folder: file.deletingLastPathComponent())
+        #expect(copies.map(\.lastPathComponent) == ["sent-damaged-365.0.json"])
+    }
+
+    /// As on a locked phone: the file is there, and nobody can read it now.
+    @Test func neverWritesOverAFileThatCannotBeReadNow() async throws {
+        let hikes = try await threeSent()
+        let (another, cut) = try hike(15_000)
+        let before = try Data(contentsOf: file)
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        #expect(throws: (any Error).self) { try sent.secret() }
+        #expect(throws: (any Error).self) { try sent.circles }
+        #expect(throws: (any Error).self) { try sent.readStates() }
+        #expect(throws: (any Error).self) { try sent.send(cut, of: another.id) }
+        #expect(throws: (any Error).self) { try sent.takeBack(hikes[0].id) }
+        #expect(throws: (any Error).self) { try sent.forget(hikes[0].id) }
+        await run()
+        #expect(box.asked.count == 3)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(try Data(contentsOf: file) == before && copies.isEmpty)
+        #expect(sent.states.count == 3)
     }
 
     /// The keys in it are the only ones.

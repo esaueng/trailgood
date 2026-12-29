@@ -76,7 +76,7 @@ struct SendHikeView: View {
                 title: sending.isBusy
                     ? "Sending" : sending.problem == .noConnection ? "Waiting for a connection" : "Not sent yet",
                 text: sending.isBusy || sending.problem == .noConnection
-                    ? "TrailGood tries again when you open it, never during a hike."
+                    ? "TrailGood tries again when you open it, but never while it follows a hike on this iPhone."
                     : "Our server can’t take it right now. TrailGood tries again when you open it.")
         case .sent:
             Standing(title: "Sent. Thank you", text: "The blue line is what we got. You can take it back at any time.")
@@ -142,7 +142,7 @@ struct SendHikeView: View {
                 : [(.quarterMile, "¼ mile"), (.halfMile, "½ mile"), (.mile, "1 mile")],
             chosen: Sending.reach.binding(\.self))
         SmallPrint(
-            "At least this much stays here around where you began and ended, and around any drive or long stop. The circles are larger and a little off on purpose, so that they don’t point at your door."
+            "At least this much stays here around where you began and ended, around long stops, and around drives that TrailGood notices. A slow drive can look like a walk, so look at the blue line before you send it. The circles are larger and a little off on purpose, so that they don’t point at your door."
         )
     }
 
