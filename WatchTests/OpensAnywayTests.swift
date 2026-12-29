@@ -32,6 +32,8 @@ final class OpensAnywayOnTheWatchTests {
     private let key: SigningKey
     /// Of the app that was opened last.
     private var library: Library?
+    /// For a test that says itself where the hiker is, and when. Else it is up to the simulator.
+    private var places: TestPlaces?
 
     init() throws {
         published = try TestEdition(daysOld: 0, daysOldInApp: 10)
@@ -56,7 +58,8 @@ final class OpensAnywayOnTheWatchTests {
         self.library = library
         let model = WatchModel(
             root: root.appending(path: "Hikes"), library: library,
-            own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link)
+            own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link,
+            places: { [places] in if let places { places } else { SystemPlaces() } })
         model.moment = moment
         model.app(isInFront: isInFront)
         await model.open()
@@ -435,6 +438,8 @@ final class OpensAnywayOnTheWatchTests {
     /// - Parameter isAside: Else that edition is gone for another reason, and the rule for those holds.
     @Test(arguments: [true, false], [60, 5 * 3600.0])
     func aHikeWhoseTrailIsLeftAsideGoesOnWithoutIt(isAside: Bool, ago: Double) async throws {
+        let places = TestPlaces()
+        self.places = places
         var model = await opened()
         let number = try comes(to: model).number
         await model.takeTrails()
@@ -477,6 +482,18 @@ final class OpensAnywayOnTheWatchTests {
 
         let stands = try #require(model.lostTrail)
         #expect(stands.contains("can’t lead you") && stands.contains("may not warn you of closed parts"))
+
+        // The hiker walks on. Only a hike with a place from the last hour goes on by itself the next time.
+        let last = try #require(fixes.last)
+        let onUpdate = try #require(places.onUpdate)
+        onUpdate(
+            PlaceUpdate(
+                line: RawFormat.GPSLine(
+                    ts: Date.now.timeIntervalSince1970, lat: last.latitude, lon: last.longitude, alt: 180, hacc: 5,
+                    spd: 1
+                )))
+        session.flush()
+        try await wait { (try? store.fixes(of: recording).count) == fixes.count + 1 }
 
         // Closed once more, also where nobody could see it, each start still knows it. Even where the trail is there again: it would lead
         // along a trail that the hiker is told it can't lead along.
