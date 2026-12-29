@@ -4,8 +4,7 @@ import XCTest
 /// again and would close it each time, as with a file that the system hands over until the app has taken it.
 @MainActor
 final class WatchOpensAnywayUITests: XCTestCase {
-    /// The app closing is one of those that XCTest calls a failure.
-    override func setUp() async throws { continueAfterFailure = true }
+    override func setUp() async throws { continueAfterFailure = false }
 
     private static let notOpened = "Newer trails and closures from your iPhone couldn’t be opened."
 
@@ -23,17 +22,8 @@ final class WatchOpensAnywayUITests: XCTestCase {
                 prepare($0)
             }
         }
-        // XCTest says that some time after it. Without it the test fails, and more than one is one too many.
-        var crashes = 0
-        let options = XCTExpectedFailure.Options()
-        options.issueMatcher = { issue in
-            guard issue.compactDescription.contains("crashed") else { return false }
-            crashes += 1
-            return crashes == 1
-        }
-        XCTExpectFailure("The app is told to close", options: options)
         var app = open()
-        for _ in 0..<40 where crashes == 0 && app.state == .runningForeground { usleep(250_000) }
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "It didn’t close at \(place)")
         // It was in front, and knew that.
         let steps = URL(filePath: (app.launchEnvironment["TRAILS_ROOT"] ?? "") + "-steps")
         let notes = (try? FileManager.default.contentsOfDirectory(at: steps, includingPropertiesForKeys: nil)) ?? []
@@ -70,9 +60,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
         XCTAssertTrue(said.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(said.label.contains(Self.notOpened), said.label)
         XCTAssertFalse(said.label.contains("get new ones"), said.label)
-        app.swipeUp(velocity: .slow)
-        sleep(1)
-        picture("opens-anyway-\(name)")
+        readAll(said, in: app, picture: "opens-anyway-\(name)")
         reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Northeast Michigan'")), in: app)
     }
 
@@ -89,9 +77,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
         let notice = app.descendants(matching: .any)["notice"].firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(notice.label.hasSuffix(Self.notOpened), notice.label)
-        app.swipeUp(velocity: .slow)
-        sleep(1)
-        picture("opens-anyway-trail")
+        readAll(notice, in: app, picture: "opens-anyway-trail")
     }
 
     func testAFileThatClosesTheAppWhileItIsUnpacked() throws {

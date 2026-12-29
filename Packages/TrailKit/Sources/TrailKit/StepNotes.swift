@@ -238,10 +238,15 @@ public final class StepNotes: Sendable {
     #if DEBUG
         /// For UI tests, which want to see the app close and open again. Not in the app that people get:
         /// `scripts/check-watch-offline.sh` looks for the name.
+        ///
+        /// It is gone at once and tidies nothing up, as when the memory runs out. A trap would do the same, but the Mac writes a
+        /// report of each, up to 20 minutes later, and XCTest then fails whatever test is running.
         public static func stopHere(_ place: Place) {
-            if ProcessInfo.processInfo.environment["TRAILGOOD_STOP_AT"] == place.rawValue {
-                fatalError("Stopped by a test: \(place.rawValue)")
-            }
+            guard ProcessInfo.processInfo.environment["TRAILGOOD_STOP_AT"] == place.rawValue else { return }
+            print("Stopped by a test: \(place.rawValue)")
+            kill(getpid(), SIGKILL)
+            // Nothing after it may run.
+            while true { sleep(1) }
         }
     #endif
 
