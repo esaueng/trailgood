@@ -402,6 +402,21 @@ struct RouteBuilderTests {
         #expect(abs(builder([across, shut], [at(-x, -y), at(x, y)]).length - 600) < 1)
     }
 
+    /// Whatever can be saved can be opened again, however short it is.
+    @Test(arguments: [2, 5, 6, 9, 11, 15, 19, 21, 30, 60]) func aFewStepsAreNoRouteYet(steps: Double) {
+        let network = TrailNetwork(hikes: [hike("a", square)])
+        for isThereAndBack in [false, true] {
+            var route = RouteBuilder(network: network)
+            for place in [at(50, 0), at(50 + steps, 0)] { #expect(route.add(place, within: 20) == nil) }
+            if isThereAndBack { route.goBack() }
+            #expect(route.isRoute == (route.length > 20), "\(route.length)")
+            guard route.isRoute else { continue }
+            let plan = network.plan(Route(name: "", savedAt: 0, line: route.line))
+            #expect(plan.isReady, "\(route.length)")
+            #expect(abs(plan.route.length - route.length) < 1)
+        }
+    }
+
     /// A trail across a closed one, or one that turns off it, is not that trail.
     @Test func aTrailAcrossAClosedOneStaysOpen() {
         let shut = hike("shut", [[at(0, 0), at(400, 0)]], status: .closed)

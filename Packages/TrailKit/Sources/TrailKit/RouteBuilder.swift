@@ -63,8 +63,8 @@ public struct RouteBuilder: Sendable {
     public var line: [Coordinate] { graph.line(along: TrailGraph.joined(spans)) }
     /// Of the line, m, so with the few feet over a junction.
     public var length: Double { Route.length(of: line) }
-    /// There is something to save.
-    public var isRoute: Bool { Self.length(spans) > 1 }
+    /// There is something to save: of a few steps there and back no trail would be found when it is opened again.
+    public var isRoute: Bool { Self.length(spans) > 2 * TrailNetwork.jitter }
     public var hikes: [Hike] { network.hikes(along: spans) }
     /// The parts of the line on land that may be private.
     public var onPrivateLand: [[Coordinate]] { network.onPrivateLand(TrailGraph.joined(spans)).map(graph.line) }
