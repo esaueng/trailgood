@@ -5,9 +5,13 @@ import Testing
 
 struct TrailLinkTests {
     @Test func comesBackAsTheSameTrail() {
-        #expect(TrailLink.url("cedar-run-nature-trail").absoluteString == "https://trailgood.app/trail#cedar-run-nature-trail")
+        #expect(
+            TrailLink.url("cedar-run-nature-trail").absoluteString
+                == "https://trailgood.app/trail#cedar-run-nature-trail")
         // Ids are plain today. Others come through as well.
-        for id in ["cedar-run-nature-trail", "über 50%#2", "a&b?c=d"] { #expect(TrailLink.trail(TrailLink.url(id)) == id) }
+        for id in ["cedar-run-nature-trail", "über 50%#2", "a&b?c=d"] {
+            #expect(TrailLink.trail(TrailLink.url(id)) == id)
+        }
     }
 
     /// Nothing that a server could see or keep says which trail it is.
@@ -27,5 +31,20 @@ struct TrailLinkTests {
         for link in ["HTTPS://TrailGood.app/trail#cedar-run", "https://trailgood.app/trail/#cedar-run"] {
             #expect(TrailLink.trail(try #require(URL(string: link))) == "cedar-run")
         }
+    }
+}
+
+struct ArrivalTests {
+    @Test(arguments: [
+        ("https://trailgood.app/trail#cedar-run", Arrival.trail("cedar-run"), true),
+        ("file:///Inbox/walk.gpx", .file, true),
+        // Nobody has to leave a drawing for a page that then doesn't open.
+        ("https://trailgood.app/trail#no-such-trail", .unknownTrail, false),
+        ("https://trailgood.app/trail", .other, false), ("https://trailgood.app/support#hikes", .other, false),
+        ("https://example.com/walk.gpx", .other, false),
+    ])
+    func onlyWhatOpensAPageTakesThePlaceOfADrawing(link: String, arrival: Arrival, opensAPage: Bool) throws {
+        let found = Arrival(try #require(URL(string: link))) { $0 == "cedar-run" }
+        #expect(found == arrival && found.opensAPage == opensAPage)
     }
 }

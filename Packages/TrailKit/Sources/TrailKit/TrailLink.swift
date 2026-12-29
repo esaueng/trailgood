@@ -20,3 +20,29 @@ public enum TrailLink {
         return trail
     }
 }
+
+/// What comes into the app from somewhere else: a link that was tapped, or a file.
+public enum Arrival: Equatable, Sendable {
+    case trail(Hike.ID)
+    /// A link to a trail that isn't in the data, or not any more.
+    case unknownTrail
+    case file
+    /// Such as a link to another page of the website.
+    case other
+
+    public init(_ url: URL, isKnown: (Hike.ID) -> Bool) {
+        if let trail = TrailLink.trail(url) {
+            self = isKnown(trail) ? .trail(trail) : .unknownTrail
+        } else {
+            self = url.isFileURL ? .file : .other
+        }
+    }
+
+    /// Only for these a drawing has to make way, so for nothing else is the hiker asked to leave it.
+    public var opensAPage: Bool {
+        switch self {
+        case .trail, .file: true
+        case .unknownTrail, .other: false
+        }
+    }
+}

@@ -127,11 +127,16 @@ final class AccessibilityUITests: XCTestCase {
             ]
             app.launch()
             go(to: "hikes", in: app)
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch.tap()
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch
+            scroll(to: row, in: app)
+            row.tap()
             let share = app.buttons["Share"]
             XCTAssertTrue(share.waitForExistence(timeout: 5))
             sleep(1)
             keepPicture(of: app, "Saved hike, \(colors), \(textSize)")
+            // The check makes the words larger, and halfway up they would then be behind the button at the bottom.
+            raiseTheSheet(in: app)
+            keepPicture(of: app, "All of a saved hike, \(colors), \(textSize)")
             try audit(app, "Saved hike, \(colors), \(textSize)")
             share.tap()
             XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
@@ -527,7 +532,7 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
-            // Nor can words be measured of which only the upper edge is in sight, at the bottom of a page without buttons.
+            // Nor can words be measured at the lower edge of the screen, with only their tops in sight or behind buttons.
             if issue.auditType == .contrast, element.frame.minY > app.frame.maxY - 20 { return true }
             // What has scrolled out at the top of the sheet, halfway or all of it.
             if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
