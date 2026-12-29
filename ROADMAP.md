@@ -129,7 +129,23 @@ change and not twenty. Fresh data and the choice of a region are one step, becau
 that can go stale. That step puts the whole state in the app, so nothing else decides more about when it can go public.
 Real hikers try it as soon as those three are done. The watch comes before the App Store, because it is one of the
 reasons to choose this app. That makes version 1.0 later, so the test group gets every step as it is finished.
-Contributions come after launch, because they need hikers.
+Contributions open to everyone after launch, because they need hikers. Their parts are built before that, and the test
+group tries them.
+
+### What comes next
+
+Wishes from using the app, sorted on December 28, 2026:
+
+1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Today the two know nothing of each other during a hike.
+   It comes first, as it changes how a hike is recorded, and the rest builds on that.
+2. **Share a trail or a route in one tap, and favorites** ([step 6](#6-find-plan-and-remember)). Both are small and need
+   no server.
+3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first.
+4. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
+5. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
+
+The server parts of 4 and 5 can be built at the same time as the others. They stay switched off until the privacy policy
+says what is sent, and the owner has agreed to it.
 
 ## 1. Trust the tracker
 
@@ -257,7 +273,24 @@ recommend most for the watch alone, and the one to beat.
 - [ ] Newer trails and closures come from the iPhone by themselves, never during a hike. The watch checks their signature,
       and says when they are old. Built and tested, except for Apple's part in between, which only works on real devices.
 - [x] At a trailhead it offers that hike. One tap starts it.
+- [x] Start a hike without a trail, from the same list.
 - [ ] Start from the watch face, or with the Action button on an Apple Watch Ultra.
+
+**One hike on both**
+
+- [ ] Start on the phone, and the watch shows the same hike by itself, with its taps and its workout. Start on the
+      watch, and see the hike live on the phone. Nothing is asked twice.
+- [ ] Pause, go on, turn back or end it on either one. The other follows within seconds while the two are near each
+      other.
+- [ ] One of them looks where you are and tells the other, so a hike doesn't use the GPS of both. Both show the same, as
+      both work it out from the same places with the same tracker.
+- [ ] When they lose contact, such as with the phone left in the car, the one with you goes on by itself. Once they are
+      near each other again it is still one hike, with nothing missing and nothing counted twice.
+- [ ] It is saved once, on the phone and in Apple Health, with the heart rate of the watch. Until now, two are kept when
+      both record.
+- [ ] All of it goes straight from one of your devices to the other, and never over a server.
+- [ ] Try it on a real iPhone and a real watch. A simulator can't show how quick it is, or what it takes from the
+      battery.
 
 **On the trail**
 
@@ -268,7 +301,8 @@ recommend most for the watch alone, and the one to beat.
       (step 6).
 - [x] A drawn map: the trail, closures, your path, the way back and you.
 - [ ] Pre-made map images under it.
-- [ ] Your own routes, from the phone.
+- [ ] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
+      on the phone.
 - [ ] **Turn around by 4:40** to be back before dark, from your own pace and the sunset. It needs no signal.
 - [ ] Mark a spot with a tap, such as a fallen tree. Add the photo later on the phone.
 - [ ] The main action also works with the double tap gesture, for gloves or a hand on a pole. Built, but the simulator
@@ -288,8 +322,9 @@ recommend most for the watch alone, and the one to beat.
 - [ ] A hike is in Apple Health once, whichever of the two saves it. Built and tested with a stand-in for Apple Health.
       Whether the phone can remove what the watch saved there has to be seen on real devices, as Apple doesn't say.
 
-**Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, and five
-hikers can say which way leads back after one look at the watch.
+**Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, a hike
+started on either device shows on the other within ten seconds and is saved once, and five hikers can say which way
+leads back after one look at the watch.
 
 ## 5. All of Michigan
 
@@ -357,6 +392,14 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
       done.
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
+- [ ] **Favorites**: one star for routes and trails. They come first in Plan and on the watch. The star replaces "Keep
+      for later" on trails, so there is one list and not two, and what was kept becomes a favorite. Only you see it.
+- [ ] **Share in one tap**, from the page of any trail, route or finished hike: AirDrop, Messages or whatever else is on
+      the phone. After an AirDrop the other iPhone opens it right in TrailGood.
+  - A route or a hike goes as a file, so no server is involved. Say so when it shows where a hike began.
+  - A trail goes as a link. It opens the app, or the website for someone without it. Which trail it is stays in the part
+    of a link that a browser never sends to a server.
+  - The phone that opens it checks the newest closures it has, like for every plan.
 - [x] Phone: get the maps a plan needs, and see when it gets dark today. All of it works offline afterwards.
 - [ ] Plan for another day, with its sunset.
 - [ ] Send the plan and expected return time to someone.
@@ -408,10 +451,12 @@ published. That is already the rule in the data project, and it is what makes th
 
 **Sign in, only to share**
 
-An account lets you delete what you sent, and lets us block someone who misuses it. It is for nothing else.
+An account lets you delete what you sent, and lets us block someone who misuses it. It is for nothing else. What other
+hikers will see needs one: photos, reports and published routes. Sending a hike needs none, as only the people who
+review it see it, and the phone keeps a key to take it back.
 
-- [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you tap **Send**, never
-      when the app opens. With no signal, what you want to send waits and the app asks later.
+- [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you share something with
+      others, never when the app opens. With no signal, what you want to send waits and the app asks later.
 - [ ] Ask Apple for **no email and no name**, and say so above the button: "We don't get your name or your email." Keep
       only what the sign-in needs, and what you sent.
 - [ ] Show in the app what happened to each thing you sent: waiting, published, or not used and why. We have no address
@@ -428,12 +473,32 @@ An account lets you delete what you sent, and lets us block someone who misuses 
       in the photo stay on the phone.
 - [ ] Photos go out only after the hike has ended, so nobody can see where you are now.
 - [ ] Blur faces and number plates on the phone, and show the result before sending.
-- [ ] A person looks at every photo before others see it. It then shows on the map at its spot, and a few good ones go
-      on the hike's page. Your name is there only if you type one.
+- [ ] Every photo is checked before others see it, as below. It then shows on the map at its spot, and a few good ones
+      go on the hike's page. Your name is there only if you type one.
 - [ ] Delete a photo whenever you want. It leaves the server, and other phones at their next update. So photos never go
       into the open data, which anyone may copy and nobody can take back. You keep the rights to your photo.
 - [ ] Looking at photos needs no account, and we keep no record of who looked at which hike.
 - [ ] Apple requires a filter, a way to report a photo, a way to block someone, and a contact address.
+
+**Check every photo**
+
+Nothing private and nothing indecent may get through, and nobody should have to look at the worst of it.
+
+- [ ] An AI model that understands pictures looks at each photo on our server, before anyone else can see it. It looks
+      for:
+  - what is private: a person or a number plate the blur has missed, a home, papers, a screen;
+  - what is not fit to show: nudity, violence, hate;
+  - what doesn't belong here: advertising, and anything that isn't about a trail.
+- [ ] It picks its answer from a fixed list. Words in a photo are part of the photo, and never an order to the model.
+- [ ] Clearly not fine: the photo isn't used, and the app says why. Not sure: a person decides. Clearly fine: a person
+      looks too, until a test with 1,000 photos shows how much the model misses.
+- [ ] If the model can't be reached, the photo waits. It is never shown unchecked.
+- [ ] The model gets the photo small and already blurred, with no place, time or account. Take one whose company doesn't
+      learn from the photos, and compare how long each keeps them. Say in the app which one it is and ask before the
+      first photo goes there. Apple requires that.
+- [ ] A reported photo is hidden until a person has looked at it.
+- [ ] Before the first photo is taken in: know what the law asks of us if someone sends a picture of child abuse, and be
+      ready to do it.
 
 **Report what you see**
 
@@ -459,6 +524,23 @@ needs no account: a random key that only the phone has takes a hike back, so not
 - [x] The path itself stays private evidence, for a year at most. Only the trail line that a person approved is published.
 - [ ] Turn it on: the service, the policy and the privacy details in the App Store, in the order its README gives.
 - [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
+
+**Publish a route**
+
+- [ ] On the page of a route you made, tap **Publish**. See first exactly what others will get: its name, its line and
+      its length. Never when you walked it, and your name only if you type one.
+- [ ] At first only routes that stay on trails we know, on parts where walking is allowed. Your own way beside them can
+      lead over private land or into danger, so that is sent as a hike instead, and can become a trail once it is
+      checked.
+- [ ] The name goes through the same check as a photo, and a person approves each route.
+- [ ] Others find it on the pages of its trails and in Find. It always says that it is from a hiker, and never looks
+      official. The closure rules hold each time it is opened.
+- [ ] It reaches the phones with the files that are published every day. So it works with no signal, and nobody can tell
+      who looked at which route.
+- [ ] Take it back whenever you want. It leaves the server, and other phones at their next update. So routes don't go
+      into the open data either. Someone who has saved it as their own keeps that copy, and the app says so before you
+      publish.
+- [ ] Report a route, and block someone who misuses this.
 
 **Photograph a sign or trail map**
 
@@ -540,6 +622,7 @@ gaps listed.
 | Weather | Free from the National Weather Service |
 | Reading a photo on the phone | Free |
 | Reading a photo with a large model, if the phone is not good enough | An estimated 10–20 cents each, half that when it can wait. Not measured yet. Set a monthly limit. |
+| Checking a photo or a route's name with a model | Under 0.1 to about 2 cents each, by the list prices of December 2026 and depending on the model. Not measured yet. Set a monthly limit. Once it is reached, photos wait. |
 | Storing photos | Small at first: 10,000 photos of 1 MB are 10 GB |
 
 Google has its own rules for donations. Read them before the Android app asks for any.
@@ -550,7 +633,7 @@ The large cost is people's time to review, not servers. Spend effort there.
 
 - Hike with it: a real phone, real trees, real cold.
 - Find five hikers for the five-task test, and watch them without helping.
-- Approve hikes, until there are other trusted reviewers.
+- Approve hikes, and later the routes and photos of others, until there are other trusted reviewers.
 - Make the app's project public too, after checking its history for anything private. The data project already is.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 

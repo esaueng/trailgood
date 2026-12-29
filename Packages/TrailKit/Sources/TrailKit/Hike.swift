@@ -43,6 +43,36 @@ public struct Hike: Sendable, Hashable, Identifiable {
 
         /// Of a hike that the data says nothing about.
         static let unknown = Access(status: .unknown, closedMiles: 0, notes: [], season: [])
+
+        /// Who tells of closures. A note of anyone but the DNR begins with their name.
+        public enum Agency: String, Sendable, CaseIterable {
+            case dnr = "Michigan DNR", parks = "National Park Service", wildlife = "U.S. Fish and Wildlife Service"
+
+            var prefix: String { "\(rawValue): " }
+        }
+
+        /// What `agency` says, in its own words, without a note that is only a part of another.
+        public func notes(of agency: Agency) -> [String] {
+            let own = notes.filter { Self.author(of: $0) == agency }
+            return own.enumerated().filter { i, note in
+                !own.enumerated().contains { j, other in i != j && other.contains(note) && (other != note || j < i) }
+            }
+            .map { $1.hasPrefix(agency.prefix) ? String($1.dropFirst(agency.prefix.count)) : $1 }
+        }
+
+        private static func author(of note: String) -> Agency {
+            Agency.allCases.first { note.hasPrefix($0.prefix) } ?? .dnr
+        }
+
+        /// Whose closures `asOf` is about. Both when the data leaves open which of them it was.
+        public var readFrom: [Agency] {
+            guard asOf != nil else { return [] }
+            guard !notes(of: .parks).isEmpty else { return [.dnr] }
+            // The DNR has something to say wherever a status is known, unless the park alone closed it. Only the park gives
+            // that reason. Both can say just "Closed", and then the note may be about something else, such as a road.
+            let isClosedByPark = !reasons.isEmpty && reasons.allSatisfy { $0 == "Park Closure" }
+            return status == .unknown || isClosedByPark && notes(of: .dnr).isEmpty ? [.parks] : [.dnr, .parks]
+        }
     }
 
     /// A stretch of trail the agency lists as closed, or as the signed way around one.

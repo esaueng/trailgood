@@ -8,6 +8,11 @@ enum TrailLines {
     /// Made once for each edition. Nil when the phone is full: then the map has only the dots.
     @concurrent
     static func file(for edition: Edition) async -> URL? {
+        #if DEBUG
+            // For a UI test in which the map gets another look meanwhile.
+            let pause = UserDefaults.standard.double(forKey: "trailLinesPause")
+            if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
+        #endif
         let files = FileManager.default
         let file = folder.appending(path: "trails-\(edition.number)-land.geojson")
         if files.fileExists(atPath: file.path) { return file }

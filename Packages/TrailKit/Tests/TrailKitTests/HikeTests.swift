@@ -5,6 +5,20 @@ import WaterKit
 @testable import TrailKit
 
 struct HikeTests {
+    @Test func notesStayWithWhoWroteThem() {
+        let notes = [
+            "No E-bikes. Closed due to the bridge.", "Closed due to the bridge.",
+            "National Park Service: The drive is closed.",
+            "National Park Service: The drive is closed.",
+            "U.S. Fish and Wildlife Service: Closed when there is hunting.",
+        ]
+        let access = Hike.Access(status: .unknown, closedMiles: 0, notes: notes, season: [])
+        #expect(access.notes(of: .dnr) == ["No E-bikes. Closed due to the bridge."])
+        #expect(access.notes(of: .parks) == ["The drive is closed."])
+        #expect(access.notes(of: .wildlife) == ["Closed when there is hunting."])
+        #expect(access.readFrom.isEmpty)
+    }
+
     /// The data gives the time in UTC, where it can already be the next day.
     @Test(arguments: [
         ("2026-12-27T01:19:13+00:00", "2026-12-26"), ("2026-12-27T09:20:00+00:00", "2026-12-27"),

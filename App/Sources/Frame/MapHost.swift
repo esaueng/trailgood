@@ -139,6 +139,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// Also when the map of a region has come or is deleted: it changes in place.
     func useStyle(of ground: Ground, dark: Bool, isMetric: Bool) {
         guard isDark != dark || self.ground != ground || self.isMetric != isMetric else { return }
+        for part in parts { part.styleGoes() }
         view?.styleURL = styleURL(of: ground, dark: dark, isMetric: isMetric)
     }
 
