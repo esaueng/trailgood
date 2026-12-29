@@ -731,7 +731,8 @@ number.
   At the border of the two it is said once, and again only after it wasn't so for a minute.
 - **On the other pages a warning stays next to the clock**, also one about a closed part that the hiker hasn't dealt with, and
   with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. What is too long
-  for that place, and all of it with the larger text sizes, stands in a line of its own under the clock.
+  for that place, and all of it with the larger text sizes, stands in a line of its own under the clock. What scrolls is
+  black behind these words, so that no button shines through them.
 - The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
   closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
   shows a walk with a closed part without it, and no number then says what is "left".
