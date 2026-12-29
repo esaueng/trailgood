@@ -474,12 +474,28 @@ struct EditionTransferTests {
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(try RegionTrails.features(["one"], in: data)["one"]?.hike.name == #"}]} "two" \"#)
-            #expect(try RegionTrails.features(["two"], in: data)["two"]?.hike.name == "]]")
-            #expect(try RegionTrails.features(["four"], in: data).isEmpty)
-            let all = try RegionTrails.features(["one", "two", "three/\u{e9}", "four"], in: data)
-            #expect(Set(all.keys) == ["one", "two", "three/\u{e9}"] && all["two"]?.hike.name == "]]")
+            #expect(RegionTrails.hikes(["one"], in: data)["one"]?.name == #"}]} "two" \"#)
+            #expect(RegionTrails.hikes(["two"], in: data)["two"]?.name == "]]")
+            #expect(RegionTrails.hikes(["four"], in: data).isEmpty)
+            let all = RegionTrails.hikes(["one", "two", "three/\u{e9}", "four"], in: data)
+            #expect(Set(all.keys) == ["one", "two", "three/\u{e9}"] && all["two"]?.name == "]]")
         }
+    }
+
+    /// Of two with the same name it is always the first, however many are asked for. And a name can be written with escapes.
+    @Test func aTrailIsTheSameOneAloneAndWithOthers() throws {
+        func feature(_ id: String, _ name: String) -> String {
+            #"{"type":"Feature","properties":{"id":"\#(id)","name":"\#(name)","place":"","shape":"loop","trail_miles":1,"confidence":"unverified","parking":[],"sources":[],"issues":[]},"geometry":{"type":"LineString","coordinates":[[-83,45],[-84,45]]}}"#
+        }
+        let features = [
+            feature("a", "first"), feature("a", "second"), feature(#"\u0062"#, "b"), feature("c/d", "c"),
+            feature(#"e\/f"#, "e"),
+        ]
+        let data = Data(#"{"features":[\#(features.joined(separator: ","))]}"#.utf8)
+        let ids: Set = ["a", "b", "c/d", "e/f"]
+        let all = RegionTrails.hikes(ids, in: data)
+        #expect(all.mapValues(\.name) == ["a": "first", "b": "b", "c/d": "c", "e/f": "e"])
+        for id in ids { #expect(RegionTrails.hikes([id], in: data) == [id: all[id]!]) }
     }
 
     /// Unpacked, the trails of a region have up to 11 MB. Once for each trail nearby took more memory than a watch has.

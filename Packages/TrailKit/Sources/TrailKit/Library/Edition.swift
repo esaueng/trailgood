@@ -63,11 +63,11 @@ public final class Edition: Sendable {
     @concurrent
     private func readHikes(_ ids: Set<Hike.ID>, of region: Region.ID) async throws -> [Hike] {
         guard let region = self.region(region) else { throw LibraryProblem.noRegion }
-        let features = try autoreleasepool { try RegionTrails.features(ids, in: store.read(region.trails)) }
+        let hikes = try autoreleasepool { try RegionTrails.hikes(ids, in: store.read(region.trails)) }
         return try ids.sorted().map { id in
             // It is in the catalog, so it has to be here.
-            guard let feature = features[id] else { throw LibraryProblem.damaged(region.trails.name) }
-            return full(feature.hike, in: region)
+            guard let hike = hikes[id] else { throw LibraryProblem.damaged(region.trails.name) }
+            return full(hike, in: region)
         }
     }
 
