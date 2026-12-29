@@ -95,7 +95,8 @@ extension WristText {
     }
 }
 
-/// What is wrong now, for `LoudWarning`. Each has the whole screen once.
+/// What is wrong now, for `LoudWarning`. Each has the whole screen once. Under the same words it can say later that something is
+/// closed, and that has it once too.
 enum Loud: Hashable {
     case offTrail, offRoute
     /// Something that comes later. Two alerts are two warnings.
@@ -115,6 +116,19 @@ enum Loud: Hashable {
         }
     }
 
+    /// What a warning about something else says of what is closed.
+    enum Closed: Hashable {
+        /// There is no direction to follow, as the way there goes past it.
+        case inTheWay
+        /// It is close by, or it is the part of the trail that is closest.
+        case nearby
+
+        init?(_ text: WristText) {
+            guard text.saysClosed else { return nil }
+            self = text.sign == .closed ? .inTheWay : .nearby
+        }
+    }
+
     /// Something closed is there until the hiker has dealt with it.
     var stays: Bool {
         switch self {
@@ -123,3 +137,18 @@ enum Loud: Hashable {
         }
     }
 }
+
+/// A warning with all that it says.
+struct Wrong: Equatable {
+    let what: Loud
+    /// Only of one that isn't about that anyway.
+    let closed: Loud.Closed?
+    var stays: Bool { what.stays }
+
+    init?(_ guidance: Guidance, _ text: WristText) {
+        guard let what = Loud(guidance, text) else { return nil }
+        (self.what, closed) = (what, what.stays ? nil : Loud.Closed(text))
+    }
+}
+
+typealias Loudness = LoudWarning<Loud, Loud.Closed>

@@ -263,6 +263,8 @@ private struct WordsAtTheBottom: View {
 
 /// Under the time, where something scrolls there.
 struct ClockGround: View {
+    /// What stands under the time as well.
+    var more = 0.0
     @Environment(\.screen) private var screen
 
     var body: some View {
@@ -270,7 +272,7 @@ struct ClockGround: View {
             stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)], startPoint: .top,
             endPoint: .bottom
         )
-        .frame(height: screen.clock.maxY + 10)
+        .frame(height: screen.clock.maxY + 10 + more)
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }

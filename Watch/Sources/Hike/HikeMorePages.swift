@@ -1,6 +1,42 @@
 import SwiftUI
 import TrailKit
 
+/// What is wrong, on every page but the hike screen. Its words are next to the clock, and under it when they are too long for that or
+/// the text is large.
+struct PageWarning: View {
+    let words: HikeWords
+    @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private static func isUnder(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Bool {
+        textSize.isAccessibilitySize || words.header == nil || !HikeHeader.fits(words, on: screen, isRinged: false)
+    }
+
+    /// How much lower the page begins.
+    static func height(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        isUnder(words, on: screen, textSize) ? screen.between(22, 26) : 0
+    }
+
+    var body: some View {
+        let height = Self.height(words, on: screen, textSize)
+        ZStack {
+            HikeHeader(words: height > 0 ? words.stacked : words)
+            if height > 0, let title = words.stacked.title {
+                Text(title).font(.own(.heavy, screen.between(18, 21))).lineLimit(1).minimumScaleFactor(0.6)
+                    .dynamicTypeSize(.large).foregroundStyle(words.color)
+                    .frame(maxWidth: .infinity).frame(height: height).padding(.horizontal, 10)
+                    .padding(.top, screen.clock.maxY + 1)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .frame(width: screen.width, height: screen.height)
+        .ignoresSafeArea().allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words.spoken)
+        .accessibilityIdentifier("warning")
+    }
+}
+
 /// The name of a page next to the clock. While something is wrong that is there instead.
 private struct PageTitle: View {
     let name: String
@@ -9,7 +45,7 @@ private struct PageTitle: View {
 
     var body: some View {
         if let loud {
-            HikeHeader(words: loud).accessibilityHidden(true)
+            PageWarning(words: loud)
         } else {
             Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
                 .frame(height: 20)
@@ -29,6 +65,7 @@ struct ClimbPage: View {
     let left: Double?
     var isHere = true
     var loud: HikeWords?
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
 
@@ -52,13 +89,14 @@ struct ClimbPage: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 6).padding(.bottom, screen.between(16, 24))
+            .padding(.top, screen.clock.maxY + 6 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.bottom, screen.between(16, 24))
+            .accessibilityElement()
+            .accessibilityLabel(
+                "Climb, \(Units.spoken(number)) \(note)\(line.closed.isEmpty ? "" : ". A part of the trail is closed.")"
+            )
+            .accessibilityIdentifier("climb")
         }
-        .accessibilityElement()
-        .accessibilityLabel(
-            "Climb, \(Units.spoken(number)) \(note)\(line.closed.isEmpty ? "" : ". A part of the trail is closed.")"
-        )
-        .accessibilityIdentifier("climb")
     }
 }
 
@@ -66,6 +104,7 @@ struct ClimbPage: View {
 struct NumbersPage: View {
     let session: HikeSession
     var loud: HikeWords?
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
 
@@ -110,7 +149,8 @@ struct NumbersPage: View {
                 }
             }
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 4).padding(.bottom, 14)
+            .padding(.top, screen.clock.maxY + 4 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.bottom, 14)
             .padding(.leading, screen.side(ringed: false) + 2).padding(.trailing, 14)
         }
         .accessibilityElement(children: .contain)

@@ -31,6 +31,7 @@ private struct HikeUnderWay: View {
     @Environment(WatchModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var side = Side.hike
     @State private var page: Page? = .hike
     /// The place of the page in the list, for the crown: a click for each.
@@ -39,7 +40,7 @@ private struct HikeUnderWay: View {
     @State private var over: Over?
     @State private var question: Question?
     @State private var ground: MapGround
-    @State private var loud = LoudWarning<Loud>()
+    @State private var loud = Loudness()
     /// Only so that the screen is drawn when a warning has been on it for long enough.
     @State private var looks = 0
     @State private var still = StillFace()
@@ -87,7 +88,7 @@ private struct HikeUnderWay: View {
         return map
     }
 
-    private func face(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> HikeFace {
+    private func face(_ text: WristText, _ look: Loudness.Look) -> HikeFace {
         var face = HikeFace(words: words(text), problems: model.problems, map: map)
         face.edge = look == .edge ? text.tone : nil
         (face.line, face.hill) = (session.line, session.hill?.shape)
@@ -98,13 +99,28 @@ private struct HikeUnderWay: View {
         return still.face(face)
     }
 
-    private var wrong: Loud? { session.issue == nil && !isPaused ? Loud(session.guidance, text) : nil }
+    private var wrong: Wrong? { session.issue == nil && !isPaused ? Wrong(session.guidance, text) : nil }
+
+    /// Something else than the hike screen is in front, so a warning that comes now hasn't been seen. While the iPhone is asked
+    /// (`isWaiting`) nothing is: the screen only takes no taps then.
+    private var isCovered: Bool {
+        side != .hike || page != .hike || over != nil || question != nil || session.farAway != nil
+            || model.companion.lateEnd != nil || model.isAsking
+    }
+
+    private func noted(at now: Double) -> Loudness {
+        var loud = loud
+        loud.note(
+            wrong?.what, adding: wrong?.closed, stays: wrong?.stays ?? false,
+            isSeen: phase == .active && !isDimmed && !isCovered, at: now)
+        return loud
+    }
 
     // MARK: The screen
 
     var body: some View {
         let text = text
-        let look = loud.what == wrong ? loud.look(at: now) : wrong == nil ? .none : .whole
+        let look = noted(at: now).look(at: now)
         ZStack {
             Color.black
             if isPaused {
@@ -122,15 +138,19 @@ private struct HikeUnderWay: View {
         .onChange(of: text.title) { if !isPaused { AccessibilityNotification.Announcement(text.spoken).post() } }
         // The next thing to know is on the hike screen.
         .onChange(of: isPaused) { goToTheHike() }
-        .onChange(of: wrong, initial: true) {
+        .onChange(of: wrong, initial: true) { old, wrong in
             note()
-            // It is never missed because of what else is on the screen.
-            if wrong != nil {
-                goToTheHike()
-                question = nil
-            }
+            guard let wrong, loud.look(at: now) == .whole else { return }
+            let isNew = old?.what != wrong.what || old == wrong
+            guard isNew || wrong.closed != nil else { return }
+            // It is never missed because of what else is on the screen. A question of the iPhone stays, and the warning waits.
+            goToTheHike()
+            question = nil
+            // The title is the same as before.
+            if !isNew { AccessibilityNotification.Announcement(text.spoken).post() }
         }
         .onChange(of: isDimmed) { note() }
+        .onChange(of: isCovered) { note() }
         // Whoever asks for the way back has dealt with it.
         .onChange(of: session.wantsWayBack) { if session.wantsWayBack, wrong?.stays == true { loud.settle() } }
         .onChange(of: phase, initial: true) {
@@ -183,9 +203,7 @@ private struct HikeUnderWay: View {
         }
     }
 
-    private func note() {
-        loud.note(wrong, stays: wrong?.stays ?? false, isSeen: phase == .active && !isDimmed, at: now)
-    }
+    private func note() { loud = noted(at: now) }
 
     private func goToTheHike() { (side, page, over) = (.hike, .hike, nil) }
 
@@ -194,13 +212,13 @@ private struct HikeUnderWay: View {
     private var hasClimb: Bool { session.hill != nil && session.line != nil }
     private var pageList: [Page] { hasClimb ? [.hike, .climb, .numbers] : [.hike, .numbers] }
 
-    @ViewBuilder private func pages(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    @ViewBuilder private func pages(_ text: WristText, _ look: Loudness.Look) -> some View {
         if isDimmed {
             // Nothing else is drawn, and nothing moves.
             onlyWords(text, look)
         } else {
             TabView(selection: $side) {
-                buttons.tag(Side.buttons)
+                buttons(look == .none ? nil : words(text)).tag(Side.buttons)
                 turned(hikePages(text, look)).tag(Side.hike)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -228,12 +246,12 @@ private struct HikeUnderWay: View {
             .onChange(of: side, initial: true) { hasCrown = side == .hike }
     }
 
-    private func onlyWords(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    private func onlyWords(_ text: WristText, _ look: Loudness.Look) -> some View {
         hikeScreen(text, look).accessibilityElement().accessibilityLabel(words(text).spoken)
             .accessibilityIdentifier("face")
     }
 
-    private func hikePages(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    private func hikePages(_ text: WristText, _ look: Loudness.Look) -> some View {
         let wrong = look == .none ? nil : words(text)
         return ScrollView(.vertical) {
             VStack(spacing: 0) {
@@ -267,7 +285,7 @@ private struct HikeUnderWay: View {
     // MARK: The hike screen
 
     /// What is on it, without anything to tap.
-    @ViewBuilder private func hikeScreen(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    @ViewBuilder private func hikeScreen(_ text: WristText, _ look: Loudness.Look) -> some View {
         if look == .whole {
             TrailFace(text: text, problems: model.problems) {}
         } else if asksToEnd {
@@ -283,7 +301,7 @@ private struct HikeUnderWay: View {
         return face.ring
     }
 
-    private func hike(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    private func hike(_ text: WristText, _ look: Loudness.Look) -> some View {
         Group {
             if look == .whole, wrong?.stays == true {
                 TrailFace(text: text, problems: model.problems) { closedButton }
@@ -325,7 +343,7 @@ private struct HikeUnderWay: View {
     }
 
     /// There is something to tap in the words themselves.
-    private func hasButton(_ look: LoudWarning<Loud>.Look) -> Bool {
+    private func hasButton(_ look: Loudness.Look) -> Bool {
         asksToEnd || look == .whole && wrong?.stays == true
     }
 
@@ -335,7 +353,11 @@ private struct HikeUnderWay: View {
             if let main, !session.wantsWayBack {
                 Button(main.name, action: main.action)
             } else {
-                Button("See the map") { loud.settle() }
+                Button("See the map") {
+                    loud.settle()
+                    // The other two have it on them.
+                    if HikeScreen.choice.value == .number { over = .map }
+                }
             }
         }
         .buttonStyle(MainButton(color: Color(hex: Shade.paper.dark), words: .lake))
@@ -357,7 +379,7 @@ private struct HikeUnderWay: View {
         return session.guidance.offersWayBack ? ("Way back", { session.lead(back: true) }) : nil
     }
 
-    private func bigMap(_ text: WristText, _ look: LoudWarning<Loud>.Look) -> some View {
+    private func bigMap(_ text: WristText, _ look: Loudness.Look) -> some View {
         let isShut = !session.hike.lines(.closed).isEmpty
         return BigMap(
             map: map, start: session.tracker.start,
@@ -412,8 +434,10 @@ private struct HikeUnderWay: View {
 
     // MARK: Buttons
 
-    private var buttons: some View {
-        ScrollView {
+    /// - Parameter loud: What is wrong. It stays in sight here too, as on the other pages.
+    private func buttons(_ loud: HikeWords?) -> some View {
+        let warning = loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0
+        return ScrollView {
             VStack(spacing: 7) {
                 if let main {
                     Button {
@@ -442,11 +466,12 @@ private struct HikeUnderWay: View {
             }
             .padding(.horizontal, 10).padding(.bottom, 24)
         }
-        .contentMargins(.top, screen.clock.maxY + screen.between(4, 10), for: .scrollContent)
+        .contentMargins(.top, screen.clock.maxY + screen.between(4, 10) + warning, for: .scrollContent)
         .ignoresSafeArea()
-        .overlay { ClockGround() }
-        .background(.black)
         .accessibilityIdentifier("buttons")
+        .overlay { ClockGround(more: warning) }
+        .overlay { if let loud { PageWarning(words: loud) } }
+        .background(.black)
     }
 
     /// What there is to know about the hike itself.

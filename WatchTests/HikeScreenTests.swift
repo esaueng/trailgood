@@ -145,6 +145,88 @@ struct HikeScreenTests {
         #expect(!Loud.offTrail.stays && !Loud.caution("Battery low").stays && Loud.closedNearby.stays)
     }
 
+    /// Off the trail, that the way there goes past a closed part is another thing to know than where the trail is.
+    @Test func aClosedPartInTheWayIsNews() async throws {
+        func at(_ east: Double, _ north: Double) -> Coordinate {
+            Coordinate(latitude: 45 + north / 111_195, longitude: -84 + east / (111_195 * cos(45 * .pi / 180)))
+        }
+        // It goes there and comes back 60 m beside that. From the middle on the way back is closed.
+        let shut = [at(500, 60), at(0, 60)]
+        var hike = try await hikeInTheApp("cedar-run-nature-trail")
+        hike.lines = [[at(0, 0), at(1000, 0), at(1000, 60), at(500, 60), at(0, 60)]]
+        hike.sections = [.init(kind: .closed, lines: [shut])]
+        (hike.access.status, hike.access.isPlaced) = (.partlyClosed, true)
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
+        var time = 0.0
+        /// What is wrong after a while there.
+        func stand(_ east: Double, _ north: Double) throws -> (wrong: Wrong, text: WristText, now: Guidance.Now) {
+            let place = at(east, north)
+            for _ in 0..<12 {
+                time += 5
+                _ = tracker.ingest(
+                    GPSFix(
+                        t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5, speed: 1))
+            }
+            let guidance = Guidance(tracker, on: hike, facing: 90, wantsWayBack: false, walksOn: false)
+            let text = WristText(guidance, nil, facing: 90)
+            return (try #require(Wrong(guidance, text), "\(text.spoken)"), text, guidance.now)
+        }
+        for east in stride(from: 100.0, through: 300, by: 20) {
+            let place = at(east, 0)
+            time += 15
+            _ = tracker.ingest(
+                GPSFix(t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5, speed: 1.3)
+            )
+        }
+        // South of it nothing is in the way, and north of it the closed part is.
+        let plain = try stand(300, -120)
+        #expect(plain.wrong.what == .offTrail && plain.wrong.closed == nil, "\(plain.text.spoken)")
+        let past = try stand(250, 150)
+        guard case .offTrail(.pastClosed) = past.now else {
+            Issue.record("\(past.now)")
+            return
+        }
+        #expect(past.text.note?.contains("Stay off that part") == true && past.text.title == plain.text.title)
+        #expect(past.wrong.what == .offTrail && past.wrong.closed == .inTheWay && !past.wrong.stays)
+        // As the screen is told of them.
+        var loud = Loudness()
+        loud.note(plain.wrong.what, adding: plain.wrong.closed, stays: plain.wrong.stays, isSeen: true, at: 0)
+        #expect(loud.look(at: 10) == .edge)
+        loud.note(past.wrong.what, adding: past.wrong.closed, stays: past.wrong.stays, isSeen: true, at: 10)
+        #expect(loud.look(at: 14) == .whole && loud.look(at: 15) == .edge)
+        loud.note(plain.wrong.what, adding: plain.wrong.closed, stays: plain.wrong.stays, isSeen: true, at: 16)
+        #expect(loud.look(at: 16) == .edge)
+    }
+
+    /// The way back over what was walked is on the ring, for real trails too.
+    @Test(arguments: ["cedar-run-nature-trail", "sleeping-bear-point-trail"])
+    func theWayBackIsOnTheRing(id: Hike.ID) async throws {
+        let hike = try await hikeInTheApp(id)
+        let course = try #require(hike.course)
+        for isForward in [true, false] {
+            var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0, course: course)
+            var ways: [WalkLine.Way?] = []
+            for i in 0..<Int(course.total / 10) {
+                let place = course.place(at: isForward ? Double(i) * 10 : course.total - Double(i) * 10)
+                _ = tracker.ingest(
+                    GPSFix(
+                        t: Double(i) * 8, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5,
+                        speed: 1.2))
+                guard case .on(let place) = tracker.onRoute, let back = tracker.wayBack, back.length > 100,
+                    let ahead = tracker.ahead
+                else { continue }
+                let line = WalkLine(here: 1 - place.left / place.total)
+                ways.append(line.way(back: back, of: place.total, ahead: ahead, on: course))
+            }
+            #expect(ways.count > 40)
+            #expect(Double(ways.count { $0 == nil }) < 0.05 * Double(ways.count), "\(ways)")
+            // First back, and once past the middle on.
+            let first = try #require(ways.firstIndex(of: .toEnd))
+            #expect((ways.count * 2 / 5...ways.count * 3 / 5).contains(first), "\(first) of \(ways.count)")
+            #expect(ways[..<first].allSatisfy { $0 != .toEnd } && ways[first...].allSatisfy { $0 != .toStart })
+        }
+    }
+
     /// On the smallest watch and with the largest text, everything a screen says is on it.
     @Test func nothingIsCutOffOnTheSmallestWatch() async throws {
         var all: [HikeWords] = []

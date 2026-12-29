@@ -723,8 +723,15 @@ number.
   each time the app opens until the hike is over, and it stands under the buttons all along.
 - **A warning has the whole screen**, in amber or red, whichever hike screen or page was open. What is amber makes room
   for the map after five seconds with the wrist up, or after a tap, and an amber edge stays for as long as it is true.
-  What is closed stays until the hiker does something about it: "Way back", or "See the map". Then the edge is red. The
-  same warning doesn't come twice for one time off the trail.
+  What is closed stays until the hiker does something about it: "Way back", or "See the map", which opens the large map
+  where the hike screen has none. Then the edge is red. The same warning doesn't come twice for one time off the trail.
+- A warning has only been seen with nothing in front of it. Behind a question or on another page its five seconds don't begin,
+  and it doesn't answer or put away what the iPhone asks.
+- That the way back to the trail goes past a closed part is news of its own: it has the whole screen too when it comes later.
+  At the border of the two it is said once, and again only after it wasn't so for a minute.
+- **On the other pages a warning stays next to the clock**, also one about a closed part that the hiker hasn't dealt with, and
+  with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. What is too long
+  for that place, and all of it with the larger text sizes, stands in a line of its own under the clock.
 - The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
   closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
   shows a walk with a closed part without it, and no number then says what is "left".
@@ -733,7 +740,8 @@ number.
 - What is next to the clock stays as small as the clock, whatever the text size. With the larger sizes the word stands
   over the number too, and grows there.
 - Nobody walks around the ring without a walk to follow. It is quiet then, and an amber mark on it points where the way
-  back leads.
+  back leads. So it is when the way back goes over other trails than the walk, or nobody can tell which way around it goes: the
+  ring never shows another way than the map.
 - When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
   as if it still knew.
 - A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so

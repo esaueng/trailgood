@@ -70,6 +70,8 @@ final class WatchModel {
     /// Why something could not be done, for an alert.
     var problem: String?
     var ask: Ask?
+    /// One of them is in front of everything else.
+    var isAsking: Bool { forgotten != nil || problem != nil || ask != nil }
     /// The `startID` of the hike that is about to start, while the watch looks where the hiker is.
     private(set) var starting: String?
     /// Without a workout only notifications can warn with the screen off.

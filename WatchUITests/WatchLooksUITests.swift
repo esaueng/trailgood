@@ -199,6 +199,77 @@ final class WatchLooksUITests: XCTestCase {
         endAnyHike(app)
     }
 
+    func testAClosedPartOnTheOtherPages() { closedOnTheOtherPages() }
+    func testAClosedPartOnTheOtherPagesWithLargeText() { closedOnTheOtherPages(largeText: true) }
+
+    /// Nothing was done about it yet. It is in sight on every page, and so are the buttons that a hiker can need just then.
+    private func closedOnTheOtherPages(largeText: Bool = false) {
+        let app = start(["-withoutReroutes", "YES"], at: Self.towardsDeadEnd[0], largeText: largeText)
+        let end = largeText ? "-large" : ""
+        stand(at: Self.towardsDeadEnd[0], untilFaceSays: "On the trail", in: app)
+        walk(Self.towardsDeadEnd)
+        stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
+        openButtons(app)
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
+        picture("buttons-closed\(end)")
+        for button in ["Pause", "End"] { reach(app.buttons.matching(identifier: button), in: app) }
+        // However far down.
+        turnPage(app, down: true)
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
+        picture("buttons-closed-lower\(end)")
+        swipe(left: true, app)
+        XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+        turnTheCrown(1)
+        XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
+        picture("numbers-closed\(end)")
+        turnTheCrown(-1)
+        // It still waits to be dealt with.
+        XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+        endAnyHike(app)
+    }
+
+    /// The words of what is wrong that are on the screen, on another page than the hike screen.
+    private func warning(in app: XCUIApplication) -> XCUIElement? {
+        let screen = app.windows.firstMatch.frame
+        return app.descendants(matching: .any).matching(identifier: "warning").allElementsBoundByIndex.first {
+            $0.exists && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+        }
+    }
+
+    /// Big number has no map on it, so the button opens the large one.
+    func testSeeTheMapShowsAMap() {
+        let app = start(["-withoutReroutes", "YES"], at: Self.towardsDeadEnd[0])
+        stand(at: Self.towardsDeadEnd[0], untilFaceSays: "On the trail", in: app)
+        pick("number", in: app)
+        for name in ["number", "ring"] {
+            if name == "ring" { pick(name, in: app) }
+            if name == "number" { walk(Array(Self.towardsDeadEnd[...1])) }
+            // Who is on the way back already has only the map to ask for.
+            openButtons(app)
+            tap("Way back", in: app)
+            walk(Array(Self.towardsDeadEnd[1...]))
+            stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
+            XCTAssertTrue(shows("See the map", in: app), app.debugDescription)
+            picture("closed-see-the-map-\(name)")
+            tap("See the map", in: app)
+            sleep(1)
+            let close = app.buttons["Close the map"].firstMatch
+            XCTAssertEqual(close.exists, name == "number", app.debugDescription)
+            picture("closed-the-map-\(name)")
+            if close.exists { close.tap() }
+            XCTAssertTrue(face(app).waitForExistence(timeout: 5))
+            // It was read.
+            XCTAssertFalse(shows("See the map", in: app))
+            XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
+            openButtons(app)
+            tap("Keep hiking", in: app)
+            walk(Self.towardsDeadEnd[1...].reversed())
+            stand(at: Self.towardsDeadEnd[1], untilFaceSays: "On the trail", in: app)
+        }
+        endAnyHike(app)
+    }
+
     /// Nobody knows where the hiker is: the last place is shown as an old one.
     func testNoGPS() {
         let app = start(at: Self.onTrail)
