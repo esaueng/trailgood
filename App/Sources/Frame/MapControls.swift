@@ -155,6 +155,7 @@ struct UnderMap: View {
                         .frame(width: scale.width, height: 8)
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .modifier(KeepsNamesAway(map: map, print: .scale))
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Scale: \(scale.spoken)")
@@ -163,12 +164,28 @@ struct UnderMap: View {
             Spacer(minLength: 8)
             Button(action: credit) {
                 Text("© OpenStreetMap").font(.system(size: 11)).foregroundStyle(.soft).onLand()
+                    .modifier(KeepsNamesAway(map: map, print: .credit))
                     .frame(minHeight: 44, alignment: .bottom).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("© OpenStreetMap contributors. More about the map")
         }
         .padding(.horizontal, 16)
+    }
+}
+
+/// Tells the map where this stands, so that no name lies under it.
+private struct KeepsNamesAway: ViewModifier {
+    let map: MapModel
+    let print: MapModel.SmallPrint
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: {
+            map.smallPrint[print] = $0
+        }
+        .onDisappear { map.smallPrint[print] = nil }
     }
 }
 

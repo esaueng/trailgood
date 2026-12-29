@@ -108,12 +108,15 @@ public final class TrailsUpClose: Sendable {
         for (region, some) in Dictionary(grouping: near.indices, by: { near[$0].region ?? "" }) {
             let full = files[region].flatMap { file in
                 autoreleasepool {
-                    (try? store.read(file)).map { RegionTrails.hikes(Set(some.map { near[$0].id }), in: $0) }
+                    (try? store.read(file)).map { data in
+                        let hikes = RegionTrails.hikes(Set(some.map { near[$0].id }), in: data)
+                        return Dictionary(hikes.map { ($0.id, $0.lines) }) { first, _ in first }
+                    }
                 }
             }
             for index in some {
                 // Better 10 m beside it than none.
-                if let lines = full?[near[index].id]?.lines { near[index].lines = lines } else { isWhole = false }
+                if let lines = full?[near[index].id] { near[index].lines = lines } else { isWhole = false }
             }
         }
         return (TrailLine.once(near, in: area).map { Part(line: $0, bounds: $0.bounds) }, isWhole)

@@ -71,6 +71,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     let trails: TrailsPart
     private let quiet = QuietPart()
+    private var makingRoom: Task<Void, Never>?
     /// From the bottom to the top.
     private let parts: [any MapPart]
     private var me: MLNShapeSource?
@@ -500,25 +501,36 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
     }
 
-    /// Where the scale and the credit stand now.
+    /// It rides on the sheet, and goes up when a row comes between. The names wait until it stands still.
+    func smallPrintMoved() {
+        makingRoom?.cancel()
+        makingRoom = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.25))
+            if !Task.isCancelled { self?.keepQuiet() }
+        }
+    }
+
+    /// No name lies where the scale and the credit stand now.
     private func keepQuiet() {
         guard let view else { return }
-        let y = seen.maxY - 20
-        let corners = [79, view.bounds.maxX - 79].map { CGPoint(x: $0, y: y) }
+        let spots = map.smallPrint.mapValues { frame in
+            let frame = view.convert(frame, from: nil)
+            let place = view.convert(CGPoint(x: frame.midX, y: frame.midY), toCoordinateFrom: view)
+            return QuietPart.Spot(
+                place: Coordinate(latitude: place.latitude, longitude: place.longitude), size: frame.size)
+        }
         // With a hiker the map moves all the time, and a few points are nothing to work the names out again for.
-        if map.camera.isFollowing, quiet.places.count == corners.count,
-            zip(quiet.places, corners).allSatisfy({ place, corner in
-                let now = view.convert(place.location, toPointTo: view)
-                return hypot(now.x - corner.x, now.y - corner.y) < 12
+        if map.camera.isFollowing, spots.count == quiet.spots.count,
+            spots.allSatisfy({ print, spot in
+                guard let old = quiet.spots[print], old.image == spot.image else { return false }
+                let was = view.convert(old.place.location, toPointTo: view)
+                let now = view.convert(spot.place.location, toPointTo: view)
+                return hypot(now.x - was.x, now.y - was.y) < 12
             })
         {
             return
         }
-        quiet.move(
-            to: corners.map { corner in
-                let place = view.convert(corner, toCoordinateFrom: view)
-                return Coordinate(latitude: place.latitude, longitude: place.longitude)
-            })
+        quiet.move(to: spots)
     }
 
     @objc private func tap(_ tap: UITapGestureRecognizer) {

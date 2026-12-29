@@ -161,6 +161,9 @@ final class MapModel {
     @ObservationIgnored var onBareMap: (Coordinate) -> Void = { _ in }
     /// The screen that is open takes the taps on the bare map. Else one puts everything but the map away.
     @ObservationIgnored var onPick: ((Coordinate) -> Void)?
+    /// The small print on the map: how long its scale is, and whose map it is. Where each stands on the screen.
+    enum SmallPrint: String { case scale, credit }
+    @ObservationIgnored var smallPrint: [SmallPrint: CGRect] = [:] { didSet { host?.smallPrintMoved() } }
     /// Moves the map. Set by the map itself.
     @ObservationIgnored weak var host: MapHost?
 

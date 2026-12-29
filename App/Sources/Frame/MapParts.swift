@@ -488,26 +488,56 @@ final class SpotPart: MapPart {
 
 /// Nothing to see: it takes the room of the scale and of the credit, so that no name lies under them.
 final class QuietPart: MapPart {
+    struct Spot: Equatable {
+        let place: Coordinate
+        /// Its picture is made for this size, so it only grows in steps.
+        let width, height: Int
+
+        init(place: Coordinate, size: CGSize) {
+            self.place = place
+            (width, height) = (Int((size.width / 8).rounded(.up)) * 8, Int((size.height / 8).rounded(.up)) * 8)
+        }
+
+        var image: String { "quiet-\(width)-\(height)" }
+    }
+
+    private var style: MLNStyle?
     private var source: MLNShapeSource?
-    private(set) var places: [Coordinate] = []
+    private(set) var spots: [MapModel.SmallPrint: Spot] = [:]
 
     func add(to style: MapLayers) {
         let source = style.source("quiet")
-        let blank = UIGraphicsImageRenderer(size: CGSize(width: 126, height: 24)).image { _ in }
-        style.style.setImage(blank, forName: "quiet")
-        let layer = MapLook.symbols("quiet", source, image: "quiet")
+        let layer = MapLook.symbols("quiet", source, image: "")
+        layer.iconImageName = NSExpression(forKeyPath: "image")
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         // On top, as the map gives the room to the upper layers first.
         style.add(layer)
-        source.shape = MapLook.points(places)
-        self.source = source
+        (self.style, self.source) = (style.style, source)
+        show()
     }
+
+    func styleGoes() { (style, source) = (nil, nil) }
 
     func draw(_ scene: MapScene) {}
 
-    func move(to new: [Coordinate]) {
-        guard new != places else { return }
-        places = new
-        source?.shape = MapLook.points(new)
+    func move(to new: [MapModel.SmallPrint: Spot]) {
+        guard new != spots else { return }
+        spots = new
+        show()
+    }
+
+    private func show() {
+        guard let style, let source else { return }
+        for spot in spots.values where style.image(forName: spot.image) == nil {
+            let blank = UIGraphicsImageRenderer(size: CGSize(width: spot.width, height: spot.height)).image { _ in }
+            style.setImage(blank, forName: spot.image)
+        }
+        source.shape = MLNShapeCollectionFeature(
+            shapes: spots.values.map { spot in
+                let point = MLNPointFeature()
+                point.coordinate = spot.place.location
+                point.attributes = ["image": spot.image]
+                return point
+            })
     }
 }
