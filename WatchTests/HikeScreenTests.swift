@@ -1,9 +1,9 @@
 import SwiftUI
 import Testing
-import TrailKit
 import WaterKit
 
 @testable import TrailGoodWatch
+@testable import TrailKit
 
 /// The hike screens say what the app knows, whichever of them the hiker has picked.
 @MainActor
