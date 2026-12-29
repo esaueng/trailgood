@@ -39,6 +39,8 @@ public struct OwnWord: Sendable, Hashable, Codable {
     /// Only grows, so an older list that comes late is known as one.
     /// Milliseconds, which are too many for the `Int` of a watch with 32-bit numbers (Series 6 to 8, SE 2).
     public var number: Int64
+    /// Any other is damaged. The iPhone goes on from it, and the largest `Int64` has no next one: the app would stop there.
+    static let numbers: ClosedRange<Int64> = 0...(1 << 53)
 
     init(state: String = "", number: Int64 = 0) { (self.state, self.number) = (state, number) }
 
@@ -46,7 +48,9 @@ public struct OwnWord: Sendable, Hashable, Codable {
     public var message: [String: Any] { ["state": state, "number": number] }
 
     public init?(_ message: [String: Any]) {
-        guard let state = message["state"] as? String, let number = message["number"] as? Int64 else { return nil }
+        guard let state = message["state"] as? String, let number = message["number"] as? Int64,
+            Self.numbers.contains(number)
+        else { return nil }
         self.init(state: state, number: number)
     }
 }
@@ -92,7 +96,9 @@ struct OwnParcel: Sendable, Codable {
         if let version = try? PropertyListDecoder().decode(Version.self, from: data).version, version > Self.version {
             throw Problem.newer
         }
-        guard let parcel = try? PropertyListDecoder().decode(OwnParcel.self, from: data) else { throw Problem.damaged }
+        guard let parcel = try? PropertyListDecoder().decode(OwnParcel.self, from: data),
+            OwnWord.numbers.contains(parcel.number)
+        else { throw Problem.damaged }
         self = parcel
     }
 

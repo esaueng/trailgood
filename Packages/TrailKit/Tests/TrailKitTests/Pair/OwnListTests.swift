@@ -174,7 +174,13 @@ struct OwnListStoreTests {
         var wrong = newer
         (wrong.version, wrong.state) = (1, "00")
         let folder = try temporaryFolder()
-        for (i, parcel) in [damaged, newer, wrong].enumerated() {
+        // The iPhone would have to count on from there.
+        let endless = [Int64.max, -1].map { number in
+            var parcel = wrong
+            (parcel.number, parcel.state) = (number, newer.state)
+            return parcel
+        }
+        for (i, parcel) in ([damaged, newer, wrong] + endless).enumerated() {
             try parcel.write(to: folder.appending(path: "\(i)"))
             try store.keep(parcel: folder.appending(path: "\(i)"))
         }
@@ -466,6 +472,20 @@ struct OwnListSenderTests {
         try JSONEncoder().encode(cut).write(to: #require(watch.folder).appending(path: "own.json"))
         await sender.look()
         #expect(watch.sent == 1)
+    }
+
+    /// The next one would be too large for any number, and the app would stop each time it opens.
+    @Test func aDamagedNumberDoesNotStopThePhone() async throws {
+        #expect(OwnWord(["state": "ab", "number": Int64.max]) == nil && OwnWord(["state": "ab", "number": Int64(-1)]) == nil)
+        try own.routes.save(made("One"))
+        var sent = OwnListSender.Sent(
+            state: "ab", number: .max,
+            file: HikeOutbox.Sent("old.own", at: clock.now.timeIntervalSince1970, after: nil))
+        sent.isHandedOver = true
+        try JSONEncoder().encode(sent).write(to: #require(watch.folder).appending(path: "own.json"))
+        await sender.look()
+        try await watch.receive(from: sender)
+        #expect(watch.sent == 1 && watch.names == ["One"])
     }
 
     @Test func theWordOfTheWatchCanBeSent() throws {

@@ -136,6 +136,7 @@ public final class OwnListSender {
     private func readSent(in folder: URL) -> Sent? {
         (try? Data(contentsOf: folder.appending(path: Self.sentFile)))
             .flatMap { try? JSONDecoder().decode(Sent.self, from: $0) }
+            .flatMap { OwnWord.numbers.contains($0.number) ? $0 : nil }
     }
 
     private func save(_ sent: Sent, in folder: URL) -> Bool {
