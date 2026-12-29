@@ -27,10 +27,12 @@ struct MapScene: Equatable {
         var back: [Coordinate] = []
         /// What is still to come of the walk during the hike. Nil when there is none to follow.
         var ahead: [[Coordinate]]?
+        /// Where it shares its path with another trail that is closed there. The walk lies over the line of that one.
+        var closedByOthers: [[Coordinate]] = []
 
         static func == (a: Walk, b: Walk) -> Bool {
             a.hike == b.hike && a.plan?.hike == b.plan?.hike && a.walked == b.walked && a.isOver == b.isOver
-                && a.back == b.back && a.ahead == b.ahead
+                && a.back == b.back && a.ahead == b.ahead && a.closedByOthers == b.closedByOthers
         }
 
         /// What the whole map shows: where the hiker walked, the route, or all trails.

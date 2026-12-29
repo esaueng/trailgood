@@ -551,8 +551,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
         // Nobody opens another trail in the middle of a hike.
         if map.scene.isOnTrail { return map.onBareMap(coordinate) }
-        // Half of what a finger covers.
-        if let pose, map.onPlace(coordinate, 22 * pose.metres) { return }
+        if let pose, map.onPlace(coordinate, Finger.reach * pose.metres) { return }
         let trails = trails(under: finger, in: view)
         guard let nearest = trails.first else { return map.onPick?(coordinate) ?? map.onBareMap(coordinate) }
         guard isVeryFar, trails.count > 1 else { return map.onTrail(nearest) }
@@ -561,17 +560,21 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     /// The trails that a finger can mean, the nearest first.
     private func trails(under finger: CGPoint, in view: MLNMapView) -> [Hike.ID] {
-        func features(_ layers: Set<String>, within reach: Double) -> [any MLNFeature] {
-            let around = CGRect(x: finger.x - reach, y: finger.y - reach, width: 2 * reach, height: 2 * reach)
-            return view.visibleFeatures(in: around, styleLayerIdentifiers: layers)
+        func features(_ layers: Set<String>, in box: CGRect) -> [any MLNFeature] {
+            view.visibleFeatures(in: box, styleLayerIdentifiers: layers)
         }
-        func name(within reach: Double) -> Hike.ID? {
-            features(TrailsPart.names, within: reach).lazy.compactMap { $0.attribute(forKey: "id") as? String }.first
+        func name(in box: CGRect) -> Hike.ID? {
+            features(TrailsPart.names, in: box).lazy.compactMap { $0.attribute(forKey: "id") as? String }.first
         }
-        if let name = name(within: 2) { return [name] }
-        let lines = features(TrailsPart.lines, within: 22).map { line in
-            (trails: TrailLine.trails(line), away: Self.away(line, from: finger, in: view))
-        }.sorted { $0.away < $1.away }
+        let around = CGRect(origin: finger, size: .zero)
+        if let name = name(in: around.insetBy(dx: -2, dy: -2)) { return [name] }
+        // The box has corners, where a line is farther away than a finger reaches.
+        let lines = features(TrailsPart.lines, in: around.insetBy(dx: -Finger.reach, dy: -Finger.reach))
+            .compactMap { line in
+                Finger.away(Self.points(of: line, in: view), from: finger).map {
+                    (trails: TrailLine.trails(line), away: $0)
+                }
+            }.sorted { $0.away < $1.away }
         // Where several share a path, the shortest is the one that is about here. The others only come by.
         func isShorter(_ a: Hike.ID, _ b: Hike.ID) -> Bool {
             (edition.outline(a)?.trailMiles ?? .infinity, a) < (edition.outline(b)?.trailMiles ?? .infinity, b)
@@ -581,26 +584,17 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         for line in lines {
             found += line.trails.filter { !found.contains($0) && only?.contains($0) ?? true }.sorted(by: isShorter)
         }
-        return found.isEmpty ? [name(within: 22)].compactMap(\.self) : found
+        return found.isEmpty ? Finger.boxes(around: finger).lazy.compactMap(name).first.map { [$0] } ?? [] : found
     }
 
-    /// How far a line on the map is from a finger, points.
-    private static func away(_ line: any MLNFeature, from finger: CGPoint, in view: MLNMapView) -> Double {
+    /// Where a line of the map is on the screen.
+    private static func points(of line: any MLNFeature, in view: MLNMapView) -> [[CGPoint]] {
         let lines = (line as? MLNMultiPolyline)?.polylines ?? [line as? MLNPolyline].compactMap(\.self)
-        var least = Double.infinity
-        for line in lines {
-            let points = UnsafeBufferPointer(start: line.coordinates, count: Int(line.pointCount)).map {
+        return lines.map { line in
+            UnsafeBufferPointer(start: line.coordinates, count: Int(line.pointCount)).map {
                 view.convert($0, toPointTo: view)
             }
-            for (from, to) in zip(points, points.dropFirst()) {
-                let (dx, dy) = (to.x - from.x, to.y - from.y)
-                let length = dx * dx + dy * dy
-                let share =
-                    length > 0 ? min(max(((finger.x - from.x) * dx + (finger.y - from.y) * dy) / length, 0), 1) : 0
-                least = min(least, hypot(from.x + share * dx - finger.x, from.y + share * dy - finger.y))
-            }
         }
-        return least
     }
 
     /// A finger covers many trails.

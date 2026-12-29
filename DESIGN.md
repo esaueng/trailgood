@@ -610,7 +610,8 @@ sheet and the camera. The map itself is never a new one.
 ### Maps on the iPhone
 
 - **The first start goes straight to Find.** No question, no region to choose and no prompt. All trails of Michigan are
-  there, each as a thin line from far out, and a red one is closed. A tap from there only looks closer.
+  there, each as a thin line from far out, and a red one is closed, all of it or a part. A tap from there only
+  looks closer.
 - **A hike whose map isn't on the phone** shows on the coarse map of the state. Under its notice a quiet block says "The
   map isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The
   same block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
@@ -744,6 +745,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Others on land that may be private | `#24563B` | `#6FAE8A` | White | Dots of 3.4, one every 7, edge 5 |
 | Closed ones among the other trails | `#941210` | `#FF9A90` | White | 2.4 in a dash of 8, a gap of 3.6, a dot and a gap, edge 5. No sign. |
+| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The last 7 of each dash are red. No sign. |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
@@ -751,7 +753,8 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | The others, only in Mountain | `#A9713A` | `#94794F` | None | 0.5 to 0.8, every 20 ft or 10 m |
 
 The widths are those from close up. Farther out other trails get thinner, and from where the screen shows more than
-about 30 miles from side to side they are 0.7 to 1.5, unbroken and without an edge, closed ones too.
+about 30 miles from side to side they are 0.7 to 1.5, unbroken and without an edge, closed ones too. Those with a closed
+part that nobody can place are all red then.
 
 In dark mode every edge is `#0C1210`, except around you, which stays white.
 
@@ -788,11 +791,17 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - **All trails at once are quiet, and so is what is closed.** From far out red alone tells it. Once dashes can be seen,
   a closed line has dashes and dots by turns, so it can be told without seeing red, and "closed" or "partly closed" is
   under the name, a little smaller. Only the closed part is red where the data says which it is. The list, the page and
-  VoiceOver say it in words from every distance. On a hike, its page and a route a closed part is as loud as ever.
+  VoiceOver say it in words from every distance. On a hike, its page and a route a closed part is as loud as ever,
+  also one that only another trail on the same path says is closed.
+- **Green dashes with a red end** mean that a part of this trail is closed, and the data can't say which. It can be any
+  of it, so none of it looks like a trail with no closure listed, and none like one that is closed as a whole. From far
+  out, where no piece can be told from the next, all of it is red. The parts that do have a place are red as always.
 - A trail of up to a quarter of a mile is unbroken until the exact lines come, as a single dash with a gap would hide
   it.
-- A path is drawn once, however many trails share it, and as the most careful of them: closed, then private. From close
-  up every line is the exact one, so it lies on its path. From far out it may be 30 ft beside it.
+- A path is drawn once, however many trails share it, and as the most careful of them: closed, then closed somewhere, then
+  private. A search or a filter doesn't change that: what is known of a path counts also when the trail it is from isn't
+  among those found. From close up every line is the exact one, so it lies on its path. From far out it may be 30 ft
+  beside it.
 - A tap takes the name under the finger, or else the nearest line within 22 points. Where trails share the path it is
   the shortest of them. From far out, where a finger covers several, the map goes closer instead.
 - **The map goes on around Michigan,** with land, water and the names of a few cities, but without trails, so that the

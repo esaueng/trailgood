@@ -45,33 +45,10 @@ final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
 }
 
 extension TrailLine {
-    /// What makes two lines look the same and stand for the same.
-    private struct Look: Hashable {
-        var trails: [Hike.ID]
-        var mayBePrivate, isClosed, isShort: Bool
-    }
-
-    /// The lines that MapLibre can have as one. It keeps what it knows of each for every tile, so one by one they would
-    /// take twice the memory of the whole app.
-    static func alike(_ lines: [TrailLine]) -> [[TrailLine]] {
-        let looks = Dictionary(grouping: lines) { line in
-            Look(
-                trails: line.trails, mayBePrivate: line.mayBePrivate, isClosed: line.isClosed, isShort: line.isShort)
-        }
-        return Array(looks.values)
-    }
-
-    /// For the rules of the layers. `ids` has all trails on it, each between two bars.
-    var attributes: [String: Any] {
-        ["ids": Self.mark(trails), "private": mayBePrivate, "closed": isClosed, "short": isShort]
-    }
-
     /// The trails of a line on the map.
     static func trails(_ line: any MLNFeature) -> [Hike.ID] {
         (line.attribute(forKey: "ids") as? String)?.split(separator: "|").map(String.init) ?? []
     }
-
-    static func mark(_ trails: [Hike.ID]) -> String { "|\(trails.joined(separator: "|"))|" }
 
     /// What isn't on any of these trails.
     static func rule(without trails: some Sequence<Hike.ID>) -> [NSPredicate] {

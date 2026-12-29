@@ -79,6 +79,23 @@ struct MapSightTests {
         #expect(Self.sight(45, -86.3, 5).trails(of: edition).count == edition.hikes.count)
     }
 
+    /// The map finds what is in a box, and its corners are 31 points away.
+    @Test func aFingerReachesEquallyFarAllAround() {
+        let finger = CGPoint(x: 100, y: 200)
+        func away(_ places: (Double, Double)...) -> Double? {
+            Finger.away([places.map { CGPoint(x: 100 + $0.0, y: 200 + $0.1) }], from: finger)
+        }
+        #expect(away((20, 20), (60, 20)) == nil)
+        #expect(away((0, 44), (44, 0)) == nil)
+        #expect(away((-50, 21), (50, 21)) == 21)
+        #expect(away((15, 15), (60, 15)).map { abs($0 - 21.2) < 0.1 } == true)
+        #expect(away() == nil)
+        for box in Finger.boxes(around: finger) {
+            #expect(abs(hypot(box.width, box.height) / 2 - Finger.reach) < 0.001)
+            #expect(box.midX == finger.x && box.midY == finger.y)
+        }
+    }
+
     // MARK: How far the map goes
 
     private static let seen = CGSize(width: 402, height: 700)

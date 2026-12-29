@@ -47,14 +47,12 @@ struct MapLayers {
 /// Every trail of the state: its line, and from close up its name. What is closed is a line of its own, as quiet as the
 /// others: the list and the page of the trail say it in words.
 final class TrailsPart: MapPart {
-    /// From here on a line has dashes. Farther out they would run into each other.
-    private static let dashes = 9.0
     /// The first of its layers. What is to lie under all trails goes below it.
     static let first = "trails-far-line"
     static let lines: Set<String> = Set(
         ["trails-far-line", "trails-far-closed-line", "trails-short-line", "trails-short-closed-line"]
             + ["trails", "trails-near"].flatMap { id in
-                ["-edge", "-line", "-dots-line", "-closed-line"].map { id + $0 }
+                ["\(id)-edge"] + TrailLook.near.map { "\(id)\($0.part)-line" }
             })
     static let names: Set<String> = ["trail-names"]
 
@@ -116,44 +114,35 @@ final class TrailsPart: MapPart {
 
     /// Hair-thin and without dashes, so that they show the shape of the state and hide nothing.
     private func addFarLines(_ source: MLNSource, to style: MapLayers) {
-        func add(_ id: String, _ line: MapLine, _ rule: String, from: Double?, to end: Double, _ width: NSExpression) {
-            // Its edge would be as wide as the gaps between the trails.
-            var line = line
-            (line.edge, line.dash) = (0, [])
-            let layer = MapLook.layers(id, source, line, dark: style.isDark)[0]
-            layer.lineWidth = width
-            if let from { layer.minimumZoomLevel = Float(from) }
-            layer.maximumZoomLevel = Float(end)
-            self.add(layer, NSPredicate(format: rule), to: style)
+        func add(_ id: String, only: String = "", from: Double?, to end: Double, _ width: NSExpression) {
+            for look in TrailLook.far {
+                // Its edge would be as wide as the gaps between the trails.
+                var line = look.line
+                (line.edge, line.dash) = (0, [])
+                let layer = MapLook.layers(id + look.part, source, line, dark: style.isDark)[0]
+                layer.lineWidth = width
+                if let from { layer.minimumZoomLevel = Float(from) }
+                layer.maximumZoomLevel = Float(end)
+                self.add(layer, NSPredicate(format: look.rule + only), to: style)
+            }
         }
-        let width = Self.growing([4: 0.7, 7: 1.1, 9: 1.5])
-        add("trails-far", .other, "closed == NO", from: nil, to: Self.dashes, width)
-        add("trails-far-closed", .otherClosed, "closed == YES", from: nil, to: Self.dashes, width)
+        add("trails-far", from: nil, to: TrailLook.dashes, Self.growing([4: 0.7, 7: 1.1, 9: 1.5]))
         // One dash and a gap can be all of a short trail. Whole it is seen, and still a line and not a dot.
-        for (id, line, isClosed) in [
-            ("trails-short", MapLine.other, "NO"), ("trails-short-closed", .otherClosed, "YES"),
-        ] {
-            add(
-                id, line, "short == YES AND private == NO AND closed == \(isClosed)", from: Self.dashes,
-                to: TrailTiles.near, Self.growing([9: 2, 12: 2.4]))
-        }
+        add(
+            "trails-short", only: " AND short == YES AND private == NO", from: TrailLook.dashes, to: TrailTiles.near,
+            Self.growing([9: 2, 12: 2.4]))
     }
 
     /// The outlines, or the exact lines that take their place from close up.
     private func addLines(_ id: String, _ source: MLNSource, to style: MapLayers) {
         let isNear = source is MLNComputedShapeSource
         let long = isNear ? "" : " AND (short == NO OR private == YES)"
-        let looks: [(String, MapLine, String)] = [
-            ("", .other, "closed == NO AND private == NO"), ("-dots", .otherDots, "closed == NO AND private == YES"),
-            // Closed says more than private.
-            ("-closed", .otherClosed, "closed == YES"),
-        ]
-        let lines = looks.map { part, look, rule in
-            (look, rule + long, MapLook.layers(id + part, source, look, dark: style.isDark))
+        let lines = TrailLook.near.map { look in
+            (look.line, look.rule + long, MapLook.layers(id + look.part, source, look.line, dark: style.isDark))
         }
         // The edge is the same for all, and under all of them.
         let edge = (MapLine.other, isNear ? nil : "short == NO OR private == YES", [lines[0].2[0]])
-        for (look, rule, layers) in [edge] + lines.map({ ($0, $1, [$2[1]]) }) {
+        for (look, rule, layers) in [edge] + lines.map({ ($0, $1, $2.suffix(1)) }) {
             for line in layers {
                 if isNear {
                     line.minimumZoomLevel = Float(TrailTiles.early)
@@ -162,7 +151,7 @@ final class TrailsPart: MapPart {
                         forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: 0.004),
                         stops: NSExpression(forConstantValue: [TrailTiles.near as NSNumber: 1]))
                 } else {
-                    (line.minimumZoomLevel, line.maximumZoomLevel) = (Float(Self.dashes), Float(TrailTiles.near))
+                    (line.minimumZoomLevel, line.maximumZoomLevel) = (Float(TrailLook.dashes), Float(TrailTiles.near))
                 }
                 line.lineWidth =
                     line.identifier.hasSuffix("-edge")
@@ -218,13 +207,16 @@ final class TrailsPart: MapPart {
             near.invalidateBounds(all)
         }
         drawing?.cancel()
+        let turn = TrailLines.shared.next()
         // Read by MapLibre itself, as making 50,000 lines here would stop the app for a moment.
         drawing = Task { [edition] in
             // The map can have a new style by then, such as a dark one, with a source of its own. MapLibre ends the app when
             // anything is changed in a source of the old style.
-            if let file = await TrailLines.file(for: edition, only: only), !Task.isCancelled, trails === self.trails {
-                trails.url = file
-            }
+            guard let file = await TrailLines.shared.file(for: edition, only: only, turn: turn), !Task.isCancelled,
+                trails === self.trails
+            else { return }
+            TrailLines.shared.use(file)
+            trails.url = file
         }
     }
 
@@ -356,7 +348,7 @@ final class WalkPart: MapPart {
         drawn = walk
         // Again when all of the hike is read after its outline, and when newer closures have come.
         if old.hike != new.hike || old.plan?.hike != new.plan?.hike || old.isOver != new.isOver
-            || (old.ahead == nil) != (new.ahead == nil)
+            || (old.ahead == nil) != (new.ahead == nil) || old.closedByOthers != new.closedByOthers
         {
             drawTrails(new, isNew: new.hike != nil && opened != new.hike?.id)
             opened = new.hike?.id
@@ -378,6 +370,7 @@ final class WalkPart: MapPart {
         let (hike, plan) = (walk.hike, walk.plan)
         var lines = plan?.drawn ?? hike?.drawn ?? .init()
         if walk.isOver { lines = hike.map { .init($0, other: $0.lines) } ?? .init() }
+        if !walk.isOver { lines.closed += walk.closedByOthers }
         // Only what is still to come is loud.
         if let ahead = walk.ahead, let hike {
             let quiet = hike.byLand(lines.walk)

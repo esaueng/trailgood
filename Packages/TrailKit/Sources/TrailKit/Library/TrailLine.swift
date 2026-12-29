@@ -6,17 +6,34 @@ public struct TrailLine: Sendable, Hashable {
     /// All trails on it, in the order of the list they come from.
     public let trails: [Hike.ID]
     /// What the data says of any of them. One that says nothing is no reason to doubt it less.
-    public let mayBePrivate: Bool
-    /// It is closed: one of the trails is, or this part of it.
-    public let isClosed: Bool
+    public internal(set) var mayBePrivate: Bool
+    /// The most careful of what the data says of the trails on it.
+    public internal(set) var closure: Closure
+    public var isClosed: Bool { closure == .closed }
     /// Its trail is so short that from farther out the gaps between the dashes would hide it.
     public let isShort: Bool
     public internal(set) var points: [Coordinate]
 
-    private init(_ hikes: [Hike], _ points: [Coordinate], isClosed: Bool, isShort: Bool = false) {
+    public enum Closure: Int, Sendable, Comparable {
+        /// That doesn't make it open.
+        case noneListed
+        /// A part of one of the trails is closed, and the data can't say which. It can be this one.
+        case somewhere
+        /// One of the trails is closed, or this part of it.
+        case closed
+
+        public static func < (a: Closure, b: Closure) -> Bool { a.rawValue < b.rawValue }
+
+        /// Of all of a trail. Its closed parts are more than that.
+        init(_ hike: Hike) {
+            self = hike.access.status == .closed ? .closed : hike.hasUnplacedClosure ? .somewhere : .noneListed
+        }
+    }
+
+    private init(_ hikes: [Hike], _ points: [Coordinate], _ closure: Closure, isShort: Bool = false) {
         trails = hikes.map(\.id)
         mayBePrivate = hikes.contains { $0.mayBePrivate != nil }
-        (self.isClosed, self.isShort, self.points) = (isClosed, isShort, points)
+        (self.closure, self.isShort, self.points) = (closure, isShort, points)
     }
 
     var bounds: Bounds { Bounds(points) }
@@ -37,10 +54,10 @@ public struct TrailLine: Sendable, Hashable {
         }
     }
 
-    /// Who uses a piece, and whether it is closed.
+    /// Who uses a piece, and what is known of closures there.
     private struct Use: Equatable {
         var hikes: [Int32] = []
-        var isClosed = false
+        var closure = Closure.noneListed
     }
 
     /// The lines of trails in full, each path once. Where trails share one, they have the same points there.
@@ -54,44 +71,35 @@ public struct TrailLine: Sendable, Hashable {
         }
         var uses: [Piece: Use] = [:]
         for (index, hike) in hikes.enumerated() {
+            let closure = Closure(hike)
             for (from, to) in hike.lines.lazy.flatMap(pieces) {
                 let piece = Piece(from, to)
                 // A trail can also use a path twice.
                 if uses[piece, default: Use()].hikes.last != Int32(index) {
                     uses[piece, default: Use()].hikes.append(Int32(index))
                 }
-                if hike.access.status == .closed { uses[piece]?.isClosed = true }
+                if let known = uses[piece]?.closure, known < closure { uses[piece]?.closure = closure }
             }
         }
         // Most closed parts have the points of their trail. Those from another source than the trail can lie right beside it.
-        var beside = NearLines()
-        var lines: [TrailLine] = []
+        var apart: [(hike: Hike, part: [Coordinate])] = []
         for hike in hikes where hike.access.status != .closed {
             for line in hike.lines(.closed) {
-                var part: [Coordinate] = []
-                func end() {
-                    if part.count >= 2 {
-                        lines.append(TrailLine([hike], part, isClosed: true))
-                        beside.add(part)
-                    }
-                    part = []
-                }
+                var isGoingOn = false
                 for (from, to) in pieces(line) {
                     if uses[Piece(from, to)] != nil {
-                        uses[Piece(from, to)]?.isClosed = true
-                        end()
+                        uses[Piece(from, to)]?.closure = .closed
+                        isGoingOn = false
+                    } else if isGoingOn, apart[apart.count - 1].part.last == from {
+                        apart[apart.count - 1].part.append(to)
                     } else {
-                        if part.last != from {
-                            end()
-                            part = [from]
-                        }
-                        part.append(to)
+                        apart.append((hike, [from, to]))
+                        isGoingOn = true
                     }
                 }
-                end()
             }
         }
-        let hasBeside = !lines.isEmpty
+        var lines: [TrailLine] = []
         for hike in hikes {
             for line in hike.lines {
                 var now: Use?
@@ -104,21 +112,62 @@ public struct TrailLine: Sendable, Hashable {
                     if use == now, lines[lines.count - 1].points.last == from {
                         lines[lines.count - 1].points.append(to)
                     } else {
-                        lines.append(TrailLine(use.hikes.map { hikes[Int($0)] }, [from, to], isClosed: use.isClosed))
+                        lines.append(TrailLine(use.hikes.map { hikes[Int($0)] }, [from, to], use.closure))
                         now = use
                     }
                 }
             }
         }
-        guard hasBeside else { return lines }
+        guard !apart.isEmpty else { return lines }
+        // The trails beside such a part are closed there, all that share the path. The part itself is only drawn where there
+        // is no trail beside it.
+        var (closed, paths) = (NearLines(), NearLines())
+        for (_, part) in apart { closed.add(part) }
+        let around = Bounds(apart.lazy.flatMap(\.part))
+        for line in lines where line.bounds.meets(around, margin: 10) { paths.add(line.points) }
         return lines.flatMap { line in
-            if line.isClosed { return [line] }
-            return beside.rest(of: line.points, beside: 3, along: 12, step: 6).filter { $0.count >= 2 }.map {
-                var part = line
-                part.points = $0
-                return part
+            line.isClosed ? [line] : line.split(by: closed, beside: 3, along: 12, step: 6) { $0.closure = .closed }
+        }
+            + apart.flatMap { hike, part in
+                paths.rest(of: part, beside: 3, along: 12, step: 6).filter { $0.count >= 2 }
+                    .map { TrailLine([hike], $0, .closed) }
+            }
+    }
+
+    /// Where it goes on right beside others, `change` says what it is there.
+    private func split(
+        by others: NearLines, beside: Double, along: Double, step: Double, _ change: (inout TrailLine) -> Void
+    ) -> [TrailLine] {
+        others.split(points, beside: beside, along: along, step: step).filter { $0.points.count >= 2 }.map { part in
+            var line = self
+            line.points = part.points
+            if part.isBeside { change(&line) }
+            return line
+        }
+    }
+
+    /// Where a hike shares its path with another trail that is closed there, and its own closures don't say so.
+    static func closed(on hike: Hike, by others: [Hike]) -> [[Coordinate]] {
+        guard hike.access.status != .closed else { return [] }
+        var bare = hike
+        (bare.access.status, bare.sections) = (.noClosureListed, [])
+        let around = Bounds(hike.lines.lazy.joined())
+        let all = [bare] + others
+        let lines = hike.isOutline ? outlines(all, of: [hike.id]) : once(all, in: around)
+        var own = NearLines()
+        for line in hike.lines(.closed) { own.add(line) }
+        var parts: [[Coordinate]] = []
+        for line in lines where line.isClosed && line.trails.contains(hike.id) {
+            for part in own.rest(of: line.points, beside: 3, along: 12, step: 6) where part.count >= 2 {
+                // It is one part, whoever else uses some of it.
+                if let last = parts.last?.last, last == part[0] {
+                    parts[parts.count - 1] += part.dropFirst()
+                } else {
+                    parts.append(part)
+                }
             }
         }
+        return parts
     }
 
     /// The same for lines of which nobody asks whose they are.
@@ -153,11 +202,31 @@ public struct TrailLine: Sendable, Hashable {
     private static let short = 400.0
 
     /// The outlines of trails, each path once. Those of a path aren't the same for two trails, so what goes on beside another
-    /// is left out. What is closed comes first, and then what may be private, so that neither is hidden by one that isn't.
-    static func outlines(_ hikes: [Hike]) -> [TrailLine] {
+    /// is left out. The one that says more to look out for comes first, so that none is hidden by one that says less.
+    ///
+    /// - Parameter only: The trails that are wanted, or nil for all. Of the others nothing is drawn, but what is known of them
+    ///   still counts where they share a path with one of these.
+    static func outlines(_ hikes: [Hike], of only: Set<Hike.ID>? = nil) -> [TrailLine] {
+        var (closed, somewhere, doubted) = (NearLines(), NearLines(), NearLines())
+        for hike in hikes where !(only?.contains(hike.id) ?? true) {
+            for line in hike.access.status == .closed ? hike.lines : hike.lines(.closed) { closed.add(line) }
+            if Closure(hike) == .somewhere { for line in hike.lines { somewhere.add(line) } }
+            if hike.mayBePrivate != nil { for line in hike.lines { doubted.add(line) } }
+        }
+        func split(_ line: TrailLine, by others: NearLines, _ change: (inout TrailLine) -> Void) -> [TrailLine] {
+            line.split(by: others, beside: beside, along: along, step: step, change)
+        }
+        func withTheOthers(_ line: TrailLine) -> [TrailLine] {
+            (line.closure < .closed ? split(line, by: closed) { $0.closure = .closed } : [line]).flatMap { line in
+                line.closure < .somewhere ? split(line, by: somewhere) { $0.closure = .somewhere } : [line]
+            }.flatMap { line in
+                line.mayBePrivate ? [line] : split(line, by: doubted) { $0.mayBePrivate = true }
+            }
+        }
+
         var drawn = NearLines()
         var lines: [TrailLine] = []
-        func add(_ hike: Hike, _ new: [[Coordinate]], isClosed: Bool) {
+        func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
             let box = Bounds(hike.lines.lazy.joined())
             let isShort =
                 !hike.lines.isEmpty
@@ -165,17 +234,19 @@ public struct TrailLine: Sendable, Hashable {
                     to: Coordinate(latitude: box.north, longitude: box.east)) <= short
             for line in new {
                 for part in drawn.rest(of: line, beside: beside, along: along, step: step) where part.count >= 2 {
-                    lines.append(TrailLine([hike], part, isClosed: isClosed, isShort: isShort))
+                    lines += withTheOthers(TrailLine([hike], part, closure, isShort: isShort))
                 }
             }
             for line in new { drawn.add(line) }
         }
-        let closed = hikes.filter { $0.access.status == .closed }
-        for hike in closed { add(hike, hike.lines, isClosed: true) }
-        let others = hikes.filter { $0.access.status != .closed }
-        for hike in others { add(hike, hike.lines(.closed), isClosed: true) }
-        for hike in others where hike.mayBePrivate != nil { add(hike, hike.lines, isClosed: false) }
-        for hike in others where hike.mayBePrivate == nil { add(hike, hike.lines, isClosed: false) }
+        let wanted = hikes.filter { only?.contains($0.id) ?? true }
+        for hike in wanted where hike.access.status == .closed { add(hike, hike.lines, .closed) }
+        let others = wanted.filter { $0.access.status != .closed }
+        for hike in others { add(hike, hike.lines(.closed), .closed) }
+        for hike in others where Closure(hike) == .somewhere { add(hike, hike.lines, .somewhere) }
+        let rest = others.filter { Closure($0) == .noneListed }
+        for hike in rest where hike.mayBePrivate != nil { add(hike, hike.lines, .noneListed) }
+        for hike in rest where hike.mayBePrivate == nil { add(hike, hike.lines, .noneListed) }
         return lines
     }
 }
@@ -225,8 +296,15 @@ private struct NearLines {
 
     /// `line` without what goes on for `along` right beside one of these.
     func rest(of line: [Coordinate], beside: Double, along: Double, step: Double) -> [[Coordinate]] {
-        guard !cells.isEmpty else { return [line] }
-        var parts: [[Coordinate]] = []
+        split(line, beside: beside, along: along, step: step).filter { !$0.isBeside }.map(\.points)
+    }
+
+    /// `line` in parts: what goes on for `along` right beside one of these, and the rest of it.
+    func split(
+        _ line: [Coordinate], beside: Double, along: Double, step: Double
+    ) -> [(points: [Coordinate], isBeside: Bool)] {
+        guard !cells.isEmpty else { return [(line, false)] }
+        var parts: [(points: [Coordinate], isBeside: Bool)] = []
         var part: [Coordinate] = []
         /// What may have to be left out, as long as nobody knows how far it goes on.
         var doubted: (first: Coordinate, last: Coordinate, points: [Coordinate], length: Double)?
@@ -237,7 +315,9 @@ private struct NearLines {
                 part += now.points
             } else {
                 // As far as where it comes to the other one, and on from where it leaves it.
-                parts.append(part + [now.first])
+                parts.append((part + [now.first], false))
+                let points = now.points.drop { $0 == now.first }
+                parts.append(([now.first] + points + (points.last == now.last ? [] : [now.last]), true))
                 part = isOver ? [] : [now.last]
             }
         }
@@ -275,7 +355,7 @@ private struct NearLines {
             }
         }
         end(isOver: true)
-        parts.append(part)
+        parts.append((part, false))
         return parts
     }
 }

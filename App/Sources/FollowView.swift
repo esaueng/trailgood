@@ -15,6 +15,8 @@ struct FollowView: View {
     @State private var hasAsked = false
     @State private var kept = Kept<Now>()
     @State private var keptMore = Kept<More>()
+    /// Where another trail on the same path is closed.
+    @State private var closedByOthers: [[Coordinate]] = []
 
     /// All that changes with every step.
     private struct Now {
@@ -104,7 +106,12 @@ struct FollowView: View {
         } buttons: {
             buttons
         }
-        .onMap(now.scene, now.camera)
+        .onMap(scene(now), now.camera)
+        .task(id: edition.number) {
+            // The others know the closures of all trails around them already.
+            let hike = session.hike
+            if hike.route == nil, !hike.hasNoTrail { closedByOthers = await edition.closedByOthers(on: hike) }
+        }
         .onChange(of: phase, initial: true) {
             session.watch(phase == .active)
             if phase != .active { session.flush() }
@@ -133,6 +140,12 @@ struct FollowView: View {
             (hasAsked, asksToAllow) = (true, true)
         }
         .sheet(isPresented: $asksToAllow) { allowSheet }
+    }
+
+    private func scene(_ now: Now) -> MapScene {
+        var scene = now.scene
+        scene.walk?.closedByOthers = closedByOthers
+        return scene
     }
 
     private func onWatch(_ text: String, isImportant: Bool) -> some View {

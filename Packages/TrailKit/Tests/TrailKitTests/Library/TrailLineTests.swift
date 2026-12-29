@@ -107,6 +107,88 @@ struct TrailLineTests {
         #expect(abs(Self.length(lines.filter { !$0.isClosed }) - 1502) < 25)
     }
 
+    /// Of a trail that is closed somewhere, and nobody can say where, no part looks like one without a closure.
+    @Test func aClosedPartThatCantBePlacedIsOnAllOfTheTrail() {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        var hike = Self.hike("a", [path], status: .partlyClosed)
+        let other = Self.hike("b", [Array(path[8...20]) + [at(2000, 900)]])
+        for lines in [TrailLine.once([hike, other]), TrailLine.outlines([other, hike])] {
+            #expect(abs(Self.length(lines.filter { $0.closure == .somewhere }) - 2000) < 1)
+            #expect(lines.allSatisfy { !$0.isClosed && ($0.closure == .somewhere) == $0.trails.contains("a") })
+        }
+        // One part has a place and another hasn't.
+        hike.access.isPlaced = false
+        hike.sections = [Hike.Section(kind: .closed, lines: [Array(path[5...10])])]
+        for lines in [TrailLine.once([hike, other]), TrailLine.outlines([other, hike])] {
+            #expect(abs(Self.length(lines.filter(\.isClosed)) - 500) < 30)
+            #expect(abs(Self.length(lines.filter { $0.closure == .somewhere }) - 1500) < 30)
+        }
+    }
+
+    /// What is known of a path is the same, whichever of its trails a search has found.
+    @Test func aSearchDoesntChangeWhatIsKnownOfAPath() async throws {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        let found = Self.hike("found", [path + [at(2000, 1000)]])
+        let closed = Self.hike("closed", [Array(path[0...5])], status: .closed)
+        var partly = Self.hike("partly", [Array(path[8...12]) + [at(1200, 700)]], status: .partlyClosed)
+        // With other points than the path has, as from another source.
+        partly.sections = [Hike.Section(kind: .closed, lines: [[at(810, 1), at(1000, -1), at(1190, 1)]])]
+        let unplaced = Self.hike("unplaced", [Array(path[15...20])], status: .partlyClosed)
+        let hikes = [found, closed, partly, unplaced]
+        for lines in [
+            TrailLine.outlines(hikes, of: ["found"]),
+            TrailLine.once(hikes).filter { $0.trails.contains("found") },
+        ] {
+            #expect(lines.allSatisfy { $0.trails.contains("found") })
+            #expect(abs(Self.length(lines) - 3000) < 30)
+            #expect(abs(Self.length(lines.filter(\.isClosed)) - 500 - 380) < 50)
+            #expect(abs(Self.length(lines.filter { $0.closure == .somewhere }) - 500) < 30)
+        }
+        // Through the edition too, as the map gets them.
+        let edition = try await Self.edition {
+            $0.lines = ["a": path, "b": Array(path[0...5])]
+            $0.closed = ["b"]
+        }.edition
+        let far = edition.outlinesOnce(of: ["a"])
+        #expect(far.allSatisfy { $0.trails == ["a"] } && abs(Self.length(far) - 2000) < 30)
+        #expect(abs(Self.length(far.filter(\.isClosed)) - 500) < 30)
+    }
+
+    /// The page of a trail and a hike on it draw the trail over all lines on its path, so they have to know of these.
+    @Test func whatOthersSayIsClosedIsKnownOnATrail() async throws {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        let (edition, _) = try await Self.edition {
+            $0.lines = ["a": path, "b": Array(path[3...7]) + [at(700, 800)], "c": [at(0, 500), at(900, 500)]]
+            $0.closed = ["b", "c"]
+        }
+        let hike = try #require(try await edition.hike("a"))
+        let closed = await edition.closedByOthers(on: hike)
+        #expect(closed == [Array(path[3...7])])
+        // One that is closed itself is all red already.
+        let other = try #require(try await edition.hike("b"))
+        #expect(await edition.closedByOthers(on: other).isEmpty)
+        // A route over it can't be walked, and shows the same part.
+        let plan = try await edition.network(along: path).plan(
+            Route(name: "", savedAt: 0, line: path))
+        #expect(!plan.isReady)
+        let length = plan.closed.flatMap { zip($0, $0.dropFirst()) }.reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        #expect(abs(length - 400) < 10)
+    }
+
+    /// What the hike says itself isn't said twice.
+    @Test func itsOwnClosedPartIsntAmongThoseOfOthers() {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        var hike = Self.hike("a", [path], status: .partlyClosed)
+        hike.sections = [Hike.Section(kind: .closed, lines: [Array(path[2...5])])]
+        let other = Self.hike("b", [Array(path[2...10])], status: .closed)
+        let parts = TrailLine.closed(on: hike, by: [other])
+        #expect(parts.count == 1 && abs(parts[0][0].distance(to: path[5])) < 10 && parts[0].last == path[10])
+        var partly = Self.hike("c", [path], status: .partlyClosed)
+        partly.sections = [Hike.Section(kind: .closed, lines: [[at(1405, 1), at(1595, -1)]])]
+        let own = TrailLine.closed(on: Self.hike("d", [path]), by: [partly])
+        #expect(own.count == 1 && own[0].allSatisfy { $0.distance(to: at(1500, 0)) < 110 })
+    }
+
     @Test func aHikeWithoutATrailShowsEachPathOnce() async throws {
         let path = [at(0, 0), at(500, 0), at(1000, 0)]
         let edition = try await Self.edition {

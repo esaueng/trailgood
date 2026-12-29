@@ -80,6 +80,35 @@ struct MapPose: Equatable {
     var metres: Double { 40_075_016.686 * cos(middle.latitude * .pi / 180) / scale }
 }
 
+/// What a finger on the map can mean, in points.
+enum Finger {
+    /// Half of what it covers.
+    static let reach = 22.0
+
+    /// How far a line is from it at its nearest. Nil when that is too far to mean it.
+    static func away(_ lines: [[CGPoint]], from finger: CGPoint) -> Double? {
+        var least = Double.infinity
+        for line in lines {
+            for (from, to) in zip(line, line.dropFirst()) {
+                let (dx, dy) = (to.x - from.x, to.y - from.y)
+                let length = dx * dx + dy * dy
+                let share =
+                    length > 0 ? min(max(((finger.x - from.x) * dx + (finger.y - from.y) * dy) / length, 0), 1) : 0
+                least = min(least, hypot(from.x + share * dx - finger.x, from.y + share * dy - finger.y))
+            }
+        }
+        return least <= reach ? least : nil
+    }
+
+    /// Boxes that fill the circle around it and have no corner outside, for what the map only finds by boxes.
+    static func boxes(around finger: CGPoint) -> [CGRect] {
+        stride(from: 9.0, to: 90, by: 18).map { turn in
+            let (x, y) = (reach * cos(turn * .pi / 180), reach * sin(turn * .pi / 180))
+            return CGRect(x: finger.x - x, y: finger.y - y, width: 2 * x, height: 2 * y)
+        }
+    }
+}
+
 /// What can be seen of the map between the status bar and the sheet, once it has come to rest.
 struct MapSight: Equatable {
     var view: MapPose
