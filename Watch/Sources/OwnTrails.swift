@@ -55,8 +55,10 @@ final class OwnTrails {
     private let store: OwnListStore
     /// The last one, as whoever has just looked at a route starts it. Editions never change, so it stays right.
     @ObservationIgnored private var last: (subject: Glance.Subject, plan: RoutePlan)?
-    /// Lists wait for each other, so that only one region is in memory for them at a time.
-    @ObservationIgnored private var queue: Task<Void, Never>?
+    /// The routes on the screen that nobody has looked at yet.
+    @ObservationIgnored private var waiting: [Glance.Subject] = []
+    /// One look at a time, so that only one region is unpacked in memory for them.
+    @ObservationIgnored private var looking: Task<Void, Never>?
 
     @ObservationIgnored private var reading: Task<OwnWord?, Never>?
 
@@ -102,19 +104,35 @@ final class OwnTrails {
         glances[route.id].flatMap { $0.subject == .init(route: route, edition: edition.number) ? $0 : nil }
     }
 
-    /// For a row of a list, one after the other. Those that are off the screen by then are left out.
+    /// For a row of a list. All rows that wait are looked at together, as the trails around them are read once for all. Those
+    /// that are off the screen by then are left out.
     func look(at route: Route, in edition: Edition) async {
+        let subject = Glance.Subject(route: route, edition: edition.number)
         guard glance(at: route, in: edition) == nil else { return }
-        let before = queue
-        let task = Task {
-            await before?.value
-            if !Task.isCancelled { _ = await plan(route, in: edition) }
+        waiting.append(subject)
+        // The same route can be on the page below too, and wait there.
+        defer { if let i = waiting.firstIndex(of: subject) { waiting.remove(at: i) } }
+        // The other rows of the screen come right after this one.
+        await Task.yield()
+        while !Task.isCancelled, waiting.contains(subject) {
+            if let looking {
+                await looking.value
+                continue
+            }
+            let subjects = Set(waiting.filter { $0.edition == edition.number })
+            looking = Task {
+                let number = edition.number
+                // Only that is kept of each, as a plan has all trails around its route.
+                keep(await edition.plan(subjects.map(\.route)) { Glance($1, of: .init(route: $0, edition: number)) })
+                waiting.removeAll { subjects.contains($0) }
+                looking = nil
+            }
         }
-        queue = task
-        await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
+    }
+
+    private func keep(_ new: [Glance]) {
+        for glance in new where list.route(glance.subject.route.id) == glance.subject.route {
+            glances[glance.subject.route.id] = glance
         }
     }
 
@@ -125,7 +143,7 @@ final class OwnTrails {
         let plan = await edition.plan(route)
         // One that couldn't be read can be there the next time.
         if !plan.isUnread { last = (subject, plan) }
-        if list.route(route.id) == route { glances[route.id] = Glance(plan, of: subject) }
+        keep([Glance(plan, of: subject)])
         return plan
     }
 }

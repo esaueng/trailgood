@@ -110,18 +110,36 @@ final class OwnTrailsTests {
     @Test func theNewestIsShownHoweverManyComeAtOnce() async throws {
         await model.open()
         let route = try await alongCedarRun()
-        try await withThrowingTaskGroup { group in
-            for number in 1...Int64(12) {
-                group.addTask { @MainActor [self] in
-                    var route = route
-                    route.name = "\(number)"
-                    try own.keep(OwnList(routes: [route]), number: number)
-                    await model.own.read()
-                }
+        let reads = (1...Int64(12)).map { number in
+            Task {
+                var route = route
+                route.name = "\(number)"
+                try own.keep(OwnList(routes: [route]), number: number)
+                await model.own.read()
             }
-            try await group.waitForAll()
         }
+        for read in reads { try await read.value }
         #expect(model.own.list.routes.map(\.name) == ["12"])
+    }
+
+    /// As the rows of a list do, of which one is on two pages and one leaves the screen right away.
+    @Test func allRowsAreLookedAtTogether() async throws {
+        await model.open()
+        let route = try await alongCedarRun()
+        var routes = (1...4).map { Route(name: "\($0)", savedAt: Double($0), line: route.line) }
+        // This one is nowhere near a trail.
+        routes[3].line = (0..<9).map { Coordinate(latitude: 43.5, longitude: -84.9 + Double($0) * 0.0004) }
+        try await come(OwnList(routes: routes), 1)
+        let edition = try edition
+        let gone = Task { await model.own.look(at: routes[0], in: edition) }
+        let rows = (routes + [routes[0]]).map { route in Task { await model.own.look(at: route, in: edition) } }
+        gone.cancel()
+        for row in rows { await row.value }
+        for route in routes {
+            let glance = try #require(model.own.glance(at: route, in: edition), "\(route.name)")
+            let plan = await edition.plan(route)
+            #expect(glance.notice.brief == NoticeText(plan).brief && glance.length == plan.route.length)
+        }
     }
 
     @Test func aFileGoesWhereItBelongs() async throws {

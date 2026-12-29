@@ -91,6 +91,7 @@ struct LibraryStore: Sendable {
 
     /// What is in a file, unpacked, after checking that it is what the index says.
     func read(_ file: AppFile) throws(LibraryProblem) -> Data {
+        disk.willRead(file.name)
         guard let url = url(of: file), let data = try? Data(contentsOf: url), data.isFile(file),
             let contents = try? file.name.hasSuffix(".gz") ? Gzip.decompress(data, limit: 1 << 28) : data
         else { throw .damaged(file.name) }

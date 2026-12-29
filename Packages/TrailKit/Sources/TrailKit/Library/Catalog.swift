@@ -129,73 +129,72 @@ struct RegionTrails: Decodable {
         }
     }
 
-    /// Only some hikes. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
-    /// for the text of those hikes and reads nothing else. It goes over the file once, however many they are.
-    static func features(
-        _ ids: Set<Hike.ID>, in data: Data
-    ) throws -> (features: [HikeCollection.Feature], heights: [Hike.ID: String]) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        var names: [Data: Hike.ID] = [:]
-        for id in ids {
-            // A slash can be written in two ways.
-            names[try encoder.encode(id)] = id
-            names[try JSONEncoder().encode(id)] = id
-        }
-        let lengths = Set(names.keys.map(\.count))
-        return data.withUnsafeBytes { bytes in
-            var (features, heights) = ([HikeCollection.Feature](), [Hike.ID: String]())
-            var (depth, start, textStart) = (0, 0, 0)
+    /// Only these hikes, still without closures. All of a large region takes more memory for a moment than an app on a watch
+    /// may have, so this looks at the `id` in the `properties` of each and reads only those that are wanted. Those that
+    /// aren't in it are left out. Of two with the same id it is the first. They come in the order of the file, as on the phone.
+    /// - Parameter withHeights: Then it goes on to the end of the file for them.
+    static func hikes(_ ids: Set<Hike.ID>, in data: Data, withHeights: Bool = false) -> [Hike] {
+        data.withUnsafeBytes { bytes in
+            var (hikes, found) = ([Hike](), Set<Hike.ID>())
+            var heights: [Hike.ID: String] = [:]
+            var (depth, start) = (0, 0)
+            // The last text, with its quotes.
+            var (text, textHasEscape) = (0...0, false)
             var (isInText, isEscaped) = (false, false)
-            // The last text, and the name of the part of the file and of the heights that what follows belongs to.
-            var text = 0..<0
-            var part = 0..<0
-            var key: Hike.ID?
-            /// The hike whose id was seen in the object that is being read. It can be a text that only looks like one.
-            var isWanted = false
-            func name(_ range: Range<Int>) -> Hike.ID? {
-                lengths.contains(range.count) ? names[Data(bytes[range])] : nil
+            // What comes is the value of these, and the hike is a wanted one.
+            var (isProperties, isID, isWanted) = (false, false, false)
+            // The same for the part with the heights, and the wanted hike that those in it are of.
+            var (isHeights, heightsOf) = (false, nil as Hike.ID?)
+            func lastText() -> String? {
+                textHasEscape
+                    ? try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
+                    : String(decoding: bytes[text].dropFirst().dropLast(), as: UTF8.self)
             }
-            let heightsName = Data(#""heights""#.utf8)
             for (i, byte) in bytes.enumerated() {
                 if isInText {
                     if isEscaped {
                         isEscaped = false
                     } else if byte == UInt8(ascii: "\\") {
-                        isEscaped = true
+                        (isEscaped, textHasEscape) = (true, true)
                     } else if byte == UInt8(ascii: "\"") {
-                        isInText = false
-                        text = textStart..<i + 1
-                        if depth == 4, !isWanted { isWanted = name(text) != nil }
-                        if depth == 2, let id = key {
-                            heights[id] = try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
-                            key = nil
-                        }
+                        (isInText, text) = (false, text.lowerBound...i)
+                        if depth == 4, isID, let id = lastText() { isWanted = ids.contains(id) && !found.contains(id) }
+                        if depth == 2, let id = heightsOf { (heights[id], heightsOf) = (lastText(), nil) }
                     }
                     continue
                 }
                 switch byte {
-                case UInt8(ascii: "\""): (isInText, textStart) = (true, i)
+                case UInt8(ascii: "\""): (isInText, text, textHasEscape) = (true, i...i, false)
                 case UInt8(ascii: ":"):
-                    if depth == 1 { part = text }
-                    if depth == 2, Data(bytes[part]) == heightsName { key = name(text) }
+                    if depth == 1 { isHeights = withHeights && lastText() == "heights" }
+                    if depth == 2, isHeights { heightsOf = lastText().flatMap { ids.contains($0) ? $0 : nil } }
+                    if depth == 3 { isProperties = lastText() == "properties" }
+                    if depth == 4 { isID = isProperties && lastText() == "id" }
+                case UInt8(ascii: ","):
+                    if depth == 3 { isProperties = false }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
-                    key = nil
+                    heightsOf = nil
                     // The file itself is an object, with a list of them in it.
-                    if depth == 3 { (start, isWanted) = (i, false) }
+                    if depth == 3 { (start, isProperties, isWanted) = (i, false, false) }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
                     depth -= 1
-                    guard depth == 2, isWanted,
-                        let feature = try? JSONDecoder().decode(
-                            HikeCollection.Feature.self, from: Data(bytes[start...i])),
-                        ids.contains(feature.hike.id)
-                    else { continue }
-                    features.append(feature)
+                    guard depth == 2, isWanted else { continue }
+                    let hike = autoreleasepool {
+                        try? JSONDecoder().decode(HikeCollection.Feature.self, from: Data(bytes[start...i])).hike
+                    }
+                    guard let hike, ids.contains(hike.id), found.insert(hike.id).inserted else { continue }
+                    hikes.append(hike)
+                    if found.count == ids.count, !withHeights { return hikes }
                 default: break
                 }
             }
-            return (features, heights)
+            for i in hikes.indices {
+                hikes[i].heights = heights[hikes[i].id].map { TrailHeights(lines: hikes[i].lines, text: $0) }
+            }
+            return hikes
         }
     }
 }
