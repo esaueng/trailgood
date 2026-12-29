@@ -132,36 +132,55 @@ struct WayBackOnRingTests {
     }
 
     /// Its two legs come together to 8 m at the far end, so there the lines set off beside each other, and both ways are about
-    /// as long. The one that the map draws is the one on the ring, however the length of the walk was measured.
+    /// as long. It is never the wrong one, however the length of the walk was measured.
     @Test(arguments: [0.96, 0.97, 1, 1.03, 1.04], [true, false])
     func twoLegsBesideEachOther(scale: Double, isForward: Bool) throws {
         let line = [at(0, 50), at(0, 0), at(452, 46), at(452, 54), at(0, 100), at(0, 50)]
         let walk = isForward ? line : line.reversed()
         let length = TrailGraph.Edge(walk).length
         #expect(abs(length - 1016.7) < 1)
-        for here in [440.0, 480, 498, 502, 508, 514, 518, 540, 580] {
-            #expect(
-                try way(line, .loop, at: here, back: part(walk, here, 0), isForward: isForward, scale: scale)
-                    == .toStart, "\(here)")
-            #expect(
-                try way(line, .loop, at: here, back: part(walk, here, length), isForward: isForward, scale: scale)
-                    == .toEnd, "\(here)")
+        func ways(at here: Double) throws -> [WalkLine.Way?] {
+            try [0, length].map {
+                try way(line, .loop, at: here, back: part(walk, here, $0), isForward: isForward, scale: scale)
+            }
+        }
+        for here in [498.0, 502, 508, 514, 518] { #expect(try ways(at: here) == [nil, nil], "\(here)") }
+        // Where the legs are further apart it is sure again.
+        #expect(try ways(at: 490) == [.toStart, .toEnd] && ways(at: 527) == [.toStart, .toEnd])
+        for here in [300.0, 400, 600, 700] {
+            let ways = try ways(at: here)
+            #expect(here < 508 ? ways[0] == .toStart && ways[1] != .toStart : ways[1] == .toEnd && ways[0] != .toEnd)
         }
     }
 
-    /// Where they stay beside each other to the end, the line is still on one of them.
-    @Test(arguments: [0.96, 1, 1.04]) func twoLegsThatNeverPart(scale: Double) throws {
-        let line = [at(0, 3), at(0, 0), at(500, 0), at(500, 6), at(0, 6), at(0, 3)]
-        let length = TrailGraph.Edge(line).length
-        #expect(try way(line, .loop, at: 498, back: part(line, 498, 0), scale: scale) == .toStart)
-        #expect(try way(line, .loop, at: 498, back: part(line, 498, length), scale: scale) == .toEnd)
-        #expect(try way(line, .loop, at: 520, back: part(line, 520, length), scale: scale) == .toEnd)
-        // Closer than anybody draws a trail nobody can tell, so nothing is said.
-        let thin = [at(0, 0.5), at(0, 0), at(500, 0), at(500, 1), at(0, 1), at(0, 0.5)]
+    /// The way back can leave the walk at any time, and then the other leg is the one that is still beside it.
+    @Test(arguments: [(365.0, 435.0), (400, 470), (445, 478)], [0.97, 1, 1.03])
+    func aShortcutBesideTheOtherLeg(detour: (from: Double, to: Double), scale: Double) throws {
+        let line = [
+            at(0, 0), at(detour.from, 0), at(detour.from, -20), at(detour.to, -20), at(detour.to, 0), at(500, 0),
+            at(500, 8), at(0, 8), at(0, 0),
+        ]
+        // 40 m more than straight on.
+        #expect(try way(line, .loop, at: 520, back: [at(480, 0), at(0, 0)], scale: scale) == nil)
+    }
+
+    /// At its very tip two legs of a loop are one place.
+    @Test(arguments: [498.0, 499.5, 500]) func aShortcutFromTheTip(east: Double) throws {
+        let line = [
+            at(0, 0), at(440, 0), at(440, -20), at(496, -20), at(496, 0), at(500, 0), at(500, 2), at(0, 2), at(0, 0),
+        ]
+        #expect(try way(line, .loop, at: east + 40, back: [at(east, 0), at(460, -7), at(0, 0)]) == nil)
+    }
+
+    /// Where they stay beside each other to the end only a clear difference in length counts.
+    @Test(arguments: [0.96, 1, 1.04], [1.0, 6]) func twoLegsThatNeverPart(scale: Double, apart: Double) throws {
+        let line = [at(0, apart / 2), at(0, 0), at(500, 0), at(500, apart), at(0, apart), at(0, apart / 2)]
         for here in [490.0, 498, 502, 510] {
-            #expect(try way(thin, .loop, at: here, back: part(thin, here, 0), scale: scale) == nil)
+            #expect(try way(line, .loop, at: here, back: part(line, here, 0), scale: scale) == nil)
         }
-        #expect(try way(thin, .loop, at: 300, back: part(thin, 300, 0), scale: scale) == .toStart)
+        #expect(try way(line, .loop, at: 300, back: part(line, 300, 0), scale: scale) == .toStart)
+        let length = TrailGraph.Edge(line).length
+        #expect(try way(line, .loop, at: 700, back: part(line, 700, length), scale: scale) == .toEnd)
     }
 
     /// Whatever the data says about its length, on both sides of the far end.
