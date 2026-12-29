@@ -63,35 +63,38 @@ public actor HikeSender {
 
     private func round(_ mayConnect: @Sendable () async -> Bool) async -> HikeBoxProblem? {
         // One can have been deleted right before the app was closed.
-        if FileManager.default.fileExists(atPath: hikes.root.path) { try? sent.forget { !hikes.hasFolder($0) } }
-        for entry in sent.entries {
-            guard let key = entry.key, let name = entry.name, [.waiting, .takingBack].contains(entry.state) else {
-                continue
-            }
+        if FileManager.default.fileExists(atPath: hikes.root.path) { sent.forget { !hikes.hasFolder($0) } }
+        guard let entries = try? sent.entries else { return .notNow }
+        var problem: HikeBoxProblem?
+        for entry in entries where [.waiting, .leaving, .takingBack].contains(entry.state) {
             guard await mayConnect(), !Task.isCancelled else { return nil }
             do {
                 // As it is now, not as it was when the round began.
-                if let (line, wasMaybeThere) = try sent.leaves(name) {
-                    switch await put(line.body, as: name) {
-                    case nil: try sent.arrived(name)
-                    case .refused: try sent.wasRefused(name)
+                if let (line, wasMaybeThere) = try sent.leaves(entry.key) {
+                    switch await put(line.body, as: entry.name) {
+                    case nil: try sent.hasLeft(entry.key, now: .sent)
+                    case .refused: try sent.hasLeft(entry.key, now: .refused)
                     case .noConnection where !wasMaybeThere:
-                        try sent.hasNotLeft(name)
+                        try sent.hasLeft(entry.key, now: .waiting)
                         return .noConnection
                     case let problem?: return Task.isCancelled ? nil : problem
                     }
                 }
-                guard sent.entries.contains(where: { $0.name == name && $0.state == .takingBack }) else { continue }
+                guard try sent.entries.contains(where: { $0.key == entry.key && $0.state == .takingBack }) else {
+                    continue
+                }
                 guard await mayConnect(), !Task.isCancelled else { return nil }
-                try await box.remove(name, key: key)
-                try sent.isGone(name)
-            } catch {
+                try await box.remove(entry.name, key: entry.key)
+                try sent.isGone(entry.key)
+            } catch let problem as HikeBoxProblem {
                 // The others would fail in the same way.
-                return Task.isCancelled ? nil : error as? HikeBoxProblem ?? .notNow
+                return Task.isCancelled ? nil : problem
+            } catch {
+                // Only this file can't be read or changed now.
+                problem = .notNow
             }
         }
-        if hikes.isEmpty { try? sent.noHikeIsLeft() }
-        return nil
+        return problem
     }
 
     private func put(_ body: Data, as name: String) async -> HikeBoxProblem? {

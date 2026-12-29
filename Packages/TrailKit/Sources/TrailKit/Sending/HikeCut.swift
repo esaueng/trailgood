@@ -95,8 +95,12 @@ public struct HikeCut: Sendable, Hashable {
     static let rideAfter = 30.0
     /// It goes on, and has begun, while it is faster than this, m/s: nobody hikes at 5 mph.
     static let rideEnds = 2.2
-    /// The speeds measured at two fixes count for at most this long between them, s.
-    static let moment = 10.0
+    /// A road is up to so many times as long as the way straight ahead. Whoever moved even less than that didn't move as fast as
+    /// GPS says. A hiker at 1.4 m/s with a reading of 4 m/s is at 2.9.
+    static let mostWinding = 2.6
+    /// The same from one fix to the next, where a bend can hide more. A missed ride tells where someone lives, and a hike with two
+    /// wrong readings in a row only loses a part, so rather too much than too little.
+    static let mostAtOnce = 3.5
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
     /// Shorter pieces are left out, m. They would be crumbs between two circles, or along the edge of one.
@@ -350,59 +354,84 @@ extension HikeCut {
 
     /// The parts, from the last fix on foot to the next one, that were faster than people hike or run. `HikeTracker` only calls it
     /// a drive from 7 m/s on, and has to stay as it is: saved hikes are replayed through it.
+    ///
+    /// The speed that GPS measures shows a ride around bends, but one reading can be wrong. How far apart the places are can't be
+    /// wrong like that, but is less than the way between them. So a reading only counts where the hiker moved far enough for it.
     static func rides(in fixes: [GPSFix]) -> [ClosedRange<Int>] {
-        guard fixes.count >= 2 else { return [] }
-        // Metres and seconds up to each fix, by the speed that GPS measured. It is that of one moment and says nothing about a gap
-        // before it, such as a pause. So between two fixes the slower of both counts, and not for long.
-        var (measured, timed) = ([0.0], [0.0])
-        for (a, b) in zip(fixes, fixes.dropFirst()) {
-            let speed = a.speed.flatMap { before in b.speed.map { min(before, $0) } }
-            let time = speed == nil ? 0 : min(b.t - a.t, moment)
-            measured.append(measured[measured.count - 1] + (speed ?? 0) * time)
-            timed.append(timed[timed.count - 1] + time)
+        // One fix every ten seconds or so: closer together, places say little about the speed.
+        var marks = fixes.isEmpty ? [] : [0]
+        for index in fixes.indices where fixes[index].t - fixes[marks[marks.count - 1]].t >= 10 { marks.append(index) }
+        let speeds = known(fixes)
+        // Metres up to each of them: by the readings, by the places alone, and as the places are, one after the other.
+        var (read, seen, straight) = ([0.0], [0.0], [0.0])
+        for (a, b) in zip(marks, marks.dropFirst()) {
+            let time = fixes[b].t - fixes[a].t
+            let (from, to) = (fixes[a].horizontalAccuracy ?? 0, fixes[b].horizontalAccuracy ?? 0)
+            let apart = fixes[a].coordinate.distance(to: fixes[b].coordinate)
+            // Without what the places are out by on average.
+            let moved = max(apart * apart - from * from - to * to, 0).squareRoot()
+            // The middle one, or the slower of two, so that a wrong one here and there says nothing.
+            let sorted = speeds[a...b].sorted()
+            let reading = sorted[(sorted.count - 1) / 2] * time
+            read.append(read[read.count - 1] + (apart * mostAtOnce >= reading ? max(reading, moved) : moved))
+            seen.append(seen[seen.count - 1] + moved)
+            straight.append(straight[straight.count - 1] + apart)
         }
-        /// By the measured speed, and by the places when there is hardly any. They can be out by their accuracy.
+        /// Between two of the marks.
         func isFast(_ from: Int, _ to: Int, _ speed: Double) -> Bool {
-            let time = fixes[to].t - fixes[from].t
-            guard time > 0 else { return false }
-            let known = timed[to] - timed[from]
-            if known >= time / 2, measured[to] - measured[from] >= speed * known { return true }
-            let accuracy = (fixes[from].horizontalAccuracy ?? 0) + (fixes[to].horizontalAccuracy ?? 0)
-            return fixes[from].coordinate.distance(to: fixes[to].coordinate) - accuracy >= speed * time
+            let (a, b) = (fixes[marks[from]], fixes[marks[to]])
+            let least = speed * (b.t - a.t)
+            if to - from >= 2, read[to] - read[from] >= least,
+                (straight[to] - straight[from]) * mostWinding >= read[to] - read[from],
+                fixes[marks[from]...marks[to]].count(where: { $0.speed ?? 0 >= speed }) >= 2
+            {
+                return true
+            }
+            if b.t - a.t >= 4 * rideAfter, seen[to] - seen[from] >= least { return true }
+            return a.coordinate.distance(to: b.coordinate) - (a.horizontalAccuracy ?? 0) - (b.horizontalAccuracy ?? 0)
+                >= least
         }
 
         var rides: [ClosedRange<Int>] = []
         // A rough place or a bend hides a ride in half a minute, but not in two.
         for length in [rideAfter, 4 * rideAfter] {
             var to = 0
-            for from in fixes.indices {
-                while to < fixes.count, fixes[to].t - fixes[from].t < length { to += 1 }
-                guard to < fixes.count else { break }
+            for from in marks.indices {
+                while to < marks.count, fixes[marks[to]].t - fixes[marks[from]].t < length { to += 1 }
+                guard to < marks.count else { break }
                 if isFast(from, to, ride) { rides.append(from...to) }
             }
         }
-        // Both ends to where it was slow, over ten seconds, as one fix alone can be wrong.
-        rides = rides.map { ride in
-            var (from, to) = (ride.lowerBound, ride.upperBound)
-            while from > 0 {
-                let before = fixes[..<from].lastIndex { fixes[from].t - $0.t >= 10 } ?? 0
-                guard isFast(before, from, rideEnds) else { break }
-                from = before
-            }
-            while to < fixes.count - 1 {
-                let after = fixes[(to + 1)...].firstIndex { $0.t - fixes[to].t >= 10 } ?? fixes.count - 1
-                guard isFast(to, after, rideEnds) else { break }
-                to = after
-            }
-            return from...to
+        // Both ends to where it was slow.
+        func isRidden(_ from: Int) -> Bool {
+            read[from + 1] - read[from] >= rideEnds * (fixes[marks[from + 1]].t - fixes[marks[from]].t)
         }
-        return rides.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { all, ride in
+        return rides.map { ride in
+            var (from, to) = (ride.lowerBound, ride.upperBound)
+            while from > 0, isRidden(from - 1) { from -= 1 }
+            while to < marks.count - 1, isRidden(to) { to += 1 }
+            return marks[from]...marks[to]
+        }
+        .sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { all, ride in
             if let last = all.last, ride.lowerBound <= last.upperBound {
                 all[all.count - 1] = last.lowerBound...max(last.upperBound, ride.upperBound)
             } else {
                 all.append(ride)
             }
         }
+    }
+
+    /// The speed at each fix. Where none was measured, it is between those before and after it.
+    private static func known(_ fixes: [GPSFix]) -> [Double] {
+        func last(_ speeds: some Sequence<Double?>) -> [Double?] {
+            var last: Double?
+            return speeds.map { speed in
+                last = speed ?? last
+                return last
+            }
+        }
+        let speeds = fixes.map(\.speed)
+        return zip(last(speeds), last(speeds.reversed()).reversed()).map { (($0 ?? $1 ?? 0) + ($1 ?? $0 ?? 0)) / 2 }
     }
 
     /// Takes what was ridden out of a path. Its places are those of `fixes`, in the same order, which says when each was.
@@ -427,7 +456,11 @@ extension HikeCut {
                             ridden.append([last.place, place])
                         }
                     } else {
-                        if wasRidden == false { walk[walk.count - 1].append(place) } else { walk.append([last.place, place]) }
+                        if wasRidden == false {
+                            walk[walk.count - 1].append(place)
+                        } else {
+                            walk.append([last.place, place])
+                        }
                     }
                     wasRidden = isRidden
                 }

@@ -165,3 +165,12 @@ struct FreeSpace: Sendable {
 extension Sequence<UInt8> {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
 }
+
+extension Data {
+    /// Nil when it isn't one.
+    init?(hex: String) {
+        let digits = hex.compactMap(\.hexDigitValue)
+        guard digits.count == hex.count, digits.count.isMultiple(of: 2) else { return nil }
+        self = Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] * 16 + digits[$0 + 1]) })
+    }
+}

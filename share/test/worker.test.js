@@ -183,11 +183,11 @@ test("a line that was looked at doesn't come back either", async () => {
     assert.equal(looked(`waiting/${mine.name}.json`, `waiting/${theirs.name}.json`).status, 0);
     await withStorage(async (send, hikes) => {
       const text = async ({ name }) => (await hikes.get(`v1/${name}.json`)).text();
-      for (const hike of [mine, theirs]) {
-        assert.equal(await text(hike), LOOKED_AT);
-        // One that comes late, or again as the phone didn't hear the answer.
-        assert.equal(await send("PUT", hike), 200);
-        assert.equal(await text(hike), LOOKED_AT);
+      // One that comes late, or again as the phone didn't hear the answer.
+      for (const [hike, mark, status] of [[mine, LOOKED_AT, 200], [theirs, MARK, 410]]) {
+        assert.equal(await text(hike), mark);
+        assert.equal(await send("PUT", hike), status);
+        assert.equal(await text(hike), mark);
       }
       assert.equal(await send("DELETE", mine), 204);
       assert.equal(await text(mine), MARK);

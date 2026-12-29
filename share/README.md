@@ -78,7 +78,8 @@ Lines are where people walked. Look at them on your own computer, and don't open
    bucket has to do the same (`isMark` in `hike.js`). Git ignores `waiting/`. Open `hikes.geojson` in a program on this computer, such as QGIS or JOSM.
 3. Draw what is missing in trailgood-data as a trail line of its own. **Never publish a line as it was sent**, and don't take over
    a part that leads to a house or over private land. One hike alone doesn't show that a trail is there or that it is allowed.
-4. Delete the lines, here and on your computer. `looked.js` puts a mark in place of each:
+4. Delete the lines, here and on your computer. `looked.js` puts a mark in place of each, and leaves
+   the marks alone that are there already:
    ```sh
    node looked.js waiting/*.json && rm -r waiting
    ```
