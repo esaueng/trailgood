@@ -46,17 +46,19 @@ struct TestEdition {
     ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
     ///   - hilly: Trails of Northeast Michigan that get heights, made up. The published ones can still be without any.
     ///   - doubted: Trails of Northeast Michigan on land that may be private, and why.
+    ///   - closedSince: Trails that are closed in what is published, and not yet in the app.
     ///   - lines: Whether there are height lines for Northeast Michigan. No other region has any.
     init(
         daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
-        doubted: [String: String] = [:], lines: Bool = true
+        doubted: [String: String] = [:], lines: Bool = true, closedSince: Set<String> = []
     ) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
         try write(
-            to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines)
+            to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines,
+            closed: closedSince)
         if let daysOldInApp {
             try write(
                 to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines)
@@ -139,7 +141,7 @@ struct TestEdition {
 
     private func write(
         to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
-        hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool
+        hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool, closed: Set<String> = []
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -162,7 +164,7 @@ struct TestEdition {
         var payload = try Self.object(old)
         let name = try XCTUnwrap((payload["closures"] as? [String: Any])?["name"] as? String)
         let closures = try Self.closures(
-            from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld)
+            from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld, closed: closed)
         payload["closures"] = try Self.add(closures, named: "closures", to: folder)
         payload["edition"] = try XCTUnwrap(payload["edition"] as? Int) + number
         payload["published"] = Self.time(daysOld: daysOld)
@@ -278,7 +280,7 @@ struct TestEdition {
     }
 
     /// One trail is closed and one partly, whatever the state says today.
-    private static func closures(from data: Data, daysOld: Double) throws -> Data {
+    private static func closures(from data: Data, daysOld: Double, closed: Set<String>) throws -> Data {
         var all = try object(data)
         let time = time(daysOld: daysOld)
         all["read"] = (all["read"] as? [String: Any])?.mapValues { _ in time }
@@ -306,6 +308,7 @@ struct TestEdition {
                 ], "sections": [],
             ]
         }
+        for id in closed { set(id, "closed", miles: 1, reason: "Flooded", sections: []) }
         for (id, var hike) in hikes {
             guard var access = hike["access"] as? [String: Any], access["as_of"] is String else { continue }
             access["as_of"] = time

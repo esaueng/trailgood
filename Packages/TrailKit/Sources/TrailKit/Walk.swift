@@ -152,7 +152,7 @@ extension Hike {
 
 extension Coordinate {
     /// To the nearest place on `line`, m. Straight pieces are treated as flat, which is exact enough for these.
-    func distance(to line: [Coordinate]) -> Double {
+    public func distance(to line: [Coordinate]) -> Double {
         let metre = 180 / (.pi * Geo.earthRadius)
         let narrow = cos(latitude * .pi / 180)
         func flat(_ c: Coordinate) -> (x: Double, y: Double) {

@@ -71,14 +71,15 @@ public final class Edition: Sendable {
 
     /// The file is unpacked once for all of them, and gone from memory after that. Unpacked it has up to 11 MB.
     @concurrent
-    private func readHikes(_ ids: Set<Hike.ID>, of region: Region.ID) async throws -> [Hike] {
+    private func readHikes(_ ids: Set<Hike.ID>, of region: Region.ID, withHeights: Bool = false) async throws -> [Hike]
+    {
         guard let region = self.region(region) else { throw LibraryProblem.noRegion }
-        let hikes = try autoreleasepool { try RegionTrails.hikes(ids, in: store.read(region.trails)) }
-        return try ids.sorted().map { id in
-            // It is in the catalog, so it has to be here.
-            guard let hike = hikes[id] else { throw LibraryProblem.damaged(region.trails.name) }
-            return full(hike, in: region)
+        let hikes = try autoreleasepool {
+            try RegionTrails.hikes(ids, in: store.read(region.trails), withHeights: withHeights)
         }
+        // They are in the catalog, so they have to be here.
+        guard hikes.count == ids.count else { throw LibraryProblem.damaged(region.trails.name) }
+        return hikes.map { full($0, in: region) }
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -139,10 +140,35 @@ public final class Edition: Sendable {
 
     /// A saved route on the trails and closures of today. Where those around it can't be read nobody is led along it: what is
     /// closed there would be missing.
+    public func plan(_ route: Route) async -> RoutePlan { await plan([route]) { $1 }[0] }
+
+    /// The same for some routes. Each region is read once for all of them, as unpacking one takes much of what an app on a
+    /// watch may have.
+    /// - Parameter part: What to keep of the plan of a route, which has all trails around it. The next one is made after that.
+    /// - Returns: One for each route.
     @concurrent
-    public func plan(_ route: Route) async -> RoutePlan {
-        guard let network = try? await network(along: route.line) else { return RoutePlan(unread: route) }
-        return network.plan(route)
+    public func plan<Part: Sendable>(_ routes: [Route], _ part: @Sendable (Route, RoutePlan) -> Part) async -> [Part] {
+        var near: [Set<Hike.ID>] = []
+        for route in routes { near.append(await Self.hikes(hikes, along: route.line)) }
+        let wanted = Dictionary(grouping: near.reduce(into: Set()) { $0.formUnion($1) }) { outline($0)?.region }
+        var read: [(ids: Set<Hike.ID>, hikes: [Hike]?)] = []
+        for region in regions {
+            guard let ids = wanted[region.id].map({ Set($0) }) else { continue }
+            // On a watch too it says how far a route goes up, as on the phone.
+            read.append((ids, try? await inFull(ids, withHeights: true)))
+        }
+        var parts: [Part] = []
+        for (route, near) in zip(routes, near) {
+            // A region that can't be read only matters to the routes there.
+            let around = read.filter { !$0.ids.isDisjoint(with: near) }.map(\.hikes)
+            guard !around.contains(where: { $0 == nil }) else {
+                parts.append(part(route, RoutePlan(unread: route)))
+                continue
+            }
+            let hikes = around.flatMap { $0 ?? [] }.filter { near.contains($0.id) }
+            parts.append(part(route, await Self.join(hikes).plan(route)))
+        }
+        return parts
     }
 
     @concurrent
@@ -164,14 +190,15 @@ public final class Edition: Sendable {
     private func network(of near: Set<Hike.ID>) async throws -> TrailNetwork { await Self.join(try await inFull(near)) }
 
     /// All of these hikes, from whichever regions they are in.
-    func inFull(_ near: Set<Hike.ID>) async throws -> [Hike] {
+    /// - Parameter withHeights: On a watch they are only read when they are needed. The phone always has them.
+    func inFull(_ near: Set<Hike.ID>, withHeights: Bool = false) async throws -> [Hike] {
         let wanted = Dictionary(grouping: near) { outline($0)?.region }
         var full: [Hike] = []
         for region in regions {
             guard let ids = wanted[region.id] else { continue }
             if store.isOnWatch {
-                // For the same reason as in `hike`.
-                full += try await readHikes(Set(ids), of: region.id)
+                // Only these, for the same reason as in `hike`.
+                full += try await readHikes(Set(ids), of: region.id, withHeights: withHeights)
             } else {
                 full += try await hikes(in: region.id).filter { near.contains($0.id) }
             }

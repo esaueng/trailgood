@@ -42,7 +42,7 @@ struct DataView: View {
                 )
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails and routes are your favorites and which maps you have is only known here."
+                    "The same for everyone. Which maps you have is only known here, and your favorites only here and on your Apple Watch."
                 )
             }
             GroupName("What leaves this iPhone")
@@ -65,7 +65,7 @@ struct DataView: View {
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
                 FactLine(
                     "Your Apple Watch", nil,
-                    "A hike under way is on both, if you have one. The two send it straight to each other, and not over our server."
+                    "If you have one, your favorites, your routes and a hike under way are on both. The two send them straight to each other, and not over our server."
                 )
                 FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
                 FactLine(

@@ -194,15 +194,3 @@ extension MLNCoordinateBounds {
         }
     }
 }
-
-extension RoutePlan {
-    /// Also when it can't be walked, to show where that is. Then nothing looks like a way to follow where a closure can't
-    /// be shown.
-    var drawn: Hike.Drawn {
-        if isReady { return hike.drawn }
-        return Hike.Drawn(
-            hike, walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
-            closed: hike.lines(.closed) + (unplaced.isEmpty ? closed : []),
-            unknown: unknown + own + (unplaced.isEmpty ? [] : closed))
-    }
-}

@@ -16,7 +16,7 @@ struct SenderTests {
         var sent: [(hike: UUID, file: String)] = []
         var told: [[String: String]] = []
         var wakes: [Date] = []
-        var said: [EditionWord] = []
+        var said: [WatchWord] = []
         func send(_ file: URL, of hike: UUID) {
             onTheWay.insert(hike)
             sent.append((hike, file.lastPathComponent))
@@ -24,7 +24,7 @@ struct SenderTests {
         }
         func takeBack(_ hike: UUID) { onTheWay.remove(hike) }
         func tell(_ message: [String: String]) { told.append(message) }
-        func say(_ word: EditionWord) -> Bool {
+        func say(_ word: WatchWord) -> Bool {
             if isActive { said.append(word) }
             return isActive
         }
@@ -35,13 +35,14 @@ struct SenderTests {
         root: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
     private let link = Link()
     private let library = Library.inTheApp()
+    private let own = OwnListStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
     // The package has one too, for hikes that help the map.
     private let sender: TrailGoodWatch.HikeSender
 
     init() throws {
         let defaults = try #require(UserDefaults(suiteName: "sender-tests"))
         defaults.removePersistentDomain(forName: "sender-tests")
-        sender = TrailGoodWatch.HikeSender(store: store, trails: library, link: link, defaults: defaults)
+        sender = TrailGoodWatch.HikeSender(store: store, trails: library, own: own, link: link, defaults: defaults)
     }
 
     /// Ended a minute ago.
@@ -73,7 +74,8 @@ struct SenderTests {
         let units = Setting<UnitChoice>("units", in: defaults) {
             UnitChoice(length: .miles, temperature: .fahrenheit)
         }
-        let sender = TrailGoodWatch.HikeSender(store: store, trails: library, link: link, defaults: defaults, units: units)
+        let sender = TrailGoodWatch.HikeSender(
+            store: store, trails: library, own: own, link: link, defaults: defaults, units: units)
         let chosen = UnitChoice(length: .kilometers, pace: .speed, temperature: .celsius)
         sender.take(HikeLink.Word(HikeLink.Word(units: chosen).context))
         #expect(units.value == chosen && sender.pace == .rule)

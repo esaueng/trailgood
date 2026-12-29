@@ -27,6 +27,7 @@ enum WatchNow: Equatable {
 
 struct WatchView: View {
     let edition: Edition
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var watch = WatchNow.read()
 
@@ -45,6 +46,7 @@ struct WatchView: View {
                         FactLine("TrailGood on your watch", "Installed")
                         FactLine(
                             "Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
+                        FactLine("Favorites and routes", ownList, "So you can start one there without this iPhone.")
                         FactLine("Pace, units and warnings", "As here")
                     }
                 }
@@ -54,12 +56,20 @@ struct WatchView: View {
                 "Start a hike on either one, and it is on both while they are near each other. You can also leave the iPhone in the car: the watch guides you, warns you with a tap and records by itself, and the hike comes to this iPhone later."
             )
             SmallPrint(
-                "The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures."
+                "The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures, and your latest routes."
             )
         }
         .onMap(MapScene())
         .onChange(of: phase) { watch = .read() }
         .onAppear { watch = .read() }
+    }
+
+    private var ownList: String {
+        switch model.hasWatchOwnList() {
+        case true?: "As here"
+        case false?: "Older than here"
+        case nil: "Not known yet"
+        }
     }
 
     private func trails(_ held: Int?) -> String {

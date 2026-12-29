@@ -46,6 +46,8 @@ extension Hike {
     /// No farther from the trail or its parking than this, m, the hiker is there.
     static let there = 400.0
 
+    static func awayText(_ away: Double) -> String { away <= there ? "You’re here" : "\(Units.far(away)) away" }
+
     var toWhere: String { "Directions to the \(parking.isEmpty ? "start" : "parking")" }
 
     /// Opens Apple Maps, which needs a connection. TrailGood itself never uses one.
@@ -61,7 +63,7 @@ extension Hike {
 extension Nearby {
     var isThere: Bool { away.map { $0 <= Hike.there } ?? false }
     /// "You’re here", or how far away. Nil when nobody knows.
-    var awayText: String? { away.map { isThere ? "You’re here" : "\(Units.far($0)) away" } }
+    var awayText: String? { away.map(Hike.awayText) }
     /// The place also with the distance: many trails have the same name, such as "Red Trail".
     var whereText: String { [awayText, hike.place].compactMap(\.self).joined(separator: ", ") }
 }

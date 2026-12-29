@@ -180,7 +180,8 @@ extension Hike {
     func lengthLine(for pace: PersonalPace) -> String {
         if let walk {
             let length = Units.long(miles: walk.miles)
-            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" } ?? length
+            return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" }
+                ?? length
         }
         return shape == .oneWay
             ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
@@ -314,12 +315,12 @@ struct NoticeText {
             (title, brief, tone, mark) = ("Closed part on this route", "Closed part", .stop, nil)
             let now =
                 plan.own.isEmpty
-                ? "Change the route to go around it." : "We lead nobody along it, so you can’t follow this route now."
+                ? "\(Self.change) to go around it." : "We lead nobody along it, so you can’t follow this route now."
             text = all(reasons + ["The map shows where.", now, read])
         } else if plan.isUnread {
             (title, brief, tone, mark) = ("Can’t check this route", "Can’t check this route", .care, "!")
             text =
-                "The trails around it can’t be read right now, so we don’t know what is closed there and can’t lead you along it. Open TrailGood again when you have a signal."
+                "The trails around it can’t be read right now, so we don’t know what is closed there and can’t lead you along it. \(Self.readAgain)"
         } else if !plan.isReady {
             (title, brief, tone, mark) = ("Not all on our trails", "Not all on our trails", .care, "!")
             text =
@@ -378,8 +379,13 @@ struct NoticeText {
     /// What to do about old closures. The watch app can't connect to anything.
     #if os(watchOS)
         static let getNew = "Open TrailGood on your iPhone to get new ones."
+        private static let readAgain = "Open TrailGood on your iPhone to get them again."
+        /// The watch only shows routes.
+        private static let change = "Change the route on your iPhone"
     #else
         static let getNew = "Connect to the internet to get new ones."
+        private static let readAgain = "Open TrailGood again when you have a signal."
+        private static let change = "Change the route"
     #endif
 
     /// "Closed Due To Timber Harvest" as "Closed due to timber harvest."

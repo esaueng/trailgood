@@ -454,6 +454,57 @@ struct EditionTransferTests {
         #expect(try await watch.hike("z") == nil)
     }
 
+    /// Only what a route needs is read there: the trails around it, with their closures and heights.
+    @Test func aRouteIsTheSameOnBoth() async throws {
+        let text = heightText([[200, 230, 210]])
+        let made = try MadeUpEdition.make {
+            ($0.length, $0.heights, $0.closed) = (2000, ["a": text, "b": text], ["c"])
+        }
+        let (phone, watch) = (try await edition(made), try await Watch(made).open())
+        // "a", "b" and "c" lie one behind the other, and "c" is in another region.
+        func line(_ id: Character) -> [Coordinate] {
+            let east = Double(id.asciiValue!) * 2000 - 200_000
+            return [at(east, 0), at(east + 1000, 300), at(east + 2000, 0)]
+        }
+        // The first ends before the closed one begins.
+        let (open, shut) = (route(line("a") + [line("b")[1]]), route(line("b") + line("c").dropFirst()))
+        for route in [open, shut] {
+            let (here, there) = (await phone.plan(route), await watch.plan(route))
+            #expect(here.route == there.route && here.hike == there.hike && here.along == there.along)
+            #expect(here.closed == there.closed && here.isReady == there.isReady && here.climb == there.climb)
+        }
+        let plan = await watch.plan(open)
+        #expect(plan.isReady && (plan.climb?.up ?? 0) > 40)
+        // Nobody is led into what is closed.
+        let blocked = await watch.plan(shut)
+        #expect(!blocked.isReady && blocked.closedLength > 1900 && blocked.hike.route == nil)
+    }
+
+    /// A list of routes on a watch. What each says is the same as when it is opened alone.
+    @Test func theWatchReadsARegionOnceForAllRoutes() async throws {
+        let made = try MadeUpEdition.make {
+            $0.lines = [
+                "a": [at(0, 0), at(900, 0)], "b": [at(0, 5000), at(900, 5000)], "c": [at(0, 9000), at(900, 9000)],
+            ]
+        }
+        let names = Mutex<[String]>([])
+        let open = try await Watch(made).open(disk: Disk(willRead: { name in names.withLock { $0.append(name) } }))
+        let routes = [0.0, 5000, 9000, 50_000].map { route([at(100, $0), at(800, $0)]) }
+        names.withLock { $0 = [] }
+        let together = await open.plan(routes) { [$1.isReady, $1.isUnread] }
+        let read = names.withLock { $0 }
+        #expect(!read.isEmpty && Set(read).count == read.count, "\(read)")
+        for (route, part) in zip(routes, together) {
+            let alone = await open.plan(route)
+            #expect(part == [alone.isReady, alone.isUnread])
+        }
+        #expect(await open.plan([]) { $1.isReady }.isEmpty)
+        // "c" is in another region. When that can't be read the others can still be walked.
+        let region = try #require(open.outline("c")?.region.flatMap(open.region))
+        try Data("x".utf8).write(to: #require(open.store.url(of: region.trails)))
+        #expect(await open.plan(routes) { $1.isUnread } == [false, false, true, false])
+    }
+
     @Test func aTrailIsFoundWhateverIsInItsWords() throws {
         func feature(_ id: String, _ about: String) -> [String: Any] {
             [
@@ -467,18 +518,27 @@ struct EditionTransferTests {
         }
         // Brackets, quotes and another trail's name in a text, and things before and after the list.
         let file: [String: Any] = [
-            "a": [["id": "two"], [1, 2]], "z": ["two": 2],
+            "a": [["id": "two"], [1, 2]], "z": ["two": "2"], "heights": ["one": "two", "two": #"cX "A\"#, "x": "one"],
             "features": [
                 feature("one", #"}]} "two" \"#), feature("three/\u{e9}", #"{"id":"two"}"#), feature("two", "]]"),
             ],
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(RegionTrails.hikes(["one"], in: data)["one"]?.name == #"}]} "two" \"#)
-            #expect(RegionTrails.hikes(["two"], in: data)["two"]?.name == "]]")
-            #expect(RegionTrails.hikes(["four"], in: data).isEmpty)
-            let all = RegionTrails.hikes(["one", "two", "three/\u{e9}", "four"], in: data)
-            #expect(Set(all.keys) == ["one", "two", "three/\u{e9}"] && all["two"]?.name == "]]")
+            func names(_ ids: Set<String>) -> [String] { RegionTrails.hikes(ids, in: data).map(\.name) }
+            #expect(names(["one"]) == [#"}]} "two" \"#])
+            #expect(names(["two"]) == ["]]"])
+            #expect(names(["four"]).isEmpty)
+            #expect(RegionTrails.hikes(["one", "two", "three/\u{e9}", "four"], in: data).count == 3)
+            for ids: Set in [["one", "two"], ["two"], ["four"]] {
+                let hikes = RegionTrails.hikes(ids, in: data, withHeights: true)
+                #expect(hikes.map(\.name) == names(ids))
+                for hike in hikes {
+                    let text = hike.heights?.pieces(on: hike).first?.text
+                    #expect(text == (hike.id == "one" ? "two" : #"cX "A\"#))
+                }
+            }
+            #expect(RegionTrails.hikes(["one"], in: data).allSatisfy { $0.heights == nil })
         }
     }
 
@@ -496,8 +556,10 @@ struct EditionTransferTests {
         let data = Data(#"{"features":[\#(features.joined(separator: ","))]}"#.utf8)
         let ids: Set = ["a", "b", "c/d", "e/f", "\u{e9}"]
         let all = RegionTrails.hikes(ids, in: data)
-        #expect(all.mapValues(\.name) == ["a": "first", "b": "b", "c/d": "c", "e/f": "e", "\u{e9}": "a"])
-        for id in ids { #expect(RegionTrails.hikes([id], in: data) == [id: all[id]!]) }
+        // In the order of the file, as on the phone.
+        #expect(all.map(\.id) == ["a", "b", "c/d", "e/f", "\u{e9}"])
+        #expect(all.map(\.name) == ["first", "b", "c", "e", "a"])
+        for hike in all { #expect(RegionTrails.hikes([hike.id], in: data) == [hike]) }
     }
 
     /// Unpacked, the trails of a region have up to 11 MB. Once for each trail nearby took more memory than a watch has.

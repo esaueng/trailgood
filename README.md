@@ -49,7 +49,7 @@ the [roadmap](ROADMAP.md).
 - Saves routes on the phone, and shares one as a GPX file with nothing in it but its name and its line. Opens such files
   from others too, and says when a part isn't on a trail it knows. Every route is laid on the newest trails and closures
   when it is opened and when the hike starts, so one saved before a bridge closed no longer leads over it.
-- Makes a route of a hike you did, to hike it again, also where there is no trail. It stays on the phone. Where you were on a
+- Makes a route of a hike you did, to hike it again, also where there is no trail. It stays on your own devices. Where you were on a
   trail it follows that trail and its closures. Where you weren't it follows the way you walked, with dots, and says that
   nobody knows whose land that is or if it's closed.
 - Takes breaks. Ending needs a second tap, and a hike that hardly began isn't saved.
@@ -75,9 +75,14 @@ trailhead or anywhere without a trail, one large sign that says whether you are 
 drawn map, and a tap on the wrist when you leave the trail or come near a closed part. The hike is recorded on the
 watch, saved in Apple Health as a hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health
 only puts the heart rate and distance into a workout that the app may read, so on the watch TrailGood asks for those
-two. It never reads them itself. Its list has the nearest trails, and all others by region and park or county. Newer
-trails and closures come from the iPhone, only the files that the watch doesn't have, once the watch app was opened for
-the first time. The watch checks their signature itself, and never uses them in the middle of a hike.
+two. It never reads them itself. Its list has your favorites first, then the nearest trails, and all others by region and
+park or county. Newer trails and closures come from the iPhone, only the files that the watch doesn't have, once the watch
+app was opened for the first time. The watch checks their signature itself, and never uses them in the middle of a hike.
+
+Your saved routes and your favorites come from the iPhone by themselves too, straight and over no server. So you can open a
+route on the watch and start it there. The watch lays it on its own newest trails and closures, by the same rules as the
+iPhone, each time it is opened or started. One that can't be walked any more stays in the list and says why. Routes are
+only made and changed on the iPhone.
 
 Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
 files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
@@ -192,13 +197,15 @@ warn once) are the model for the off-trail warning.
 - Trails and closures are not renewed while the app is closed, only the maps you asked for go on downloading. The watch gets
   newer ones only from the iPhone, so they are never newer than those. After 7 days it says that its closures are old.
 - A trail that goes on in the next region is listed once for each region, with its part there. A route can go over both.
-- The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes and new
-  closures get from one device to the other still have to be seen on a real watch.
+- The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes, routes
+  and new closures get from one device to the other still have to be seen on a real watch.
 - When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
   can't. Apple doesn't say whether it may.
 - The warnings for the dark, the weather and the battery have only been tried in tests and the simulator, which has no
   battery and doesn't vibrate. The watch has no weather, so it doesn't tell of rain or storms.
-- The watch has no list of your own routes and no search yet. It follows a route that you start on the iPhone. Its map only has the trails, no roads or water.
+- The watch has no search yet, and can't make or change a route. Its map only has the trails, no roads or water.
+- A new route or star is on the watch once watchOS has handed it over. How soon that is has to be seen on a real one. During a
+  hike on the watch it waits until that is over.
 - A hike on both devices has only been tried in tests and on paired simulators. How fast one follows the other, what it
   takes from the battery, and whether the iPhone can open the watch app without Apple Health have to be seen on real ones.
 - After losing the watch, the iPhone can only go on by itself in the background if the hike was open on it before. iOS

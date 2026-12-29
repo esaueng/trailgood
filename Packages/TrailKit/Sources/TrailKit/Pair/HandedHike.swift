@@ -124,13 +124,13 @@ struct PackedLines: Sendable, Codable {
             defer { at = end }
             return data[at..<end].reversed().reduce(0) { $0 << 8 | Value(truncatingIfNeeded: $1) }
         }
-        guard let kind = read(UInt8.self), kind <= 1, let count = read(UInt32.self), Int(count) * 4 <= data.count else {
-            return nil
-        }
-        var counts: [Int] = []
+        guard let kind = read(UInt8.self), kind <= 1, let count = read(UInt32.self), Int64(count) * 4 <= data.count
+        else { return nil }
+        // A damaged count can be too large for the 32-bit `Int` of many watches.
+        var counts: [Int64] = []
         for _ in 0..<count {
             guard let count = read(UInt32.self) else { return nil }
-            counts.append(Int(count))
+            counts.append(Int64(count))
         }
         guard data.endIndex - at == counts.reduce(0, +) * 16 else { return nil }
         var last = (0 as Int64, 0 as Int64)
