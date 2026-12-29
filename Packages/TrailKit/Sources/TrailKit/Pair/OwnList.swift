@@ -42,6 +42,16 @@ public struct OwnWord: Sendable, Hashable, Codable {
     /// Any other is damaged. The iPhone goes on from it, and the largest `Int64` has no next one: the app would stop there.
     static let numbers: ClosedRange<Int64> = 0...(1 << 53)
 
+    /// What a newer list has to be above. After the last number none could come, so the watch takes any then. Only a
+    /// damaged file can have that one: as a time it is 285,000 years away.
+    var floor: Int64 { number < Self.numbers.upperBound ? number : 0 }
+
+    /// The number of a list that is newer than all of these, by the clock where that is ahead of them.
+    static func next(after words: [OwnWord], at time: Date) -> Int64 {
+        let last = Double(numbers.upperBound - 1)
+        return max(Int64(min(max(time.timeIntervalSince1970 * 1000, 0), last)), (words.map(\.floor).max() ?? 0) + 1)
+    }
+
     init(state: String = "", number: Int64 = 0) { (self.state, self.number) = (state, number) }
 
     /// For WatchConnectivity.
@@ -204,7 +214,7 @@ public struct OwnListStore: Sendable {
             let files = disk.contents(of: inbox)
             guard !files.isEmpty else { return }
             let held: Int64
-            do { held = try heldParcel()?.number ?? 0 } catch { return }
+            do { held = try heldParcel()?.word.floor ?? 0 } catch { return }
             var best: (file: URL, number: Int64)?
             for file in files {
                 do {

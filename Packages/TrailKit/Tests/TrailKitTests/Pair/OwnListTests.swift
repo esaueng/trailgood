@@ -476,7 +476,7 @@ struct OwnListSenderTests {
 
     /// The next one would be too large for any number, and the app would stop each time it opens.
     @Test func aDamagedNumberDoesNotStopThePhone() async throws {
-        #expect(OwnWord(["state": "ab", "number": Int64.max]) == nil && OwnWord(["state": "ab", "number": Int64(-1)]) == nil)
+        for number in [Int64.max, -1] { #expect(OwnWord(["state": "ab", "number": number]) == nil) }
         try own.routes.save(made("One"))
         var sent = OwnListSender.Sent(
             state: "ab", number: .max,
@@ -486,6 +486,29 @@ struct OwnListSenderTests {
         await sender.look()
         try await watch.receive(from: sender)
         #expect(watch.sent == 1 && watch.names == ["One"])
+    }
+
+    /// Nothing is above it, so the watch would refuse every list from then on.
+    @Test(arguments: [true, false]) func listsStillComeAfterTheLastNumber(theWatchHasIt: Bool) async throws {
+        let last = OwnWord.numbers.upperBound
+        if theWatchHasIt {
+            try watch.store.keep(OwnList(routes: [made("Old")]), number: last)
+            watch.store.takeNew()
+            try watch.say()
+            #expect(watch.ownWord?.number == last)
+        } else {
+            var sent = OwnListSender.Sent(
+                state: "ab", number: last,
+                file: HikeOutbox.Sent("old.own", at: clock.now.timeIntervalSince1970, after: nil))
+            sent.isHandedOver = true
+            try JSONEncoder().encode(sent).write(to: #require(watch.folder).appending(path: "own.json"))
+        }
+        for (i, name) in ["One", "Two", "Three"].enumerated() {
+            try await save(made(name))
+            try await watch.receive(from: sender)
+            #expect(watch.sent == i + 1 && watch.names.contains(name) && sender.isThere == true)
+        }
+        #expect(try #require(watch.ownWord).number < last)
     }
 
     @Test func theWordOfTheWatchCanBeSent() throws {
