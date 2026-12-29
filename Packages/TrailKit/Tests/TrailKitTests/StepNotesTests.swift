@@ -112,7 +112,9 @@ struct StepNotesTests {
         #expect(open().aside == [file, trails, list])
     }
 
-    @Test(arguments: ["", "\n\n", "1\nfront", "1\nfront\none\nedition 7", "1\nfront\none\nnonsense 7\nend", "\u{0}\u{1}"])
+    @Test(arguments: [
+        "", "\n\n", "1\nfront", "1\nfront\none\nedition 7", "1\nfront\none\nnonsense 7\nend", "\u{0}\u{1}",
+    ])
     func aDamagedNoteChangesNothing(_ text: String) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in ["1-1", "aside", "2-1.new", "other"] {
@@ -174,8 +176,12 @@ struct StepNotesTests {
 
     @Test func aNameIsOneWord() {
         #expect(StepNotes.Thing(.parcel, "a b\nc/../d-1.x").name == "abc..d-1.x")
-        #expect(StepNotes.Thing(.own, "").name == "-" && StepNotes.Thing(.own, String(repeating: "a", count: 999)).name.count == 120)
-        #expect(StepNotes.Thing(.own, "7").edition == nil && StepNotes.Thing.edition(1_798_000_000).edition == 1_798_000_000)
+        #expect(
+            StepNotes.Thing(.own, "").name == "-"
+                && StepNotes.Thing(.own, String(repeating: "a", count: 999)).name.count == 120)
+        #expect(
+            StepNotes.Thing(.own, "7").edition == nil && StepNotes.Thing.edition(1_798_000_000).edition == 1_798_000_000
+        )
     }
 
     @Test func aShortHashTellsThemApart() {

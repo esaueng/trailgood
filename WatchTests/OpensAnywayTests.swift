@@ -186,7 +186,9 @@ final class OpensAnywayOnTheWatchTests {
         now.take((heard.word, heard.name, nil))
         #expect(now.pace == fast && left.count == 1)
         now = sender()
-        #expect(now.pace == slow && now.hear(HikeLink.context(fast)) == nil && left.isEmpty)
+        #expect(now.pace == slow && left.isEmpty)
+        // However often the iPhone says it.
+        for _ in 0..<20 { #expect(now.hear(HikeLink.context(fast)) == nil) }
         // Anything else is heard.
         let other = PersonalPace.rule.set(byHand: 1.2)
         now.take(try #require(now.hear(HikeLink.context(other))))

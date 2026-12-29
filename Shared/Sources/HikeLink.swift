@@ -52,11 +52,14 @@ enum HikeLink {
             (pace, units, warnings) = (read(HikeLink.pace), read(HikeLink.units), read(HikeLink.warnings))
         }
 
+        /// The same words always give the same bytes: the watch knows those by them that have stopped its app.
         var context: [String: Any] {
-            [
-                HikeLink.pace: pace.flatMap { try? JSONEncoder().encode($0) },
-                HikeLink.units: units.flatMap { try? JSONEncoder().encode($0) },
-                HikeLink.warnings: warnings.flatMap { try? JSONEncoder().encode($0) },
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return [
+                HikeLink.pace: pace.flatMap { try? encoder.encode($0) },
+                HikeLink.units: units.flatMap { try? encoder.encode($0) },
+                HikeLink.warnings: warnings.flatMap { try? encoder.encode($0) },
             ].compactMapValues(\.self)
         }
     }
