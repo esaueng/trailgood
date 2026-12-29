@@ -621,6 +621,13 @@ final class HikeSession: Identifiable {
         return true
     }
 
+    /// The same for a hike that is long over, as the hiker says. When that was, only the other device may know.
+    func endWhereLastHeard() -> Bool {
+        guard let copy = try? store.copy(of: recording) else { return false }
+        let last = copy.lines.last?.ts ?? recording.startedAt
+        return end(at: copy.end(at: last), fixes: copy.lines.count, isGuess: true)
+    }
+
     private func stop() {
         isEnded = true
         ticks?.cancel()

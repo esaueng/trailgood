@@ -191,15 +191,18 @@ final class TapQueue {
             if Task.isCancelled || !mayTap() { return false }
             tap(type)
             // Nothing cuts this one off, and the iPhone waits to hear of it.
-            if item.taps == .closed, i == pattern.count - 1 {
-                playing?.isGiven = true
-                item.given()
-            }
+            if item.taps == .closed, i == pattern.count - 1 { give(item) }
             try? await wait(pause)
         }
         if item.taps == .closed { return true }
         if Task.isCancelled || !mayTap() { return false }
-        item.given()
+        give(item)
         return true
+    }
+
+    /// The hiker has got it by its taps. From then on it doesn't go its other way too, also not before `playAll` takes the next.
+    private func give(_ item: Item) {
+        playing?.isGiven = true
+        item.given()
     }
 }

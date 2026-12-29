@@ -282,10 +282,7 @@ final class WatchModel {
     /// Ends and saves a hike that does not go on.
     func finish(_ recording: HikeRecording) async {
         if let session, session.id == recording.id {
-            // Where it was last heard of.
-            let copy = try? store.copy(of: session.recording)
-            let last = copy?.lines.last?.ts ?? recording.startedAt
-            if let copy { end(at: copy.end(at: last), fixes: copy.lines.count) }
+            if session.endWhereLastHeard() { keep(session) }
             return
         }
         close(recording)

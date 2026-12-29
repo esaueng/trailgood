@@ -34,6 +34,15 @@ extension HikeRecording {
         public var movingTime: Double?
         /// The hiker didn't want to keep it.
         public var isDropped = false
+        /// As `isEndGuessed`.
+        public var isGuess: Bool?
+
+        /// Whether it ended in the same way, however that is known.
+        func isSame(as other: Over?) -> Bool {
+            var mine = self
+            mine.isGuess = other?.isGuess
+            return mine == other
+        }
     }
 }
 
@@ -88,7 +97,7 @@ public struct HikeOutline: Sendable, Hashable, Codable, Identifiable {
         /// Nothing in it that the other one hasn't. An end is something too: only who records can set it.
         func hasNothingElse(_ hike: HikeOutline, _ other: HikeOutline) -> Bool {
             shared == hike.stretches.count && hike.position == common
-                && (hike.over == nil || shared == other.stretches.count && hike.over == other.over)
+                && (hike.over.map { shared == other.stretches.count && $0.isSame(as: other.over) } ?? true)
         }
         switch (hasNothingElse(self, other), hasNothingElse(other, self)) {
         case (true, true): return .same

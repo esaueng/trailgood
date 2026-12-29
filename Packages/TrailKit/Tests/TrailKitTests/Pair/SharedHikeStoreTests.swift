@@ -272,6 +272,42 @@ struct SharedHikeStoreTests {
         #expect(phone.all() == [saved])
     }
 
+    /// The iPhone still shows the hike when its file comes from the watch, which had only closed it. Or it has gone on by itself
+    /// for a little, and takes the one of the watch.
+    @Test(arguments: [false, true]) func aGuessIsStillOneOnTheOtherDevice(hasGoneOn: Bool) throws {
+        let hike = copy(300)
+        let there = hasGoneOn ? went(hike, by: .watch, 100) : hike
+        try watch.take(there)
+        var pair = HikePair(side: .phone)
+        pair.begin(hasGoneOn ? went(hike, by: .phone, 10) : hike, papers: [], at: 310)
+        let steps = pair.hear(try watch.parcel(of: watch.close(there.recording)), at: 1000)
+        let (end, taken): (Double, HikeRecording) =
+            switch try #require(steps.last) {
+            case .append(_, let recording, _): (300, recording)
+            case .follow(let copy, _): (400, copy.recording)
+            default: throw CocoaError(.featureUnsupported)
+            }
+        #expect(taken.endedAt == end && taken.isEndGuessed == true)
+        // So it is put right by what the hiker said, which comes later.
+        try phone.take(HikeCopy(taken, lines: there.lines))
+        var real = there
+        real.recording.pause(at: 500)
+        real = ended(real, at: 900)
+        #expect(try phone.receive(parcel(real), isOpen: false))
+        #expect(phone.all().map(\.endedAt) == [900])
+    }
+
+    /// Two that ended in the same way are the same, also when only one of them knows that for sure.
+    @Test func knowingTheEndIsNoDifference() throws {
+        let hike = ended(copy(300))
+        var guess = hike.outline
+        guess.over?.isGuess = true
+        #expect(guess != hike.outline && guess.relation(to: hike.outline) == .same)
+        #expect(hike.outline.relation(to: guess) == .same)
+        guess.over?.at = 299
+        #expect(guess.relation(to: hike.outline) == .apart)
+    }
+
     /// Ended by the hiker on the iPhone, and only closed on the watch.
     @Test func aGuessNeverReplacesTheRealEnd() throws {
         let hike = copy(300)

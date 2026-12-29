@@ -35,7 +35,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var stretches: [Stretch]?
     /// How many fixes it has, noted when it ended. Nil before that, and in hikes from before this was noted.
     public private(set) var fixes: Int?
-    /// Nobody has ended it. It was only closed, as it didn't go on here, so what the other device says of its end counts more.
+    /// Nobody has said when it ended. It was only closed after its last fix, as it didn't go on here, so what the other device says of
+    /// its end counts more.
     public private(set) var isEndGuessed: Bool?
     /// The watch has a workout of this hike and will say which. Until then, Unix seconds, the iPhone saves none itself.
     public var workoutComesUntil: Double?
@@ -64,7 +65,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
             id: id, startedAt: startedAt,
             stretches: stretches ?? [Stretch(id: id, by: .watch, from: .init(fixes: 0, breaks: 0))],
             fixes: fixes ?? self.fixes ?? 0, pauses: pauses ?? [],
-            over: endedAt.map { Over(at: $0, distance: distance ?? 0, movingTime: movingTime) })
+            over: endedAt.map {
+                Over(at: $0, distance: distance ?? 0, movingTime: movingTime, isGuess: isEndGuessed)
+            })
     }
 
     /// Takes over what the other device says of the hike.
@@ -80,7 +83,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         let over = time == nil ? outline.over : nil
         (endedAt, distance, movingTime) = (over?.at, over?.distance, over?.movingTime)
         fixes = over == nil ? nil : outline.fixes
-        isEndGuessed = nil
+        isEndGuessed = over?.isGuess
         if over != nil { pace = nil }
     }
 
@@ -146,7 +149,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
 
     /// - Parameters:
     ///   - fixes: How many it has.
-    ///   - isGuess: Whether the hiker didn't say so, and nobody else either.
+    ///   - isGuess: Whether nobody has said that it was then.
     public mutating func end(_ end: HikeTracker.End, fixes: Int? = nil, isGuess: Bool = false) {
         (endedAt, distance, movingTime, pace) = (end.at, end.distance, end.movingTime, nil)
         (self.fixes, isEndGuessed) = (fixes, isGuess ? true : nil)

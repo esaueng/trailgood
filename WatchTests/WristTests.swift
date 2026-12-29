@@ -230,6 +230,25 @@ struct WristTests {
         #expect(shown == (played < 4 ? [.closed, .offTrail] : [.offTrail]))
     }
 
+    /// The wrist goes down just when the last tap was played, before the queue has gone on.
+    @Test(arguments: [Announcer.Taps.closed, .offTrail, .lost, .arrived])
+    func whatWasPlayedDoesNotComeTwice(warning: Announcer.Taps) async throws {
+        var (given, shown) = (0, 0)
+        var isUp = true
+        var queue: TapQueue?
+        queue = TapQueue(mayTap: { isUp }, wait: { _ in }) { _ in }
+        queue?.add(warning) {
+            given += 1
+            isUp = false
+            queue?.look()
+        } otherwise: {
+            shown += 1
+        }
+        while given + shown == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(given == 1 && shown == 0)
+    }
+
     /// watchOS can stop the app right after it has said that the wrist goes down. So nothing may be left for later.
     @Test(arguments: [0, 1, 4]) func nothingIsLeftForAfterTheWristIsDown(played: Int) async throws {
         var (taps, given, shown): (Int, [Announcer.Taps], [Announcer.Taps]) = (0, [], [])

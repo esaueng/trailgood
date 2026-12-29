@@ -335,6 +335,25 @@ struct OneHikeTests {
         #expect(store.all().count == 1)
     }
 
+    /// The hiker says after a long silence that the hike is over, but not when. If it was ended on the other device, that knows.
+    @Test func whenItWasOverIsOnlyAGuess() async throws {
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        walkThere(0...120)
+        await pass(31)
+        there.isReachable = false
+        session.keepAll()
+        #expect(session.endWhereLastHeard() && session.isSaved)
+        let copy = try saved(session.id)
+        #expect(copy.lines.count == 121 && copy.recording.endedAt == copy.lines.last?.ts)
+        #expect(copy.recording.isEndGuessed == true)
+        // What the hiker ends themselves is none.
+        host.hasEnded()
+        let next = try await startHere()
+        #expect(next.end() && next.recording.isEndGuessed == nil)
+    }
+
     /// An end that comes much later never ends a hike somebody is still walking with.
     @Test func asksBeforeALateEnd() async throws {
         let session = try await startHere()
