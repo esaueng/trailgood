@@ -110,6 +110,10 @@ public actor Library {
     private var isInFront = true
     /// The end of the downloads that a hike has stopped. The next ones wait for that.
     private var stopping: Task<Void, Never>?
+    /// On the watch: the note that the edition in use is being used, from opening it until it was on the screen.
+    private var using: StepNotes.Step?
+    /// It came from the iPhone since the app was opened.
+    private var isNew = false
     /// How often the map of a region was asked for.
     private var requests: [Region.ID: Int] = [:]
     /// Maps that are here, whole, until they are in use.
@@ -134,6 +138,9 @@ public actor Library {
         (self.rule, self.beforeDeleting) = (rule, beforeDeleting)
     }
 
+    /// What the watch leaves aside. Nil on the iPhone.
+    public nonisolated var notes: StepNotes? { store.notes }
+
     // MARK: Opening
 
     /// Opens the newest edition that is whole: one downloaded before, or the one in the app. To be called once, before
@@ -144,19 +151,26 @@ public actor Library {
     public func open(isHiking: Bool) async throws -> Edition {
         if let current { return current }
         if isHiking { hold = .all }
+        store.notes?.app(isHiking: isHiking)
         // On a full phone nothing can be changed, but all that is there can still be used.
         try? store.prepare()
-        if !isHiking, let index = store.index(.next) {
+        if !isHiking, let index = store.tried(.next) {
+            let step = store.begin(.open, index.edition)
             if (try? Edition(index, in: store).check()) != nil {
+                keepBefore(store.tried(.edition))
                 try? store.useNext()
             } else {
                 try? store.remove(.next)
             }
+            step?.end()
         }
         let edition = try openEdition()
         current = edition
-        if isHiking, let index = store.index(.next), index.edition > edition.number {
+        if isHiking, let index = store.tried(.next), index.edition > edition.number {
+            // The hike doesn't need it, so here one time is enough.
+            let step = store.begin(.open, index.edition)
             next = try? Edition(index, in: store)
+            step?.end()
         }
         maps = store.readMaps().filter { id, map in
             edition.region(id) != nil && [map.basemap, map.terrain].allSatisfy { store.url(of: $0) != nil }
@@ -187,14 +201,60 @@ public actor Library {
 
     /// The edition in use, or the one in the app when that is newer or the other is damaged.
     private func openEdition() throws(LibraryProblem) -> Edition {
-        var indexes = [store.index(.edition), store.bundledIndex].compactMap(\.self)
+        // What was in use before is only there on the watch, and only until this one was on the screen.
+        let before = store.notes == nil ? nil : store.tried(.before, needsTwo: hold != nil)
+        var indexes = [store.tried(.edition, needsTwo: hold != nil), before, store.bundledIndex].compactMap(\.self)
         // A new version of the app can come with a newer edition, but not in the middle of a hike.
         if hold == nil { indexes.sort { $0.edition > $1.edition } }
         for index in indexes {
+            // During a hike it takes two: on another edition the hike may not go on.
+            let step = store.begin(.open, index.edition, needsTwo: hold != nil)
             try? store.removeDamaged(of: index)
-            if let edition = try? Edition(index, in: store), store.isWhole(index) { return edition }
+            if let edition = try? Edition(index, in: store), store.isWhole(index) {
+                using = step
+                if index.edition == before?.edition {
+                    // It is what is in use now, and not only until something else was on the screen.
+                    if (try? store.set(.edition, to: index)) != nil { try? store.remove(.before) }
+                }
+                return edition
+            }
+            step?.end()
         }
         throw .nothing
+    }
+
+    /// On the watch the edition in use stays there until the next one was on the screen, as that could stop the app.
+    private func keepBefore(_ index: AppIndex?) {
+        guard store.notes != nil, let index, index.edition != store.bundledIndex?.edition else { return }
+        try? store.set(.before, to: index)
+    }
+
+    // MARK: On the screen of the watch
+
+    /// The edition in use is about to be shown. Until `wasShown` it is what stops the app, if anything does.
+    /// - Parameter edition: Which one that is on the screen. A newer one can be in use already, and is shown in a moment.
+    public func willBeShown(_ edition: Int) {
+        guard let current, current.number == edition, using == nil else { return }
+        using = store.begin(.show, current.number, needsTwo: hold != nil)
+    }
+
+    /// The note that all its trails are gone through for a list of them. Nil for the edition in the app.
+    public func willBeSorted(_ edition: Edition) -> StepNotes.Step? {
+        store.begin(.sort, edition.number, needsTwo: hold != nil)
+    }
+
+    /// - Parameters:
+    ///   - edition: Which one was on the screen. That says nothing about a newer one that has taken its place meanwhile.
+    ///   - isSure: The hiker has seen it for a moment. Else the app only went to the background.
+    public func wasShown(_ edition: Int, isSure: Bool) {
+        guard let current, current.number == edition else { return }
+        using?.end()
+        using = nil
+        guard isSure, let notes = store.notes else { return }
+        // Its files go the next time the app opens.
+        try? store.remove(.before)
+        let (isNew, number) = (isNew, current.number)
+        notes.forget { $0.kind == .parcel && isNew || $0.edition.map { $0 <= number } ?? false }
     }
 
     /// Removes what nothing points to any more. Only when the app opens, as a screen can still show an older edition or map
@@ -206,8 +266,10 @@ public actor Library {
         let isBundled = hold == nil && store.bundledIndex?.edition == current.number
         if hold == nil { forgetOldEdition() }
         if let fetching, fetching.edition <= latest?.number ?? 0 { try? store.remove(.fetching) }
+        let before = store.notes == nil ? nil : store.index(.before)
         let used =
-            [isBundled ? nil : current.index, store.index(.next), fetching].compactMap(\.self).flatMap(store.files)
+            [isBundled ? nil : current.index, store.index(.next), before, fetching].compactMap(\.self).flatMap(
+                store.files)
             + maps.values.flatMap(\.files) + mapFetches.map(\.file)
         try? store.removeFiles(except: used)
         try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
@@ -316,8 +378,11 @@ public actor Library {
         guard hold == nil else { return .waitsForHike }
         defer { publish() }
         next = nil
+        keepBefore(current?.index)
         try store.useNext()
-        current = edition
+        using?.end()
+        using = store.begin(.show, edition.number)
+        (current, isNew) = (edition, true)
         return .new(edition)
     }
 
@@ -334,7 +399,10 @@ public actor Library {
 
     /// To be called right where the system hands over a parcel, as it removes that right after. `unpackParcels` does the
     /// rest, now or the next time the app opens.
-    public nonisolated func keep(parcel: URL) throws { try store.keep(parcel: parcel) }
+    /// - Parameter edition: What is in it, as the phone says. Nil from an older app there.
+    public nonisolated func keep(parcel: URL, of edition: Int? = nil) throws {
+        try store.keep(parcel: parcel, of: edition)
+    }
 
     /// What this device has of the trails, for the phone to know what to send. Nil before `open`, and during a hike: then
     /// it asks for nothing.
@@ -386,10 +454,16 @@ public actor Library {
     private static func unpack(
         _ url: URL, newerThan held: Int, in store: LibraryStore, _ space: FreeSpace
     ) async throws -> Edition? {
+        let known = store.things(of: url)
+        if let notes = store.notes, known.contains(where: notes.isAside) { return nil }
+        let step = store.notes?.begin(.unpack, known)
+        defer { step?.end() }
         let parcel = try EditionParcel(url)
         defer { parcel.close() }
         let index = try AppIndex(signed: parcel.index, keys: store.keys)
-        guard index.edition > held else { return nil }
+        guard index.edition > held, store.notes?.isAside(.edition(index.edition)) != true else { return nil }
+        // From here on it is known what it is, also when it comes again in another file.
+        step?.add(.edition(index.edition))
         try space.check(for: store.disk.size(of: url) ?? 0, keeping: FreeSpace.keptForTrails, at: store.root)
         try store.prepare()
         try store.unpack(parcel, of: index)
@@ -406,6 +480,10 @@ public actor Library {
     /// hike.
     public func hikeBegan(in regions: Set<Region.ID>) {
         hold = .maps(regions)
+        store.notes?.app(isHiking: true)
+        // One that came right before the hike isn't blamed for what happens in it. `before.json` stays until it was shown.
+        using?.end()
+        using = nil
         updating?.cancel()
         unpacking?.cancel()
         stopAll()
@@ -432,6 +510,7 @@ public actor Library {
     @discardableResult
     public func hikeEnded() -> Edition? {
         hold = nil
+        store.notes?.app(isHiking: false)
         // A new version of the app can have brought a newer one.
         let bundled = store.bundledIndex.flatMap { index in
             index.edition > current?.number ?? 0 ? try? Edition(index, in: store) : nil

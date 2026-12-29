@@ -134,16 +134,25 @@ public final class Edition: Sendable {
 
     /// The same for some routes. Each region is read once for all of them, as unpacking one takes much of what an app on a
     /// watch may have.
-    /// - Parameter part: What to keep of the plan of a route, which has all trails around it. The next one is made after that.
+    /// - Parameters:
+    ///   - isAbout: Told before each part of the work, which routes that is for.
+    ///   - part: What to keep of the plan of a route, which has all trails around it. The next one is made after that.
     /// - Returns: One for each route.
     @concurrent
-    public func plan<Part: Sendable>(_ routes: [Route], _ part: @Sendable (Route, RoutePlan) -> Part) async -> [Part] {
+    public func plan<Part: Sendable>(
+        _ routes: [Route], isAbout: @Sendable ([Route]) -> Void = { _ in },
+        _ part: @Sendable (Route, RoutePlan) -> Part
+    ) async -> [Part] {
         var near: [Set<Hike.ID>] = []
-        for route in routes { near.append(await Self.hikes(hikes, along: route.line)) }
+        for route in routes {
+            isAbout([route])
+            near.append(await Self.hikes(hikes, along: route.line))
+        }
         let wanted = Dictionary(grouping: near.reduce(into: Set()) { $0.formUnion($1) }) { outline($0)?.region }
         var read: [(ids: Set<Hike.ID>, hikes: [Hike]?)] = []
         for region in regions {
             guard let ids = wanted[region.id].map({ Set($0) }) else { continue }
+            isAbout(zip(routes, near).filter { !$1.isDisjoint(with: ids) }.map(\.0))
             // On a watch too it says how far a route goes up, as on the phone.
             read.append((ids, try? await inFull(ids, withHeights: true)))
         }
@@ -156,6 +165,7 @@ public final class Edition: Sendable {
                 continue
             }
             let hikes = around.flatMap { $0 ?? [] }.filter { near.contains($0.id) }
+            isAbout([route])
             parts.append(part(route, await Self.join(hikes).plan(route)))
         }
         return parts
