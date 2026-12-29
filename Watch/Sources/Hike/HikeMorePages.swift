@@ -1,57 +1,198 @@
 import SwiftUI
 import TrailKit
 
-/// What is wrong, on every page but the hike screen. Its words are next to the clock, and under it when they are too long for that or
-/// the text is large.
+/// What is wrong, on every page but the hike screen: under the clock, always in the same place, with the same letters for all
+/// of it.
 struct PageWarning: View {
-    let words: HikeWords
+    /// Nil while nothing is wrong. That something is closed is said all the same.
+    private let words: HikeWords?
+    private let closed: String?
     @Environment(\.screen) private var screen
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private static func isUnder(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Bool {
-        textSize.isAccessibilitySize || words.header == nil || !HikeHeader.fits(words, on: screen, isRinged: false)
+    init(words: HikeWords) { (self.words, closed) = (words, words.closedInShort) }
+
+    /// Nil when there is nothing to say.
+    init?(_ words: HikeWords, isWrong: Bool) {
+        guard isWrong || words.closedInShort != nil else { return nil }
+        (self.words, closed) = (isWrong ? words : nil, words.closedInShort)
     }
 
+    private var title: String? { words.flatMap { $0.header ?? $0.title } }
+    private var lines: [String] { [title, closed].compactMap(\.self) }
+
+    /// The size of the letters, the largest at which each of the lines has room next to its sign.
+    static func letters(for lines: [String], on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        let most = textSize.isAccessibilitySize ? screen.between(17, 20) : screen.between(14, 16)
+        let font = UIFont(name: "NationalPark-Bold", size: most) ?? .boldSystemFont(ofSize: most)
+        let wide = lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        // The sign is as large as the letters.
+        let room = screen.width - screen.side(ringed: false) - after - gap
+        return (min(most, most * room / (wide + most)) * 2).rounded(.down) / 2
+    }
+    private static let gap = 4.0
+    private static let after = 9.0
+
+    private static func high(_ letters: Double) -> Double { (letters * 1.2).rounded(.up) + 2 }
+
     /// How much lower the page begins.
-    static func height(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
-        isUnder(words, on: screen, textSize) ? screen.between(22, 26) : 0
+    func height(on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        Double(lines.count) * Self.high(Self.letters(for: lines, on: screen, textSize)) + 1
     }
 
     var body: some View {
-        let height = Self.height(words, on: screen, textSize)
-        ZStack {
-            HikeHeader(words: height > 0 ? words.stacked : words)
-            if height > 0, let title = words.stacked.title {
-                Text(title).font(.own(.heavy, screen.between(18, 21))).lineLimit(1).minimumScaleFactor(0.6)
-                    .dynamicTypeSize(.large).foregroundStyle(words.color)
-                    .frame(maxWidth: .infinity).frame(height: height).padding(.horizontal, 10)
-                    .padding(.top, screen.clock.maxY + 1)
-                    .frame(maxHeight: .infinity, alignment: .top)
+        let letters = Self.letters(for: lines, on: screen, textSize)
+        VStack(alignment: .leading, spacing: 0) {
+            if let words, let title {
+                line(title, words.text.sign, turn: words.text.turn, letters).foregroundStyle(words.color)
             }
+            if let closed { line(closed, .closed, letters).foregroundStyle(.stop) }
         }
-        .frame(width: screen.width, height: screen.height)
+        .dynamicTypeSize(.large)
+        .padding(.leading, screen.side(ringed: false)).padding(.trailing, Self.after)
+        .padding(.top, screen.clock.maxY + 1)
+        .frame(width: screen.width, height: screen.height, alignment: .topLeading)
         .ignoresSafeArea().allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(words.spoken)
-        .accessibilityIdentifier("warning")
+        .accessibilityLabel(words?.spoken ?? closed.map(Units.spoken) ?? "")
+        .accessibilityIdentifier(words == nil ? "closed-part" : "warning")
+    }
+
+    private func line(_ text: String, _ sign: Sign?, turn: Double = 0, _ letters: Double) -> some View {
+        HStack(spacing: Self.gap) {
+            if let sign {
+                sign.image.scaledToFit().frame(width: letters, height: letters).rotationEffect(.degrees(turn))
+            }
+            Text(text).font(.own(.bold, letters)).lineLimit(1).fixedSize()
+        }
+        .frame(height: Self.high(letters))
     }
 }
 
-/// The name of a page next to the clock. While something is wrong that is there instead.
+/// The name of a page next to the clock, and what is wrong under it.
 private struct PageTitle: View {
     let name: String
-    let loud: HikeWords?
+    let warning: PageWarning?
     @Environment(\.screen) private var screen
 
     var body: some View {
-        if let loud {
-            PageWarning(words: loud)
-        } else {
-            Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
-                .frame(height: 20)
-                .padding(.leading, screen.side(ringed: false)).padding(.top, screen.clock.midY - 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .accessibilityHidden(true)
+        if let warning { warning }
+        Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
+            .frame(height: 20)
+            .padding(.leading, screen.side(ringed: false)).padding(.top, screen.clock.midY - 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityHidden(true)
+    }
+}
+
+/// "Way back", "Pause" and "End". All of them are in sight at once whatever the text size, always in the same places, and with
+/// letters of one size.
+struct HikeButtons: View {
+    struct Main {
+        let name: String
+        let symbol: String
+        let action: () -> Void
+    }
+    /// Nil when there is no way back to ask for.
+    var main: Main?
+    /// All there is for them.
+    let height: Double
+    let pause: () -> Void
+    let end: () -> Void
+    @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// How much larger than usual the words and the signs over them are.
+    struct Look: Hashable {
+        var words: Double
+        /// Where there is no room for a sign the word is enough.
+        var sign: Double?
+
+        /// The first that fits is taken. Large letters are worth more than a sign.
+        static func all(for textSize: DynamicTypeSize) -> [Look] {
+            let usual = [Look(words: 1, sign: 1), Look(words: 1, sign: 0.8), Look(words: 1, sign: 0.6), least]
+            guard textSize >= .xxLarge else { return usual }
+            let large = textSize.isAccessibilitySize ? [1.4, 1.3, 1.2, 1.1] : [1.2, 1.1]
+            return large.flatMap { [Look(words: $0, sign: 1), Look(words: $0, sign: 0.7)] }
+                + large.map { Look(words: $0) } + usual
+        }
+        static let least = Look(words: 1)
+    }
+
+    var body: some View {
+        ViewThatFits(in: [.horizontal, .vertical]) {
+            ForEach(Look.all(for: textSize), id: \.self) { look in
+                Tiles(main: main, look: look, height: height, pause: pause, end: end)
+            }
+        }
+        .frame(width: screen.width - 20, height: height)
+        // They have been made as large as they can be.
+        .dynamicTypeSize(.large)
+    }
+
+    /// As large as it is told, and larger where a word needs that.
+    struct Tiles: View {
+        let main: Main?
+        let look: Look
+        let height: Double
+        let pause: () -> Void
+        let end: () -> Void
+        @Environment(\.screen) private var screen
+
+        private static let gap = 6.0
+
+        var body: some View {
+            let wide = screen.width - 20
+            // Two of them lie over each other, as wide as the screen.
+            let low =
+                main == nil ? (height - Self.gap) / 2 : min(max(50, (height * 0.44).rounded()), (height - Self.gap) / 2)
+            let half = main == nil ? wide : (wide - Self.gap) / 2
+            let row =
+                main == nil ? AnyLayout(VStackLayout(spacing: Self.gap)) : AnyLayout(HStackLayout(spacing: Self.gap))
+            VStack(spacing: Self.gap) {
+                if let main {
+                    Button(action: main.action) {
+                        label(main.name, main.symbol, isMain: true, wide, height - Self.gap - low)
+                    }
+                    .buttonStyle(Tile(isMain: true))
+                }
+                row {
+                    Button(action: pause) { label("Pause", "pause.fill", half, low) }
+                    Button(action: end) { label("End", "stop.fill", half, low) }
+                }
+                .buttonStyle(Tile())
+            }
+        }
+
+        private func label(
+            _ name: String, _ symbol: String, isMain: Bool = false, _ width: Double, _ height: Double
+        ) -> some View {
+            VStack(spacing: 2) {
+                if let sign = look.sign {
+                    Image(systemName: symbol)
+                        .font(
+                            .system(
+                                size: (isMain ? screen.between(26, 30) : screen.between(21, 24)) * sign, weight: .heavy)
+                        )
+                        .foregroundStyle(isMain ? .onLake : .lake)
+                }
+                Text(name).font(.own(.bold, (isMain ? screen.between(20, 23) : screen.between(17, 20)) * look.words))
+                    .lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 5).padding(.vertical, 3)
+            .frame(minWidth: width, minHeight: height)
+        }
+    }
+
+    private struct Tile: ButtonStyle {
+        var isMain = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(isMain ? .onLake : .ink)
+                .background(isMain ? .lake : .mist, in: .rect(cornerRadius: 24))
+                .contentShape(.rect(cornerRadius: 24))
+                .opacity(configuration.isPressed ? 0.7 : 1)
         }
     }
 }
@@ -64,7 +205,7 @@ struct ClimbPage: View {
     /// m. Nil when nobody can say it now.
     let left: Double?
     var isHere = true
-    var loud: HikeWords?
+    var warning: PageWarning?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -74,7 +215,7 @@ struct ClimbPage: View {
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Climb", loud: loud)
+            PageTitle(name: "Climb", warning: warning)
             VStack(spacing: 0) {
                 HillView(
                     hill: hill.shape, line: line, way: way, mood: isDimmed ? .dimmed : isHere ? .bright : .faded,
@@ -89,7 +230,7 @@ struct ClimbPage: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 6 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.top, screen.clock.maxY + 6 + (warning?.height(on: screen, textSize) ?? 0))
             .padding(.bottom, screen.between(16, 24))
             .accessibilityElement()
             .accessibilityLabel(
@@ -103,7 +244,7 @@ struct ClimbPage: View {
 /// How far, how long, how fast, and when it gets dark.
 struct NumbersPage: View {
     let session: HikeSession
-    var loud: HikeWords?
+    var warning: PageWarning?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -139,7 +280,7 @@ struct NumbersPage: View {
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Numbers", loud: loud)
+            PageTitle(name: "Numbers", warning: warning)
             TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 20)) { time in
                 let rows = rows(at: time.date)
                 ViewThatFits(in: .vertical) {
@@ -149,7 +290,7 @@ struct NumbersPage: View {
                 }
             }
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 4 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.top, screen.clock.maxY + 4 + (warning?.height(on: screen, textSize) ?? 0))
             .padding(.bottom, 14)
             .padding(.leading, screen.side(ringed: false) + 2).padding(.trailing, 14)
         }
@@ -213,7 +354,7 @@ struct ScreenChoice: View {
         let scale = screen.between(0.54, 0.6)
         ZStack {
             Color.black
-            PageTitle(name: "Hike screen", loud: nil)
+            PageTitle(name: "Hike screen", warning: nil)
             TabView(selection: $shown) {
                 ForEach(HikeScreen.allCases) { look in
                     Button {

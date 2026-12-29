@@ -44,6 +44,12 @@ extension Hike {
         /// On land that may be private: the part of `walk`, and those that would else be in `other`.
         var walkDots: [[Coordinate]] = []
         var otherDots: [[Coordinate]] = []
+        /// Closed too, but only another trail on the same path says so.
+        var closedByOthers: [[Coordinate]] = []
+
+        /// The closed parts with a sign. The page says nothing of those of others, so there a sign for a few steps at a
+        /// junction would say more than anybody knows.
+        var signs: [[Coordinate]] { closed + closedByOthers.filter { Route.length(of: $0) >= 30 } }
 
         init() {}
 

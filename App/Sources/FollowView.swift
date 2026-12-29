@@ -15,6 +15,8 @@ struct FollowView: View {
     @State private var hasAsked = false
     @State private var kept = Kept<Now>()
     @State private var keptMore = Kept<More>()
+    /// Where another trail on the same path is closed.
+    @State private var closedByOthers: [[Coordinate]] = []
 
     /// All that changes with every step.
     private struct Now {
@@ -34,7 +36,8 @@ struct FollowView: View {
             problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
             oldClosures = session.shown(withTrails: false).oldClosures()
             scene = MapScene(
-                trails: .init(without: [hike.id]),
+                // A route is on trails that are all still there.
+                trails: .init(without: hike.route == nil ? [hike.id] : []),
                 walk: MapScene.Walk(
                     hike: session.shown(withTrails: false), walked: tracker.path,
                     back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead),
@@ -103,7 +106,17 @@ struct FollowView: View {
         } buttons: {
             buttons
         }
-        .onMap(now.scene, now.camera)
+        .onMap(scene(now), now.camera)
+        .task(id: edition.number) {
+            // The others know the closures of all trails around them already.
+            let hike = session.hike
+            guard hike.route == nil, !hike.hasNoTrail else { return }
+            await lookUp {
+                await edition.closedByOthers(on: hike)
+            } then: {
+                closedByOthers = $0
+            }
+        }
         .onChange(of: phase, initial: true) {
             session.watch(phase == .active)
             if phase != .active { session.flush() }
@@ -132,6 +145,12 @@ struct FollowView: View {
             (hasAsked, asksToAllow) = (true, true)
         }
         .sheet(isPresented: $asksToAllow) { allowSheet }
+    }
+
+    private func scene(_ now: Now) -> MapScene {
+        var scene = now.scene
+        scene.walk?.closedByOthers = closedByOthers
+        return scene
     }
 
     private func onWatch(_ text: String, isImportant: Bool) -> some View {

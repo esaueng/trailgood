@@ -93,15 +93,25 @@ public struct WalkLine: Sendable, Hashable {
         /// They are measured in different ways.
         let limit = max(60, back.length / 10)
         let (before, after) = (abs(here * total - back.length), abs((1 - here) * total - back.length))
-        switch course.setsOff(back.line, ahead: ahead) {
-        case .onward: return after <= limit ? .toEnd : nil
-        case .backward: return before <= limit ? .toStart : nil
-        // The same trail there and back, so both are true, and one can be a step around the far end longer.
-        case .both: return min(before, after) > limit ? nil : before < after ? .toStart : .toEnd
-        case .another: return nil
-        // Then only what can't be anything else.
-        case nil: return (before <= limit) == (after <= limit) ? nil : before <= limit ? .toStart : .toEnd
+        guard let setsOff = course.setsOff(back.line, ahead: ahead) else {
+            // Then only what can't be anything else.
+            return (before <= limit) == (after <= limit) ? nil : before <= limit ? .toStart : .toEnd
         }
+        let isToStart: Bool
+        if setsOff.isSure {
+            isToStart = setsOff.isBackward
+        } else if abs(before - after) > limit, course.kind == .thereAndBack || course.isWalkedTwice(back.line) {
+            // On a trail that is walked twice its length tells which time it is, by more than the two ways of measuring can make up.
+            // Where the way back leaves that it can't: a shortcut later on makes one way as long as the other.
+            isToStart = before < after
+        } else if course.kind == .thereAndBack {
+            // Around the far end both are the same ground, so neither is wrong.
+            isToStart = here < 0.5
+        } else {
+            return nil
+        }
+        if isToStart { return setsOff.isBackward && before <= limit ? .toStart : nil }
+        return setsOff.isOnward && after <= limit ? .toEnd : nil
     }
 
     /// How far it is to the next closed part, as a part of the whole. 0 on one. Nil when there is none ahead.
@@ -112,16 +122,18 @@ public struct WalkLine: Sendable, Hashable {
 }
 
 extension RouteCourse {
-    enum SettingOff: Sendable, Hashable {
-        /// Along what is still to come of the walk, or over what the hiker has walked.
-        case onward, backward
-        case both
-        /// Over no part of the walk next to the hiker.
-        case another
+    /// Neither when it is over no part of the walk next to the hiker.
+    struct SettingOff: Sendable, Hashable {
+        /// Along what is still to come of the walk, and over what the hiker has walked.
+        var isOnward = false
+        var isBackward = false
+        /// Where two legs of the walk run beside each other the line can be on either, also when only one fits: a way back can leave
+        /// the walk after a few steps, and then the other leg is the one that is still beside it.
+        var isSure = false
     }
 
-    /// Which way along the course a line sets off from where the hiker is. Nil when nobody can tell which way they walk it, as at
-    /// the beginning of a loop, or the line is hardly one.
+    /// Which way along the course a line sets off from where the hiker is. Only its first steps count, as it can leave the course at
+    /// any time. Nil when nobody can tell which way they walk it, as at the beginning of a loop, or the line is hardly one.
     ///
     /// - Parameter ahead: What is still to come, from the hiker on.
     func setsOff(_ line: [Coordinate], ahead: [[Coordinate]]) -> SettingOff? {
@@ -133,16 +145,10 @@ extension RouteCourse {
         let (far, step) = (min(Self.looks, line.length), min(Self.looks / 2, next.length))
         guard far >= Self.looks / 4, step >= Self.looks / 4 else { return nil }
 
-        /// From one place on the course to another, m. A loop goes on over its beginning.
-        func along(_ from: Double, _ to: Double) -> Double {
-            let way = to - from
-            guard isClosed else { return way }
-            return way - (way / length).rounded() * length
-        }
         func offsets(_ place: Coordinate) -> [Double] { passes(near: place, within: Self.beside).map(\.offset) }
         let (begins, ends) = (offsets(line.point(at: 0)), offsets(line.point(at: far)))
         let nexts = offsets(next.point(at: step))
-        var found: Set<SettingOff> = []
+        var found = SettingOff()
         var isKnown = false
         for here in offsets(next.point(at: 0)) {
             for on in nexts.map({ along(here, $0) }) where abs(abs(on) - step) <= Self.beside {
@@ -151,20 +157,62 @@ extension RouteCourse {
                 for begin in begins where abs(along(here, begin)) <= Self.lag {
                     for end in ends {
                         let way = along(begin, end) * (on < 0 ? -1 : 1)
-                        if abs(way - far) <= Self.beside { found.insert(.onward) }
-                        if abs(way + far) <= Self.beside { found.insert(.backward) }
+                        if abs(way - far) <= Self.beside { found.isOnward = true }
+                        if abs(way + far) <= Self.beside { found.isBackward = true }
                     }
                 }
             }
         }
         guard isKnown else { return nil }
-        return found.count > 1 ? .both : found.first ?? .another
+        /// Where it turns back on itself the two legs begin as one.
+        func isTip(_ offset: Double) -> Bool {
+            let sides = [offset - Self.beside, offset + Self.beside].map {
+                path.point(at: isClosed ? $0 - ($0 / length).rounded(.down) * length : min(max($0, 0), length))
+            }
+            return sides[0].distance(to: sides[1]) <= Self.beside
+        }
+        found.isSure = begins.count == 1 && !isTip(begins[0]) && found.isOnward != found.isBackward
+        return found
+    }
+
+    /// The course goes over all of a line at least twice, such as over the trail that leads to a loop and back. Two legs that only
+    /// begin as one trail are not enough.
+    func isWalkedTwice(_ line: [Coordinate]) -> Bool {
+        guard line.count >= 2 else { return false }
+        let line = TrailGraph.Edge(line)
+        let begins = passes(near: line.point(at: 0), within: Self.beside)
+        // Where it begins no other leg is close by, on which the hiker could be.
+        guard begins.count > 1, begins.allSatisfy({ $0.distance <= Self.same }) else { return false }
+        let steps = max(Int((line.length / (Self.looks / 2)).rounded(.up)), 2)
+        let step = line.length / Double(steps)
+        // Every leg has to go on along the course just as far as the line does. One that leaves it in between and comes back is longer.
+        var legs = begins.flatMap { [(at: $0.offset, way: step), (at: $0.offset, way: -step)] }
+        for i in 1...steps {
+            let next = passes(near: line.point(at: step * Double(i)), within: Self.same).map(\.offset)
+            legs = legs.reduce(into: []) { going, leg in
+                guard let at = next.first(where: { abs(along(leg.at, $0) - leg.way) <= Self.same }) else { return }
+                // Where a closed walk begins, and in a bend, one leg is found more than once.
+                if going.contains(where: { $0.way == leg.way && abs(along($0.at, at)) <= Self.beside }) { return }
+                going.append((at: at, way: leg.way))
+            }
+            guard legs.count > 1 else { return false }
+        }
+        return true
+    }
+
+    /// From one place on the course to another, m. A loop goes on over its beginning.
+    private func along(_ from: Double, _ to: Double) -> Double {
+        let way = to - from
+        guard isClosed else { return way }
+        return way - (way / length).rounded() * length
     }
 
     /// So far along both it looks, m, and a line this close to the course is on it.
     private static let looks = 40.0
     private static let beside = 10.0
     private static let lag = 60.0
+    /// The same trail drawn twice is no further apart, m, and over one step no more than this longer or shorter.
+    private static let same = 2 * TrailGraph.sameLine
 }
 
 /// The line along the edge of a watch's screen, clockwise from the middle of its top. A place on it is a part of the whole, from

@@ -325,7 +325,8 @@ They are in [`Design/signs`](Design/signs), black, to be tinted: `arrow`, `tick`
 and `find`, `plan` and `hikes` for the tabs. The app has copies in `Assets.xcassets/Signs`. They are our own because
 Apple's symbols may only be used in apps for Apple products, and a sign has to look the same on every device.
 
-- One meaning, one sign: the eight-sided `closed` sign is the same in the band, in a list, on the map and on the watch.
+- One meaning, one sign: the eight-sided `closed` sign is the same in the band, in a list, on the map of a hike and on
+  the watch. The map with all trails has no sign: a closed one is [a quiet red line](#map) there.
 - A sign has its word next to it, except on the map. VoiceOver and TalkBack read the word and skip the sign. For the map
   they read what is on it, closed parts first.
 - For everyday things such as back, share and search, use what each device has.
@@ -404,7 +405,7 @@ sheet and the camera. The map itself is never a new one.
 - The list is what is on the map, the nearest to its middle first. It follows when the map comes to rest, and stays as
   it is while a finger is on it. With a word in the search field it is all of Michigan: "80 trails in Michigan".
 - Without the location it works the same. "Near me" asks for the location, and nothing else on Find does.
-- **A row** has the small map, the name in up to two lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
+- **A row** has the small map, the name in up to three lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
   and back, 700 ft up"; the place. A trail system has "11.6 mi of trails" and no time. Something closed, rerouted or out
   of season has its sign and word in the row, and so has land that may be private. "Closures unknown" isn't in the row but on the trail's page: nearly every
   trail would have it, and then nobody reads it.
@@ -610,8 +611,8 @@ sheet and the camera. The map itself is never a new one.
 ### Maps on the iPhone
 
 - **The first start goes straight to Find.** No question, no region to choose and no prompt. All trails of Michigan are
-  there. From far out each is a dot on the map of the state, and a red one is closed. A tap from there only looks
-  closer.
+  there, each as a thin line from far out, and a red one is closed, all of it or a part. A tap from there only
+  looks closer.
 - **A hike whose map isn't on the phone** shows on the coarse map of the state. Under its notice a quiet block says "The
   map isn't on this iPhone yet", which region it is, and has one button with the real size: "Get the map, 46 MB". The
   same block then shows how far it is, with "Pause" and "Cancel". Once the map is there, the block is gone and the map
@@ -656,7 +657,8 @@ sheet and the camera. The map itself is never a new one.
 - Corners: 18 points on buttons, 25 on those of the watch, 28 on the sheet, 22 on smaller maps, 16 on the maps in a list.
   Shadows only on what lies on the map.
 - Ask for the location only after a tap on "Near me", "Start hike", "Start a hike" or the button to go to where you are.
-- On the map a trail is a dot with its name. Its line shows from the scale on at which it can be told from others.
+- On the map a trail is its line, from every distance, and from closer up it has its name. No dots, pins or numbers
+  stand for trails. A filter or a search leaves only the lines of what it finds.
 
 ### Motion
 
@@ -704,7 +706,7 @@ number.
 | During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
 | Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
-| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking", "Pause" and "End". Below them that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
+| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking" over "Pause" and "End", which fill the screen whatever the text size. Without a way back to ask for, "Pause" is over "End". Below the edge of the screen, with a small arrow that there is more: that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Large map | North is up. The crown goes from what is around you to all of the walk. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
@@ -730,15 +732,28 @@ number.
   and it doesn't answer or put away what the iPhone asks.
 - That the way back to the trail goes past a closed part is news of its own: it has the whole screen too when it comes later.
   At the border of the two it is said once, and again only after it wasn't so for a minute.
-- **On the other pages a warning stays next to the clock**, also one about a closed part that the hiker hasn't dealt with, and
-  with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. What is too long
-  for that place, and all of it with the larger text sizes, stands in a line of its own under the clock. What scrolls is
-  black behind these words, so that no button shines through them.
+- **On the other pages a warning stays right under the clock**, also one about a closed part that the hiker hasn't dealt with,
+  and with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. The name of
+  the page stays next to the clock. What scrolls is black behind the warning, so that no button shines through it.
+- **Every page says that something is closed**, in a red line of two or three words under the clock, unless the title says it:
+  "Partly closed", "Closed in 0.7 mi", "Closed nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
+  When there is a warning too it is the line under it, in letters of the same size.
+  Those pages have no room for the note that says it on the hike screen. The line is there when nothing else is wrong too.
+- The ring shows the way back only the way round that the map leads. Where nobody can tell which way that is, such as where
+  two legs of a loop run beside each other, it shows none.
 - The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
   closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
   shows a walk with a closed part without it, and no number then says what is "left".
-- The whole hike screen is in sight without scrolling, on the smallest watch too. With large text the number, which is
-  large anyway, gives way first, and then the lines around it. Only buttons may make a screen scroll.
+- **Room for the words.** It holds for every screen of the watch, and is looked at on the smallest one with large text:
+  - Buttons that belong together have letters of one size, and those next to each other are equally high.
+  - A name of two or three words stays on one line. A longer one rather takes two lines than letters smaller than usual.
+  - Larger text never makes anything smaller than it is in the usual size. When there is no room a sign gives way first,
+    then the number, which is large anyway, and then the lines around it.
+  - What can be done is in sight before scrolling, and the edge of the screen cuts no line in two there. What there is to
+    read begins below it.
+  - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring. No words
+    lie over the arrow of the hiker: with much to say the hiker is higher on the map.
+- The whole hike screen is in sight without scrolling, on the smallest watch too. Only buttons may make a screen scroll.
 - What is next to the clock stays as small as the clock, whatever the text size. With the larger sizes the word stands
   over the number too, and grows there.
 - Nobody walks around the ring without a walk to follow. It is quiet then, and an amber mark on it points where the way
@@ -747,7 +762,7 @@ number.
 - When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
   as if it still knew.
 - A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so
-  Map first then has only one. A height is a figure as on the phone.
+  Map first then has only one. Where even "to go, about" is too wide under the time, "about" is enough. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
   and under it "turn around" or "don't go past it".
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
@@ -788,7 +803,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | | Light | Dark | Edge in light mode | Line |
 |---|---|---|---|---|
 | You, the logo's shape upright, the way you face | `#0A47A9`, right half `#062F73` | the same | White | 47 high with its edge. A dot of `#0A47A9` when the phone doesn't know. |
-| Closed | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
+| Closed, on a hike, its page or a route | `#941210` | `#FF9A90` | White | 5.5 in dashes of 9 and gaps of 8, edge 9, with the `closed` sign |
 | Way back | `#FFC12E` | `#FFC12E` | Ink | 7.5, edge 12 |
 | Where the walk is on land that may be private, or your own way, over it | `#FFFFFF` | `#0C1210` | None | Dots of 2.6, one every 9 |
 | What is still to come of a walk to follow | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9. As the walk, but over where you walked: there and back, the same path is both. |
@@ -798,11 +813,17 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | A part of a route that isn't on a trail we know | `#3C5155` | `#BACACC` | White | 3 in dots with gaps of 7, edge 6 |
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Others on land that may be private | `#24563B` | `#6FAE8A` | White | Dots of 3.4, one every 7, edge 5 |
+| Closed ones among the other trails | `#941210` | `#FF9A90` | White | 2.4 in a dash of 8, a gap of 3.6, a dot and a gap, edge 5. No sign. |
+| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The first 3 and the last 3 of each dash are red. No sign. |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
 | Strong height lines, only in Mountain | `#8E5420` | `#B89A6A` | None | 0.6 from far out to 1.4 close up, every 100 ft or 50 m |
 | The others, only in Mountain | `#A9713A` | `#94794F` | None | 0.5 to 0.8, every 20 ft or 10 m |
+
+The widths are those from close up. Farther out other trails get thinner, and from where the screen shows more than
+about 30 miles from side to side they are 0.7 to 1.5, unbroken and without an edge, closed ones too. Those with a closed
+part that nobody can place are all red then.
 
 In dark mode every edge is `#0C1210`, except around you, which stays white.
 
@@ -836,15 +857,36 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
 - Water lies over the lines, and nothing is drawn on the Great Lakes. Where two regions meet, each line and each hill is
   drawn once.
 - The heights are from a model of the ground, so words say "about".
+- **All trails at once are quiet, and so is what is closed.** From far out red alone tells it. Once dashes can be seen,
+  a closed line has dashes and dots by turns, so it can be told without seeing red, and "closed" or "partly closed" is
+  under the name, a little smaller. Only the closed part is red where the data says which it is. The list, the page and
+  VoiceOver say it in words from every distance. On a hike, its page and a route a closed part is as loud as ever,
+  also one that only another trail on the same path says is closed.
+- **Green dashes with red at both ends** mean that a part of this trail is closed, and the data can't say which. It can
+  be any of it, so none of it looks like a trail with no closure listed, and none like one that is closed as a whole. From
+  far out, where no piece can be told from the next, all of it is red. The parts that do have a place are red as always.
+  The red at the ends is short, so that a line of a few points already has both colors.
+- A trail of up to a quarter of a mile is unbroken until the exact lines come, as a single dash with a gap would hide
+  it.
+- A path is drawn once, however many trails share it, and as the most careful of them: closed, then closed somewhere, then
+  private. From close up every line is the exact one, so it lies on its path, and what is known of a path counts also when
+  the trail it is from isn't among those a search has found. From far out a line may be 30 ft beside its path, and two
+  paths can't be told from one. So a trail that was found has only what its own record says there. The data puts a closure
+  into the record of every trail that shares 100 ft of it or more.
+- A tap takes the name under the finger, or else the nearest line within 22 points. Where trails share the path it is
+  the shortest of them. From far out, where a finger covers several, the map goes closer instead.
+- **The map goes on around Michigan,** with land, water and the names of a few cities, but without trails, so that the
+  state has no hard edge. It can't be moved so far that Michigan is out of sight, and goes no farther out than a little
+  more than all of it. The rain, which we only know for Michigan, fades out beyond the state and never over it.
 - A route is drawn as the walk, and every other trail as other trails. A ring with "Start" is where it begins, and a
   smaller ring where it ends, when that is somewhere else. While drawing, all trails are drawn as other trails, so that
-  the route stands out, and each place you tapped has the smallest ring. From close up there are no dots then, only
-  names: the lines are what you tap.
+  the route stands out, and each place you tapped has the smallest ring. The lines are what you tap.
 - On a walk to follow only what is still to come is drawn as the walk. The rest is under where you walked, as other
   trails.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.
-- Closed is always dashed and has its sign, so it can be told from the walk without seeing red or green. A sign is left
-  out where it would cover another one.
+- Closed on the walk is always dashed and has its sign, so it can be told from the walk without seeing red or green. A
+  sign is left out where it would cover another one, and where only another trail on the same path says that less than
+  100 ft of it are closed: the page of this one has no closure listed then.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.

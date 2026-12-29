@@ -212,7 +212,7 @@ final class WatchLooksUITests: XCTestCase {
         openButtons(app)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
         picture("buttons-closed\(end)")
-        for button in ["Pause", "End"] { reach(app.buttons.matching(identifier: button), in: app) }
+        buttonsAreInSight(app)
         // However far down.
         turnPage(app, down: true)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
@@ -230,6 +230,60 @@ final class WatchLooksUITests: XCTestCase {
         endAnyHike(app)
     }
 
+    func testOffTheTrailTheOtherPagesShowWhatIsClosed() { offTheTrailNearAClosedPart() }
+    func testOffTheTrailTheOtherPagesShowWhatIsClosedWithLargeText() { offTheTrailNearAClosedPart(largeText: true) }
+
+    /// The title is about something else then, and there is no room for the note.
+    private func offTheTrailNearAClosedPart(largeText: Bool = false) {
+        let end = largeText ? "-large" : ""
+        let app = start(["-withoutReroutes", "YES"], at: Self.towardsDeadEnd[0], largeText: largeText)
+        stand(at: Self.towardsDeadEnd[0], untilFaceSays: "On the trail", in: app)
+        // While all is well the page has its name, and what is closed is said all the same.
+        openButtons(app)
+        XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
+        picture("buttons-partly-closed\(end)")
+        buttonsAreInSight(app)
+        swipe(left: true, app)
+
+        let beside: Place = (45.1089, -84.3834)
+        walk(Self.towardsDeadEnd)
+        stand(at: beside, untilFaceSays: "Off the trail", in: app)
+        sleep(7)
+        openButtons(app)
+        picture("buttons-off-near-closed\(end)")
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Off the trail") == true, app.debugDescription)
+        XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
+        buttonsAreInSight(app)
+        turnPage(app, down: true)
+        XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
+        swipe(left: true, app)
+        // Without a new fix it would be the signal that is lost.
+        for second in 0..<6 {
+            place((beside.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), beside.longitude))
+            sleep(1)
+        }
+        stand(at: beside, untilFaceSays: "Off the trail", in: app)
+        turnTheCrown(1)
+        XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
+        picture("numbers-off-near-closed\(end)")
+        XCTAssertTrue(warning(in: app)?.label.hasPrefix("Off the trail") == true, app.debugDescription)
+        XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
+        turnTheCrown(-1)
+        endAnyHike(app)
+    }
+
+    /// All of them, before anything is scrolled, and of one size.
+    private func buttonsAreInSight(_ app: XCUIApplication) {
+        let screen = app.windows.firstMatch.frame
+        let (pause, end) = (app.buttons["Pause"].frame, app.buttons["End"].frame)
+        for (name, frame) in [("Pause", pause), ("End", end)] {
+            XCTAssertTrue(screen.contains(frame), "\(name) is cut off: \(frame) on \(screen)")
+            XCTAssertGreaterThanOrEqual(frame.height, 49.5, name)
+        }
+        XCTAssertEqual(pause.height, end.height, accuracy: 1)
+        XCTAssertEqual(pause.width, end.width, accuracy: 1)
+    }
+
     /// The words of what is wrong that are on the screen, on another page than the hike screen.
     private func warning(in app: XCUIApplication) -> XCUIElement? {
         let screen = app.windows.firstMatch.frame
@@ -238,9 +292,8 @@ final class WatchLooksUITests: XCTestCase {
         }
     }
 
-    /// How many rows of the screen, down to the last one of the warning, have the color of a button in them.
-    /// Nil when no warning can be seen.
-    private func rowsOfAButtonBehindTheWarning() -> Int? {
+    /// The colors of each row of the screen.
+    private func rows() -> [[(red: Int, green: Int, blue: Int)]]? {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
         let (width, height) = (image.width, image.height)
         var pixels = [UInt8](repeating: 0, count: 4 * width * height)
@@ -249,16 +302,31 @@ final class WatchLooksUITests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         guard let context else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        func has(_ row: Int, _ isIt: (_ red: Int, _ green: Int, _ blue: Int) -> Bool) -> Bool {
-            (0..<width).contains {
+        return (0..<height).map { row in
+            (0..<width).map {
                 let at = 4 * (row * width + $0)
-                return isIt(Int(pixels[at]), Int(pixels[at + 1]), Int(pixels[at + 2]))
+                return (Int(pixels[at]), Int(pixels[at + 1]), Int(pixels[at + 2]))
             }
         }
-        // Only the warning is of this red: the sign of the watch for a missing iPhone is darker.
-        let last = (0..<height).last { has($0) { $0 > 230 && (120...185).contains($1) && (110...175).contains($2) } }
-        guard let last else { return nil }
-        return (0...last).filter { has($0) { $1 > 40 && $1 > $0 + 12 && $2 > $0 + 12 } }.count
+    }
+
+    /// Only what is closed is of this red: the sign of the watch for a missing iPhone is darker.
+    private func isRed(_ color: (red: Int, green: Int, blue: Int)) -> Bool {
+        color.red > 230 && (120...185).contains(color.green) && (110...175).contains(color.blue)
+    }
+
+    /// Above the middle of the screen.
+    private func redRowsAtTheTop() -> Int? {
+        rows().map { rows in rows.prefix(rows.count / 2).count { $0.contains(where: isRed) } }
+    }
+
+    /// How many rows of the screen, down to the last one of the warning, have the color of a button in them.
+    /// Nil when no warning can be seen.
+    private func rowsOfAButtonBehindTheWarning() -> Int? {
+        guard let rows = rows(), let last = rows.lastIndex(where: { $0.contains(where: isRed) }) else { return nil }
+        return rows[...last].count {
+            $0.contains { $0.green > 40 && $0.green > $0.red + 12 && $0.blue > $0.red + 12 }
+        }
     }
 
     /// Big number has no map on it, so the button opens the large one.

@@ -74,14 +74,15 @@ struct WayBackOnRingTests {
     /// - Parameters:
     ///   - here: How far the hiker has walked, m.
     ///   - isForward: Along the course, or the other way round.
+    ///   - scale: How long the data says the walk is, for each metre of its line.
     private func way(
         _ line: [Coordinate], _ kind: RouteCourse.Kind, at here: Double, back: [Coordinate], length: Double? = nil,
-        isForward: Bool = true
+        isForward: Bool = true, scale: Double = 1
     ) throws -> WalkLine.Way? {
         let course = try #require(RouteCourse(line, kind: kind))
         let whole = TrailGraph.Edge(isForward ? line : line.reversed())
         return WalkLine(here: here / whole.length).way(
-            back: .init(length: length ?? TrailGraph.Edge(back).length, line: back), of: whole.length,
+            back: .init(length: length ?? TrailGraph.Edge(back).length, line: back), of: whole.length * scale,
             ahead: [whole.part(from: here, to: whole.length)], on: course)
     }
 
@@ -128,6 +129,178 @@ struct WayBackOnRingTests {
         #expect(try way(Self.round, .loop, at: 500, back: across, length: 500) == nil)
         // It sets off along the walk, and is far too short to go on along it.
         #expect(try way(Self.round, .loop, at: 300, back: part(Self.round, 300, 700), length: 300) == nil)
+    }
+
+    /// Its two legs come together to 8 m at the far end, so there the lines set off beside each other, and both ways are about
+    /// as long. It is never the wrong one, however the length of the walk was measured.
+    @Test(arguments: [0.96, 0.97, 1, 1.03, 1.04], [true, false])
+    func twoLegsBesideEachOther(scale: Double, isForward: Bool) throws {
+        let line = [at(0, 50), at(0, 0), at(452, 46), at(452, 54), at(0, 100), at(0, 50)]
+        let walk = isForward ? line : line.reversed()
+        let length = TrailGraph.Edge(walk).length
+        #expect(abs(length - 1016.7) < 1)
+        func ways(at here: Double) throws -> [WalkLine.Way?] {
+            try [0, length].map {
+                try way(line, .loop, at: here, back: part(walk, here, $0), isForward: isForward, scale: scale)
+            }
+        }
+        for here in [498.0, 502, 508, 514, 518] { #expect(try ways(at: here) == [nil, nil], "\(here)") }
+        // Where the legs are further apart it is sure again.
+        #expect(try ways(at: 490) == [.toStart, .toEnd] && ways(at: 527) == [.toStart, .toEnd])
+        for here in [300.0, 400, 600, 700] {
+            let ways = try ways(at: here)
+            #expect(here < 508 ? ways[0] == .toStart && ways[1] != .toStart : ways[1] == .toEnd && ways[0] != .toEnd)
+        }
+    }
+
+    /// The way back can leave the walk at any time, and then the other leg is the one that is still beside it.
+    @Test(arguments: [(365.0, 435.0), (400, 470), (445, 478)], [0.97, 1, 1.03])
+    func aShortcutBesideTheOtherLeg(detour: (from: Double, to: Double), scale: Double) throws {
+        let line = [
+            at(0, 0), at(detour.from, 0), at(detour.from, -20), at(detour.to, -20), at(detour.to, 0), at(500, 0),
+            at(500, 8), at(0, 8), at(0, 0),
+        ]
+        // 40 m more than straight on.
+        #expect(try way(line, .loop, at: 520, back: [at(480, 0), at(0, 0)], scale: scale) == nil)
+    }
+
+    /// A longer detour that the way back leaves out makes it as long as the other way round would be.
+    @Test(arguments: [0.97, 1, 1.03]) func aShortcutThatChangesTheLength(scale: Double) throws {
+        // It begins 10 m along the second leg, and 588 m of it are walked.
+        let line = [
+            at(10, 8), at(0, 8), at(0, 0), at(300, 0), at(300, -37.5), at(400, -37.5), at(400, 0), at(500, 0),
+            at(500, 8), at(10, 8),
+        ]
+        let back = [at(495, 0), at(0, 0), at(0, 8), at(10, 8)]
+        #expect(try way(line, .loop, at: 588, back: back, scale: scale) == nil)
+    }
+
+    /// Two legs can begin as one trail and part later, and the way back stays on the one that the length doesn't tell.
+    @Test(arguments: [0.97, 1, 1.03]) func twoLegsThatPartLater(scale: Double) throws {
+        let line = [
+            at(0, 0), at(250, 0), at(250, -65), at(300, -65), at(300, 0), at(510, 0), at(510, 1), at(430, 1),
+            at(400, 21),
+            at(0, 21), at(0, 0),
+        ]
+        for back in [[at(500, 0), at(0, 0)], [at(500, 0), at(300, 0), at(250, 0), at(0, 0)]] {
+            #expect(try way(line, .loop, at: 630, back: back, scale: scale) == nil)
+        }
+    }
+
+    /// However short the piece is that a detour leaves out, and also right at the beginning of the walk.
+    @Test(arguments: [244.0, 6, 0], [3.0, 8, 18, 50]) func aNarrowDetour(from: Double, wide: Double) throws {
+        let line = [
+            at(0, 0), at(from, 0), at(from, -65), at(from + wide, -65), at(from + wide, 0), at(505, 0), at(330, 0),
+            at(330, 15), at(322, 15), at(322, 0), at(0, 0),
+        ]
+        for back in [[at(495, 0), at(0, 0)], [at(495, 0), at(300, 0), at(260, 0), at(0, 0)]] {
+            #expect(try way(line, .loop, at: 625, back: back) == nil)
+        }
+    }
+
+    /// Where a closed walk begins, its first and its last metre are one leg and not two.
+    @Test func theBeginningIsOneLeg() throws {
+        let line = [
+            at(0, 0), at(70, 0), at(70, 30), at(0, 30), at(0, 0), at(0, -100), at(-100, -100), at(-100, -1), at(45, -1),
+            at(45, -60), at(0, -60), at(0, 0),
+        ]
+        let course = try #require(RouteCourse(line, kind: .loop))
+        #expect(!course.isWalkedTwice([at(0, -1), at(60, -1), at(70, 0), at(70, 30), at(0, 30), at(0, 0)]))
+    }
+
+    /// The trail to a loop, with other points on the way out than on the way in and on the map: up to 1 m to the side.
+    @Test(arguments: [0.96, 1, 1.04], [0.5, 1]) func theSameTrailDrawnOtherwise(scale: Double, aside: Double) throws {
+        let isIn = stride(from: 290.0, to: 0, by: -10).map {
+            at($0, $0.truncatingRemainder(dividingBy: 20) == 0 ? aside : -aside)
+        }
+        let line = [at(0, 0), at(300, 0), at(300, 150), at(450, 150), at(450, 0), at(300, 0)] + isIn + [at(0, 0)]
+        let length = TrailGraph.Edge(line).length
+        for here in [30.0, 47, 120, 185, 280] {
+            let back = [at(here, 0), at(0, 0)]
+            #expect(try way(line, .loop, at: here, back: back, scale: scale) == .toStart, "\(here)")
+            #expect(try way(line, .loop, at: length - here, back: back, scale: scale) == .toEnd, "\(here)")
+        }
+    }
+
+    /// 3 km to a loop, on a walk of 16 km with a point every 5 m. It is asked again with every place of the hiker.
+    @Test func aLongTrailToALoopIsCheap() throws {
+        let stem = stride(from: 0.0, through: 3000, by: 5).map { at($0, 20 * sin($0 / 60)) }
+        let end = 20 * sin(50.0)
+        let round = stride(from: 5.0, to: 10000, by: 5).map {
+            let turn = $0 / 10000 * 2 * .pi
+            return at(3000 + 1592 * (1 - cos(turn)), end + 1592 * sin(turn))
+        }
+        let line = stem + round + stem.reversed()
+        let course = try #require(RouteCourse(line, kind: .loop))
+        let back = part(line, 2900, 0)
+        let whole = TrailGraph.Edge(line)
+        let walk = WalkLine(here: 2900 / whole.length)
+        let ahead = [whole.part(from: 2900, to: whole.length)]
+        let clock = ContinuousClock()
+        var ways: Set<WalkLine.Way?> = []
+        let time = clock.measure {
+            for _ in 0..<20 {
+                ways.insert(
+                    walk.way(back: .init(length: 2900, line: back), of: whole.length, ahead: ahead, on: course))
+            }
+        }
+        #expect(ways == [.toStart])
+        let twice = clock.measure { for _ in 0..<20 { _ = course.isWalkedTwice(back) } }
+        print("COST of the ring's way back, each time: \(time / 20), of that the whole trail: \(twice / 20)")
+        // Far more than it takes, also on a busy Mac.
+        #expect(time / 20 < .milliseconds(250))
+    }
+
+    /// The trail that leads to a loop is walked twice, and there the length tells which time it is.
+    @Test(arguments: [0.96, 1, 1.04], [true, false]) func theTrailToALoop(scale: Double, isForward: Bool) throws {
+        let line = [
+            at(0, 0), at(200, 0), at(200, 150), at(350, 150), at(350, 0), at(200, 0), at(0, 0),
+        ]
+        let walk = isForward ? line : line.reversed()
+        for here in [15.0, 30, 50, 120, 185] {
+            let back = part(line, here, 0)
+            #expect(
+                try way(line, .loop, at: here, back: back, isForward: isForward, scale: scale) == .toStart, "\(here)")
+            #expect(
+                try way(line, .loop, at: 1000 - here, back: back, isForward: isForward, scale: scale) == .toEnd,
+                "\(here)")
+        }
+        // Around the loop itself, too.
+        #expect(try way(line, .loop, at: 300, back: part(walk, 300, 0), isForward: isForward, scale: scale) == .toStart)
+        #expect(
+            try way(line, .loop, at: 700, back: part(walk, 700, 1000), isForward: isForward, scale: scale) == .toEnd)
+    }
+
+    /// At its very tip two legs of a loop are one place.
+    @Test(arguments: [498.0, 499.5, 500]) func aShortcutFromTheTip(east: Double) throws {
+        let line = [
+            at(0, 0), at(440, 0), at(440, -20), at(496, -20), at(496, 0), at(500, 0), at(500, 2), at(0, 2), at(0, 0),
+        ]
+        #expect(try way(line, .loop, at: east + 40, back: [at(east, 0), at(460, -7), at(0, 0)]) == nil)
+    }
+
+    /// Where they stay beside each other to the end nobody can tell, unless they are the same trail and the length is clear.
+    @Test(arguments: [0.96, 1, 1.04], [1.0, 6]) func twoLegsThatNeverPart(scale: Double, apart: Double) throws {
+        let line = [at(0, apart / 2), at(0, 0), at(500, 0), at(500, apart), at(0, apart), at(0, apart / 2)]
+        for here in [490.0, 498, 502, 510] {
+            #expect(try way(line, .loop, at: here, back: part(line, here, 0), scale: scale) == nil)
+        }
+        let isSame = apart < 2
+        #expect(try way(line, .loop, at: 300, back: part(line, 300, 0), scale: scale) == (isSame ? .toStart : nil))
+        let length = TrailGraph.Edge(line).length
+        #expect(try way(line, .loop, at: 700, back: part(line, 700, length), scale: scale) == (isSame ? .toEnd : nil))
+    }
+
+    /// Whatever the data says about its length, on both sides of the far end.
+    @Test(arguments: [0.95, 0.97, 1.03, 1.05]) func thereAndBackMeasuredOtherwise(scale: Double) throws {
+        let line = Self.trail + [at(0, 0)]
+        for here in [200.0, 400, 480, 490, 499] {
+            #expect(try way(line, .thereAndBack, at: here, back: part(Self.trail, here, 0), scale: scale) == .toStart)
+        }
+        for here in [500.0, 501, 510, 520, 600, 800] {
+            #expect(
+                try way(line, .thereAndBack, at: here, back: part(Self.trail, 1000 - here, 0), scale: scale) == .toEnd)
+        }
     }
 
     /// All of a loop is ahead at its beginning, whichever way round the hiker goes. Then only its length can tell.

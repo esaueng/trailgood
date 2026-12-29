@@ -35,8 +35,8 @@ struct FindView: View {
         var hikes: [Nearby] = []
         /// None of them is on the map, and these are the nearest ones.
         var isElsewhere = false
-        /// Those with a dot, or nil for all of them.
-        var dots: Set<Hike.ID>?
+        /// Those that are on the map, or nil for all of them.
+        var drawn: Set<Hike.ID>?
         /// For which words.
         var text = ""
         var isReady = false
@@ -95,7 +95,7 @@ struct FindView: View {
         // Another word is another list, which begins at its top. The same list stays where it is.
         .onChange(of: word) { scroll.scrollTo(edge: .top) }
         .onChange(of: model.frame.wantsToType) { scroll.scrollTo(edge: .top) }
-        .onMap(MapScene(trails: .init(only: found.dots)))
+        .onMap(MapScene(trails: .init(only: found.drawn)))
         .task(id: isOpen ? wish : nil) { await find() }
         .task { await model.hurryRoutes() }
         .onChange(of: barText, initial: true) { model.frame.found = barText }
@@ -243,21 +243,25 @@ struct FindView: View {
         func fits(_ hike: Hike) -> Bool { wish.filters.allSatisfy { $0.shows(hike, for: wish.pace) } }
         if !wish.text.isEmpty {
             let hikes = (search?.find(wish.text, in: sorted) ?? []).filter { fits($0.hike) }
-            return Found(hikes: hikes, dots: Set(hikes.map(\.id)), text: wish.text, isReady: true)
+            return Found(hikes: hikes, drawn: Set(hikes.map(\.id)), text: wish.text, isReady: true)
         }
         guard let sight = wish.sight else { return Found() }
         let fitting = wish.filters.isEmpty ? edition.hikes : edition.hikes.filter(fits)
         let middle = sight.view.middle
-        // By how far it is on the map, which is what the hiker sees.
+        let here = sight.trails(of: edition)
+        // By how far it is on the map, which is what the hiker sees. Of one whose mark is somewhere else, it is its line.
         let byDistance = fitting.compactMap { hike in
-            hike.mark.map { (hike: hike, offset: sight.view.offset(to: $0), mark: $0) }
-        }.map { (hike: $0.hike, away: hypot($0.offset.x, $0.offset.y), isSeen: sight.shows($0.mark), mark: $0.mark) }
-            .sorted { ($0.away, $0.hike.id) < ($1.away, $1.hike.id) }
+            hike.mark.map { mark in
+                let (offset, isSeen) = (sight.view.offset(to: mark), here.contains(hike.id))
+                let away = isSeen && !sight.shows(mark) ? sight.away(hike.lines) : hypot(offset.x, offset.y)
+                return (hike: hike, away: away, isSeen: isSeen, mark: mark)
+            }
+        }.sorted { ($0.away, $0.hike.id) < ($1.away, $1.hike.id) }
         let seen = byDistance.filter(\.isSeen)
         let shown = seen.isEmpty ? Array(byDistance.prefix(nearest)) : seen
         return Found(
             hikes: shown.map { Nearby(hike: $0.hike, away: middle.distance(to: $0.mark)) }, isElsewhere: seen.isEmpty,
-            dots: wish.filters.isEmpty ? nil : Set(fitting.map(\.id)), isReady: true)
+            drawn: wish.filters.isEmpty ? nil : Set(fitting.map(\.id)), isReady: true)
     }
 }
 
@@ -430,7 +434,8 @@ private struct HikeRow: View {
                     .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 2)
+                // The parts of a long trail differ only at the end of their names.
+                Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 3)
                 Text(hike.lengthLine(for: model.paces.pace)).fontWeight(.semibold).foregroundStyle(.ink)
                 if let kind = hike.kindLine { Text(kind).foregroundStyle(.soft) }
                 Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 2)

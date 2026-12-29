@@ -6,14 +6,12 @@ import TrailKit
 
 /// What a screen wants on the map. Something new to show is a new field here and a `MapPart` that draws it.
 struct MapScene: Equatable {
-    /// The trails of the state: a dot with a name for each, and their lines from close up.
+    /// The trails of the state: their lines, and from close up their names.
     struct Trails: Equatable {
-        /// Only these have a dot. Nil for all.
+        /// Only these are on the map. Nil for all.
         var only: Set<Hike.ID>?
         /// These are drawn as something else, such as the walk.
         var without: Set<Hike.ID> = []
-        /// Dots only where no line can be told from another: closer, the lines are what is tapped.
-        var areDotsOnlyFar = false
     }
 
     /// The hike or route a screen is about.
@@ -29,10 +27,12 @@ struct MapScene: Equatable {
         var back: [Coordinate] = []
         /// What is still to come of the walk during the hike. Nil when there is none to follow.
         var ahead: [[Coordinate]]?
+        /// Where it shares its path with another trail that is closed there. The walk lies over the line of that one.
+        var closedByOthers: [[Coordinate]] = []
 
         static func == (a: Walk, b: Walk) -> Bool {
             a.hike == b.hike && a.plan?.hike == b.plan?.hike && a.walked == b.walked && a.isOver == b.isOver
-                && a.back == b.back && a.ahead == b.ahead
+                && a.back == b.back && a.ahead == b.ahead && a.closedByOthers == b.closedByOthers
         }
 
         /// What the whole map shows: where the hiker walked, the route, or all trails.
@@ -119,75 +119,13 @@ struct MapArea: Equatable {
     }
 }
 
-/// A look at the world from above: what is in the middle, how close, and which way is up. In the flat units of the map, 1
-/// for the whole world, so that everything on screen is worked out from it alone.
-struct MapPose: Equatable {
-    var x = 0.0
-    var y = 0.0
-    var zoom = 0.0
-    /// What is up, degrees from north.
-    var direction = 0.0
-
-    static func flat(_ place: Coordinate) -> (x: Double, y: Double) {
-        let sine = sin(place.latitude * .pi / 180)
-        return (place.longitude / 360 + 0.5, 0.5 - log((1 + sine) / (1 - sine)) / (4 * .pi))
-    }
-
-    init(middle: Coordinate, zoom: Double, direction: Double) {
-        (x, y) = Self.flat(middle)
-        (self.zoom, self.direction) = (zoom, direction)
-    }
-
+extension MapPose {
     /// All of `area` in a space of `size`, but never closer than `closest`.
     init(_ area: MapArea, in size: CGSize, closest: Double) {
         let (sw, ne) = (Self.flat(area.sw), Self.flat(area.ne))
         (x, y) = ((sw.x + ne.x) / 2, (sw.y + ne.y) / 2)
         let across = max((ne.x - sw.x) / max(size.width, 1), (sw.y - ne.y) / max(size.height, 1))
         zoom = across > 0 ? min(log2(1 / (512 * across)), closest) : closest
-    }
-
-    /// Points for one unit.
-    private var scale: Double { 512 * exp2(zoom) }
-
-    var middle: Coordinate {
-        Coordinate(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (x - 0.5) * 360)
-    }
-
-    /// How far to the right of the middle and below it a place is, points.
-    func offset(to place: Coordinate) -> CGPoint {
-        let (px, py) = Self.flat(place)
-        let (dx, dy, turn) = ((px - x) * scale, (py - y) * scale, -direction * .pi / 180)
-        return CGPoint(x: dx * cos(turn) - dy * sin(turn), y: dx * sin(turn) + dy * cos(turn))
-    }
-
-    /// With what is `offset` away from the middle in the middle.
-    func moved(by offset: CGPoint) -> MapPose {
-        let turn = direction * .pi / 180
-        var new = self
-        new.x += (offset.x * cos(turn) - offset.y * sin(turn)) / scale
-        new.y += (offset.x * sin(turn) + offset.y * cos(turn)) / scale
-        return new
-    }
-
-    /// Metres for each point in the middle.
-    var metres: Double { 40_075_016.686 * cos(middle.latitude * .pi / 180) / scale }
-}
-
-/// What can be seen of the map between the status bar and the sheet, once it has come to rest.
-struct MapSight: Equatable {
-    var view: MapPose
-    var size: CGSize
-
-    func shows(_ place: Coordinate) -> Bool {
-        let offset = view.offset(to: place)
-        return abs(offset.x) <= size.width / 2 && abs(offset.y) <= size.height / 2
-    }
-
-    /// Less than a point apart: the map has only been somewhere else in between.
-    func isAsGoodAs(_ other: MapSight) -> Bool {
-        let offset = view.offset(to: other.view.middle)
-        return size == other.size && view.direction == other.view.direction && hypot(offset.x, offset.y) < 1
-            && abs(view.zoom - other.view.zoom) < 0.005
     }
 }
 
@@ -225,6 +163,9 @@ final class MapModel {
     @ObservationIgnored var onBareMap: (Coordinate) -> Void = { _ in }
     /// The screen that is open takes the taps on the bare map. Else one puts everything but the map away.
     @ObservationIgnored var onPick: ((Coordinate) -> Void)?
+    /// The small print on the map: how long its scale is, and whose map it is. Where each stands on the screen.
+    enum SmallPrint: String { case scale, credit }
+    @ObservationIgnored var smallPrint: [SmallPrint: CGRect] = [:] { didSet { host?.smallPrintMoved() } }
     /// Moves the map. Set by the map itself.
     @ObservationIgnored weak var host: MapHost?
 

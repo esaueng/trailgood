@@ -17,6 +17,8 @@ This product includes:
   https://mapterhorn.com/attribution.
 - Squares of a map in Packages/TrailKit/Tests/TrailKitTests/Map/Fixtures, cut by cut.py from the maps for the watch, for
   the tests. (c) OpenStreetMap contributors, Open Database License 1.0.
+- The map around Michigan in App/Resources/MapAssets/surroundings.pmtiles, made by scripts/make-surroundings.py from the
+  Protomaps basemap (https://protomaps.com), Open Database License 1.0. (c) OpenStreetMap contributors.
 - Noto Sans, SIL Open Font License 1.1. See App/Resources/MapAssets/fonts/OFL.txt.
 
 The offline pack is not part of this repository. It holds data under the Open Database License 1.0,
