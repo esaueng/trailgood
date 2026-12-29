@@ -121,6 +121,9 @@ final class SheetUITests: XCTestCase {
 
     func testATapOnTheBareMapPutsTheRestAway() throws {
         let app = try launched()
+        // Else the map begins around the hiker when an earlier test has told where that is.
+        showAllOfMichigan(in: app)
+        lowerTheSheet(in: app)
         // In Lake Huron, where no trail is.
         let water = CGVector(dx: 0.93, dy: 0.4)
         XCTAssertTrue(app.buttons["Compass"].firstMatch.isHittable)
