@@ -557,7 +557,8 @@ struct EditionTransferTests {
         let ids: Set = ["a", "b", "c/d", "e/f", "\u{e9}"]
         let all = RegionTrails.hikes(ids, in: data)
         // In the order of the file, as on the phone.
-        #expect(all.map(\.id) == ["a", "b", "c/d", "e/f", "\u{e9}"] && all.map(\.name) == ["first", "b", "c", "e", "a"])
+        #expect(all.map(\.id) == ["a", "b", "c/d", "e/f", "\u{e9}"])
+        #expect(all.map(\.name) == ["first", "b", "c", "e", "a"])
         for hike in all { #expect(RegionTrails.hikes([hike.id], in: data) == [hike]) }
     }
 
