@@ -11,7 +11,7 @@
 #   UPLOAD=0                       only makes the .ipa, in build/testflight/<build>/export
 #
 # HealthKit has to be on for both app IDs, app.trailgood and app.trailgood.watchkitapp (developer.apple.com, Identifiers),
-# or Apple gives no profile for them.
+# and Associated Domains for the first, or Apple gives no profile for them.
 #
 # Get new trails and closures first (scripts/get-pack.sh). The app gets newer ones by itself, but someone who installs it
 # without a connection has only these.
@@ -79,7 +79,7 @@ codesign --force --sign - --generate-entitlement-der --entitlements "$rights/Tra
 info() { plutil -extract "$2" json -o - "$1/Info.plist" 2> /dev/null || plutil -extract "$2" raw "$1/Info.plist"; }
 
 # check_rights <iPhone app> <what to look at when it fails>
-# Whether both apps may use Apple Health, and the watch app is the one that belongs to the iPhone app, goes on during a
+# Whether both apps may use Apple Health, links to a trail open the iPhone app, and the watch app is the one that belongs to the iPhone app, goes on during a
 # workout, and can't use a connection.
 check_rights() {
     local watch="$1/Watch/TrailGoodWatch.app" signed id
@@ -88,6 +88,9 @@ check_rights() {
             plutil -extract 'com\.apple\.developer\.healthkit' raw - 2> /dev/null)" = true ] ||
             { echo "$(basename "$signed") has no right to use Apple Health. $2" >&2; exit 1; }
     done
+    [[ "$(codesign -d --entitlements - --xml "$1" 2> /dev/null |
+        plutil -extract 'com\.apple\.developer\.associated-domains' json -o - - 2> /dev/null)" == *'"applinks:trailgood.app"'* ]] ||
+        { echo "The links to a trail wouldn't open the app. $2" >&2; exit 1; }
     id=$(info "$1" CFBundleIdentifier)
     [ "$(info "$watch" CFBundleIdentifier)" = "$id.watchkitapp" ] &&
         [ "$(info "$watch" WKCompanionAppBundleIdentifier)" = "$id" ] ||
@@ -123,7 +126,7 @@ PLIST
 export_app export
 mkdir "$work/look"
 unzip -q "$work"/export/*.ipa -d "$work/look"
-check_rights "$work/look/Payload/TrailGood.app" "Is HealthKit on for its app ID?"
+check_rights "$work/look/Payload/TrailGood.app" "Are HealthKit and Associated Domains on for its app ID?"
 rm -r "$work/look"
 [ "${UPLOAD:-1}" = 1 ] || { echo "$build: export done"; exit 0; }
 export_app upload

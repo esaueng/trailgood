@@ -42,7 +42,7 @@ struct DataView: View {
                 )
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails you kept for later and which maps you have is only known here."
+                    "The same for everyone. Which trails and routes are your favorites and which maps you have is only known here."
                 )
             }
             GroupName("What leaves this iPhone")
@@ -59,7 +59,7 @@ struct DataView: View {
                 )
                 FactLine(
                     "What you share", nil,
-                    "The file of a hike shows where you walked and when. The file of a route has only its name and its line. You choose who gets it."
+                    "The link to a trail says only which trail it is. The file of a hike shows where you walked, and when if you add that. The file of a route has only its name and its line. You choose who gets it."
                 )
                 FactLine(
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")

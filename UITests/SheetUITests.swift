@@ -197,13 +197,13 @@ final class SheetUITests: XCTestCase {
         XCTAssertEqual(count(), all)
     }
 
-    func testKeepsATrailForLater() throws {
+    func testGivesATrailAStar() throws {
         let app = try launched()
         open("Norway Ridge Pathway", in: app)
-        let keep = app.buttons["Keep for later"].firstMatch
-        // Kept by a run that failed.
-        if !keep.isSelected { keep.tap() }
-        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        let star = app.buttons["Favorite"].firstMatch
+        // It can have one from a run that failed.
+        if !star.isSelected { star.tap() }
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: true, timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["tab-plan"].firstMatch.waitForExistence(timeout: 20))
@@ -212,9 +212,9 @@ final class SheetUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height * 0.85 { drag(in: app, from: 0.7, to: 0.4) }
         row.tap()
-        XCTAssertTrue(keep.waitForExistence(timeout: 5))
-        keep.tap()
-        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        star.tap()
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: false, timeout: 5))
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }

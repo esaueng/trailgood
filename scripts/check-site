@@ -3,10 +3,13 @@
 
 - site/wrangler.jsonc is still an assets-only Worker named trailgood-site: no code, bindings, routes or IDs.
 - The pages have no event handlers, inline scripts, inline styles or forms, and load nothing from another origin. `_headers`
-  allows nothing else either. Only the front page has scripts, and only files of the site.
+  allows nothing else either. Only the front page and the page of a shared trail have scripts, and only files of the site.
 - Those scripts get only the files named in DATA, store nothing, and use nothing that could send what someone typed. This
   looks for known names in the text: it stops mistakes, not someone who wants to hide something. The policy stops the rest.
   Links that people follow, the canonical address and the social tags may point elsewhere.
+- trail.js may read what stands after the # of its address, once, and nothing else of it.
+- The page of a shared trail stays out of search engines, and names no address of its own.
+- .well-known/apple-app-site-association hands only /trail#... to the app, and is served as JSON.
 - Every local link, anchor, image, font and stylesheet exists.
 - Every page has a language, title and description, and every image has alt text, a width and a height.
 - Images hold no metadata, which could say who made them, on what and where.
@@ -36,9 +39,15 @@ POLICY = {
     "form-action": "'none'", "frame-ancestors": "'none'", "require-trusted-types-for": "'script'", "trusted-types": "'none'",
 }
 # The page may load these scripts, and the scripts these files. Always the same ones, so a request tells nothing.
-SCRIPTS = {"index.html": ["/map.js", "/walk.js"]}
+SCRIPTS = {"index.html": ["/map.js", "/walk.js"], "trail.html": ["/trail.js"]}
 DATA = {"/data/trails.json", "/data/walk.json"}
-TRAILS = {"day", "steps", "north", "degree", "size", "regions", "places", "trails"}  # what map.js reads
+TRAILS = {"day", "steps", "north", "degree", "size", "regions", "places", "trails"}  # what map.js and trail.js read
+# The trail of a shared link stands after the #, which browsers send to nobody. This reads it, and can't change it.
+FRAGMENT = "location.hash.slice(1)"
+# With this file iPhones open the links to a trail in the app.
+LINKS = ".well-known/apple-app-site-association"
+LINKS_HEADER = f"/{LINKS}\n  Content-Type: application/json\n"
+APP = "app.trailgood"
 # What a script could keep something with, send it with, run other code with, or find out where someone is.
 FORBIDDEN = re.compile(
     r"\b(localStorage|sessionStorage|indexedDB|caches|cookie\w*|serviceWorker|storage|XMLHttpRequest|WebSocket|WebTransport|"
@@ -75,7 +84,34 @@ def check_headers(public: Path) -> list[str]:
     path = public / "_headers"
     found = re.findall(r"^/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$", path.read_text(encoding="utf-8"), re.M)
     policy = dict(part.strip().split(" ", 1) for part in found[0].split(";")) if len(found) == 1 else {}
-    return [] if policy == POLICY else [f"{path}: the Content-Security-Policy is not the one in scripts/check-site"]
+    problems = [] if policy == POLICY else [f"{path}: the Content-Security-Policy is not the one in scripts/check-site"]
+    if f"\n{LINKS_HEADER}" not in path.read_text(encoding="utf-8"):
+        problems.append(f"{path}: /{LINKS} must have the Content-Type application/json")
+    return problems
+
+
+def check_links(public: Path) -> list[str]:
+    """What iPhones read to know which links open the app."""
+    path = public / LINKS
+    if not path.is_file():
+        return [f"{path}: is missing, so no link would open the app"]
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        return [f"{path}: is not valid JSON ({error})"]
+    try:
+        [app] = found["applinks"]["details"][0]["appIDs"]
+        team, _, name = app.partition(".")
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        app = team = name = ""
+    # "?*" is at least one character: without one after the #, the link stays in the browser.
+    if name != APP or found != {"applinks": {"details": [{"appIDs": [app], "components": [{"/": "/trail", "#": "?*"}]}]}}:
+        return [f"{path}: may only name the app {APP}, and only the path /trail with something after the #"]
+    if team == "TEAMID":
+        return [f"{path}: still has the placeholder TEAMID. Put the Apple team ID in its place"]
+    if not re.fullmatch(r"[A-Z0-9]{10}", team):
+        return [f"{path}: {team!r} is not an Apple team ID, which has 10 capital letters and digits"]
+    return []
 
 
 def target(public: Path, address: str) -> Path | None:
@@ -154,7 +190,7 @@ class Page(HTMLParser):
 
 def check_pages(public: Path) -> list[str]:
     pages = {path: Page(path) for path in sorted(public.rglob("*.html"))}
-    problems = [f"{public}: needs {n}" for n in ("index", "trails", "privacy", "support", "404") if public / f"{n}.html" not in pages]
+    problems = [f"{public}: needs {n}" for n in ("index", "trail", "trails", "privacy", "support", "404") if public / f"{n}.html" not in pages]
     for path, page in pages.items():
         found = list(page.problems)
         found += [f"needs a {name}" for name in ("lang", "title") if not getattr(page, name)]
@@ -162,6 +198,12 @@ def check_pages(public: Path) -> list[str]:
             found.append(f"its scripts must be {SCRIPTS.get(str(path.relative_to(public)), [])}")
         if not page.meta.get("description"):
             found.append("needs a description")
+        if path.name == "trail.html":
+            if "noindex" not in page.meta.get("robots", "") or f"{ORIGIN}/trail<" in (public / "sitemap.xml").read_text(encoding="utf-8"):
+                found.append("must have noindex, and not be in the sitemap")
+            # Safari shares such an address in place of the real one, and then the trail would be lost.
+            if page.own or "og:url" in page.meta:
+                found.append("may have no canonical address and no og:url")
         for address in page.loads:
             file = target(public, address)
             if file is None:
@@ -212,6 +254,8 @@ def images(data: bytes) -> list[bytes]:
 def check_script(path: Path) -> list[str]:
     # Comments count too: to tell them from code for sure would take a real parser. So they do without these words.
     text = path.read_text(encoding="utf-8")
+    if path.name == "trail.js":
+        text = text.replace(FRAGMENT, "", 1)
     problems = [f"{path}: {match.group(0)!r} is not allowed" for match in FORBIDDEN.finditer(text)]
     # Each fetch names its file right there. By another name, or put together, it could ask for what someone typed.
     asked = re.findall(r"\bfetch\b(?:\('([^'\\]*)'\))?", text)
@@ -243,15 +287,15 @@ def check_files(public: Path) -> list[str]:
         elif path.suffix == ".json":
             data = json.loads(path.read_text(encoding="utf-8"))
             if path.name == "trails.json" and not (
-                TRAILS <= data.keys() and all(isinstance(trail, list) and len(trail) == 7 for trail in data["trails"])
+                TRAILS <= data.keys() and all(isinstance(trail, list) and len(trail) == 8 for trail in data["trails"])
             ):
-                problems.append(f"{path}: not in the form that map.js reads. Run scripts/make-site-trails.py")
+                problems.append(f"{path}: not in the form that the scripts read. Run scripts/make-site-trails.py")
             if f"/{path.relative_to(public)}" not in DATA:
                 problems.append(f"{path}: not data the site uses")
         elif path.suffix in {".png", ".webp", ".ico"}:
             if found := METADATA.intersection(name for image in images(path.read_bytes()) for name in chunks(image)):
                 problems.append(f"{path}: holds metadata ({', '.join(sorted(found))})")
-        elif path.suffix not in {".html", ".woff2", ".txt", ".xml"} and path.name != "_headers":
+        elif path.suffix not in {".html", ".woff2", ".txt", ".xml"} and path.relative_to(public).as_posix() not in {"_headers", LINKS}:
             problems.append(f"{path}: not a kind of file the site uses")
     return problems
 
@@ -260,7 +304,7 @@ def main() -> int:
     site = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "site"
     public = site / "public"
     try:
-        problems = check_config(site) + check_headers(public) + check_pages(public) + check_files(public)
+        problems = check_config(site) + check_headers(public) + check_links(public) + check_pages(public) + check_files(public)
     except (OSError, ValueError) as error:
         problems = [str(error)]
     for problem in problems:
