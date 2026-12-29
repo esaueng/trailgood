@@ -141,6 +141,8 @@ struct HikeScreenTests {
             times += 1
             // A time is always an estimate, and one for level ground has no room to say so.
             #expect(words.timeName?.contains("about") == true && !time.isEmpty && words.short != nil)
+            // Nor is it lost where there is room for one number only.
+            #expect(words.noteWithTime?.contains(", about ") == true, "\(words.noteWithTime ?? "")")
             #expect(guidance.forecast?.isClimbKnown == true)
         }
         #expect(times > 5)
@@ -352,7 +354,9 @@ struct HikeScreenTests {
             ("10.7\u{00A0}mi", "to the parking", "5½\u{00A0}h", "back, about"),
         ] {
             (words.number, words.short, words.time, words.timeName) = (number, short, time, timeName)
-            words.note = "\(short), about \(time)"
+            // As it is while the way back wasn't asked for: without the time.
+            words.note = short
+            #expect(words.noteWithTime == "\(short), about \(time)")
             for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
                 for limits in [TextLimits.all[0], .smallest] {
                     let row = HikeWordsView(words: words, isInTwo: true, turn: 90, limits: limits)
