@@ -6,7 +6,7 @@ screen](ROADMAP.md#easy-to-use) come first; this guide says how to keep them.
 It comes from two clickable prototypes and has not been tried with hikers yet. What they may change is
 [at the end](#still-open).
 
-![Three phone screens and three watch faces: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map.](Design/on-the-trail.png)
+![Three phone screens: a red band for a closed part ahead, a green one on the way back and an amber one off the trail. The way back is an amber line on the map. Three watch screens: the walk as a ring around the map, a red screen for a closed part ahead, and an amber edge off the trail.](Design/on-the-trail.png)
 
 *On the trail, in light and dark, and on the watch. Map data © OpenStreetMap contributors, trails from the Michigan DNR
 and the USDA Forest Service.*
@@ -63,7 +63,8 @@ about it.
 | Mist | `#E9F2F1` | `#172B30` | Quiet blocks, such as "No closure listed" |
 | Line | `#CBD9D8` | `#33494F` | Lines between things. Never the only way to see something. |
 
-On the trail, the band at the top and the watch face have one of four colors, the same in light and dark:
+On the trail, the band at the top has one of four colors, the same in light and dark. On the watch only a warning has a
+ground of its color, amber or red. Everything else is on black there:
 
 | Band | Color | Words on it | Means |
 |---|---|---|---|
@@ -83,9 +84,9 @@ Names, headings, numbers and buttons use **National Park**, a typeface drawn aft
 | | iPhone and Android | Watch |
 |---|---|---|
 | What is happening now ("Off the trail") | 34, extra bold, and 17 bold in the small sign | 23, extra bold |
-| The number that matters now | 28, extra bold | 36, extra bold |
+| The number that matters now | 28, extra bold | 33 to 40, extra bold, and 45 to 57 on the Big number screen |
 | Name of a hike or screen | 31, extra bold | 23, extra bold |
-| Line under what is happening | 20, semibold | 15, semibold |
+| Line under what is happening | 20, semibold | 14 to 15, semibold |
 | Buttons | 20, bold | 20, bold |
 | Small steps, such as "Undo" | 16, bold | |
 | Headings and names in lists | 19, bold | |
@@ -652,8 +653,8 @@ sheet and the camera. The map itself is never a new one.
 - A button that says what the app is doing, such as "Finding you", can't be tapped but has to be read: its words are Ink
   and never dimmed, and the main button is then filled with Mist.
 - A small button for one of several steps is 48 points high, with an outline and round ends.
-- Corners: 18 points on buttons, 28 on the sheet, 22 on smaller maps, 16 on the maps in a list. Shadows only on what
-  lies on the map.
+- Corners: 18 points on buttons, 25 on those of the watch, 28 on the sheet, 22 on smaller maps, 16 on the maps in a list.
+  Shadows only on what lies on the map.
 - Ask for the location only after a tap on "Near me", "Start hike", "Start a hike" or the button to go to where you are.
 - On the map a trail is a dot with its name. Its line shows from the scale on at which it can be told from others.
 
@@ -680,10 +681,17 @@ shape or a drawing of its outline. That hides the trail, and says nothing about 
 - A closed hike shows its trails as other trails, under one large `closed` sign. When only a part is closed, that part
   keeps its red dashes, and the sign is next to the word.
 
-**The watch** says one thing: the sign on top, at least a third of the height, then the word, the number, and what it
-counts to. On the trail the sign is the arrow back, and the tick only when there is no way back to show. The map is one
-tap away. When the always-on display is dimmed, the ground is black, and the sign and the number keep the dark-mode
-color of what is happening: Go, `#FFC12E` or Stop.
+**The watch** says one thing at a glance. A hike has three screens, and the hiker picks one of them like a watch face:
+touch and hold, swipe, tap. The choice stays until another one is made. All three say the same, in the same words:
+
+| Hike screen | |
+|---|---|
+| Ring, what everybody has at first | The walk lies around the edge of the screen, clockwise from the top. Blue is behind you, green is ahead, a closed part is dashed in the red of the map, a white dot is the start, and a blue one is you. In it are the map and one number. |
+| Map first | The map over the whole screen, and what is left and the time to go under it. |
+| Big number | One number, and under it the climb of the walk with you on it. Where no heights are known it is a plain bar of the way. |
+
+What matters most is next to the clock, as a sign and two or three words. What is too long for there stands over the
+number.
 
 | On the watch | |
 |---|---|
@@ -692,22 +700,36 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | A route | Like a trail, with "Your route, 3 mi away" under its name. Until it was laid on the closures on the watch it says "Checking closures", and has no button. One that can't be walked has "Find another trail" and says why, and its map shows where. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
-| During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
-| Buttons | "Way back" or "Keep hiking", then "Pause or end". Below them how far you hiked and for how long, that the closures are old, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
-| Map | Around you, with the way you walk up, or all of it after a tap on "Whole map". |
+| During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
+| Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
+| Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
+| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking", "Pause" and "End". Below them that the closures are old, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
+| Large map | North is up. The crown goes from what is around you to all of the walk. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
-| Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
+| Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
 
 - Routes and stars come from the iPhone without a word, and the watch changes none of them. What only the iPhone can do is said
   so: "Change the route on your iPhone to go around it."
 - "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
   watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
   and the list doesn't move under the finger for them.
-- The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
-  part is on a red line of its own, and the number gets smaller to make room.
-- The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which
-  are large anyway, give way first, and then the lines under them. Only buttons, a closed part and a problem may make it
-  scroll.
+- **A warning has the whole screen**, in amber or red, whichever hike screen or page was open. What is amber makes room
+  for the map after five seconds with the wrist up, or after a tap, and an amber edge stays for as long as it is true.
+  What is closed stays until the hiker does something about it: "Way back", or "See the map". Then the edge is red. The
+  same warning doesn't come twice for one time off the trail.
+- The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
+  closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
+  shows a walk with a closed part without it, and no number then says what is "left".
+- The whole hike screen is in sight without scrolling, on the smallest watch too. With large text the number, which is
+  large anyway, gives way first, and then the lines around it. Only buttons may make a screen scroll.
+- What is next to the clock stays as small as the clock, whatever the text size. With the larger sizes the word stands
+  over the number too, and grows there.
+- Nobody walks around the ring without a walk to follow. It is quiet then, and an amber mark on it points where the way
+  back leads.
+- When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
+  as if it still knew.
+- A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so
+  Map first then has only one. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
   and under it "turn around" or "don't go past it".
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
@@ -718,8 +740,13 @@ color of what is happening: Go, `#FFC12E` or Stop.
   last Apple Health, which has several pages. Nothing is asked for on the trail. A hike that came from the other device is
   there first, and then one sentence says what this one still needs, with "Allow" and "Not now".
 - When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
-- Buttons are at least 50 points high. The ground of every other screen is black.
-- With the wrist down the face stays, never the map.
+- Buttons are at least 50 points high, with corners of 25. The ground of every screen but a warning and a map is black.
+  There are no woods and no water on the watch yet, so the trail lies on Land alone.
+- With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
+  in the dark-mode color. Nothing moves, and it is drawn again only when it says something else or you are 30 m on.
+- watchOS draws the clock white, and an app can't change that. On amber it therefore has a small dark ground of its own.
+- The lines on the map of the watch have the colors of the map. On the ring and on the climb they are the same ones, so
+  blue, green and red mean one thing. Closed is dashed there too, so it can be told without seeing red.
 - The watch warns for both. The iPhone only stays quiet once the watch has said that it gave the same warning, and
   otherwise warns too, some seconds later. Without a workout the wrist can't be tapped once it is down. Whatever hasn't been
   played to the end by then comes as a notification.
@@ -836,4 +863,5 @@ The idea is one long look closer: all of Michigan, drawn by nothing but its trai
 | Can the amber line and the names be read in full sun? | A walk outside with a real phone |
 | Can the two warnings be told apart on the wrist? The watch only offers Apple's own taps, so they are built from those. | The Apple Watch trial |
 | Is a week right for "Closures are old"? | The first invited testers, and how often a closure is news |
-| Can the clock be read on the amber face? watchOS draws it white, and an app can't change that. | The Apple Watch trial |
+| Is the dark ground behind the clock on amber in the right place on every watch? watchOS doesn't say where the clock is. | The Apple Watch trial |
+| Are five seconds of amber enough to notice, and not too long? Which of the three hike screens do people keep? | The Apple Watch trial |
