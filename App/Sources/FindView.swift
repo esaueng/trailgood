@@ -434,7 +434,8 @@ private struct HikeRow: View {
                     .clipShape(.rect(cornerRadius: 16))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 2)
+                // The parts of a long trail differ only at the end of their names.
+                Text(hike.name).font(.heading).foregroundStyle(.ink).lineLimit(isLarge ? nil : 3)
                 Text(hike.lengthLine(for: model.paces.pace)).fontWeight(.semibold).foregroundStyle(.ink)
                 if let kind = hike.kindLine { Text(kind).foregroundStyle(.soft) }
                 Text(hike.place).foregroundStyle(.soft).lineLimit(isLarge ? nil : 2)

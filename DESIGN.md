@@ -404,7 +404,7 @@ sheet and the camera. The map itself is never a new one.
 - The list is what is on the map, the nearest to its middle first. It follows when the map comes to rest, and stays as
   it is while a finger is on it. With a word in the search field it is all of Michigan: "80 trails in Michigan".
 - Without the location it works the same. "Near me" asks for the location, and nothing else on Find does.
-- **A row** has the small map, the name in up to two lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
+- **A row** has the small map, the name in up to three lines, and then one line each: "About 1¾ hours · 3.6 mi"; "There
   and back, 700 ft up"; the place. A trail system has "11.6 mi of trails" and no time. Something closed, rerouted or out
   of season has its sign and word in the row, and so has land that may be private. "Closures unknown" isn't in the row but on the trail's page: nearly every
   trail would have it, and then nobody reads it.
