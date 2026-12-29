@@ -355,6 +355,12 @@ final class WatchModel {
         }
     }
 
+    #if DEBUG
+        /// A UI test can't fill the disk, so with `losesItsTrail` a hike that starts loses its trail the next time the app opens. That is noted
+        /// at the start, as watchOS opens the app again without what the test gave it.
+        private static let lostByATest = "lostByATest"
+    #endif
+
     private typealias Way = (recording: HikeRecording, hike: Hike)
 
     /// What it goes on as. Nil when it can't.
@@ -363,8 +369,8 @@ final class WatchModel {
     /// stopped the app, the hiker is still walking, so the watch goes on recording, as without a trail.
     private func way(of recording: HikeRecording, in edition: Edition) async -> Way? {
         #if DEBUG
-            // A UI test can't fill the disk.
-            if UserDefaults.standard.bool(forKey: "withoutItsTrail"), !recording.hasNoTrail {
+            if UserDefaults.standard.string(forKey: Self.lostByATest) == recording.id.uuidString {
+                UserDefaults.standard.removeObject(forKey: Self.lostByATest)
                 return (recording.withoutTrail, .withoutTrail(named: recording.hikeName))
             }
         #endif
@@ -709,6 +715,11 @@ final class WatchModel {
                 Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store,
                 places: source())
             session = started
+            #if DEBUG
+                if UserDefaults.standard.bool(forKey: "losesItsTrail") {
+                    UserDefaults.standard.set(started.id.uuidString, forKey: Self.lostByATest)
+                }
+            #endif
             // Recording doesn't wait for it.
             await accompany(started)
             mayNotify = await Announcer.mayNotify()

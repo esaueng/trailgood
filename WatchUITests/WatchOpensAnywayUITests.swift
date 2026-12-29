@@ -202,8 +202,8 @@ final class WatchOpensAnywayUITests: XCTestCase {
     /// The hiker is told at each start, and it stands with the buttons for as long as the hike lasts.
     func testAHikeWithoutItsTrailSaysSoAtEachStart() {
         place(Self.onTrail)
-        var app = launch()
-        endAnyHike(app)
+        endAnyHike(launch())
+        var app = launch(["-losesItsTrail", "YES"])
         let start = app.buttons["Start hike"].firstMatch
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         allow(in: app, standingAt: Self.onTrail) { start.exists }
@@ -212,9 +212,9 @@ final class WatchOpensAnywayUITests: XCTestCase {
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
         XCTAssertFalse(app.staticTexts["lost-trail"].exists)
-        // Its trail is only gone the first time. Later nobody knows but the hike itself.
-        for (i, extra) in [["-withoutItsTrail", "YES"], []].enumerated() {
-            app = launch(extra)
+        // The first time its trail can't be opened. Later nobody knows but the hike itself.
+        for i in 0..<2 {
+            app = launch()
             let said = app.staticTexts.matching(
                 NSPredicate(
                     format: "label BEGINSWITH 'The trails for your hike on ' AND label CONTAINS 'can’t lead you'")
