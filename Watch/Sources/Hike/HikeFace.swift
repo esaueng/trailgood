@@ -360,28 +360,36 @@ struct HikeWordsView: View {
                         }
                         .dynamicTypeSize(...look.size)
                     }
+                    // "To the parking" has no room next to a time on any watch. The note says both.
+                    single
                 }
             } else {
-                if let first = words.number {
-                    HStack(spacing: 6) {
-                        // Where the header has it, it is small there.
-                        if let turn, isInTwo || words.text.way != nil {
-                            Sign.arrow.image.frame(width: number * 0.7, height: number * 0.7).rotationEffect(
-                                .degrees(turn))
-                        }
-                        Text(first).font(.own(.heavy, number, like: .title)).lineHeight(.tight).monospacedDigit()
-                            .lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
-                    }
-                }
-                if let note = words.note {
-                    // Without a number it is what there is to read.
-                    line(note, isLarge: words.number == nil && words.title == nil)
-                }
+                single
             }
             ForEach(problems, id: \.self) { line($0).foregroundStyle(.care).padding(.top, 2) }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+    }
+
+    /// One number, and what it counts under it.
+    private var single: some View {
+        VStack(spacing: 1) {
+            if let first = words.number {
+                HStack(spacing: 6) {
+                    // Where the header has it, it is small there.
+                    if let turn, isInTwo || words.text.way != nil {
+                        Sign.arrow.image.frame(width: number * 0.7, height: number * 0.7).rotationEffect(.degrees(turn))
+                    }
+                    Text(first).font(.own(.heavy, number, like: .title)).lineHeight(.tight).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
+                }
+            }
+            if let note = words.note {
+                // Without a number it is what there is to read.
+                line(note, isLarge: words.number == nil && words.title == nil)
+            }
+        }
     }
 
     @ViewBuilder private func line(_ text: String, isLarge: Bool = false) -> some View {

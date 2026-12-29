@@ -293,7 +293,7 @@ struct HikeScreenTests {
     @Test(arguments: Self.screens) func whatIsWrongFitsOnAPage(screen: WatchScreen) throws {
         for size in [DynamicTypeSize.large, .accessibility5] {
             for line in [
-                "Closed nearby", "Closer part closed", "Past a closed part", "Listed as closed", "Partly closed",
+                "Closed part nearby", "Closer part closed", "Past a closed part", "Listed as closed", "Partly closed",
                 "Closed in 10.7\u{00A0}mi",
             ] {
                 let letters = PageWarning.letters(for: ["Off the trail", line], on: screen, size)
@@ -336,6 +336,50 @@ struct HikeScreenTests {
                 #expect(first.words >= 1, "Large text never makes a word smaller")
             }
         }
+    }
+
+    /// Two numbers next to each other stay between the edges, also with a long name under one of them.
+    @Test(arguments: Self.screens) func twoNumbersStayOnTheScreen(screen: WatchScreen) async throws {
+        var walk = try await MadeUp()
+        let guidance = walk.stand(250, 150)
+        var words = HikeWords(WristText(guidance, nil, facing: 90), guidance, nil)
+        let wide = screen.width - 40
+        for (number, short, time, timeName) in [
+            ("1.0\u{00A0}mi", "left", "30\u{00A0}min", "to go, about"),
+            ("12.8\u{00A0}mi", "left", "6¾\u{00A0}h", "to go, about"),
+            ("350\u{00A0}ft", "to the start", "5\u{00A0}min", "back, about"),
+            ("0.9\u{00A0}mi", "to the parking", "50\u{00A0}min", "to go, about"),
+            ("10.7\u{00A0}mi", "to the parking", "5½\u{00A0}h", "back, about"),
+        ] {
+            (words.number, words.short, words.time, words.timeName) = (number, short, time, timeName)
+            words.note = "\(short), about \(time)"
+            for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
+                for limits in [TextLimits.all[0], .smallest] {
+                    let row = HikeWordsView(words: words, isInTwo: true, turn: 90, limits: limits)
+                        .foregroundStyle(.white).environment(\.screen, screen).environment(\.dynamicTypeSize, size)
+                        .frame(width: wide).frame(width: wide + 100)
+                    let picture = try #require(ImageRenderer(content: row).cgImage)
+                    #expect(isEmpty(picture, besides: 50), "\(number) \(short), \(time), \(size)")
+                }
+            }
+        }
+    }
+
+    /// Whether nothing is drawn in this many columns at either side of it.
+    private func isEmpty(_ picture: CGImage, besides columns: Int) -> Bool {
+        let (width, height) = (picture.width, picture.height)
+        var pixels = [UInt8](repeating: 0, count: 4 * width * height)
+        let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context != nil
+            && !(0..<height).contains { row in
+                (0..<width).contains {
+                    // A letter may reach a point over its own edge.
+                    ($0 < columns - 1 || $0 > width - columns) && pixels[4 * (row * width + $0) + 3] > 60
+                }
+            }
     }
 
     /// The word and the number of a warning are never smaller with large text than without it.

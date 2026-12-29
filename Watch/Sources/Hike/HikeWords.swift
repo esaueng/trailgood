@@ -62,7 +62,7 @@ struct HikeWords: Equatable {
     private func shortly(_ guidance: Guidance) -> String? {
         guard (header ?? title)?.localizedCaseInsensitiveContains("closed") != true else { return nil }
         // That one has a distance and a direction in it.
-        if let closed { return closed == text.closed ? "Closed nearby" : closed }
+        if let closed { return closed == text.closed ? "Closed part nearby" : closed }
         guard text.saysClosed else { return nil }
         guard !guidance.isAllClosed else { return "Listed as closed" }
         switch guidance.now {
