@@ -1,0 +1,188 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import TrailKit
+
+struct MapTrailsTests {
+    private static func hike(
+        _ id: String, _ lines: [[Coordinate]], mayBePrivate: Bool = false, status: Hike.Access.Status = .noClosureListed
+    ) -> Hike {
+        var hike = Hike.withoutTrail(named: id)
+        (hike.id, hike.lines, hike.access.status) = (id, lines, status)
+        hike.mayBePrivate = mayBePrivate ? "no_public_owner_found" : nil
+        return hike
+    }
+
+    private static func map(_ hikes: [Hike], step: Double = 0) -> MapTrails {
+        MapTrails(
+            TrailLine.once(hikes), places: Dictionary(uniqueKeysWithValues: hikes.enumerated().map { ($1.id, $0) }),
+            step: step)
+    }
+
+    /// m, in the numbers of the map.
+    private static func length(_ map: MapTrails, _ line: MapTrails.Line) -> Double {
+        let points = line.pieces.flatMap { piece in
+            let piece = map.pieces[Int(piece)]
+            return map.points[Int(piece.points.lowerBound)..<Int(piece.points.upperBound)]
+                .map { WorldPoint(x: Double($0.x) / MapTrails.world, y: Double($0.y) / MapTrails.world).coordinate }
+        }
+        return zip(points, points.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+    }
+
+    @Test func whatGoesOnIsOneLine() {
+        // Three trails one after the other, one of them drawn the other way. A fourth is elsewhere.
+        let map = Self.map([
+            Self.hike("a", [[at(0, 0), at(100, 0)]]), Self.hike("b", [[at(200, 0), at(100, 0)]]),
+            Self.hike("c", [[at(200, 0), at(300, 50)]]), Self.hike("d", [[at(0, 900), at(100, 900)]]),
+        ])
+        #expect(map.lines.map(\.look) == [.noneListed, .noneListed])
+        #expect(map.lines.map(\.pieces.count) == [3, 1])
+        #expect(abs(Self.length(map, map.lines[0]) - 311.8) < 1)
+        // Each piece begins where the last one ends, on the map and along the line.
+        for (piece, next) in zip(map.pieces[0..<2], map.pieces[1..<3]) {
+            #expect(map.points[Int(piece.points.upperBound) - 1] == map.points[Int(next.points.lowerBound)])
+            #expect(next.start > piece.start)
+        }
+        #expect(map.pieces.map { Array(map.trails(of: $0)) } == [[0], [1], [2], [3]])
+    }
+
+    /// Every trail in full, however they meet.
+    @Test func nothingIsLostAndNothingIsTwice() {
+        let middle = at(0, 0)
+        let ways = (0..<7).map { turn in
+            (0...120).map { at(cos(Double(turn)) * Double($0) * 9, sin(Double(turn)) * Double($0) * 9) }
+        }
+        let round = [middle, at(5000, 0), at(5000, 500), middle]
+        let map = Self.map(ways.enumerated().map { Self.hike("\($0)", [$1]) } + [Self.hike("round", [round])])
+        let whole = map.lines.reduce(0) { $0 + Self.length(map, $1) }
+        let wanted = 7 * 1080.0 + zip(round, round.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        #expect(abs(whole - wanted) < 5)
+        #expect(map.lines.count == 4)
+        #expect(map.pieces.allSatisfy { $0.points.count >= 2 && $0.points.count <= 49 })
+    }
+
+    @Test func aClosureIsNeverPartOfAnotherLine() {
+        let map = Self.map([
+            Self.hike("a", [[at(0, 0), at(100, 0)]]),
+            Self.hike("b", [[at(100, 0), at(200, 0)]], status: .closed),
+            Self.hike("c", [[at(200, 0), at(300, 0)]], mayBePrivate: true),
+            Self.hike("d", [[at(300, 0), at(400, 0)]], status: .partlyClosed),
+            // A closure says more than that it may be private.
+            Self.hike("e", [[at(400, 0), at(500, 0)]], mayBePrivate: true, status: .closed),
+        ])
+        #expect(map.lines.map(\.look) == [.noneListed, .closed, .mayBePrivate, .somewhereClosed, .closed])
+        #expect(map.lines.allSatisfy { abs(Self.length(map, $0) - 100) < 0.5 })
+    }
+
+    @Test func fromFarAwayItHasFewerPoints() {
+        let line = (0...1000).map { at(Double($0) * 10, $0.isMultiple(of: 2) ? 3 : 0) }
+        let hikes = [Self.hike("a", [line]), Self.hike("b", [[at(0, 9000), at(20, 9000)]])]
+        let (near, far) = (Self.map(hikes), Self.map(hikes, step: 130))
+        #expect(near.points.count > 1000 && near.lines.count == 2)
+        #expect((60...100).contains(far.points.count))
+        // What is much shorter than a step is left out. The rest still goes from end to end.
+        #expect(far.lines.count == 1)
+        #expect(far.points.first == MapTrails.point(WorldPoint(line[0])))
+        #expect(far.points.last == MapTrails.point(WorldPoint(line[1000])))
+        #expect(far.bytes < near.bytes / 5)
+    }
+
+    @Test func aPlaceKnowsItsTrails() {
+        let shared = [at(0, 0), at(500, 0), at(1000, 0)]
+        let map = Self.map([
+            Self.hike("a", [shared]), Self.hike("b", [shared + [at(1000, 1000)]]),
+            Self.hike("c", [[at(0, 40), at(1000, 40)]]),
+        ])
+        let across = MapTrails.earth * cos(at(0, 0).latitude * .pi / 180)
+        let found = map.trails(by: WorldPoint(at(250, 10)), within: 50 / across)
+        #expect(found.map(\.trail) == [0, 1, 2])
+        #expect(found.map { ($0.distance * across).rounded() } == [10, 10, 30])
+        #expect(map.trails(by: WorldPoint(at(250, 10)), within: 15 / across).map(\.trail) == [0, 1])
+        #expect(map.trails(by: WorldPoint(at(-100, 0)), within: 50 / across).isEmpty)
+        #expect(MapTrails().trails(by: WorldPoint(at(0, 0)), within: 1).isEmpty)
+    }
+
+    @Test func aTrailInSightHasAPlaceHalfwayAlongIt() throws {
+        let line = (0...100).map { at(Double($0) * 10, 0) }
+        let map = Self.map([Self.hike("a", [line]), Self.hike("b", [[at(0, 5000), at(10, 5000)]])])
+        let seen = map.trails(from: WorldPoint(at(-10, 100)), to: WorldPoint(at(405, -100)))
+        #expect(seen.keys.sorted() == [0])
+        let place = try #require(seen[0]?.place.coordinate)
+        // Of the 400 m in sight.
+        #expect(abs(place.distance(to: at(200, 0))) < 130)
+        #expect(abs(place.latitude - at(0, 0).latitude) < 0.0001)
+    }
+
+    // MARK: Of an edition
+
+    private final class Counter: Sendable { let names = Mutex<[String]>([]) }
+
+    private func edition(
+        _ change: (inout MadeUpEdition) -> Void
+    ) async throws -> (edition: Edition, read: @Sendable () -> [String]) {
+        let folder = try temporaryFolder()
+        try MadeUpEdition.make(change).write(to: folder)
+        var store = LibraryStore(
+            root: try temporaryFolder().appending(path: "Trails"), bundle: folder, keys: [MadeUpEdition.key],
+            isOnWatch: true)
+        let read = Counter()
+        store.disk.willRead = { name in read.names.withLock { $0.append(name) } }
+        let edition = try await Library(store: store, quick: Nowhere(), slow: Nowhere()).open(isHiking: false)
+        return (edition, { read.names.withLock { names in names.filter { $0.hasPrefix("trails-") } } })
+    }
+
+    @Test func fromFarAwayTheOutlinesAreEnough() async throws {
+        let (edition, read) = try await edition { _ in }
+        let outlines = await TrailsOnMap(edition).outlines()
+        #expect(outlines.near.lines.count > 0)
+        #expect(outlines.near.pieces.reduce(into: Set()) { $0.formUnion(outlines.near.trails(of: $1)) } == [0, 1, 2])
+        #expect(outlines.far.points.count <= outlines.near.points.count)
+        #expect(read().isEmpty)
+    }
+
+    @Test func fromCloseUpItReadsTheExactLinesOfASquareOnce() async throws {
+        let exact = (0...10).map { at(Double($0) * 30, $0.isMultiple(of: 2) ? 9 : -9) }
+        let (edition, read) = try await edition {
+            // The outline is 9 m beside it, as in the catalog.
+            $0.lines = ["a": exact, "b": [at(20_000, 0), at(20_500, 0)], "c": [at(200_000, 0), at(201_000, 0)]]
+            $0.outlines = ["a": [exact[0], exact[10]]]
+        }
+        let trails = TrailsOnMap(edition)
+        let square = MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(exact[5]))
+        let next = MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(at(20_200, 0)))
+        #expect(await trails.known([square]).isEmpty)
+        let found = await trails.exact([square, next])
+        #expect(found.count == 2)
+        #expect(found[square]?.points == exact.map { MapTrails.point(WorldPoint($0)) })
+        #expect(found[next]?.pieces.map { Array(found[next]!.trails(of: $0)) } == [[1]])
+        // Both are in the same region, and that is read once.
+        #expect(read().count == 1)
+        #expect(await trails.exact([square]).count == 1)
+        #expect(await trails.known([square, next]).count == 2)
+        #expect(read().count == 1)
+        // A square without a trail is as good as one with some, and nothing has to be read for it.
+        let empty = MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(at(90_000, 90_000)))
+        #expect(await trails.exact([empty])[empty]?.lines.isEmpty == true)
+        #expect(read().count == 1)
+    }
+
+    @Test func onlyAFewSquaresStayInMemory() async throws {
+        let (edition, _) = try await edition { _ in }
+        let trails = TrailsOnMap(edition)
+        let squares = (Int32(0)..<20).compactMap { MapTileID(zoom: TrailsOnMap.level, x: 500 + $0, y: 700) }
+        for square in squares { _ = await trails.exact([square]) }
+        #expect(await trails.known(squares).keys.sorted { $0.x < $1.x } == squares.suffix(6))
+        await trails.forget()
+        #expect(await trails.known(squares).isEmpty)
+    }
+
+    /// The outlines are up to 10 m beside the trail, and better than nothing.
+    @Test func whatCantBeReadIsLeftOut() async throws {
+        let (edition, _) = try await edition { $0.lines = ["a": [at(0, 0), at(300, 0)]] }
+        try FileManager.default.removeItem(at: #require(edition.store.url(of: edition.index.regions[0].trails)))
+        let trails = TrailsOnMap(edition)
+        #expect(await trails.exact([MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(at(100, 0)))]).isEmpty)
+        #expect(await trails.outlines().near.lines.count > 0)
+    }
+}
