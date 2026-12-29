@@ -41,6 +41,7 @@ struct SavedHikeView: View {
                 )
                 .font(.subheadline).foregroundStyle(.soft).padding(.bottom, 14)
             }
+            SendLine(recording: recording)
         } buttons: {
             if isNew {
                 Button("Done", action: done).buttonStyle(.main)
@@ -77,7 +78,7 @@ struct SavedHikeView: View {
                                 : canTry
                                     ? "Your Apple Watch also saved it to Apple Health. Remove it there too? If that doesn’t work from your iPhone, TrailGood tells you."
                                     : "Your Apple Watch also saved it to Apple Health, where it stays. You can delete it in the Health app."
-                        ])
+                        ]) + [model.sending.textBeforeDeleting([recording])].compactMap(\.self)
             ) {
                 if canTry {
                     Button("Delete here and in Apple Health") {

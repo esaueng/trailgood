@@ -159,7 +159,7 @@
         // MARK: In the app, for UI tests
 
         /// `-otherDevice begins` for one that starts a hike shortly after the app has opened, and `-otherDevice follows` for one that
-        /// takes part in a hike that is started here. With `-otherLeaves 20` it is gone so many seconds after that.
+        /// takes part in a hike that is started here. With `-otherWaits 20` it only starts so many seconds later. With `-otherLeaves 20` it is gone so many seconds after that.
         /// With `-otherEnds 90` the hike is ended there so long after it left, and it is back a minute later.
         static let inTheApp: OtherDevice? = {
             guard let role = UserDefaults.standard.string(forKey: "otherDevice") else { return nil }
@@ -174,9 +174,14 @@
         private func play(begins: Bool) {
             Task {
                 var (step, line): (Int, [Coordinate]) = (0, [])
+                var waits = UserDefaults.standard.integer(forKey: "otherWaits")
                 while true {
                     try? await Task.sleep(for: .seconds(1))
                     if app == nil { continue }
+                    if begins, step == 0, waits > 0 {
+                        waits -= 1
+                        continue
+                    }
                     if begins, step == 0 {
                         guard let trail, (try? start(trail)) != nil else { continue }
                         line = trail.lines.first ?? []

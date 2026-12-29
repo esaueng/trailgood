@@ -168,11 +168,11 @@ struct WristTests {
     /// Health only replaces a workout with one of a greater version.
     @Test func aHikeThatWentOnReplacesItsFirstWorkout() {
         var hike = HikeRecording(hike: .withoutTrail(named: ""), startedAt: 1000)
-        hike.end(.init(at: 1000, distance: 0))
+        hike.endedAt = 1000
         let none = WristWorkout.version(of: hike)
-        hike.end(.init(at: 4000, distance: 2000))
+        hike.endedAt = 4000
         let first = WristWorkout.version(of: hike)
-        hike.end(.init(at: 4100, distance: 2100))
+        hike.endedAt = 4100
         #expect(none == 1 && first > none && WristWorkout.version(of: hike) > first)
     }
 

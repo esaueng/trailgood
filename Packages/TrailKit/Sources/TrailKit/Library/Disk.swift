@@ -77,6 +77,12 @@ struct Disk: Sendable {
         try files.removeItem(at: url)
     }
 
+    /// Forgets what is in it.
+    func empty(_ url: URL) throws {
+        try willChange()
+        try Data().write(to: url)
+    }
+
     /// Writes `piece` into `whole` from `offset` on, and forgets what was there behind that.
     func append(_ piece: URL, to whole: URL, at offset: Int) throws {
         try willChange()
@@ -173,4 +179,13 @@ struct FreeSpace: Sendable {
 
 extension Sequence<UInt8> {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+extension Data {
+    /// Nil when it isn't one.
+    init?(hex: String) {
+        let digits = hex.compactMap(\.hexDigitValue)
+        guard digits.count == hex.count, digits.count.isMultiple(of: 2) else { return nil }
+        self = Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] * 16 + digits[$0 + 1]) })
+    }
 }

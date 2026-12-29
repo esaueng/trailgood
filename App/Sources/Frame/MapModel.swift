@@ -74,6 +74,8 @@ struct MapScene: Equatable {
     var routeDots: [[Coordinate]] = []
     var walk: Walk?
     var drawing: Drawing?
+    /// What of a hike goes to TrailGood.
+    var parting: Parting?
     var you: You?
     /// During a hike the way back and closed parts lie over the names, those are larger, and a tap opens no other trail.
     var isOnTrail = false

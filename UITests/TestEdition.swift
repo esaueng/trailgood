@@ -22,6 +22,13 @@ struct TestEdition {
     var pause = 0
     /// Whether those maps came with their height lines.
     var mapsHaveLines = true
+    /// A finished hike along these places, instead of those in the simulator. The app makes it the first time.
+    var hike: (trail: String, places: [(latitude: Double, longitude: Double)])?
+    /// Whether hikes can be sent, into a folder in place of the service.
+    var sendsHikes = false
+    private var hikesArrive: URL {
+        root.deletingLastPathComponent().appending(path: "Arrived", directoryHint: .isDirectory)
+    }
     /// Where the app looks for weather. There is none until `set(_:)` puts some there.
     private var weather: URL {
         root.deletingLastPathComponent().appending(path: "Weather", directoryHint: .isDirectory)
@@ -70,6 +77,19 @@ struct TestEdition {
             "TRAILS_KEY": publicKey, "WEATHER_FROM": weather.path,
             "TRAILS_MAPS": maps.joined(separator: " "), "TRAILS_PAUSE": "\(pause)",
         ]
+        if let hike {
+            app.launchEnvironment["HIKES_ROOT"] = root.deletingLastPathComponent().appending(path: "Hikes").path
+            app.launchEnvironment["HIKED_ON"] = hike.trail
+            app.launchEnvironment["HIKED_ALONG"] = hike.places.map { "\($0.latitude),\($0.longitude)" }.joined(
+                separator: " ")
+        }
+        if sendsHikes {
+            try? FileManager.default.createDirectory(at: hikesArrive, withIntermediateDirectories: true)
+            app.launchEnvironment["HIKES_TO"] = hikesArrive.path
+            // Not what another test has chosen.
+            let reach = #""quarterMile""#.utf8.map { String(format: "%02x", $0) }.joined()
+            app.launchArguments += ["-leftOutAtBothEnds", "<\(reach)>"]
+        }
         if !mapsHaveLines { app.launchEnvironment["TRAILS_MAPS_WITHOUT_LINES"] = "1" }
     }
 
@@ -86,6 +106,25 @@ struct TestEdition {
     func setWeather(offline: Bool) throws {
         let mark = weather.appending(path: "offline")
         if offline { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
+    /// Whether there is no connection for sending hikes, `offline`, the service takes none now, `full`, or none arrives as long
+    /// as this lasts, `slow`.
+    func setSending(_ mark: String, _ isOn: Bool) throws {
+        try FileManager.default.createDirectory(at: hikesArrive, withIntermediateDirectories: true)
+        let mark = hikesArrive.appending(path: mark)
+        if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
+    /// Whether the app has come this far with one that is `slow`: `under-way`, or `stopped`.
+    func isSending(_ mark: String) -> Bool {
+        FileManager.default.fileExists(atPath: hikesArrive.appending(path: mark).path)
+    }
+
+    /// The hikes that have arrived.
+    func sent() throws -> [Data] {
+        try FileManager.default.contentsOfDirectory(at: hikesArrive, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.map { try Data(contentsOf: $0) }
     }
 
     /// The next version of `app` comes with the published trails, and those from before are gone.

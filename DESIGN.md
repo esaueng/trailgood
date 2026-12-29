@@ -525,6 +525,9 @@ sheet and the camera. The map itself is never a new one.
 - When contact is lost the line is in Ink and says since when: "No contact with your Apple Watch since 2:40 PM. Your iPhone
   records now." It doesn't buzz or cover anything, as the hike goes on. Only an iPhone in a pocket that can't go on by
   itself sends a notification, as something has to be done then. No line speaks of syncing or connecting.
+- A warning comes on the wrist. The iPhone stays quiet only once the watch has given the same one: rather two than none.
+- A hike that begins or ends on one device shows on the other once it is saved there too. On a full one the hike goes on as it
+  was, and the line that it can't be saved says what to do.
 - What was tapped on one device counts at once on both. Until the other has answered, a few seconds at most, the buttons
   rest. Then this one does it alone.
 - Ended on one while the hiker still walks with the other, nothing ends without a word: "Still hiking? This hike was ended
@@ -551,6 +554,23 @@ sheet and the camera. The map itself is never a new one.
   walk and leads you back." under it. It asks only what isn't clear yet: for the map of where you are, and for the
   location. Find has the same as "Start a hike without a trail" where it found no trail. It isn't on the map, which stays
   clear. Such a hike is called "Hike near Alpena", after the park or town of the nearest trail.
+- **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also
+  right after the hike. Nothing else ever asks: no question, no badge, and nothing during a hike. The line says how it
+  stands: "Waiting", "Sent", "Taken back".
+  - Its page shows on the map exactly what goes, as the line of where you walked, and what stays here, as gray dots. What is
+    left out at both ends lies under a circle of Soft. No other trail is on that map.
+  - The two numbers are how much goes and how much stays here. "Leave out at both ends" has ¼, ½ or 1 mile, or 400 m, 800 m
+    or 1.6 km, and the map changes at once. The choice is kept.
+  - Say "drives that TrailGood notices", never that no drive goes: a slow one can look like a walk. So also say to look at the
+    blue line first.
+  - Under that, in four short lines: what goes, who sees it, for how long, and what our server sees. The sentence that says
+    what you agree to stands right over "Send". With the largest text both are at the end of the page, so that nobody can
+    send without having come by it.
+  - Without a signal it says "Waiting for a connection", never that something went wrong. What hasn't left can be kept here
+    with "Don't send it", and what has with "Take it back". Deleting the hike takes it back too, and the question says so.
+  - A hike that begins stops all of it at once, also one that comes from the watch, and it goes on after the hike. Without
+    contact the iPhone doesn't know of a hike on the watch, so say "while it follows a hike on this iPhone".
+  - Say "a trail we draw with its help", never that the hike itself will be on the map.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.
 - **Your pace** is learned from the hiker's own hikes, or set by hand. It says from how many hikes, what it means for
@@ -712,6 +732,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Where the walk is on land that may be private, or your own way, over it | `#FFFFFF` | `#0C1210` | None | Dots of 2.6, one every 9 |
 | What is still to come of a walk to follow | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9. As the walk, but over where you walked: there and back, the same path is both. |
 | Where you walked | `#0A47A9` | `#7DB4FF` | White | 4, edge 7 |
+| What of a hike isn't sent to help the map | `#3C5155` | `#BACACC` | White | Dots of 3.4, one every 7, edge 5 |
 | The walk | `#0F5233` | `#7BE0AB` | White | 5.5, edge 9 |
 | A part of a route that isn't on a trail we know | `#3C5155` | `#BACACC` | White | 3 in dots with gaps of 7, edge 6 |
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
