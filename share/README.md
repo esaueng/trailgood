@@ -15,7 +15,8 @@ at them and use them for the trail data. It is the only thing that anybody sends
   version. The app cuts off both ends and thins the points before (`HikeCut.swift` says how, and why).
 - **The name is the SHA-256 of a random key** that only the phone has. Whoever has the key can delete the line, and nobody can tell from
   the name whose it is or which lines belong together.
-- **A line that is taken back leaves a mark**, `{"format":1,"takenBack":true}`, under its name and in its place. The line can still be
+- **A line that is taken back leaves a mark**, `{"format":1,"takenBack":true}`, under its name and in its place, and one that
+  we have looked at leaves `{"format":1,"lookedAt":true}`. The line can still be
   on its way then, as when the phone lost the connection. With nothing there it would be stored after all, and nobody would have
   its key any more. The mark says nothing about the hike, and goes after a year like a line.
 - What is stored is written anew from the numbers that were checked, so nothing else can get in. It has no metadata. The storage
@@ -32,7 +33,7 @@ at them and use them for the trail data. It is the only thing that anybody sends
 
 | Answer | |
 |---|---|
-| 201, 200 | Stored, or it was there already with the same line |
+| 201, 200 | Stored, or it was there already with the same line, or we have looked at it |
 | 204 | The line is gone for good, also when there was none yet |
 | 400, 413 | Not a line as the app sends it, or too large |
 | 403 | The key doesn't fit the name |
@@ -71,15 +72,16 @@ Lines are where people walked. Look at them on your own computer, and don't open
    pnpm exec wrangler r2 object get trailgood-shared-hikes/v1/<name>.json --remote --file waiting/<name>.json
    node look.js waiting/*.json > waiting/hikes.geojson
    ```
-   One of about 30 bytes is the mark of a line that was taken back. `look.js` leaves those out, and whatever else ever reads the
+   One of about 30 bytes is the mark of a line that was taken back or looked at. `look.js` leaves those out, and whatever else ever reads the
    bucket has to do the same (`isMark` in `hike.js`). Git ignores `waiting/`. Open `hikes.geojson` in a program on this computer, such as QGIS or JOSM.
 3. Draw what is missing in trailgood-data as a trail line of its own. **Never publish a line as it was sent**, and don't take over
    a part that leads to a house or over private land. One hike alone doesn't show that a trail is there or that it is allowed.
-4. Delete the line, here and on your computer. Never delete a mark: it goes by itself.
+4. Delete the lines, here and on your computer. `looked.js` puts a mark in place of each:
    ```sh
-   pnpm exec wrangler r2 object delete trailgood-shared-hikes/v1/<name>.json --remote
-   rm -r waiting
+   node looked.js waiting/*.json && rm -r waiting
    ```
+   **Never delete a line or a mark by hand**, in the dashboard or with `wrangler`. The name would be free again, and a line that
+   is still on its way could come back after the hiker was told that it is gone. Only the rule after 365 days removes marks.
 
 If someone takes a hike back after a trail was drawn from it, the trail stays. The app says so before sending.
 

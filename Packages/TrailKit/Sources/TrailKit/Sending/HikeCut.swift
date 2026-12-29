@@ -95,6 +95,8 @@ public struct HikeCut: Sendable, Hashable {
     static let rideAfter = 30.0
     /// It goes on, and has begun, while it is faster than this, m/s: nobody hikes at 5 mph.
     static let rideEnds = 2.2
+    /// The speeds measured at two fixes count for at most this long between them, s.
+    static let moment = 10.0
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
     /// Shorter pieces are left out, m. They would be crumbs between two circles, or along the edge of one.
@@ -350,11 +352,13 @@ extension HikeCut {
     /// a drive from 7 m/s on, and has to stay as it is: saved hikes are replayed through it.
     static func rides(in fixes: [GPSFix]) -> [ClosedRange<Int>] {
         guard fixes.count >= 2 else { return [] }
-        // Metres and seconds up to each fix, by the speed that GPS measured.
+        // Metres and seconds up to each fix, by the speed that GPS measured. It is that of one moment and says nothing about a gap
+        // before it, such as a pause. So between two fixes the slower of both counts, and not for long.
         var (measured, timed) = ([0.0], [0.0])
         for (a, b) in zip(fixes, fixes.dropFirst()) {
-            let time = b.speed == nil ? 0 : b.t - a.t
-            measured.append(measured[measured.count - 1] + (b.speed ?? 0) * time)
+            let speed = a.speed.flatMap { before in b.speed.map { min(before, $0) } }
+            let time = speed == nil ? 0 : min(b.t - a.t, moment)
+            measured.append(measured[measured.count - 1] + (speed ?? 0) * time)
             timed.append(timed[timed.count - 1] + time)
         }
         /// By the measured speed, and by the places when there is hardly any. They can be out by their accuracy.

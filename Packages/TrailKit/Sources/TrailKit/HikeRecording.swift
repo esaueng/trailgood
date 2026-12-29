@@ -127,6 +127,12 @@ public struct HikeStore: Sendable {
         FileManager.default.fileExists(atPath: root.appending(path: id.uuidString).path)
     }
 
+    /// No hike is here, not even one that can't be read. False when nobody can tell now.
+    var isEmpty: Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return false }
+        return !names.contains { UUID(uuidString: $0) != nil }
+    }
+
     private func read(_ folder: URL) -> HikeRecording? {
         guard let data = try? Data(contentsOf: folder.appending(path: Self.infoFile)) else { return nil }
         return try? JSONDecoder().decode(HikeRecording.self, from: data)

@@ -7,16 +7,16 @@ import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { counted, isMark, LIMITS, MARK, rebuild } from "../hike.js";
+import { counted, isMark, LIMITS, LOOKED_AT, MARK, rebuild } from "../hike.js";
 
 const example = readFileSync(new URL("example.json", import.meta.url), "utf8");
 const folder = fileURLToPath(new URL("..", import.meta.url));
 
 const said = [];
 /** The Worker as it is deployed, with the storage and the limit of wrangler.jsonc. */
-const start = (buckets) =>
-  new Miniflare(
-    convertV4MiniflareOptions({
+const start = (buckets, onDisk) =>
+  new Miniflare({
+    ...convertV4MiniflareOptions({
       modulesRoot: folder,
       modules: ["worker.js", "hike.js"].map((file) => ({ type: "ESModule", path: `${folder}${file}` })),
       compatibilityDate: "2026-12-01",
@@ -25,7 +25,8 @@ const start = (buckets) =>
       stripCfConnectingIp: false,
       handleStructuredLogs: ({ message }) => said.push(message),
     }),
-  );
+    ...(onDisk ? { resourcePersistencePath: onDisk } : {}),
+  });
 
 let service;
 let hikes;
@@ -146,12 +147,60 @@ test("whoever looks at the lines doesn't see the marks", () => {
   try {
     writeFileSync(`${waiting}/line.json`, rebuild(example));
     writeFileSync(`${waiting}/mark.json`, MARK);
-    const { status, stdout } = spawnSync(process.execPath, [`${folder}look.js`, `${waiting}/mark.json`, `${waiting}/line.json`], { encoding: "utf8" });
+    writeFileSync(`${waiting}/looked.json`, LOOKED_AT);
+    const { status, stdout } = spawnSync(process.execPath, [`${folder}look.js`, ...["mark", "looked", "line"].map((file) => `${waiting}/${file}.json`)], { encoding: "utf8" });
     assert.equal(status, 0);
     assert.deepEqual(JSON.parse(stdout).features.map(({ properties }) => properties.file), ["line.json"]);
   } finally {
     rmSync(waiting, { recursive: true });
   }
+});
+
+test("a line that was looked at doesn't come back either", async () => {
+  // The storage as wrangler has it on this computer, and the command as in README.md.
+  const storage = mkdtempSync(`${tmpdir()}/storage-`);
+  const [mine, theirs] = [newKey(), newKey()];
+  const looked = (...files) => spawnSync(process.execPath, [`${folder}looked.js`, "--in", storage, ...files], { encoding: "utf8" });
+  const withStorage = async (work) => {
+    const service = start({ HIKES: "trailgood-shared-hikes" }, `${storage}/v3`);
+    const send = (method, { key, name }) =>
+      service.dispatchFetch(`https://share.trailgood.app/v1/hikes/${name}`, method === "PUT"
+        ? { method, body: example, headers: { "Content-Type": "application/json" } }
+        : { method, headers: { "TrailGood-Key": key } });
+    try {
+      await work(async (...request) => (await send(...request)).status, await service.getR2Bucket("HIKES"));
+    } finally {
+      await service.dispose();
+    }
+  };
+  try {
+    await withStorage(async (send) => {
+      assert.equal(await send("PUT", mine), 201);
+      assert.equal(await send("PUT", theirs), 201);
+      // Taken back after somebody has fetched it to look at.
+      assert.equal(await send("DELETE", theirs), 204);
+    });
+    assert.equal(looked(`waiting/${mine.name}.json`, `waiting/${theirs.name}.json`).status, 0);
+    await withStorage(async (send, hikes) => {
+      const text = async ({ name }) => (await hikes.get(`v1/${name}.json`)).text();
+      for (const hike of [mine, theirs]) {
+        assert.equal(await text(hike), LOOKED_AT);
+        // One that comes late, or again as the phone didn't hear the answer.
+        assert.equal(await send("PUT", hike), 200);
+        assert.equal(await text(hike), LOOKED_AT);
+      }
+      assert.equal(await send("DELETE", mine), 204);
+      assert.equal(await text(mine), MARK);
+      assert.equal(await send("PUT", mine), 410);
+    });
+    // Nothing else can be meant by mistake.
+    for (const files of [[], ["waiting/hikes.geojson"], [`waiting/${mine.name}.json`, "waiting/*.json"]]) assert.equal(looked(...files).status, 2);
+  } finally {
+    rmSync(storage, { recursive: true });
+  }
+  assert.throws(() => rebuild(LOOKED_AT));
+  // Nobody is told to delete one.
+  assert.doesNotMatch(readFileSync(`${folder}README.md`, "utf8"), /r2 object delete/);
 });
 
 test("nobody can read or list", async () => {
