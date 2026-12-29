@@ -52,10 +52,11 @@ public final class Edition: Sendable {
     public func outline(_ id: Hike.ID) -> Hike? { places[id].map { hikes[$0] } }
 
     /// A hike in full, such as the one an outline stands for or a recording is on. Nil when this edition hasn't got it.
-    public func hike(_ id: Hike.ID) async throws -> Hike? {
+    /// - Parameter withHeights: On a watch they are only read when they are needed. The phone always has them.
+    public func hike(_ id: Hike.ID, withHeights: Bool = false) async throws -> Hike? {
         guard let region = outline(id)?.region else { return nil }
         // All of a large region takes more memory for a moment than an app on a watch may have.
-        if store.isOnWatch { return try await readHikes([id], of: region).first }
+        if store.isOnWatch { return try await readHikes([id], of: region, withHeights: withHeights).first }
         return try await hikes(in: region).first { $0.id == id }
     }
 
