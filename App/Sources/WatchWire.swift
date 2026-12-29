@@ -14,8 +14,11 @@ final class WatchWire: HikeWire {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
-    /// An older watch app takes no notice.
-    func send(_ word: Data) { WCSession.default.sendMessageData(word, replyHandler: nil) { _ in } }
+    /// An older watch app takes no notice. The system says on a queue of its own that a word was lost, and
+    /// `HikePair` sees that by itself.
+    func send(_ word: Data) {
+        WCSession.default.sendMessageData(word, replyHandler: nil) { @Sendable _ in }
+    }
 
     /// Only Apple Health can open the watch app from here. When it can't, the hike appears once the hiker opens it.
     func wake() {

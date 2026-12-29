@@ -449,6 +449,22 @@ struct OneHikeTests {
     }
 }
 
+/// The link of the system, as far as one device alone can try it.
+@MainActor
+struct WireTests {
+    /// The system says so on a queue of its own. That once ended the app whenever the other device was away.
+    @Test func aLostWordDoesNoHarm() async throws {
+        #if os(watchOS)
+            let wire = PhoneWire()
+        #else
+            let wire = WatchWire()
+        #endif
+        #expect(!wire.isReachable)
+        wire.send(Data([1]))
+        try await Task.sleep(for: .seconds(2))
+    }
+}
+
 private struct SeededNumbers: RandomNumberGenerator {
     private var state: UInt64
     init(seed: UInt64) { state = seed }

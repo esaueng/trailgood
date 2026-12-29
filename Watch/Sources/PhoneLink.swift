@@ -30,8 +30,11 @@ final class PhoneWire: HikeWire {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }
 
-    /// An older iPhone app takes no notice.
-    func send(_ word: Data) { WCSession.default.sendMessageData(word, replyHandler: nil) { _ in } }
+    /// An older iPhone app takes no notice. The system says on a queue of its own that a word was lost, and
+    /// `HikePair` sees that by itself.
+    func send(_ word: Data) {
+        WCSession.default.sendMessageData(word, replyHandler: nil) { @Sendable _ in }
+    }
 
     func wake() {}
 }
@@ -60,7 +63,7 @@ struct SystemLink: PhoneLink {
         // As a string it is the name of the task for `backgroundTask(.appRefresh)`.
         WKApplication.shared().scheduleBackgroundRefresh(
             withPreferredDate: time, userInfo: HikeSender.refresh as NSString
-        ) { _ in }
+        ) { @Sendable _ in }
     }
 
     private static func hike(of transfer: WCSessionFileTransfer) -> UUID? {
