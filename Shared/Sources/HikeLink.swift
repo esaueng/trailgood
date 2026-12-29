@@ -10,6 +10,9 @@ enum HikeLink {
     /// The workout in Apple Health that the watch has saved a hike as. From the watch with `hike`, when it only came after
     /// the phone had the hike.
     static let workout = "workout"
+    /// With `saved`: when the hike was over in the file that this is about, Unix seconds. It can have gone on since on the watch, and
+    /// then that must not let go of the rest. An older iPhone app doesn't say it, and has no part in a hike that goes on.
+    static let ended = "ended"
     /// With a file from the phone: it has newer trails and closures in it.
     static let edition = "edition"
     /// How fast the hiker usually is, from the phone, which learns that from all hikes. A `PersonalPace` as JSON, in the
@@ -53,6 +56,10 @@ enum HikeLink {
 
     static func context(_ pace: PersonalPace) -> [String: Any] { Word(pace: pace).context }
     static func pace(in context: [String: Any]) -> PersonalPace? { Word(context).pace }
+
+    static func time(_ key: String, in message: [String: Any]?) -> Double? {
+        (message?[key] as? String).flatMap(Double.init)
+    }
 
     static func id(_ key: String, in message: [String: Any]?) -> UUID? {
         (message?[key] as? String).flatMap(UUID.init)

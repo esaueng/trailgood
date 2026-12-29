@@ -75,6 +75,7 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     private func answer(_ parcel: HikeParcel) {
         var answer = [HikeLink.saved: parcel.recording.id.uuidString]
         answer[HikeLink.workout] = parcel.recording.healthWorkout?.uuidString
+        answer[HikeLink.ended] = parcel.recording.endedAt.map { "\($0)" }
         WCSession.default.transferUserInfo(answer)
     }
 

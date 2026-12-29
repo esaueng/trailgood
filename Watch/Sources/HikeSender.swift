@@ -131,11 +131,13 @@ final class HikeSender: NSObject {
             onTheWay: link.onTheWay, sent: sent, isNear: isNear, now: now)
     }
 
-    /// - Parameter workout: The one that the hike came to the iPhone with.
-    func isSaved(_ id: UUID, with workout: UUID?) {
+    /// - Parameters:
+    ///   - workout: The one that the hike came to the iPhone with.
+    ///   - end: When it was over there.
+    func isSaved(_ id: UUID, with workout: UUID?, endedAt end: Double? = nil) {
         guard let recording = store.saved(id) else { return sent[id] = nil }
-        // Its workout may still come, or has come since: then it goes there once more.
-        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout) else {
+        // Its workout may still come, or has come since, or the hike has gone on: then it goes there once more.
+        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout, endedAt: end) else {
             sent[id] = nil
             return send()
         }
@@ -209,7 +211,8 @@ extension HikeSender: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
         guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
         let workout = HikeLink.id(HikeLink.workout, in: info)
-        Task { @MainActor in isSaved(id, with: workout) }
+        let end = HikeLink.time(HikeLink.ended, in: info)
+        Task { @MainActor in isSaved(id, with: workout, endedAt: end) }
     }
 
     /// The file is gone when this returns, so it is kept right here.
