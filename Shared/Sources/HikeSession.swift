@@ -598,7 +598,7 @@ final class HikeSession: Identifiable {
     ///   - end: Where it was over, when that isn't here and now.
     ///   - fixes: How many there are.
     @discardableResult
-    func end(at end: HikeTracker.End? = nil, fixes: Int? = nil) -> Bool {
+    func end(at end: HikeTracker.End? = nil, fixes: Int? = nil, isGuess: Bool = false) -> Bool {
         guard !isEnded else { return true }
         if isTaking {
             partner?.ask(for: .end)
@@ -606,7 +606,7 @@ final class HikeSession: Identifiable {
         }
         let end = end ?? tracker.end(at: Date.now.timeIntervalSince1970)
         var ended = recording
-        ended.end(end, fixes: fixes)
+        ended.end(end, fixes: fixes, isGuess: isGuess)
         do {
             guard write() else { throw CocoaError(.fileWriteUnknown) }
             try store.save(ended)

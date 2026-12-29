@@ -1019,7 +1019,7 @@ extension AppModel: HikeHost {
         guard let session else { return }
         if isDeleted { return delete(session) }
         // What there is of it is kept. The rest comes with the file from the watch.
-        if !session.end() { problem = session.saveProblem }
+        if !session.end(isGuess: true) { problem = session.saveProblem }
         close(saved: session.recording)
     }
 

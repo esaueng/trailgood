@@ -45,8 +45,9 @@ enum Announcer {
             return given()
         }
         guard let notification = warning.notification else { return }
+        let shown = UNUserNotificationCenter.current().give(notification)
         Task {
-            let isShown = await UNUserNotificationCenter.current().give(notification)
+            let isShown = await shown.value
             // The hiker can have opened the app in that moment, and then iOS shows none.
             let isOpen = UIApplication.shared.applicationState == .active
             if isOpen { buzz(warning) }

@@ -58,12 +58,19 @@ struct Warning {
 }
 
 extension UNUserNotificationCenter {
-    /// False when the system doesn't show it.
-    @MainActor func give(_ notification: UNNotificationRequest) async -> Bool {
-        let isTaken = await withCheckedContinuation { answer in
-            add(notification) { @Sendable in answer.resume(returning: $0 == nil) }
+    /// The system has it when this returns, as the app can be stopped at any moment after that.
+    /// - Returns: Whether it is shown, which is only known later.
+    @MainActor func give(_ notification: UNNotificationRequest) -> Task<Bool, Never> {
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        add(notification) { @Sendable in
+            answer.yield($0 == nil)
+            answer.finish()
         }
-        guard isTaken else { return false }
-        return [.authorized, .provisional].contains(await notificationSettings().authorizationStatus)
+        return Task {
+            for await isTaken in answers where isTaken {
+                return [.authorized, .provisional].contains(await notificationSettings().authorizationStatus)
+            }
+            return false
+        }
     }
 }

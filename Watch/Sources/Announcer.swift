@@ -101,7 +101,8 @@ enum Announcer {
         guard let taps = Taps(warning) else { return }
         queue.add(taps, given: given) {
             guard let notification = warning.notification else { return }
-            Task { if await UNUserNotificationCenter.current().give(notification) { given() } }
+            let shown = UNUserNotificationCenter.current().give(notification)
+            Task { if await shown.value { given() } }
         }
     }
 
@@ -118,7 +119,8 @@ final class TapQueue {
         let otherwise: @MainActor () -> Void
     }
     private var waiting: [Item] = []
-    private var playing: (taps: Announcer.Taps, task: Task<Bool, Never>)?
+    /// Nil too once `look` has sent it its other way.
+    private var playing: (item: Item, task: Task<Bool, Never>, isGiven: Bool)?
     private var isOn = false
     private let mayTap: () -> Bool
     private let tap: (WKHapticType) -> Void
@@ -140,33 +142,43 @@ final class TapQueue {
         let item = Item(taps: taps, given: given, otherwise: otherwise)
         if taps == .closed {
             putAfterClosed(item)
-            if let playing, playing.taps != .closed { playing.task.cancel() }
+            if mayTap(), let playing, playing.item.taps != .closed { playing.task.cancel() }
         } else {
             waiting.append(item)
         }
-        if !isOn {
+        look()
+        if !isOn, !waiting.isEmpty {
             isOn = true
             Task { await playAll() }
         }
     }
 
-    /// Whether the wrist can be tapped may have changed.
-    func look() { if !mayTap() { playing?.task.cancel() } }
+    /// Whether the wrist can be tapped may have changed. When it can't be any more, all that is left goes its other way before this
+    /// returns: watchOS can stop the app right after.
+    func look() {
+        guard !mayTap() else { return }
+        var left = waiting
+        waiting = []
+        if let playing, !playing.isGiven {
+            playing.task.cancel()
+            left.insert(playing.item, at: 0)
+            self.playing = nil
+        }
+        for item in left { item.otherwise() }
+    }
 
     private func putAfterClosed(_ item: Item) {
         waiting.insert(item, at: waiting.prefix { $0.taps == .closed }.count)
     }
 
     private func playAll() async {
-        while !waiting.isEmpty {
+        while true {
+            look()
+            if waiting.isEmpty { break }
             let item = waiting.removeFirst()
-            guard mayTap() else {
-                item.otherwise()
-                continue
-            }
             let task = Task { await play(item) }
-            playing = (item.taps, task)
-            if await !task.value { if mayTap() { putAfterClosed(item) } else { item.otherwise() } }
+            playing = (item, task, false)
+            if await !task.value, playing != nil { putAfterClosed(item) }
             playing = nil
         }
         isOn = false
@@ -179,7 +191,10 @@ final class TapQueue {
             if Task.isCancelled || !mayTap() { return false }
             tap(type)
             // Nothing cuts this one off, and the iPhone waits to hear of it.
-            if item.taps == .closed, i == pattern.count - 1 { item.given() }
+            if item.taps == .closed, i == pattern.count - 1 {
+                playing?.isGiven = true
+                item.given()
+            }
             try? await wait(pause)
         }
         if item.taps == .closed { return true }

@@ -653,7 +653,7 @@ extension WatchModel: HikeHost {
     func leave(isDeleted: Bool) {
         guard let session else { return }
         if isDeleted { return delete(session) }
-        if session.end() {
+        if session.end(isGuess: true) {
             keep(session)
         } else {
             // On a full watch. What is on it is saved when the app opens next.

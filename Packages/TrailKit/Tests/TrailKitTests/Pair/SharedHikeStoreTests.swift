@@ -253,6 +253,39 @@ struct SharedHikeStoreTests {
         #expect(phone.waitingParcel(of: saved.id) == nil)
     }
 
+    /// The iPhone has every fix. Then the hiker stood still, made a break and ended it on the watch, and none of that got here. However
+    /// the iPhone came to close it, that was only a guess.
+    @Test(arguments: [false, true]) func theRealEndCountsMoreThanAGuess(isClosed: Bool) throws {
+        let hike = copy(300)
+        try phone.take(hike)
+        if isClosed { try phone.close(hike.recording) }
+        #expect(phone.saved(hike.recording.id)?.endedAt == (isClosed ? 300 : nil))
+        var there = hike
+        there.recording.pause(at: 400)
+        there = ended(there, at: 900)
+        #expect(try phone.receive(parcel(there), isOpen: false))
+        let saved = try #require(phone.all().first)
+        #expect(try phone.all().count == 1 && phone.copy(of: saved).lines == hike.lines)
+        #expect(saved.endedAt == 900 && saved.pauses == there.recording.pauses && saved.isEndGuessed == nil)
+        // Its receipt says no more than that.
+        #expect(try phone.receive(parcel(there)))
+        #expect(phone.all() == [saved])
+    }
+
+    /// Ended by the hiker on the iPhone, and only closed on the watch.
+    @Test func aGuessNeverReplacesTheRealEnd() throws {
+        let hike = copy(300)
+        var here = hike
+        here.recording.pause(at: 400)
+        here = ended(here, at: 900)
+        try phone.take(here)
+        try watch.take(hike)
+        let closed = try watch.close(hike.recording)
+        #expect(closed.isEndGuessed == true)
+        try phone.receive(watch.parcel(of: closed))
+        #expect(phone.all().map(\.endedAt) == [900] && phone.all().first?.pauses == here.recording.pauses)
+    }
+
     @Test func theWorkoutOfTheWatchStaysTheOnlyOne() throws {
         let hike = ended(copy(300))
         var here = hike

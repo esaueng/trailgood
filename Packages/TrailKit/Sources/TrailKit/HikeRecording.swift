@@ -35,6 +35,8 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public private(set) var stretches: [Stretch]?
     /// How many fixes it has, noted when it ended. Nil before that, and in hikes from before this was noted.
     public private(set) var fixes: Int?
+    /// Nobody has ended it. It was only closed, as it didn't go on here, so what the other device says of its end counts more.
+    public private(set) var isEndGuessed: Bool?
     /// The watch has a workout of this hike and will say which. Until then, Unix seconds, the iPhone saves none itself.
     public var workoutComesUntil: Double?
 
@@ -78,6 +80,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         let over = time == nil ? outline.over : nil
         (endedAt, distance, movingTime) = (over?.at, over?.distance, over?.movingTime)
         fixes = over == nil ? nil : outline.fixes
+        isEndGuessed = nil
         if over != nil { pace = nil }
     }
 
@@ -85,7 +88,7 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     public func goingOn(with pace: PersonalPace?) -> HikeRecording {
         var recording = self
         (recording.endedAt, recording.distance, recording.movingTime, recording.fixes) = (nil, nil, nil, nil)
-        recording.pace = pace
+        (recording.isEndGuessed, recording.pace) = (nil, pace)
         return recording
     }
 
@@ -141,10 +144,12 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
         (self.edition, self.pace) = (edition, pace)
     }
 
-    /// - Parameter fixes: How many it has.
-    public mutating func end(_ end: HikeTracker.End, fixes: Int? = nil) {
+    /// - Parameters:
+    ///   - fixes: How many it has.
+    ///   - isGuess: Whether the hiker didn't say so, and nobody else either.
+    public mutating func end(_ end: HikeTracker.End, fixes: Int? = nil, isGuess: Bool = false) {
         (endedAt, distance, movingTime, pace) = (end.at, end.distance, end.movingTime, nil)
-        self.fixes = fixes
+        (self.fixes, isEndGuessed) = (fixes, isGuess ? true : nil)
     }
 
     /// Whether it began on the trails of `edition`. On others it can't go on: a trail with the same name can be somewhere
@@ -649,7 +654,7 @@ public struct HikeStore: Sendable {
         let tracker = replay(fixes, of: recording)
         var closed = recording
         // The last one saved, even if too rough to count.
-        closed.end(tracker.end(at: lastTime(of: recording, fixes)))
+        closed.end(tracker.end(at: lastTime(of: recording, fixes)), isGuess: true)
         try save(closed)
         return closed
     }

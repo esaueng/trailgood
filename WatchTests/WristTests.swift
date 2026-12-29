@@ -229,4 +229,36 @@ struct WristTests {
         #expect(given == (played < 4 ? [] : [.closed]))
         #expect(shown == (played < 4 ? [.closed, .offTrail] : [.offTrail]))
     }
+
+    /// watchOS can stop the app right after it has said that the wrist goes down. So nothing may be left for later.
+    @Test(arguments: [0, 1, 4]) func nothingIsLeftForAfterTheWristIsDown(played: Int) async throws {
+        var (taps, given, shown): (Int, [Announcer.Taps], [Announcer.Taps]) = (0, [], [])
+        var isUp = true
+        let queue = TapQueue(mayTap: { isUp }, wait: { _ in try await Task.sleep(for: .milliseconds(100)) }) { _ in
+            taps += 1
+        }
+        func add(_ warning: Announcer.Taps) {
+            queue.add(warning) {
+                given.append(warning)
+            } otherwise: {
+                shown.append(warning)
+            }
+        }
+        for warning in [Announcer.Taps.closed, .offTrail, .lost] { add(warning) }
+        while taps < played { try await Task.sleep(for: .milliseconds(5)) }
+        isUp = false
+        queue.look()
+        // In the same moment, without waiting for anything.
+        #expect(given + shown == [.closed, .offTrail, .lost] && given.count == (played < 4 ? 0 : 1))
+        // One that comes now doesn't wait either.
+        add(.arrived)
+        #expect(shown.last == .arrived)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(taps == played && given.count + shown.count == 4)
+        // And the next time all is as before.
+        isUp = true
+        add(.arrived)
+        while given.last != .arrived { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(taps == played + 1 && given.count + shown.count == 5)
+    }
 }

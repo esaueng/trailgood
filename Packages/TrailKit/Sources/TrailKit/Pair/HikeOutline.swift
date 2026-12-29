@@ -155,8 +155,9 @@ public struct HikeCopy: Sendable {
         return switch outline.relation(to: other.outline) {
         case .same, .ahead: false
         case .behind: true
-        // One that was only ended, without an answer, has nothing of its own.
-        case .apart where other.lines.count == common: false
+        // One that was only ended, without an answer, has nothing of its own. But a real end counts more than a guess.
+        case .apart where other.lines.count == common:
+            lines.count == common && recording.isEndGuessed == true && other.recording.isEndGuessed != true
         case .apart where lines.count == common: true
         case .apart: HikeBranch.wins(other, over: self, side: side)
         }
