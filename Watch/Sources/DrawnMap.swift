@@ -43,6 +43,7 @@ struct DrawnMap: View {
             }
             stroke(ground.other, .other)
             stroke(ground.otherDots, .otherDots)
+            stroke(ground.unknown, .unknown)
             // On a walk to follow only what is still to come looks like it.
             if ahead == nil {
                 stroke(ground.walk, .walk)
@@ -172,6 +173,8 @@ final class MapGround {
     let other: Lines
     let otherDots: Lines
     let closed: Lines
+    /// Of a route, on no trail we know.
+    let unknown: Lines
     let box: CGRect
     /// The trails are only what is around the hiker.
     let hasNoTrail: Bool
@@ -180,8 +183,18 @@ final class MapGround {
     private let narrow: Double
     private var thin: (counts: [Int], lines: [[CGPoint]]) = ([], [])
 
-    init(_ hike: Hike?, or walked: [[Coordinate]] = [], from place: Coordinate? = nil) {
-        let drawn = hike?.drawn ?? Hike.Drawn()
+    /// A route before the hike, as large as it is. Also one that can't be walked, to show why.
+    convenience init(_ plan: RoutePlan) { self.init(plan.hike, plan.drawn, around: plan.route.line) }
+
+    convenience init(_ hike: Hike?, or walked: [[Coordinate]] = [], from place: Coordinate? = nil) {
+        self.init(hike, hike?.drawn ?? Hike.Drawn(), or: walked, from: place)
+    }
+
+    private init(
+        _ hike: Hike?, _ drawn: Hike.Drawn, or walked: [[Coordinate]] = [], from place: Coordinate? = nil,
+        around route: [Coordinate]? = nil
+    ) {
+        let place = place ?? route?.first
         let middle = place ?? hike?.lines.first?.first ?? walked.first?.first ?? Coordinate(latitude: 0, longitude: 0)
         let narrow = cos(middle.latitude * .pi / 180)
         func lines(_ lines: [[Coordinate]]) -> Lines {
@@ -189,9 +202,11 @@ final class MapGround {
         }
         (self.hike, self.middle, self.narrow, hasNoTrail) = (hike, middle, narrow, hike?.hasNoTrail ?? false)
         (walk, other, closed) = (lines(drawn.walk), lines(drawn.other), lines(drawn.closed))
+        unknown = lines(drawn.unknown)
         (walkDots, otherDots) = (lines(drawn.walkDots), lines(drawn.otherDots))
         quietWalk = (lines(hike?.byLand(drawn.walk).rest ?? []), walkDots)
-        box = walk.box.union(other.box).union(otherDots.box).union(closed.box)
+        box =
+            route.map { lines([$0]).box } ?? walk.box.union(other.box).union(otherDots.box).union(closed.box)
     }
 
     private static let metre = 180 / (.pi * 6_371_000.0)

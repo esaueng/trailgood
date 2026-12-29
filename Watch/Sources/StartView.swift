@@ -3,31 +3,55 @@ import TrailKit
 
 /// What can be opened from the list.
 private enum Step: Hashable {
-    case hike(Hike.ID), regions, region(Region.ID), place(Region.ID, TrailPlace.ID), about
+    case hike(Hike.ID), route(Route.ID), favorites, routes, regions, region(Region.ID), place(Region.ID, TrailPlace.ID),
+        about
 }
 
-/// The trails near the hiker, and the way to all others by region. At a trailhead one tap starts a hike.
+/// The favorites, the trails near the hiker, and the way to all others by region. At a trailhead one tap starts a hike.
 struct StartView: View {
     /// As many as someone looks through on a wrist. All that begin right here are always shown.
     private static let most = 12
+    /// So that the rest of the list isn't far below them.
+    private static let mostFavorites = 5
 
     let edition: Edition
     @Environment(WatchModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var list: NearbyList
+    /// As the iPhone last sent them, but nothing moves under the finger.
+    @State private var own: OwnList
 
-    init(edition: Edition, nearby: WatchModel.Order) {
+    init(edition: Edition, nearby: WatchModel.Order, own: OwnList) {
         self.edition = edition
         _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
+        _own = State(initialValue: own)
     }
 
     var body: some View {
         let whereabouts = model.whereabouts
         let near = Array(list.hikes.prefix(max(Self.most, list.hikes.prefix { $0.isThere }.count)))
         let here = near.first.flatMap { $0.isThere ? $0 : nil }
+        // Not once more what is on top already.
+        let favorites = own.shown(in: edition).filter { $0 != here.map { .trail($0.id) } }
         NavigationStack {
             List {
                 if let here { hereCard(here) }
+                if !favorites.isEmpty {
+                    Heading("Favorites")
+                    FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
+                    if favorites.count > Self.mostFavorites {
+                        NavigationLink(value: Step.favorites) {
+                            CountRow(name: "All favorites", count: own.shown(in: edition).count, of: nil)
+                        }
+                    }
+                }
+                // Those with a star are above.
+                if !own.otherRoutes.isEmpty {
+                    NavigationLink(value: Step.routes) {
+                        CountRow(name: own.otherRoutesName, count: own.otherRoutes.count, of: "route")
+                    }
+                    .accessibilityIdentifier("your-routes")
+                }
                 startAnywhere
                 Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
                 if edition.closureAge(at: .now).isOld { OldClosures(read: edition.closuresRead) }
@@ -52,10 +76,24 @@ struct StartView: View {
                 }
                 NavigationLink("About the data", value: Step.about).font(.words)
             }
-            .modifier(KeepsStill(list: $list, edition: edition.number))
+            .modifier(KeepsStill(list: $list, own: $own, edition: edition.number))
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .hike(let id): HikeView(id: id, edition: edition)
+                case .route(let id): RouteView(id: id, edition: edition)
+                case .favorites:
+                    List {
+                        Heading("Favorites")
+                        FavoriteRows(
+                            favorites: model.own.list.shown(in: edition), own: model.own.list, edition: edition)
+                    }
+                case .routes:
+                    List {
+                        Heading(model.own.list.otherRoutesName)
+                        ForEach(model.own.list.otherRoutes) { route in
+                            NavigationLink(value: Step.route(route.id)) { RouteRow(route: route, edition: edition) }
+                        }
+                    }
                 case .regions:
                     List {
                         Heading("All of Michigan")
@@ -125,6 +163,7 @@ private struct KeepsStill: ViewModifier {
     }
 
     @Binding var list: NearbyList
+    @Binding var own: OwnList
     /// The edition the list has shown first.
     @State var edition: Int
     @Environment(WatchModel.self) private var model
@@ -150,8 +189,15 @@ private struct KeepsStill: ViewModifier {
                     list.offer(new.hikes, from: place, at: moment)
                 }
             }
-            .onChange(of: moment) { list.settle(at: moment) }
+            .onChange(of: model.own.list) { renewOwn() }
+            .onChange(of: moment) {
+                list.settle(at: moment)
+                renewOwn()
+            }
     }
+
+    /// They are on top, so everything else moves with them.
+    private func renewOwn() { if moment == .atTop, own != model.own.list { own = model.own.list } }
 }
 
 /// The name of a list, in it.
@@ -188,16 +234,19 @@ private struct OldClosures: View {
 
 // MARK: All trails
 
-/// A region or a place, and how many trails it has.
+/// A region or a place, and how many trails it has. Or another list.
 private struct CountRow: View {
     let name: String
     let count: Int
+    /// One of what is in it. Nil when the name says that.
+    var of: String? = "trail"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(count == 1 ? "1 trail" : "\(count.formatted()) trails").font(.words).foregroundStyle(.soft)
+            Text(of.map { "\(count.formatted()) \($0)\(count == 1 ? "" : "s")" } ?? count.formatted())
+                .font(.words).foregroundStyle(.soft)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -280,6 +329,93 @@ private struct HikeRow: View {
     }
 }
 
+// MARK: The hiker's own
+
+extension OwnList {
+    /// As in Plan on the iPhone.
+    fileprivate var otherRoutesName: String {
+        otherRoutes.count == routes.count ? "Your routes" : "Your other routes"
+    }
+
+    /// The favorites that are there today: a trail can be gone from the newest data, and come back.
+    fileprivate func shown(in edition: Edition) -> [Favorite] {
+        favorites.filter { favorite in
+            switch favorite {
+            case .trail(let id): edition.outline(id) != nil
+            case .route(let id): route(id) != nil
+            }
+        }
+    }
+}
+
+private struct FavoriteRows: View {
+    let favorites: [Favorite]
+    let own: OwnList
+    let edition: Edition
+    @Environment(WatchModel.self) private var model
+
+    var body: some View {
+        ForEach(favorites, id: \.self) { favorite in
+            switch favorite {
+            case .trail(let id):
+                if let hike = edition.outline(id) {
+                    NavigationLink(value: Step.hike(id)) {
+                        HikeRow(
+                            hike: hike,
+                            whereText: Nearby(hike: hike, away: model.whereabouts.place.map(hike.distance)).whereText)
+                    }
+                }
+            case .route(let id):
+                if let route = own.route(id) {
+                    NavigationLink(value: Step.route(id)) {
+                        RouteRow(route: route, edition: edition, isAmongTrails: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Like the row of a trail. What is closed on it is only said once it was looked at.
+private struct RouteRow: View {
+    let route: Route
+    let edition: Edition
+    /// Then it says that it is a route.
+    var isAmongTrails = false
+    @Environment(WatchModel.self) private var model
+
+    var body: some View {
+        let glance = model.own.glance(at: route, in: edition)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(route.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 3)
+            Text(glance?.lengthLine(for: model.sender.pace) ?? Units.long(route.length)).foregroundStyle(.ink)
+            if let glance { Text(glance.kindLine).foregroundStyle(.soft) }
+            if let whereText = whereText(glance) { Text(whereText).foregroundStyle(.soft) }
+            if let glance {
+                NoticeFlag(notice: glance.notice)
+                if glance.mayBePrivate { LandTitle(font: .words) }
+            } else {
+                Text("Checking closures").foregroundStyle(.soft)
+            }
+        }
+        .font(.words)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .task(id: OwnTrails.Glance.Subject(route: route, edition: edition.number)) {
+            await model.own.look(at: route, in: edition)
+        }
+    }
+
+    private func whereText(_ glance: OwnTrails.Glance?) -> String? {
+        let away = glance?.away(from: model.whereabouts.place).map(Hike.awayText)
+        return isAmongTrails ? RouteView.whereText(away) : away
+    }
+}
+
 /// The word and sign for a closure, as in a list.
 private struct NoticeFlag: View {
     let notice: NoticeText
@@ -296,12 +432,13 @@ private struct NoticeFlag: View {
 
 /// For a trail on land that may be private, in a list and on its page.
 private struct LandTitle: View {
+    var title = LandText.title
     let font: Font
 
     var body: some View {
         HStack(spacing: 5) {
             MarkSign(mark: "?", color: .care)
-            Text(LandText.title).font(font).fontWeight(.bold).foregroundStyle(.care)
+            Text(title).font(font).fontWeight(.bold).foregroundStyle(.care)
         }
     }
 }
@@ -356,7 +493,7 @@ private struct StartButton: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        let button = Button(model.starting == hike.id ? "Finding you" : "Start hike") { model.start(hike) }
+        let button = Button(model.starting == hike.startID ? "Finding you" : "Start hike") { model.start(hike) }
             .disabled(model.starting != nil)
         if isMain {
             button.buttonStyle(.main).handGestureShortcut(.primaryAction)
@@ -387,6 +524,138 @@ private struct HikeView: View {
     }
 }
 
+/// One of the hiker's own routes, with the same rules as on the iPhone. Nothing about it can be changed here.
+private struct RouteView: View {
+    let id: Route.ID
+    let edition: Edition
+    @Environment(WatchModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var plan: (plan: RoutePlan, ground: MapGround, subject: OwnTrails.Glance.Subject)?
+    /// As it was last, for when it was deleted on the iPhone meanwhile.
+    @State private var last: Route?
+
+    var body: some View {
+        Group {
+            if let route = model.own.list.route(id) ?? last {
+                let subject = OwnTrails.Glance.Subject(route: route, edition: edition.number)
+                page(route, plan.flatMap { $0.subject == subject ? ($0.plan, $0.ground) : nil })
+                    .task(id: subject) {
+                        last = route
+                        let new = await model.own.plan(route, in: edition)
+                        if !Task.isCancelled { plan = (new, MapGround(new), subject) }
+                    }
+            }
+        }
+        // Nothing starts once the hiker has gone back.
+        .onDisappear { if model.session == nil, model.ask == nil { model.cancelStart() } }
+    }
+
+    /// "Your route, 3 mi away".
+    static func whereText(_ away: String?) -> String {
+        away.map { "Your route, \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "Your route"
+    }
+
+    private func page(_ route: Route, _ shown: (plan: RoutePlan, ground: MapGround)?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                let away = shown.flatMap { shown in
+                    shown.plan.isReady ? model.whereabouts.place.map(shown.plan.hike.distance) : nil
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(route.name).font(.now).lineHeight(.tight).foregroundStyle(.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(Self.whereText(away.map(Hike.awayText))).foregroundStyle(.soft)
+                }
+                if let shown {
+                    let plan = shown.plan
+                    NoticeBlock(notice: NoticeText(plan))
+                    if let own = OwnWayText(plan) {
+                        UnsureBlock(title: OwnWayText.title, text: own.text).accessibilityIdentifier("own-way")
+                    }
+                    if let land = LandText(plan) {
+                        UnsureBlock(title: LandText.title, text: land.text).accessibilityIdentifier("land")
+                    }
+                    numbers(plan)
+                    buttons(plan, isThere: away.map { $0 <= Hike.there } ?? false)
+                    DrawnMap(ground: shown.ground)
+                        .frame(height: 130).clipShape(.rect(cornerRadius: 22))
+                        .accessibilityElement()
+                        .accessibilityLabel(
+                            "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(route.name)")
+                } else {
+                    Text("Checking closures").font(.heading).foregroundStyle(.soft)
+                    Text(Units.long(route.length)).foregroundStyle(.ink)
+                }
+            }
+            .font(.words)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func numbers(_ plan: RoutePlan) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(plan.lengthLine(for: model.sender.pace)).foregroundStyle(.ink)
+            Text(plan.kindLine).foregroundStyle(.soft)
+            if let trails = plan.trailsLine { Text(trails).foregroundStyle(.soft) }
+            if plan.isReady, plan.climb == nil, plan.time(for: model.sender.pace) != nil {
+                Text("The time is for level ground.").foregroundStyle(.soft)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("numbers")
+    }
+
+    @ViewBuilder private func buttons(_ plan: RoutePlan, isThere: Bool) -> some View {
+        if !plan.isReady {
+            Button("Find another trail") { dismiss() }.buttonStyle(.main)
+        } else if isThere {
+            StartButton(hike: plan.hike)
+        } else {
+            if plan.hike.givesDirections {
+                Button(plan.hike.toWhere) { plan.hike.drive(from: model.whereabouts.place) }.buttonStyle(.main)
+            }
+            StartButton(hike: plan.hike, isMain: !plan.hike.givesDirections)
+        }
+    }
+}
+
+private struct NoticeBlock: View {
+    let notice: NoticeText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                NoticeSign(notice: notice)
+                Text(notice.title).font(.heading).lineHeight(.tight).foregroundStyle(notice.color)
+            }
+            Text(notice.text).foregroundStyle(.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(notice.ground, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("notice")
+    }
+}
+
+/// That nobody knows whose land it is, or what is closed there.
+private struct UnsureBlock: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            LandTitle(title: title, font: .heading)
+            Text(text).foregroundStyle(.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.careGround, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct HikePage: View {
     /// In outline at first. Its closures are known, but not where it begins.
     let hike: Hike
@@ -395,7 +664,6 @@ private struct HikePage: View {
 
     var body: some View {
         let near = Nearby(hike: hike, away: model.whereabouts.place.map(hike.distance))
-        let notice = NoticeText(hike)
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -403,28 +671,9 @@ private struct HikePage: View {
                         .isHeader)
                     Text(near.awayText ?? hike.place).foregroundStyle(.soft)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        NoticeSign(notice: notice)
-                        Text(notice.title).font(.heading).lineHeight(.tight).foregroundStyle(notice.color)
-                    }
-                    Text(notice.text).foregroundStyle(.ink)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(notice.ground, in: .rect(cornerRadius: 14))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("notice")
+                NoticeBlock(notice: NoticeText(hike))
                 if let land = LandText(hike) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        LandTitle(font: .heading)
-                        Text(land.text).foregroundStyle(.ink)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(.careGround, in: .rect(cornerRadius: 14))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("land")
+                    UnsureBlock(title: LandText.title, text: land.text).accessibilityIdentifier("land")
                 }
                 Text(hike.summary).foregroundStyle(.ink)
                 buttons(near)
@@ -484,8 +733,8 @@ struct AskView: View {
                     Button("Not now") { model.ask = nil }.buttonStyle(.main)
                 }
             }
-        case .warned:
-            QuestionView(question: .warned(NoticeText(hike))) {
+        case .warned(_, let notice):
+            QuestionView(question: .warned(notice)) {
                 Button("Start hike") {
                     model.ask = nil
                     model.start(hike, isWarned: true)
@@ -548,7 +797,9 @@ private struct AboutView: View {
                     edition.closureAge(at: .now).isOld
                         ? "Closures are old, last read on \(read). \(NoticeText.getNew)" : "Closures read on \(read)."
                 )
-                Text("Newer trails and closures come from TrailGood on your iPhone, by themselves.")
+                Text(
+                    "Newer trails and closures come from TrailGood on your iPhone, by themselves. So do your routes and favorites."
+                )
                 Text("Trails change and close. Posted signs and official notices come first.")
                 Text(edition.attribution).font(.footnote)
             }

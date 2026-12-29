@@ -38,7 +38,8 @@ final class TrailsFromTheIPhoneTests {
         var isActive = true
         let isNear = true
         let onTheWay: Set<UUID> = []
-        private(set) var word: EditionWord?
+        private var said: WatchWord?
+        var word: EditionWord? { said?.trails }
         var folder: URL?
         var parcels: [URL] = []
 
@@ -46,8 +47,8 @@ final class TrailsFromTheIPhoneTests {
         func takeBack(_ hike: UUID) {}
         func tell(_ message: [String: String]) {}
         func wake(at time: Date) {}
-        func say(_ word: EditionWord) -> Bool {
-            if isActive { self.word = word }
+        func say(_ word: WatchWord) -> Bool {
+            if isActive { said = word }
             return isActive
         }
         func send(_ parcel: URL) { parcels.append(parcel) }

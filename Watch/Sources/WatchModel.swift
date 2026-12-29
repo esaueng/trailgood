@@ -5,7 +5,8 @@ import Observation
 import TrailKit
 import UserNotifications
 import WatchKit
-import WaterKit
+
+import struct WaterKit.GPSFix
 
 @MainActor @Observable
 final class WatchModel {
@@ -17,13 +18,15 @@ final class WatchModel {
 
     /// What has to be asked or said before a hike starts.
     enum Ask: Identifiable {
-        case tooFar(Hike), warned(Hike), permission(Hike)
+        /// With what there is to know of it: for a route that isn't what its hike alone says.
+        case warned(Hike, NoticeText)
+        case tooFar(Hike), permission(Hike)
         /// It was started on the iPhone, and nobody has said yet what this watch may.
         case permissionToFollow(Hike)
 
         var hike: Hike {
             switch self {
-            case .tooFar(let hike), .warned(let hike), .permission(let hike), .permissionToFollow(let hike): hike
+            case .tooFar(let hike), .warned(let hike, _), .permission(let hike), .permissionToFollow(let hike): hike
             }
         }
         var id: String {
@@ -63,8 +66,8 @@ final class WatchModel {
     /// Why something could not be done, for an alert.
     var problem: String?
     var ask: Ask?
-    /// The hike that is about to start, while the watch looks where the hiker is.
-    private(set) var starting: Hike.ID?
+    /// The `startID` of the hike that is about to start, while the watch looks where the hiker is.
+    private(set) var starting: String?
     /// Without a workout only notifications can warn with the screen off.
     private var mayNotify = true
     private var steps: Task<Void, Never>?
@@ -73,6 +76,8 @@ final class WatchModel {
 
     let whereabouts = Whereabouts()
     let sender: HikeSender
+    /// The hiker's routes and favorites.
+    let own: OwnTrails
     /// The same hike on the iPhone.
     let companion: HikeCompanion
     let store: HikeStore
@@ -86,7 +91,8 @@ final class WatchModel {
 
     init(
         root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
-        library: Library = .ofTheApp, link: any PhoneLink = SystemLink(), wire: (any HikeWire)? = nil,
+        library: Library = .ofTheApp, own ownStore: OwnListStore = .ofTheApp, link: any PhoneLink = SystemLink(),
+        wire: (any HikeWire)? = nil,
         places: @escaping @MainActor () -> any PlaceSource = { SystemPlaces() },
         now: @escaping () -> Double = { Date.now.timeIntervalSince1970 }
     ) {
@@ -97,7 +103,8 @@ final class WatchModel {
             companion = HikeCompanion(wire: wire ?? PhoneWire(), now: now)
         #endif
         (store, self.library) = (HikeStore(root: root), library)
-        sender = HikeSender(store: store, trails: library, link: link)
+        own = OwnTrails(store: ownStore)
+        sender = HikeSender(store: store, trails: library, own: ownStore, link: link)
         sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
         sender.onWord = { [weak self] word in
             await self?.open()
@@ -129,6 +136,8 @@ final class WatchModel {
             await resume(unfinished, in: edition)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
             places = await edition.places()
+            // With the first list, so that nothing moves there.
+            await own.read(isHiking: sender.isHiking)
             state = .ready(edition)
             companion.begin(for: self)
             #if DEBUG
@@ -206,8 +215,13 @@ final class WatchModel {
         if let hike = await Self.handed(recording, in: store) { return hike }
         // On others it would be led and warned wrongly.
         if !recording.began(on: edition) { return nil }
-        return recording.hasNoTrail
-            ? .withoutTrail(named: recording.hikeName) : try? await edition.hike(recording.hikeID)
+        if recording.hasNoTrail { return .withoutTrail(named: recording.hikeName) }
+        // Along its route, and not on all trails there.
+        if let route = recording.route {
+            let plan = await own.plan(route, in: edition)
+            if plan.isReady || !plan.along.isEmpty { return plan.hike }
+        }
+        return try? await edition.hike(recording.hikeID)
     }
 
     @concurrent
@@ -310,7 +324,8 @@ final class WatchModel {
     func takeTrails() async {
         guard case .ready = state else { return }
         if case .new(let edition) = await library.unpackParcels() { await use(edition) }
-        if let word = await library.word { sender.say(word) }
+        let ownWord = await own.read(isHiking: sender.isHiking)
+        if let word = await library.word { sender.say(WatchWord(trails: word, own: ownWord)) }
     }
 
     /// To be waited for when the iPhone has woken the app.
@@ -382,13 +397,13 @@ final class WatchModel {
     func start(_ hike: Hike, isWarned: Bool = false) {
         run(hike) { [self] in
             // Only all of it knows the parking, where a hike can begin too.
-            guard case .ready(let edition) = state, let hike = await full(hike, in: edition) else { return }
+            guard case .ready(let edition) = state, let (hike, notice) = await full(hike, in: edition) else { return }
             await whereabouts.look(for: hike)
             if Task.isCancelled { return }
             if whereabouts.isTooFar(from: hike) == true {
                 ask = .tooFar(hike)
-            } else if !isWarned, NoticeText(hike).asksFirst {
-                ask = .warned(hike)
+            } else if !isWarned, notice.asksFirst {
+                ask = .warned(hike, notice)
             } else if await !unanswered().isEmpty {
                 ask = .permission(hike)
             } else {
@@ -426,7 +441,7 @@ final class WatchModel {
 
     private func run(_ hike: Hike, _ work: @escaping () async -> Void) {
         guard starting == nil else { return }
-        starting = hike.id
+        starting = hike.startID
         steps = Task {
             await work()
             starting = nil
@@ -449,8 +464,9 @@ final class WatchModel {
     }
 
     /// All of a hike from the edition in use, if its closures are still those the hiker has seen.
-    private func full(_ seen: Hike, in edition: Edition) async -> Hike? {
-        if seen.hasNoTrail { return seen }
+    private func full(_ seen: Hike, in edition: Edition) async -> (hike: Hike, notice: NoticeText)? {
+        if seen.hasNoTrail { return (seen, NoticeText(seen)) }
+        if let route = seen.route { return await full(route, seen, in: edition) }
         do {
             guard let hike = try await edition.hike(seen.id) else {
                 problem = "This trail isn’t in our data any more."
@@ -460,18 +476,36 @@ final class WatchModel {
                 problem = "The closures on this trail have just changed. Look at them before you start."
                 return nil
             }
-            return hike
+            return (hike, NoticeText(hike))
         } catch {
             problem = "Couldn’t start recording. \(error.localizedDescription)"
             return nil
         }
     }
 
+    /// The same for a route, from its line as it was saved: a trail can have moved as well.
+    private func full(_ route: Route, _ seen: Hike, in edition: Edition) async -> (hike: Hike, notice: NoticeText)? {
+        guard let saved = own.list.route(route.id) else {
+            problem = "This route isn’t on your iPhone any more."
+            return nil
+        }
+        let plan = await own.plan(saved, in: edition)
+        guard plan.isReady else {
+            problem = "This route can’t be walked now. Open it again to see why."
+            return nil
+        }
+        guard plan.hike.hasSameClosures(as: seen), plan.route.line == route.line else {
+            problem = "This route or the closures on it have just changed. Look at it before you start."
+            return nil
+        }
+        return (plan.hike, NoticeText(plan))
+    }
+
     private func record(_ hike: Hike) async {
         guard let edition = await library.edition else { return }
         await use(edition)
         // Once more against the closures, right before anyone is led along it.
-        guard let hike = await full(hike, in: edition) else { return }
+        guard let (hike, _) = await full(hike, in: edition) else { return }
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
             let started = try await HikeSession.start(

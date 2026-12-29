@@ -26,9 +26,14 @@ extension XCTestCase {
     ///   - largeText: The largest text a watch has in its settings.
     ///   - edition: Other trails than those in the app. Not for a hike that has to go on after the app was killed, as watchOS
     ///     then starts it without them.
-    func launch(_ extra: [String] = [], largeText: Bool = false, with edition: TestEdition? = nil) -> XCUIApplication {
+    ///   - prepare: What else it gets to start with.
+    func launch(
+        _ extra: [String] = [], largeText: Bool = false, with edition: TestEdition? = nil,
+        and prepare: (XCUIApplication) -> Void = { _ in }
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         edition?.use(in: app)
+        prepare(app)
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
         app.launchArguments =
             extra

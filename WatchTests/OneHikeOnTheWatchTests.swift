@@ -21,7 +21,7 @@ struct OneHikeOnTheWatchTests {
         }
         func takeBack(_ hike: UUID) { onTheWay.remove(hike) }
         func tell(_ message: [String: String]) {}
-        func say(_ word: EditionWord) -> Bool { true }
+        func say(_ word: WatchWord) -> Bool { true }
         func wake(at time: Date) {}
     }
 
