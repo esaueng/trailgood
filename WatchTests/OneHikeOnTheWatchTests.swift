@@ -236,10 +236,48 @@ struct OneHikeOnTheWatchTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         model.sender.release(now.id)
-        model.sender.isSaved(now.id, with: nil, endedAt: isAnother ? now.recording.startedAt : end)
+        // Where Health is allowed it can have a workout by now, and the iPhone says which one came with it.
+        let workout = store.saved(now.id)?.healthWorkout
+        model.sender.isSaved(now.id, with: workout, endedAt: isAnother ? now.recording.startedAt : end)
         #expect(store.saved(now.id) != nil)
-        model.sender.isSaved(now.id, with: nil, endedAt: now.recording.endedAt)
+        model.sender.isSaved(now.id, with: workout, endedAt: now.recording.endedAt)
         #expect(store.saved(now.id) == nil)
+    }
+
+    /// The hiker presses Start on the watch while the hike from the iPhone is just coming, or a moment before it does. Whichever
+    /// is first, there is one hike in the end, and nothing changes under it.
+    @Test(arguments: [0, 1, 4, 16, 64, 256, 1024], [true, false])
+    func neverOpensTwoAtOnce(turns: Int, isFirstHere: Bool) async throws {
+        let hike = try await hikeInTheApp("cedar-run-nature-trail")
+        let model = await opened()
+        try phone.start(hike, edition: 3)
+        for line in fixes(on: hike, 0..<40, from: clock.now - 400) { phone.take(line) }
+        // Just when the first of them is being opened.
+        func opens(_ turns: Int) async {
+            for _ in 0..<100_000 where !model.sender.isHiking { await Task.yield() }
+            for _ in 0..<turns { await Task.yield() }
+        }
+        let here = Task {
+            if !isFirstHere { await opens(turns) }
+            await model.begin(hike)
+        }
+        let there = Task {
+            if isFirstHere { await opens(turns) }
+            await pass(3, model)
+        }
+        await here.value
+        await there.value
+        if !isFirstHere {
+            // The one from the iPhone was being opened already, so none was begun here.
+            #expect(model.session?.id == phone.hike?.recording.id && model.problem == nil)
+            #expect(HikeStore(root: root).all().count == 1)
+        }
+        await pass(60, model)
+        let session = try #require(model.session)
+        #expect(session.id == phone.hike?.recording.id && session.isFollowing && !session.isEnded)
+        #expect(model.sender.isHiking && !places.isOn)
+        #expect(HikeStore(root: root).all().map(\.id) == [session.id])
+        model.discard()
     }
 
     /// What was started here a moment ago without a word from the iPhone gives way to the hike that is under way there.

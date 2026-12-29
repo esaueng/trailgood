@@ -450,6 +450,31 @@ struct OneHikeTests {
         #expect(host.saved == 1 && store.all().count == 1 && host.said.count == 1)
     }
 
+    /// What was recorded here is only put aside once all of it is on the disk, also when there is room again a moment later. Else
+    /// the last of it would be in neither way.
+    @Test func putsAllOfItsOwnWayAside() async throws {
+        let session = try await startHere()
+        walkHere(0...60)
+        session.keepAll()
+        let file = store.root.appending(path: "\(session.id.uuidString)/gps.ndjson.gz").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: file)
+        walkHere(61...65)
+        var recording = session.recording
+        recording.beginStretch(by: ThisDevice.side.other, after: 31)
+        let theirs = HikeCopy(recording, lines: (0...200).map { fix($0, aside: $0 > 30 ? 20 : 0) })
+        let taking = Task { try await session.take(theirs) }
+        await Task.yield()
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file)
+        await #expect(throws: CocoaError.self) { try await taking.value }
+        #expect(!session.isFollowing && host.places.isOn)
+        session.keepAll()
+        #expect(try store.copy(of: session.recording).lines == (0...65).map { fix($0) })
+        // Now it can be done.
+        try await session.take(theirs)
+        #expect(session.isFollowing && !host.places.isOn)
+        #expect(try store.copy(of: session.recording).lines == theirs.lines)
+    }
+
     /// It ended on the other device, and this one has no room for the last of it. So it isn't over here yet.
     @Test func isOnlyOverOnceItIsSaved() async throws {
         try there.start(Self.hike)

@@ -79,6 +79,8 @@ final class WatchModel {
     private let source: @MainActor () -> any PlaceSource
     /// What has waited for the end of the last hike is still being used.
     private var releasing: Task<Void, Never>?
+    /// A hike is being opened, by the hiker or from the iPhone. Never two at the same time.
+    private var isBeginning = false
     private let library: Library
     private let workout = WristWorkout.shared
 
@@ -265,9 +267,11 @@ final class WatchModel {
     func goOn(with recording: HikeRecording) async {
         // It is open all along, as the iPhone had recorded it.
         if session?.id == recording.id { return companion.goOnAlone() }
-        guard session == nil, case .ready(let edition) = state, let hike = await hike(of: recording, in: edition) else {
-            return
-        }
+        guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        await releasing?.value
+        guard let hike = await hike(of: recording, in: edition) else { return }
         await resume(recording, on: hike)
         guard let session else { return }
         companion.began(session)
@@ -434,7 +438,11 @@ final class WatchModel {
 
     /// - Parameter hike: As the hiker has seen it.
     func begin(_ hike: Hike) async {
-        guard session == nil, !Task.isCancelled else { return }
+        // One from the iPhone can be coming right now. That is shown in a moment.
+        guard session == nil, !isBeginning, !Task.isCancelled else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        await releasing?.value
         // From here on nothing changes under the hike.
         sender.isHiking = true
         await library.hikeBegan(in: [])
@@ -591,9 +599,13 @@ extension WatchModel: HikeHost {
 
     func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
         await releasing?.value
+        // One that begins here meanwhile goes first, and then the two find out about each other.
+        guard !isBeginning else { throw CancellationError() }
         // What was saved can still be on the screen.
         if session?.isEnded == true { close() }
         guard session == nil else { throw CancellationError() }
+        isBeginning = true
+        defer { isBeginning = false }
         cancelStart()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         ask = nil

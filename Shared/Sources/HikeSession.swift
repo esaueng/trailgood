@@ -330,7 +330,8 @@ final class HikeSession: Identifiable {
     /// The hike goes on as the other device has it, or is over there. Only once that is on the disk: when it throws, this one goes on
     /// as before, with all that was recorded meanwhile.
     func take(_ copy: HikeCopy) async throws {
-        write()
+        // What was recorded here stays beside it, so all of that has to be on the disk first.
+        guard write() else { throw CocoaError(.fileWriteOutOfSpace) }
         isTaking = true
         defer { isTaking = false }
         let ready = try await Self.prepare(copy, on: hike, store: store)

@@ -333,12 +333,17 @@ final class AppModel {
         guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
         isBeginning = true
         sending.stop()
+        await releasing?.value
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
         await forecasts.hikeBegan()
         await begin(hike)
         isBeginning = false
-        guard let session else { return await release() }
+        guard let session else {
+            let releasing = Task { await release() }
+            self.releasing = releasing
+            return await releasing.value
+        }
         companion.began(session)
         await library.hikeBegan(in: sessionRegions)
     }
@@ -397,6 +402,7 @@ final class AppModel {
         isBeginning = true
         defer { isBeginning = false }
         sending.stop()
+        await releasing?.value
         guard let hike = await hike(of: recording, in: edition) else { return }
         do {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
@@ -486,8 +492,10 @@ final class AppModel {
         standBy.update(isNeeded: false)
         standBy.heard(isNeeded: false)
         reload()
-        releasing = Task {
-            await release()
+        let releasing = Task { await release() }
+        self.releasing = releasing
+        Task {
+            await releasing.value
             if UIApplication.shared.applicationState != .background { await cameToFront() }
         }
     }
@@ -958,7 +966,11 @@ extension AppModel: HikeHost {
             (session, sessionRegions) = (new, regions)
         } catch {
             isBeginning = false
-            if session == nil { await release() }
+            if session == nil {
+                let releasing = Task { await release() }
+                self.releasing = releasing
+                await releasing.value
+            }
             throw error
         }
         // One that was over here goes on.

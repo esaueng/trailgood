@@ -380,13 +380,17 @@ final class HikeCompanion: HikePartner {
         case .end(let time, let id):
             guard let mine = pair.mine, mine.recording.id == id else { return }
             host.end(at: mine.end(at: time), fixes: mine.lines.count)
-        case .drop: host.leave(isDeleted: true)
+        case .drop:
+            lateEnd = nil
+            host.leave(isDeleted: true)
         case .ask(let end): lateEnd = end
         case .askIfStillHiking: host.askIfStillHiking()
         case .giveWay:
             host.leave(isDeleted: true)
             host.say("A hike is already under way on your \(ThisDevice.other). Here it is.")
-        case .close: host.leave(isDeleted: false)
+        case .close:
+            lateEnd = nil
+            host.leave(isDeleted: false)
         case .around(let around, _): session.add(around)
         case .follow, .resume: break
         }
