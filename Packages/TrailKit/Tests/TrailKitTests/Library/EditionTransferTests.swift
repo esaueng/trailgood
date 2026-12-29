@@ -490,11 +490,13 @@ struct EditionTransferTests {
         let features = [
             feature("a", "first"), feature("a", "second"), feature(#"\u0062"#, "b"), feature("c/d", "c"),
             feature(#"e\/f"#, "e"),
+            // Named like another one, and the same letter written in two ways.
+            feature("e\u{301}", "a"), feature("\u{e9}", "second"),
         ]
         let data = Data(#"{"features":[\#(features.joined(separator: ","))]}"#.utf8)
-        let ids: Set = ["a", "b", "c/d", "e/f"]
+        let ids: Set = ["a", "b", "c/d", "e/f", "\u{e9}"]
         let all = RegionTrails.hikes(ids, in: data)
-        #expect(all.mapValues(\.name) == ["a": "first", "b": "b", "c/d": "c", "e/f": "e"])
+        #expect(all.mapValues(\.name) == ["a": "first", "b": "b", "c/d": "c", "e/f": "e", "\u{e9}": "a"])
         for id in ids { #expect(RegionTrails.hikes([id], in: data) == [id: all[id]!]) }
     }
 

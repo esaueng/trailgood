@@ -130,45 +130,53 @@ struct RegionTrails: Decodable {
     }
 
     /// Only these hikes, still without closures. All of a large region takes more memory for a moment than an app on a watch
-    /// may have, so this looks for the text of each and reads nothing else. Those that aren't in it are left out.
+    /// may have, so this looks at the `id` in the `properties` of each and reads only those that are wanted. Those that
+    /// aren't in it are left out. Of two with the same id it is the first.
     static func hikes(_ ids: Set<Hike.ID>, in data: Data) -> [Hike.ID: Hike] {
-        let names = Set(ids.map { Data($0.utf8) })
-        let lengths = Set(names.map(\.count))
-        return data.withUnsafeBytes { bytes in
+        data.withUnsafeBytes { bytes in
             var found: [Hike.ID: Hike] = [:]
-            var (depth, start, textStart) = (0, 0, 0)
-            var (isInText, isEscaped, hasEscape) = (false, false, false)
-            // One of the names is in its texts, or a text that isn't written as it reads.
-            var isWorthReading = false
+            var (depth, start) = (0, 0)
+            // The last text, with its quotes.
+            var (text, textHasEscape) = (0...0, false)
+            var (isInText, isEscaped) = (false, false)
+            // What comes is the value of these, and the hike is a wanted one.
+            var (isProperties, isID, isWanted) = (false, false, false)
+            func lastText() -> String? {
+                textHasEscape
+                    ? try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
+                    : String(decoding: bytes[text].dropFirst().dropLast(), as: UTF8.self)
+            }
             for (i, byte) in bytes.enumerated() {
                 if isInText {
                     if isEscaped {
                         isEscaped = false
                     } else if byte == UInt8(ascii: "\\") {
-                        (isEscaped, hasEscape) = (true, true)
+                        (isEscaped, textHasEscape) = (true, true)
                     } else if byte == UInt8(ascii: "\"") {
-                        isInText = false
-                        if !isWorthReading {
-                            isWorthReading =
-                                hasEscape
-                                || lengths.contains(i - textStart) && names.contains(Data(bytes[textStart..<i]))
-                        }
+                        (isInText, text) = (false, text.lowerBound...i)
+                        if depth == 4, isID, let id = lastText() { isWanted = ids.contains(id) && found[id] == nil }
                     }
                     continue
                 }
                 switch byte {
-                case UInt8(ascii: "\""): (isInText, hasEscape, textStart) = (true, false, i + 1)
+                case UInt8(ascii: "\""): (isInText, text, textHasEscape) = (true, i...i, false)
+                case UInt8(ascii: ":"):
+                    if depth == 3 { isProperties = lastText() == "properties" }
+                    if depth == 4 { isID = isProperties && lastText() == "id" }
+                case UInt8(ascii: ","):
+                    if depth == 3 { isProperties = false }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
                     // The file itself is an object, with a list of them in it.
-                    if depth == 3 { (start, isWorthReading) = (i, false) }
+                    if depth == 3 { (start, isProperties, isWanted) = (i, false, false) }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
                     depth -= 1
-                    guard depth == 2, isWorthReading else { continue }
+                    guard depth == 2, isWanted else { continue }
                     let hike = autoreleasepool {
                         try? JSONDecoder().decode(HikeCollection.Feature.self, from: Data(bytes[start...i])).hike
                     }
-                    // The first of two with the same name, as for one hike alone.
                     guard let hike, ids.contains(hike.id), found[hike.id] == nil else { continue }
                     found[hike.id] = hike
                     if found.count == ids.count { return found }
