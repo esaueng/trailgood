@@ -20,15 +20,12 @@ public protocol OwnListEnd {
 public final class OwnListSender {
     /// What was sent last.
     struct Sent: Codable, Equatable {
-        var state: String
-        var number: Int64
+        var word: OwnWord
         var file: HikeOutbox.Sent
         /// What the watch had said before.
         var heard: OwnWord?
         /// The system has it. Without that the app was cut off before.
         var isHandedOver = false
-
-        var word: OwnWord { OwnWord(state: state, number: number) }
     }
 
     private static let sentFile = "own.json"
@@ -73,13 +70,13 @@ public final class OwnListSender {
     /// Whether the watch has the list as it is here. Nil when nobody knows: it has said nothing yet, or this couldn't be read.
     public var isThere: Bool? {
         guard link.folder != nil, let word = link.ownWord, let parcel else { return nil }
-        return word.state == parcel.state
+        return word.state == parcel.word.state
     }
 
     private func isDue(_ state: String, after sent: Sent?, isOnTheWay: Bool, at time: Double) -> Bool {
         let word = link.ownWord
         guard word?.state != state else { return false }
-        guard let sent, sent.state == state else { return word != nil || state != (sent?.state ?? "") }
+        guard let sent, sent.word.state == state else { return word != nil || state != (sent?.word.state ?? "") }
         // A clock that was set back must not hold it up.
         let isOver = abs(time - sent.file.at) >= (sent.file.hasFailed ? sent.file.wait(isNear: false) : 86_400)
         if sent.file.hasFailed || isOnTheWay { return isOver }
@@ -94,18 +91,20 @@ public final class OwnListSender {
         let time = now().timeIntervalSince1970
         // The file is here for as long as the system has it.
         let isOnTheWay = sent.map { FileManager.default.fileExists(atPath: folder.appending(path: $0.file.file).path) }
-        guard isDue(parcel.state, after: sent, isOnTheWay: isOnTheWay ?? false, at: time) else {
+        guard isDue(parcel.word.state, after: sent, isOnTheWay: isOnTheWay ?? false, at: time) else {
             // The watch has it. Another one can still be on its way, such as after a star that was given and taken again.
-            if sent != nil, link.ownWord?.state == parcel.state { takeBack(in: folder) }
+            if sent != nil, link.ownWord?.state == parcel.word.state { takeBack(in: folder) }
             return
         }
         takeBack(in: folder)
-        parcel.number = OwnWord.next(after: [link.ownWord, sent?.word].compactMap(\.self), at: now())
+        // By the clock, unless that was set back.
+        parcel.word.number = max(
+            Int64(time * 1000), (link.ownWord?.number ?? 0) + 1, (sent?.word.number ?? 0) + 1)
         let file = folder.appending(path: "\(UUID().uuidString).\(Self.kind)")
-        let before = sent?.state == parcel.state ? sent?.file : nil
+        let before = sent?.word.state == parcel.word.state ? sent?.file : nil
         var new = Sent(
-            state: parcel.state, number: parcel.number,
-            file: HikeOutbox.Sent(file.lastPathComponent, at: time, after: before), heard: link.ownWord)
+            word: parcel.word, file: HikeOutbox.Sent(file.lastPathComponent, at: time, after: before),
+            heard: link.ownWord)
         // Where this can't be noted, nothing is sent: it would be sent again and again.
         guard save(new, in: folder) else { return }
         do { try parcel.write(to: file) } catch {
@@ -138,7 +137,6 @@ public final class OwnListSender {
     private func readSent(in folder: URL) -> Sent? {
         (try? Data(contentsOf: folder.appending(path: Self.sentFile)))
             .flatMap { try? JSONDecoder().decode(Sent.self, from: $0) }
-            .flatMap { OwnWord.numbers.contains($0.number) ? $0 : nil }
     }
 
     private func save(_ sent: Sent, in folder: URL) -> Bool {
