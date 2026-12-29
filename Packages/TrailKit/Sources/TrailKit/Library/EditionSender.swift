@@ -8,8 +8,10 @@ public protocol WatchEnd {
     var folder: URL? { get }
     /// What the watch has said last. Nil before its app was ever opened.
     var word: EditionWord? { get }
+    /// What has stopped the app there. Empty from an older one.
+    var aside: AsideWord { get }
     /// The system keeps it until the watch has got it, and goes on without the app.
-    func send(_ parcel: URL)
+    func send(_ parcel: URL, of edition: Int)
     /// Takes back every parcel that hasn't arrived yet.
     func takeBack()
 }
@@ -28,6 +30,8 @@ public final class EditionSender {
         var file: HikeOutbox.Sent
         /// The system has it. Without that the app was cut off while it wrote the parcel.
         var isHandedOver = false
+        /// It has stopped the app on the watch. Nil is no, as in what was noted before there was this.
+        var isAside: Bool?
 
         /// How long to wait for the watch before sending the same again, s. It can take that long until it is on a wrist.
         static let patience = 86_400.0
@@ -72,6 +76,17 @@ public final class EditionSender {
         guard let edition, let folder = link.folder, let word = link.word else { return }
         var sent = readSent(in: folder)
         if let last = sent, !last.isHandedOver, last.file.file != writing { sent = nil }
+        if link.aside.editions.contains(edition.number) {
+            link.takeBack()
+            removeParcels(in: folder)
+            if var sent, sent.edition == edition.number, sent.isAside != true {
+                sent.isAside = true
+                _ = save(sent, in: folder)
+            }
+            return
+        }
+        // Another build of the app is on the watch, and tries it again.
+        if sent?.isAside == true { sent = nil }
         // An edition that is newer here than there makes an older one on its way useless.
         if let sent, word.edition >= sent.edition || edition.number > sent.edition { link.takeBack() }
         let files = Set(edition.index.trailFiles.map(\.sha256))
@@ -103,7 +118,7 @@ public final class EditionSender {
             try? FileManager.default.removeItem(at: parcel)
             return
         }
-        link.send(parcel)
+        link.send(parcel, of: edition.number)
         new.isHandedOver = true
         _ = save(new, in: folder)
     }

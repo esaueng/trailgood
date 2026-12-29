@@ -229,6 +229,7 @@ struct OwnListStoreTests {
 private final class Watch: OwnListEnd {
     var folder: URL?
     var ownWord: OwnWord?
+    var aside = AsideWord()
     var onTheWay: [URL] = []
     var sent = 0
     var store: OwnListStore
@@ -239,7 +240,7 @@ private final class Watch: OwnListEnd {
     }
 
     func say() throws { ownWord = try store.held().word }
-    func send(ownList: URL) {
+    func send(ownList: URL, state: String) {
         onTheWay.append(ownList)
         sent += 1
     }

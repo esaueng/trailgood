@@ -7,8 +7,11 @@ public protocol OwnListEnd {
     var folder: URL? { get }
     /// What the watch has said last about its list. Nil before its app was ever opened, and from one that knows no list.
     var ownWord: OwnWord? { get }
+    /// The same as `WatchEnd.aside`.
+    var aside: AsideWord { get }
     /// The system keeps it until the watch has got it, and goes on without the app.
-    func send(ownList: URL)
+    /// - Parameter state: Which list it is.
+    func send(ownList: URL, state: String)
     /// Takes back every list that hasn't arrived yet, and nothing else.
     func takeBackOwnLists()
 }
@@ -27,6 +30,8 @@ public final class OwnListSender {
         var heard: OwnWord?
         /// The system has it. Without that the app was cut off before.
         var isHandedOver = false
+        /// It has stopped the app on the watch. Nil is no, as in what was noted before there was this.
+        var isAside: Bool?
     }
 
     private static let sentFile = "own.json"
@@ -89,6 +94,16 @@ public final class OwnListSender {
         guard var parcel, let folder = link.folder else { return }
         var sent = readSent(in: folder)
         if sent?.isHandedOver == false { sent = nil }
+        if link.aside.own.contains(parcel.state) {
+            takeBackFiles(in: folder)
+            if var sent, sent.state == parcel.state, sent.isAside != true {
+                sent.isAside = true
+                _ = save(sent, in: folder)
+            }
+            return
+        }
+        // Another build of the app is on the watch, and tries it again.
+        if sent?.isAside == true { sent = nil }
         let time = now().timeIntervalSince1970
         // The file is here for as long as the system has it.
         let isOnTheWay = sent.map { FileManager.default.fileExists(atPath: folder.appending(path: $0.file.file).path) }
@@ -111,7 +126,7 @@ public final class OwnListSender {
             try? FileManager.default.removeItem(at: file)
             return
         }
-        link.send(ownList: file)
+        link.send(ownList: file, state: parcel.state)
         new.isHandedOver = true
         _ = save(new, in: folder)
     }
@@ -127,10 +142,14 @@ public final class OwnListSender {
     }
 
     private func takeBack(in folder: URL) {
+        takeBackFiles(in: folder)
+        try? FileManager.default.removeItem(at: folder.appending(path: Self.sentFile))
+    }
+
+    private func takeBackFiles(in folder: URL) {
         link.takeBackOwnLists()
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == Self.kind { try? FileManager.default.removeItem(at: file) }
-        try? FileManager.default.removeItem(at: folder.appending(path: Self.sentFile))
     }
 
     private func readSent(in folder: URL) -> Sent? {

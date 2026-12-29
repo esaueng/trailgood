@@ -5,15 +5,19 @@ import WatchConnectivity
 /// What iOS says about the watch now.
 enum WatchNow: Equatable {
     case none, withoutApp
-    /// The edition of the trails that is on it. Nil until it has said so, and it says nothing during a hike.
-    case ready(edition: Int?)
+    /// The edition of the trails that is on it, nil until it has said so, and those that it couldn't open. It says nothing during
+    /// a hike.
+    case ready(edition: Int?, aside: Set<Int>)
 
     static func read() -> WatchNow {
         guard WCSession.isSupported() else { return .none }
         let session = WCSession.default
         guard session.activationState == .activated, session.isPaired else { return .none }
         guard session.isWatchAppInstalled else { return .withoutApp }
-        return .ready(edition: EditionWord(session.receivedApplicationContext)?.edition)
+        let said = session.receivedApplicationContext
+        return .ready(
+            edition: EditionWord(said)?.edition,
+            aside: AsideWord(message: said[HikeLink.aside] as? [String: Any]).editions)
     }
 
     var name: String {
@@ -41,11 +45,14 @@ struct WatchView: View {
                 case .withoutApp:
                     Text("TrailGood isn’t on your Apple Watch. You can install it in the Watch app on this iPhone.")
                         .foregroundStyle(.ink)
-                case .ready(let held):
+                case .ready(let held, let aside):
                     SettingsList {
                         FactLine("TrailGood on your watch", "Installed")
                         FactLine(
-                            "Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
+                            "Trails and closures", trails(held),
+                            aside.contains(edition.number)
+                                ? "Your watch couldn’t open the newest ones. It goes on with those from before."
+                                : "For all of Michigan. This iPhone hands them over.")
                         FactLine("Favorites and routes", ownList, "So you can start one there without this iPhone.")
                         FactLine("Pace, units and warnings", "As here")
                     }

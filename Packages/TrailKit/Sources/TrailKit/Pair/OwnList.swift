@@ -158,22 +158,33 @@ struct OwnParcel: Sendable, Codable {
 ///
 /// ```
 /// list          the one it shows, just as it came: after an update the app may read more of it
+/// before        the one from before that, until this one has been on the screen
 /// new/          what has come and nobody has looked at yet
 /// ```
+///
+/// One that has stopped the app is removed, as the iPhone has it and can send it again.
 public struct OwnListStore: Sendable {
     public let root: URL
     var disk = Disk()
+    private let notes: StepNotes?
 
     /// Looking which is the newest and putting it in its place is one step.
     private static let changes = Mutex(())
 
-    public init(root: URL) { self.root = root }
+    public init(root: URL, notes: StepNotes? = nil) { (self.root, self.notes) = (root, notes) }
 
     private var file: URL { root.appending(path: "list") }
+    private var before: URL { root.appending(path: "before") }
     private var inbox: URL { root.appending(path: "new", directoryHint: .isDirectory) }
 
     /// To be called right where the system hands over a file, as it removes that right after.
-    public func keep(parcel: URL) throws {
+    /// - Parameter state: Of the list in it, as the iPhone says. Nil from an older app there.
+    public func keep(parcel: URL, state: String? = nil) throws {
+        let thing = state.map(Self.thing) ?? .file(.list, parcel)
+        // The system hands it over each time the app opens, until this has returned once.
+        if notes?.isAside(thing) == true { throw OwnParcel.Problem.damaged }
+        let step = notes?.begin(.keepOwn, [thing])
+        defer { step?.end() }
         try disk.makeFolder(root)
         try? disk.excludeFromBackups(root)
         try disk.makeFolder(inbox)
@@ -197,13 +208,15 @@ public struct OwnListStore: Sendable {
         Self.changes.withLock { _ in
             let files = disk.contents(of: inbox)
             guard !files.isEmpty else { return }
-            let held: Int64
-            do { held = try heldParcel()?.number ?? 0 } catch { return }
+            let (held, isInPlace): (Int64, Bool)
+            do {
+                let current = try current()
+                (held, isInPlace) = (current?.parcel.number ?? 0, current?.file == file)
+            } catch { return }
             var best: (file: URL, number: Int64)?
             for file in files {
                 do {
-                    let parcel = try OwnParcel(contentsOf: file)
-                    _ = try parcel.list()
+                    let parcel = try read(file, .file(.list, file)).parcel
                     guard parcel.number > max(held, best?.number ?? 0) else {
                         try? disk.remove(file)
                         continue
@@ -216,25 +229,52 @@ public struct OwnListStore: Sendable {
                     // It can't be read now, such as on a locked watch.
                 }
             }
-            if let best { try? disk.rename(best.file, to: file) }
+            guard let best else { return }
+            if notes != nil, isInPlace { try? disk.rename(file, to: before) }
+            try? disk.rename(best.file, to: file)
         }
     }
+
+    /// The list and its file, once it was read. As long as nobody has read all of it, it is a step that can stop the app.
+    private func read(_ file: URL, _ thing: StepNotes.Thing) throws -> (parcel: OwnParcel, list: OwnList) {
+        if notes?.isAside(thing) == true { throw OwnParcel.Problem.damaged }
+        let step = notes?.begin(.readOwn, [thing])
+        defer { step?.end() }
+        let parcel = try OwnParcel(contentsOf: file)
+        // It can come again in another file.
+        let state = Self.thing(parcel.state)
+        if notes?.isAside(state) == true { throw OwnParcel.Problem.damaged }
+        step?.add(state)
+        return (parcel, try parcel.list())
+    }
+
+    private static func thing(_ state: String) -> StepNotes.Thing { .init(.own, state) }
+
+    /// The note that a list is being shown. None for an empty one.
+    public func willBeShown(_ word: OwnWord) -> StepNotes.Step? {
+        word.state.isEmpty ? nil : notes?.begin(.showOwn, [Self.thing(word.state)])
+    }
+
+    /// The hiker has seen the list for a moment.
+    public func wasShown() { if notes != nil { try? disk.remove(before) } }
 
     /// What is there now and what to say about it. Nothing and an empty list are the same. Throws when it can't be read now:
     /// then there is nothing to say.
     public func held() throws -> (list: OwnList, word: OwnWord) {
-        guard let parcel = try heldParcel(), let list = try? parcel.list() else { return (OwnList(), OwnWord()) }
-        return (list, parcel.word)
+        try current().map { ($0.list, $0.parcel.word) } ?? (OwnList(), OwnWord())
     }
 
-    /// Nil when there is none, or it is damaged and the iPhone has to send it again.
-    private func heldParcel() throws -> OwnParcel? {
-        do {
-            return try OwnParcel(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
-        } catch is OwnParcel.Problem {
-            return nil
+    /// Nil when there is none, or it is damaged and the iPhone has to send it again. Where the list has stopped the app that is
+    /// the one from before it.
+    private func current() throws -> (parcel: OwnParcel, list: OwnList, file: URL)? {
+        for file in notes == nil ? [file] : [file, before] {
+            do {
+                let read = try read(file, .file(.list, file, withTime: true))
+                return (read.parcel, read.list, file)
+            } catch CocoaError.fileReadNoSuchFile {
+            } catch is OwnParcel.Problem {
+            }
         }
+        return nil
     }
 }

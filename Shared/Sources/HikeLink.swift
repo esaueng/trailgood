@@ -13,11 +13,15 @@ enum HikeLink {
     /// With `saved`: when the hike was over in the file that this is about, Unix seconds. It can have gone on since on the watch, and
     /// then that must not let go of the rest. An older iPhone app doesn't say it, and has no part in a hike that goes on.
     static let ended = "ended"
-    /// With a file from the phone: it has newer trails and closures in it.
+    /// With a file from the phone: it has newer trails and closures in it. With it comes the number of the edition as a text, and
+    /// `true` from an older app.
     static let edition = "edition"
-    /// With a file from the phone: the hiker's own routes and favorites. And in the context of the watch app, beside what it says
+    /// With a file from the phone: the hiker's own routes and favorites, with the state of the list as a text. And in the context of the watch app, beside what it says
     /// about its trails: which of those it has. An older app on either side takes no notice.
     static let own = "own"
+    /// In the context of the watch app too: an `AsideWord` with what has stopped it, so that the phone doesn't send that again.
+    /// An older phone app takes no notice, and sends it once a day.
+    static let aside = "aside"
     /// How fast the hiker usually is, from the phone, which learns that from all hikes. A `PersonalPace` as JSON, in the
     /// context of the app: the watch only ever gets the last one, whenever it is near again. An older watch app takes no
     /// notice, and with an older iPhone app the watch goes by the rule.

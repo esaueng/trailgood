@@ -29,11 +29,14 @@ struct WatchWord: Equatable {
     var trails: EditionWord
     /// Nil when nobody can say now, such as on a locked watch.
     var own: OwnWord?
+    /// What the watch has left aside, as it has stopped the app.
+    var aside = AsideWord([])
 
     /// All of it each time, as one replaces the last. An older iPhone app only reads what it knows.
     var context: [String: Any] {
         var context = trails.message
         context[HikeLink.own] = own?.message
+        if !aside.isEmpty { context[HikeLink.aside] = aside.message }
         return context
     }
 }
