@@ -218,14 +218,27 @@ final class RouteUITests: XCTestCase {
         list.buttons.firstMatch.tap()
         save(as: route, suggested: "Norway Ridge Pathway, one way", in: app)
 
-        // First what is in the file.
-        let share = app.buttons["Share this route"]
-        scroll(to: share, in: app)
-        share.tap()
-        XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
-        app.buttons["Not now"].tap()
-        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
+        // One tap, as nothing in the file is about the hiker.
+        app.buttons["Share"].tap()
+        XCTAssertTrue(shareSheet(in: app).waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Share the file"].exists)
+        closeTheShareSheet(in: app)
         rename("Morning walk", in: app)
+
+        // With a star it is among the favorites, and not in both lists.
+        let star = app.buttons["Favorite"]
+        star.tap()
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        go(to: "plan", in: app)
+        let row = button("Morning walk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Morning walk'")).count, 1)
+        XCTAssertFalse(app.staticTexts["Your routes"].exists)
+        keepPicture(of: app, "A route with a star")
+        row.tap()
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        star.tap()
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: false, timeout: 5))
 
         // Changed, it keeps the name the hiker gave it, and its place among the routes.
         let change = app.buttons["Change the route"]
@@ -293,28 +306,63 @@ final class RouteUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Undo"].exists)
     }
 
-    /// A trail that is kept for later, but whose map isn't here.
-    func testOffersTheMapOfATrailForLater() throws {
+    /// A trail with a star, but whose map isn't here.
+    func testOffersTheMapOfAFavorite() throws {
         let app = try appWithTrails()
         app.launch()
         endAnyHike(in: app)
         open("Shingle Mill Pathway", in: app)
-        app.buttons["Keep for later"].tap()
+        app.buttons["Favorite"].tap()
         closePages(in: app)
         go(to: "plan", in: app)
-        let offer = app.staticTexts["One trail here has no map yet. Get it while you have a signal."]
+        let offer = app.staticTexts["One favorite has no map yet. Get it while you have a signal."]
         XCTAssertTrue(offer.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["missing-map"].firstMatch.exists)
 
         open("Shingle Mill Pathway", in: app)
-        app.buttons["Keep for later"].tap()
+        app.buttons["Favorite"].tap()
         closePages(in: app)
         go(to: "plan", in: app)
-        XCTAssertTrue(app.staticTexts["Trails for later"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Favorites"].waitForExistence(timeout: 5))
         XCTAssertFalse(offer.exists)
     }
 
+    /// A trail goes as a link, and such a link opens its page. The test can only start the app with a link: what is
+    /// drawn when one comes is for `ArrivalTests`.
+    func testSharesATrailAndOpensItsLink() throws {
+        let app = try appWithTrails()
+        app.launch()
+        endAnyHike(in: app)
+        open("Norway Ridge Pathway", in: app)
+        app.buttons["Share"].tap()
+        XCTAssertTrue(shareSheet(in: app).waitForExistence(timeout: 15))
+        sleep(2)
+        keepPicture(of: app, "Share a trail")
+        closeTheShareSheet(in: app)
+
+        app.open(try XCTUnwrap(URL(string: "https://trailgood.app/trail#cedar-run-nature-trail")))
+        XCTAssertTrue(app.staticTexts["Cedar Run Nature Trail"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Favorite"].exists)
+        app.open(try XCTUnwrap(URL(string: "https://trailgood.app/trail#there-is-no-such-trail")))
+        let unknown = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'TrailGood doesn’t know this trail'"))
+        XCTAssertTrue(unknown.firstMatch.waitForExistence(timeout: 20))
+        app.buttons["OK"].tap()
+        XCTAssertTrue(unknown.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-find"].firstMatch.exists)
+    }
+
     // MARK: Steps
+
+    /// What iOS shows to choose AirDrop, Messages and so on.
+    private func shareSheet(in app: XCUIApplication) -> XCUIElement {
+        app.otherElements["ActivityListView"].firstMatch
+    }
+
+    private func closeTheShareSheet(in app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        XCTAssertTrue(shareSheet(in: app).waitForNonExistence(timeout: 10))
+    }
 
     private func button(_ start: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
@@ -420,7 +468,8 @@ final class RouteUITests: XCTestCase {
 
     private func deleteRoutes(in app: XCUIApplication) {
         go(to: "plan", in: app)
-        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
+        // With a star left by a test that failed, "Your routes" may not be there.
+        XCTAssertTrue(app.staticTexts["Favorites"].waitForExistence(timeout: 10))
         // They come once the trails are joined.
         XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
         // The last ones are of a test that failed before it gave them a name.
@@ -436,7 +485,7 @@ final class RouteUITests: XCTestCase {
             scroll(to: delete, in: app)
             delete.tap()
             app.buttons["Delete"].tap()
-            XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Favorites"].waitForExistence(timeout: 5))
         }
         go(to: "find", in: app)
     }

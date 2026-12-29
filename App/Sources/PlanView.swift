@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// Where a hike is planned: a route to draw, the saved ones, and the trails kept for later.
+/// Where a hike is planned: a route to draw, the favorites, and the routes of the hiker's own.
 struct PlanView: View {
     let edition: Edition
     @Environment(AppModel.self) private var model
@@ -14,17 +14,20 @@ struct PlanView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Plan").font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader).padding(.top, 2)
                 draw.padding(.top, 12)
-                heading("Your routes")
-                routes
-                heading("Trails for later")
-                later
+                heading("Favorites")
+                favorites
+                // Not when all of them are favorites.
+                if model.routes.isEmpty || !others.isEmpty {
+                    heading(others.count < model.routes.count ? "Your other routes" : "Your routes")
+                    routes
+                }
                 Button {
                     picksFile = true
                 } label: {
                     Text("Open a route from a file").font(.button).foregroundStyle(.lake).frame(minHeight: 48)
                 }
                 .buttonStyle(WordsButton()).padding(.top, 14)
-                if !model.routes.isEmpty || !model.later.isEmpty { SmallMapsCredit() }
+                if !model.routes.isEmpty || !model.favorites.isEmpty { SmallMapsCredit() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
@@ -69,39 +72,81 @@ struct PlanView: View {
         Text(text).font(.heading).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.top, 24)
     }
 
+    private enum Starred: Identifiable {
+        case trail(Hike)
+        case route(RoutePlan)
+
+        var id: Favorite {
+            switch self {
+            case .trail(let hike): .trail(hike.id)
+            case .route(let plan): .route(plan.id)
+            }
+        }
+        var regions: Set<Region.ID> {
+            switch self {
+            case .trail(let hike): Set([hike.region].compactMap(\.self))
+            case .route(let plan): plan.regions
+            }
+        }
+    }
+
+    /// The favorites that are there today: a trail can be gone from the newest data, and come back.
+    private var starred: [Starred] {
+        model.favorites.compactMap { favorite in
+            switch favorite {
+            case .trail(let id): edition.outline(id).map(Starred.trail)
+            case .route(let id): model.routes.first { $0.id == id }.map(Starred.route)
+            }
+        }
+    }
+
+    @ViewBuilder private var favorites: some View {
+        let starred = starred
+        // Until the routes are read, one of them can be missing here.
+        if starred.isEmpty, model.hasReadRoutes || model.favorites.isEmpty {
+            Text("Tap the star on the page of a trail or a route to find it here.").foregroundStyle(.ink)
+                .padding(.top, 6)
+        }
+        offer(for: starred)
+        ForEach(starred) { favorite in
+            switch favorite {
+            case .trail(let hike): HikeRows(hikes: [Nearby(hike: hike, away: nil)], edition: edition)
+            case .route(let plan): row(plan)
+            }
+        }
+    }
+
+    /// The routes without a star.
+    private var others: [RoutePlan] { model.routes.filter { !model.favorites.contains(.route($0.id)) } }
+
     @ViewBuilder private var routes: some View {
         if !model.hasReadRoutes {
             ProgressView().padding(.top, 8)
         } else if model.routes.isEmpty {
             Text("A route you save shows up here.").foregroundStyle(.ink).padding(.top, 6)
         }
-        ForEach(model.routes) { plan in
-            Button {
-                model.frame.open(.route(plan.id))
-            } label: {
-                RouteRow(plan: plan, edition: edition)
-            }
-            .buttonStyle(.plain)
-            Rectangle().fill(.rule).frame(height: 1)
-        }
+        ForEach(others) { row($0) }
     }
 
-    @ViewBuilder private var later: some View {
-        let hikes = model.later.compactMap(edition.outline)
-        if hikes.isEmpty {
-            Text("Tap the bookmark on a trail’s page to keep it here.").foregroundStyle(.ink).padding(.top, 6)
+    @ViewBuilder private func row(_ plan: RoutePlan) -> some View {
+        Button {
+            model.frame.open(.route(plan.id))
+        } label: {
+            RouteRow(plan: plan, edition: edition)
         }
-        offer(for: hikes)
-        HikeRows(hikes: hikes.map { Nearby(hike: $0, away: nil) }, edition: edition)
+        .buttonStyle(.plain)
+        Rectangle().fill(.rule).frame(height: 1)
     }
 
     /// In time, as on the way to a trail there may be no signal.
-    @ViewBuilder private func offer(for hikes: [Hike]) -> some View {
-        let missing = Set(model.maps.missing(Set(hikes.compactMap(\.region))).map(\.id))
-        let count = hikes.count { $0.region.map(missing.contains) ?? false }
+    @ViewBuilder private func offer(for favorites: [Starred]) -> some View {
+        let missing = Set(model.maps.missing(Set(favorites.flatMap(\.regions))).map(\.id))
+        let count = favorites.count { !$0.regions.isDisjoint(with: missing) }
         if count > 0 {
             Text(
-                "\(count == 1 ? "One trail here has" : "\(count) trails here have") no map yet. Get it while you have a signal."
+                count == 1
+                    ? "One favorite has no map yet. Get it while you have a signal."
+                    : "\(count) favorites have no map yet. Get them while you have a signal."
             )
             .foregroundStyle(.ink).padding(.top, 6).padding(.bottom, 10)
             MissingMaps(regions: missing)

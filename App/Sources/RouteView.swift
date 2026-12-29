@@ -1,6 +1,5 @@
 import SwiftUI
 import TrailKit
-import UniformTypeIdentifiers
 
 /// A route: whether it can be walked today, how long it is, and what to do with it. Saved, or just opened from a file.
 struct RouteView: View {
@@ -12,7 +11,6 @@ struct RouteView: View {
     @Environment(\.isOpen) private var isOpen
     @State private var asksToDelete = false
     @State private var asksForName = false
-    @State private var shares = false
     @State private var name = ""
     @State private var saved: Route.ID?
     /// The place under the finger on the elevation.
@@ -23,7 +21,13 @@ struct RouteView: View {
     var body: some View {
         let time = plan.time(for: model.paces.pace)
         SheetPage {
-            PageTitle(title: plan.route.name, text: whereText)
+            PageTitle(title: plan.route.name, text: whereText) {
+                if isSaved {
+                    StarButton(favorite: .route(plan.id))
+                    // One that can't be walked now would only be closed for them as well.
+                    if plan.isReady { ShareRoute(plan: plan) }
+                }
+            }
             RouteNumbers(
                 length: plan.route.length, shape: plan.route.shape, climb: plan.climb, hasTime: plan.unknown.isEmpty
             )
@@ -62,7 +66,6 @@ struct RouteView: View {
         } content: {
             nameSheet
         }
-        .sheet(isPresented: $shares) { shareSheet }
     }
 
     private var whereText: String {
@@ -119,7 +122,6 @@ struct RouteView: View {
                 name = plan.route.name
                 asksForName = true
             }
-            if plan.isReady { row("Share this route", "square.and.arrow.up") { shares = true } }
             row("Delete this route", "trash", color: .stop) { asksToDelete = true }
         }
     }
@@ -190,45 +192,6 @@ struct RouteView: View {
             Button("Keep it") { asksToDelete = false }.buttonStyle(.main)
         }
     }
-
-    private var shareSheet: some View {
-        AskSheet(
-            title: "Share this route",
-            texts: [
-                "You send a file with the route’s name, “\(plan.route.name)”, and its line on the map.",
-                plan.route.walkedOn == nil
-                    ? "Nothing in it is about you: not who you are, not when you made it, and not where you are."
-                    : "The line is where you walked. If that begins at your home, whoever has the file can see where it is. The file doesn’t say who you are or when you were there.",
-                plan.own.isEmpty
-                    ? "TrailGood opens it, and so do other hiking apps. It’s a GPX file."
-                    : "It’s a GPX file, for other hiking apps. TrailGood shows it to others too, but leads them only along trails we know.",
-            ]
-        ) {
-            ShareLink(item: SharedRoute(route: plan.route), preview: SharePreview("\(plan.route.name).gpx")) {
-                Text("Share the file")
-            }
-            .buttonStyle(.main)
-            Button("Not now") { shares = false }.buttonStyle(.quiet)
-        }
-    }
-}
-
-/// The route as a GPX file, made when it is shared.
-struct SharedRoute: Transferable {
-    static let folder = URL.temporaryDirectory.appending(path: "Shared", directoryHint: .isDirectory)
-    let route: Route
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .gpx) { shared in
-            // A folder of its own, so that two routes of the same name don't meet.
-            let folder = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = shared.route.name.replacing("/", with: "-").replacing(":", with: "-")
-            let url = folder.appending(path: "\(name).gpx")
-            try Data(RouteFile.string(shared.route).utf8).write(to: url, options: .atomic)
-            return SentTransferredFile(url)
-        }
-    }
 }
 
 /// A saved route in a list. Like the row of a trail.
@@ -260,8 +223,4 @@ struct RouteRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
-}
-
-extension UTType {
-    static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
 }
