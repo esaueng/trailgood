@@ -136,11 +136,12 @@ group tries them.
 
 Wishes from using the app, sorted on December 28, 2026:
 
-1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Today the two know nothing of each other during a hike.
-   It comes first, as it changes how a hike is recorded, and the rest builds on that.
+1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Done, but not tried on a real iPhone and watch yet. It
+   came first, as it changed how a hike is recorded, and the rest builds on that.
 2. **Share a trail or a route in one tap, and favorites** ([step 6](#6-find-plan-and-remember)). Done, but not tried
    between two iPhones yet.
-3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first.
+3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first. Done, but not tried on a real iPhone
+   and watch yet.
 4. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
 5. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
@@ -301,8 +302,9 @@ recommend most for the watch alone, and the one to beat.
       (step 6).
 - [x] A drawn map: the trail, closures, your path, the way back and you.
 - [ ] Pre-made map images under it.
-- [ ] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
+- [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
+- [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.
 - [ ] **Turn around by 4:40** to be back before dark, from your own pace and the sunset. It needs no signal.
 - [ ] Mark a spot with a tap, such as a fallen tree. Add the photo later on the phone.
 - [ ] The main action also works with the double tap gesture, for gloves or a hand on a pole. Built, but the simulator
@@ -388,13 +390,12 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [x] Phone: the climb of such a route, from the heights of the trails.
 - [ ] A check of those heights against another source. The climb we list for the hikes was worked out from the same
       terrain, so that it fits proves nothing.
-- [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
-      checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
-      done.
+- [x] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
+      checked against the newest closures on the device when it is opened and when the hike starts.
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
 - [x] **Favorites**: one star for routes and trails. They come first in Plan. The star replaces "Keep for later" on
       trails, so there is one list and not two, and what was kept is a favorite. Only you see it.
-- [ ] Favorites first on the watch, together with your own routes there.
+- [x] Favorites first on the watch, together with your own routes there.
 - [x] **Share in one tap**, from the page of any trail, route or finished hike: AirDrop, Messages or whatever else is on
       the phone.
   - A route or a hike goes as a file, so no server is involved. Say so when it shows where a hike began.

@@ -538,7 +538,7 @@ sheet and the camera. The map itself is never a new one.
   map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
 - After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
   pace mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
-  stays on your iPhone." It asks for a name and starts out with one. If GPS was missing for a while, it says there that
+  stays on your own devices." It asks for a name and starts out with one. If GPS was missing for a while, it says there that
   only the longest part becomes the route, and how much that is. Afterwards the same place says "Open your route". A saved
   hike in Hikes has it too. Nothing about it is sent, and sending a hike is never part of it.
 - Under 330 ft and ten minutes "End hike" asks first, "You've hardly left", as that was most likely started by accident.
@@ -688,6 +688,8 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | On the watch | |
 |---|---|
 | Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Before the list comes "Start a hike, no trail needed". Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
+| Favorites | On top of all that, only below a trailhead: the trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
+| A route | Like a trail, with "Your route, 3 mi away" under its name. Until it was laid on the closures on the watch it says "Checking closures", and has no button. One that can't be walked has "Find another trail" and says why, and its map shows where. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | Three pages, one above the other: the buttons, the face, and the map. It opens on the face, and goes back to it when the wrist goes down. A tap on the face opens the map. |
@@ -696,6 +698,8 @@ color of what is happening: Go, `#FFC12E` or Stop.
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far and how long, and that the hike goes to the iPhone by itself. |
 
+- Routes and stars come from the iPhone without a word, and the watch changes none of them. What only the iPhone can do is said
+  so: "Change the route on your iPhone to go around it."
 - "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
   watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
   and the list doesn't move under the finger for them.
