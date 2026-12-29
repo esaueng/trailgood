@@ -703,6 +703,11 @@ color of what is happening: Go, `#FFC12E` or Stop.
 - "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
   watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
   and the list doesn't move under the finger for them.
+- When newer trails and closures have made the app close, it goes on with those it had and says so in one sentence, on the list,
+  on the page of a trail or route, and in "About the data": "Newer trails and closures from your iPhone couldn't be opened."
+  With old closures it takes the place of "Open TrailGood on your iPhone to get new ones", as that wouldn't help. A
+  route that has made the app close stays in the list as "Can't check this route". A hike from the iPhone that did so twice
+  only goes on after "Still hiking?".
 - The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
   part is on a red line of its own, and the number gets smaller to make room.
 - The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which

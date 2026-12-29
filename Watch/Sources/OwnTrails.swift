@@ -62,7 +62,14 @@ final class OwnTrails {
 
     @ObservationIgnored private var reading: Task<OwnWord?, Never>?
 
-    init(store: OwnListStore) { self.store = store }
+    private let notes: StepNotes?
+    /// What the iPhone knows this list by.
+    @ObservationIgnored private var word: OwnWord?
+    /// The list is on the screen for the first time.
+    @ObservationIgnored private var showing: StepNotes.Step?
+
+    /// - Parameter notes: What has stopped the app is left aside.
+    init(store: OwnListStore, notes: StepNotes? = nil) { (self.store, self.notes) = (store, notes) }
 
     // MARK: From the iPhone
 
@@ -83,7 +90,9 @@ final class OwnTrails {
 
     private func readNow(isHiking: Bool) async -> OwnWord? {
         guard let held = await Self.held(in: store, takingNew: !isHiking) else { return nil }
+        word = held.word
         if held.list != list {
+            willBeShown()
             list = held.list
             let ids = Set(list.routes.map(\.id))
             glances = glances.filter { ids.contains($0.key) }
@@ -97,7 +106,47 @@ final class OwnTrails {
         return try? store.held()
     }
 
+    /// Until `wasShown` the list is what stops the app, if anything does.
+    func willBeShown() {
+        guard let word else { return }
+        showing?.end()
+        showing = store.willBeShown(word)
+    }
+
+    /// - Parameter isSure: The hiker has seen it for a moment. Else the app only went to the background.
+    func wasShown(isSure: Bool) {
+        showing?.end()
+        showing = nil
+        if isSure { store.wasShown() }
+    }
+
     // MARK: On the trails of today
+
+    /// A route that has stopped the app isn't looked at again on the same trails. It stays in the list, and says that it can't be
+    /// checked.
+    nonisolated private static func thing(_ route: Route, _ edition: Int) -> StepNotes.Thing {
+        var line = ShortHash()
+        for place in route.line {
+            for value in [place.latitude, place.longitude] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { line.add($0) }
+            }
+        }
+        return .init(.route, "\(route.id.uuidString)-\(line.text)-\(edition)")
+    }
+
+    /// The same as `Edition.plan`, but it notes which routes it is working on.
+    private func plan<Part: Sendable>(
+        _ routes: [Route], in edition: Edition, _ part: @escaping @Sendable (Route, RoutePlan) -> Part
+    ) async -> [Part] {
+        guard let notes else { return await edition.plan(routes, part) }
+        let number = edition.number
+        let fine = routes.filter { !notes.isAside(Self.thing($0, number)) }
+        let aside = routes.filter { !fine.contains($0) }.map { part($0, RoutePlan(unread: $0)) }
+        guard !fine.isEmpty else { return aside }
+        let step = notes.begin(.lookAtRoutes, fine.map { Self.thing($0, number) })
+        defer { step.end() }
+        return await edition.plan(fine, isAbout: { step.turn(to: $0.map { Self.thing($0, number) }) }, part) + aside
+    }
 
     /// Nil until it was looked at with this edition: what an older one said must not stay on the screen.
     func glance(at route: Route, in edition: Edition) -> Glance? {
@@ -123,7 +172,10 @@ final class OwnTrails {
             looking = Task {
                 let number = edition.number
                 // Only that is kept of each, as a plan has all trails around its route.
-                keep(await edition.plan(subjects.map(\.route)) { Glance($1, of: .init(route: $0, edition: number)) })
+                keep(
+                    await self.plan(subjects.map(\.route), in: edition) {
+                        Glance($1, of: .init(route: $0, edition: number))
+                    })
                 waiting.removeAll { subjects.contains($0) }
                 looking = nil
             }
@@ -140,7 +192,7 @@ final class OwnTrails {
     func plan(_ route: Route, in edition: Edition) async -> RoutePlan {
         let subject = Glance.Subject(route: route, edition: edition.number)
         if let last, last.subject == subject { return last.plan }
-        let plan = await edition.plan(route)
+        let plan = await self.plan([route], in: edition) { $1 }[0]
         // One that couldn't be read can be there the next time.
         if !plan.isUnread { last = (subject, plan) }
         keep([Glance(plan, of: subject)])
@@ -154,7 +206,8 @@ extension OwnListStore {
         #if DEBUG
             if let store = ofATest { return store }
         #endif
-        return OwnListStore(root: URL.applicationSupportDirectory.appending(path: "Own", directoryHint: .isDirectory))
+        return OwnListStore(
+            root: URL.applicationSupportDirectory.appending(path: "Own", directoryHint: .isDirectory), notes: .ofTheApp)
     }
 
     #if DEBUG
@@ -164,7 +217,8 @@ extension OwnListStore {
             guard let folder = given["OWN_FROM"].map({ URL(filePath: $0, directoryHint: .isDirectory) }) else {
                 return nil
             }
-            let store = OwnListStore(root: folder.appending(path: "OnWatch", directoryHint: .isDirectory))
+            let store = OwnListStore(
+                root: folder.appending(path: "OnWatch", directoryHint: .isDirectory), notes: .ofTheApp)
             let routes = RouteStore(root: folder.appending(path: "Routes", directoryHint: .isDirectory))
             if let list = try? OwnList(routes: routes, favorites: Favorites(folder: folder)) {
                 try? store.keep(list, number: Int64(Date.now.timeIntervalSince1970 * 1000))

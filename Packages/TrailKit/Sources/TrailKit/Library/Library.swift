@@ -138,6 +138,9 @@ public actor Library {
         (self.rule, self.beforeDeleting) = (rule, beforeDeleting)
     }
 
+    /// What the watch leaves aside. Nil on the iPhone.
+    public nonisolated var notes: StepNotes? { store.notes }
+
     // MARK: Opening
 
     /// Opens the newest edition that is whole: one downloaded before, or the one in the app. To be called once, before
@@ -234,6 +237,11 @@ public actor Library {
         using = store.begin(.show, current.number, needsTwo: hold != nil)
     }
 
+    /// The note that all its trails are gone through for a list of them. Nil for the edition in the app.
+    public func willBeSorted(_ edition: Edition) -> StepNotes.Step? {
+        store.begin(.sort, edition.number, needsTwo: hold != nil)
+    }
+
     /// - Parameter isSure: The hiker has seen it for a moment. Else the app only went to the background.
     public func wasShown(isSure: Bool) {
         using?.end()
@@ -256,7 +264,8 @@ public actor Library {
         if let fetching, fetching.edition <= latest?.number ?? 0 { try? store.remove(.fetching) }
         let before = store.notes == nil ? nil : store.index(.before)
         let used =
-            [isBundled ? nil : current.index, store.index(.next), before, fetching].compactMap(\.self).flatMap(store.files)
+            [isBundled ? nil : current.index, store.index(.next), before, fetching].compactMap(\.self).flatMap(
+                store.files)
             + maps.values.flatMap(\.files) + mapFetches.map(\.file)
         try? store.removeFiles(except: used)
         try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
@@ -441,9 +450,9 @@ public actor Library {
     private static func unpack(
         _ url: URL, newerThan held: Int, in store: LibraryStore, _ space: FreeSpace
     ) async throws -> Edition? {
-        let file = StepNotes.Thing.file(.parcel, url)
-        guard store.notes?.isAside(file) != true else { return nil }
-        let step = store.notes?.begin(.unpack, [file])
+        let known = store.things(of: url)
+        if let notes = store.notes, known.contains(where: notes.isAside) { return nil }
+        let step = store.notes?.begin(.unpack, known)
         defer { step?.end() }
         let parcel = try EditionParcel(url)
         defer { parcel.close() }

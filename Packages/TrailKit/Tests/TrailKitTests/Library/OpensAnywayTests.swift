@@ -165,6 +165,20 @@ struct OpensAnywayTests {
         }
     }
 
+    /// The iPhone has said what is in it, so the watch can say what it couldn't open, however early it was stopped.
+    @Test func whatIsInAFileIsKnownFromTheStart() async throws {
+        let start = try Watch(.make())
+        let (library, _) = start.library()
+        _ = try await library.open(isHiking: false)
+        try library.keep(parcel: await parcel(made(2, closed: ["a"])), of: 2)
+        let name = try #require(start.files("Trails/parcels").first)
+        let store = LibraryStore(root: start.folder.appending(path: "Trails"), bundle: nil, keys: [], isOnWatch: true)
+        let things = store.things(of: try #require(store.parcels().first))
+        #expect(name.hasSuffix(".2") && things.count == 2 && things[1] == .edition(2))
+        _ = start.notes().begin(.unpack, things)
+        #expect(try await use(nil, on: start).0.number == 1 && AsideWord(start.notes().aside).editions == [2])
+    }
+
     @Test func whatStopsTheAppWhileItIsUnpackedGoes() async throws {
         let start = try Watch(.make())
         let (library, _) = start.library()
@@ -343,7 +357,11 @@ struct OwnListOpensAnywayTests {
         #expect(try names(store) == ["One"] && store.held().word.number == 1)
         #expect(AsideWord(notes.aside).own == [word.state])
         // The very same comes again in another file, and then a newer one.
-        try store.keep(named("Two"), number: 3)
+        #expect(throws: OwnParcel.Problem.self) { try store.keep(named("Two"), number: 3) }
+        let file = try temporaryFolder().appending(path: "two.own")
+        try OwnParcel(number: 3, named("Two")).write(to: file)
+        // Also when an older iPhone app doesn't say which it is.
+        try store.keep(parcel: file)
         store.takeNew()
         #expect(try names(store) == ["One"])
         try store.keep(named("Three"), number: 4)

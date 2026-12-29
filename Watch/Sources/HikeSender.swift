@@ -14,6 +14,8 @@ final class HikeSender: NSObject {
     nonisolated static let refresh = "hikes"
     private static let sentKey = "sent"
     private static let paceKey = "pace"
+    private static let takenKey = "taken"
+    private static let beforeKey = "before"
 
     /// How many hikes are still only on the watch.
     private(set) var waiting = 0
@@ -63,13 +65,29 @@ final class HikeSender: NSObject {
         self.own = own
         self.warnings = warnings
         super.init()
+        putBack()
     }
 
     func activate() {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+        #if DEBUG
+            handOver()
+        #endif
     }
+
+    #if DEBUG
+        /// The same as the system does, off the main thread too.
+        private func handOver() {
+            Task { @concurrent in
+                guard let (file, metadata) = Library.sentByATest else { return }
+                let isKept = keep(file, metadata)
+                try? FileManager.default.removeItem(at: file)
+                if isKept { await MainActor.run { onTrails?() } }
+            }
+        }
+    #endif
 
     /// How fast the hiker usually is, as the iPhone last said, or else the rule.
     var pace: PersonalPace {
@@ -83,6 +101,52 @@ final class HikeSender: NSObject {
         if let pace = word.pace { take(pace: pace) }
         if let units = word.units, units != self.units.value { self.units.value = units }
         if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
+    }
+
+    // MARK: What has stopped the app
+
+    nonisolated private var notes: StepNotes? { trails.notes }
+
+    /// The same words each time are the same thing: the system keeps the last ones, and the app reads them whenever it opens.
+    nonisolated private static func thing(_ words: [String: Any]) -> StepNotes.Thing {
+        var hash = ShortHash()
+        for (key, value) in words.sorted(by: { $0.key < $1.key }) {
+            hash.add(key.utf8)
+            if let data = value as? Data { hash.add(data) } else if let text = value as? String { hash.add(text.utf8) }
+        }
+        return .init(.word, hash.text)
+    }
+
+    /// Reads what the iPhone has said, and notes that. Nil when it has stopped the app before.
+    nonisolated func hear(_ context: [String: Any]) -> (
+        word: HikeLink.Word, name: String, step: StepNotes.Step?
+    )? {
+        let thing = Self.thing(context)
+        guard notes?.isAside(thing) != true else { return nil }
+        let step = notes?.begin(.hear, [thing])
+        return (HikeLink.Word(context), thing.name, step)
+    }
+
+    /// What was before is kept, as what is taken now is read again at the next launch.
+    func take(_ heard: (word: HikeLink.Word, name: String, step: StepNotes.Step?)) {
+        if notes != nil, heard.name != defaults.string(forKey: Self.takenKey) {
+            let pace = defaults.data(forKey: Self.paceKey).map { _ in pace }
+            let before = HikeLink.Word(pace: pace, units: units.value, warnings: warnings.value)
+            defaults.set(before.context, forKey: Self.beforeKey)
+            defaults.set(heard.name, forKey: Self.takenKey)
+        }
+        take(heard.word)
+        heard.step?.end()
+    }
+
+    /// The words that were taken last have stopped the app.
+    private func putBack() {
+        guard let notes, let name = defaults.string(forKey: Self.takenKey), notes.isAside(.init(.word, name)) else {
+            return
+        }
+        defaults.removeObject(forKey: Self.takenKey)
+        defaults.removeObject(forKey: Self.paceKey)
+        take(HikeLink.Word(defaults.dictionary(forKey: Self.beforeKey) ?? [:]))
     }
 
     func hold(_ hike: UUID) { held.insert(hike) }
@@ -187,9 +251,9 @@ extension HikeSender: WCSessionDelegate {
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
     ) {
         // It can have come while the app was closed.
-        let word = HikeLink.Word(session.receivedApplicationContext)
+        let heard = hear(session.receivedApplicationContext)
         Task { @MainActor in
-            take(word)
+            if let heard { take(heard) }
             send()
             onReach?()
         }
@@ -200,8 +264,8 @@ extension HikeSender: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
-        let word = HikeLink.Word(context)
-        Task { @MainActor in take(word) }
+        let heard = hear(context)
+        Task { @MainActor in if let heard { take(heard) } }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
@@ -213,10 +277,16 @@ extension HikeSender: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
-        guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
+        // The hike stays here then, and goes to the iPhone once more.
+        let thing = Self.thing(info)
+        guard notes?.isAside(thing) != true, let id = HikeLink.id(HikeLink.saved, in: info) else { return }
+        let step = notes?.begin(.hear, [thing])
         let workout = HikeLink.id(HikeLink.workout, in: info)
         let end = HikeLink.time(HikeLink.ended, in: info)
-        Task { @MainActor in isSaved(id, with: workout, endedAt: end) }
+        Task { @MainActor in
+            isSaved(id, with: workout, endedAt: end)
+            step?.end()
+        }
     }
 
     /// The file is gone when this returns, so it is kept right here.
@@ -225,10 +295,15 @@ extension HikeSender: WCSessionDelegate {
         Task { @MainActor in onTrails?() }
     }
 
-    /// False for what this app doesn't know, and where there is no room for it.
+    /// False for what this app doesn't know or has left aside, and where there is no room for it.
     nonisolated func keep(_ file: URL, _ metadata: [String: Any]?) -> Bool {
-        if metadata?[HikeLink.edition] != nil { return (try? trails.keep(parcel: file)) != nil }
-        if metadata?[HikeLink.own] != nil { return (try? own.keep(parcel: file)) != nil }
+        // An older iPhone app doesn't say which.
+        if let edition = metadata?[HikeLink.edition] {
+            return (try? trails.keep(parcel: file, of: (edition as? String).flatMap(Int.init))) != nil
+        }
+        if let list = metadata?[HikeLink.own] {
+            return (try? own.keep(parcel: file, state: list as? String)) != nil
+        }
         return false
     }
 

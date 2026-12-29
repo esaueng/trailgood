@@ -54,7 +54,13 @@ struct StartView: View {
                 }
                 startAnywhere
                 Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
-                if edition.closureAge(at: .now).isOld { OldClosures(read: edition.closuresRead) }
+                if edition.closureAge(at: .now).isOld {
+                    OldClosures(read: edition.closuresRead, isStuck: model.hasLeftNewerAside)
+                } else if model.hasLeftNewerAside {
+                    Text("\(NoticeText.notOpened) These closures were read on \(Units.day(edition.closuresRead)).")
+                        .font(.words).foregroundStyle(.ink).listRowBackground(Color.clear)
+                        .accessibilityIdentifier("not-opened")
+                }
                 if near.isEmpty { locationRow(whereabouts) }
                 if model.sender.waiting > 0 {
                     Text(
@@ -215,6 +221,8 @@ private struct Heading: View {
 /// For all trails at once, so that the list needn't say it on every row.
 private struct OldClosures: View {
     let read: Date
+    /// There are newer ones, but they have stopped the app.
+    let isStuck: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -222,8 +230,10 @@ private struct OldClosures: View {
                 MarkSign(mark: "!", color: .care)
                 Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
             }
-            Text("Last read on \(Units.day(read)). Trails may have closed since. \(NoticeText.getNew)")
-                .font(.words).foregroundStyle(.ink)
+            Text(
+                "Last read on \(Units.day(read)). Trails may have closed since. \(isStuck ? NoticeText.notOpened : NoticeText.getNew)"
+            )
+            .font(.words).foregroundStyle(.ink)
         }
         .padding(.vertical, 6)
         .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(.careGround))
@@ -470,6 +480,9 @@ private struct NoticeSign: View {
 }
 
 extension NoticeText {
+    /// Newer ones have stopped the app. Said wherever closures are spoken of, so that nobody takes those here for the newest.
+    fileprivate static let notOpened = "Newer trails and closures from your iPhone couldn’t be opened."
+
     fileprivate var color: Color {
         switch tone {
         case .stop: .stop
@@ -622,6 +635,7 @@ private struct RouteView: View {
 
 private struct NoticeBlock: View {
     let notice: NoticeText
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -629,7 +643,7 @@ private struct NoticeBlock: View {
                 NoticeSign(notice: notice)
                 Text(notice.title).font(.heading).lineHeight(.tight).foregroundStyle(notice.color)
             }
-            Text(notice.text).foregroundStyle(.ink)
+            Text(model.hasLeftNewerAside ? "\(notice.text) \(NoticeText.notOpened)" : notice.text).foregroundStyle(.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
@@ -784,6 +798,7 @@ struct AskView: View {
 
 private struct AboutView: View {
     let edition: Edition
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
         let read = Units.day(edition.closuresRead)
@@ -793,9 +808,11 @@ private struct AboutView: View {
                 Text(
                     "\(edition.hikes.count.formatted()) trails in all of Michigan, put together on \(Units.day(edition.published))."
                 )
+                let isStuck = model.hasLeftNewerAside
                 Text(
                     edition.closureAge(at: .now).isOld
-                        ? "Closures are old, last read on \(read). \(NoticeText.getNew)" : "Closures read on \(read)."
+                        ? "Closures are old, last read on \(read). \(isStuck ? NoticeText.notOpened : NoticeText.getNew)"
+                        : "Closures read on \(read).\(isStuck ? " \(NoticeText.notOpened)" : "")"
                 )
                 Text(
                     "Newer trails and closures come from TrailGood on your iPhone, by themselves. So do your routes and favorites."

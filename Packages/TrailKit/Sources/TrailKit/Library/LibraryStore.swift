@@ -214,6 +214,11 @@ struct LibraryStore: Sendable {
         disk.contents(of: parcelsFolder).sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// What is known of a parcel here before it is opened.
+    func things(of parcel: URL) -> [StepNotes.Thing] {
+        [.file(.parcel, parcel)] + [Int(parcel.pathExtension)].compactMap(\.self).map { .edition($0) }
+    }
+
     /// Takes a parcel from where the system has put it, where it doesn't stay.
     /// - Parameter edition: What is in it, as the phone says. Nil from an older app there.
     func keep(parcel: URL, of edition: Int?) throws {
@@ -226,7 +231,10 @@ struct LibraryStore: Sendable {
         try disk.excludeFromBackups(root)
         try disk.makeFolder(parcelsFolder)
         // Not an `Int`: many watches have 32-bit ones, and there the app would stop here, each time it opens.
-        let name = "\(Int64(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+        // The number is in it, so that it is known what it is before anyone opens it.
+        let name =
+            "\(Int64(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+            + (edition.map { ".\($0)" } ?? "")
         let place = parcelsFolder.appending(path: name)
         // Nobody says that the system's place is on the same disk as ours.
         do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }

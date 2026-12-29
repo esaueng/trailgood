@@ -3,7 +3,7 @@ import XCTest
 /// The hiker's own routes and favorites, as the iPhone app has them in its files. The app takes them in the way it takes those
 /// that come from an iPhone.
 @MainActor
-private struct TestOwnList {
+struct TestOwnList {
     private struct Route {
         var id = UUID().uuidString
         let name: String

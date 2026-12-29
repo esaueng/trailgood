@@ -11,8 +11,13 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
 
     func applicationDidFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
+        model.app(isInFront: WKApplication.shared().applicationState != .background)
         Task { await model.open() }
     }
+
+    func applicationWillEnterForeground() { model.app(isInFront: true) }
+    func applicationDidBecomeActive() { model.app(isInFront: true) }
+    func applicationDidEnterBackground() { model.app(isInFront: false) }
 
     /// After a crash. `open` has everything to do with that already.
     func handleActiveWorkoutRecovery() { Task { await model.open() } }

@@ -188,7 +188,9 @@ public struct OwnListStore: Sendable {
         try disk.makeFolder(root)
         try? disk.excludeFromBackups(root)
         try disk.makeFolder(inbox)
-        let place = inbox.appending(path: UUID().uuidString)
+        // So that it is known what it is before anyone reads it.
+        let name = UUID().uuidString + (state.map { "." + Self.thing($0).name } ?? "")
+        let place = inbox.appending(path: name)
         // Within one disk this takes no room.
         do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
     }
@@ -197,8 +199,9 @@ public struct OwnListStore: Sendable {
         /// As if it came from an iPhone, through the same file. For tests of the watch app.
         public func keep(_ list: OwnList, number: Int64) throws {
             let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try OwnParcel(number: number, list).write(to: file)
-            try keep(parcel: file)
+            let parcel = try OwnParcel(number: number, list)
+            try parcel.write(to: file)
+            try keep(parcel: file, state: parcel.state)
         }
     #endif
 
@@ -216,7 +219,9 @@ public struct OwnListStore: Sendable {
             var best: (file: URL, number: Int64)?
             for file in files {
                 do {
-                    let parcel = try read(file, .file(.list, file)).parcel
+                    let state = file.pathExtension
+                    let known = state.isEmpty ? [] : [Self.thing(state)]
+                    let parcel = try read(file, [.file(.list, file)] + known).parcel
                     guard parcel.number > max(held, best?.number ?? 0) else {
                         try? disk.remove(file)
                         continue
@@ -236,9 +241,9 @@ public struct OwnListStore: Sendable {
     }
 
     /// The list and its file, once it was read. As long as nobody has read all of it, it is a step that can stop the app.
-    private func read(_ file: URL, _ thing: StepNotes.Thing) throws -> (parcel: OwnParcel, list: OwnList) {
-        if notes?.isAside(thing) == true { throw OwnParcel.Problem.damaged }
-        let step = notes?.begin(.readOwn, [thing])
+    private func read(_ file: URL, _ known: [StepNotes.Thing]) throws -> (parcel: OwnParcel, list: OwnList) {
+        if let notes, known.contains(where: notes.isAside) { throw OwnParcel.Problem.damaged }
+        let step = notes?.begin(.readOwn, known)
         defer { step?.end() }
         let parcel = try OwnParcel(contentsOf: file)
         // It can come again in another file.
@@ -269,7 +274,7 @@ public struct OwnListStore: Sendable {
     private func current() throws -> (parcel: OwnParcel, list: OwnList, file: URL)? {
         for file in notes == nil ? [file] : [file, before] {
             do {
-                let read = try read(file, .file(.list, file, withTime: true))
+                let read = try read(file, [.file(.list, file, withTime: true)])
                 return (read.parcel, read.list, file)
             } catch CocoaError.fileReadNoSuchFile {
             } catch is OwnParcel.Problem {
