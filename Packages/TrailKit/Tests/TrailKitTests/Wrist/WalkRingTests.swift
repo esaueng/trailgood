@@ -187,6 +187,31 @@ struct WayBackOnRingTests {
         }
     }
 
+    /// However short the piece is that a detour leaves out, and also right at the beginning of the walk.
+    @Test(arguments: [244.0, 6, 0], [3.0, 8, 18, 50]) func aNarrowDetour(from: Double, wide: Double) throws {
+        let line = [
+            at(0, 0), at(from, 0), at(from, -65), at(from + wide, -65), at(from + wide, 0), at(505, 0), at(330, 0),
+            at(330, 15), at(322, 15), at(322, 0), at(0, 0),
+        ]
+        for back in [[at(495, 0), at(0, 0)], [at(495, 0), at(300, 0), at(260, 0), at(0, 0)]] {
+            #expect(try way(line, .loop, at: 625, back: back) == nil)
+        }
+    }
+
+    /// The trail to a loop, with other points on the way out than on the way in and on the map: up to 1 m to the side.
+    @Test(arguments: [0.96, 1, 1.04], [0.5, 1]) func theSameTrailDrawnOtherwise(scale: Double, aside: Double) throws {
+        let isIn = stride(from: 290.0, to: 0, by: -10).map {
+            at($0, $0.truncatingRemainder(dividingBy: 20) == 0 ? aside : -aside)
+        }
+        let line = [at(0, 0), at(300, 0), at(300, 150), at(450, 150), at(450, 0), at(300, 0)] + isIn + [at(0, 0)]
+        let length = TrailGraph.Edge(line).length
+        for here in [30.0, 47, 120, 185, 280] {
+            let back = [at(here, 0), at(0, 0)]
+            #expect(try way(line, .loop, at: here, back: back, scale: scale) == .toStart, "\(here)")
+            #expect(try way(line, .loop, at: length - here, back: back, scale: scale) == .toEnd, "\(here)")
+        }
+    }
+
     /// 3 km to a loop, on a walk of 16 km with a point every 5 m. It is asked again with every place of the hiker.
     @Test func aLongTrailToALoopIsCheap() throws {
         let stem = stride(from: 0.0, through: 3000, by: 5).map { at($0, 20 * sin($0 / 60)) }

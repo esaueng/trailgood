@@ -145,12 +145,6 @@ extension RouteCourse {
         let (far, step) = (min(Self.looks, line.length), min(Self.looks / 2, next.length))
         guard far >= Self.looks / 4, step >= Self.looks / 4 else { return nil }
 
-        /// From one place on the course to another, m. A loop goes on over its beginning.
-        func along(_ from: Double, _ to: Double) -> Double {
-            let way = to - from
-            guard isClosed else { return way }
-            return way - (way / length).rounded() * length
-        }
         func offsets(_ place: Coordinate) -> [Double] { passes(near: place, within: Self.beside).map(\.offset) }
         let (begins, ends) = (offsets(line.point(at: 0)), offsets(line.point(at: far)))
         let nexts = offsets(next.point(at: step))
@@ -186,21 +180,36 @@ extension RouteCourse {
     func isWalkedTwice(_ line: [Coordinate]) -> Bool {
         guard line.count >= 2 else { return false }
         let line = TrailGraph.Edge(line)
-        let near = 2 * TrailGraph.sameLine
+        let begins = passes(near: line.point(at: 0), within: Self.beside)
         // Where it begins no other leg is close by, on which the hiker could be.
-        guard passes(near: line.point(at: 0), within: Self.beside).allSatisfy({ $0.distance <= near }) else {
-            return false
-        }
+        guard begins.count > 1, begins.allSatisfy({ $0.distance <= Self.same }) else { return false }
         let steps = max(Int((line.length / (Self.looks / 2)).rounded(.up)), 2)
-        return (0...steps).allSatisfy {
-            passes(near: line.point(at: line.length * Double($0) / Double(steps)), within: near).count > 1
+        let step = line.length / Double(steps)
+        // Every leg has to go on along the course just as far as the line does. One that leaves it in between and comes back is longer.
+        var legs = begins.flatMap { [(at: $0.offset, way: step), (at: $0.offset, way: -step)] }
+        for i in 1...steps {
+            let next = passes(near: line.point(at: step * Double(i)), within: Self.same).map(\.offset)
+            legs = legs.compactMap { leg in
+                next.first { abs(along(leg.at, $0) - leg.way) <= Self.same }.map { (at: $0, way: leg.way) }
+            }
+            guard legs.count > 1 else { return false }
         }
+        return true
+    }
+
+    /// From one place on the course to another, m. A loop goes on over its beginning.
+    private func along(_ from: Double, _ to: Double) -> Double {
+        let way = to - from
+        guard isClosed else { return way }
+        return way - (way / length).rounded() * length
     }
 
     /// So far along both it looks, m, and a line this close to the course is on it.
     private static let looks = 40.0
     private static let beside = 10.0
     private static let lag = 60.0
+    /// The same trail drawn twice is no further apart, m, and over one step no more than this longer or shorter.
+    private static let same = 2 * TrailGraph.sameLine
 }
 
 /// The line along the edge of a watch's screen, clockwise from the middle of its top. A place on it is a part of the whole, from
