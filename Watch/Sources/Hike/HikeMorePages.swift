@@ -4,49 +4,84 @@ import TrailKit
 /// What is wrong, on every page but the hike screen. Its words are next to the clock, and under it when they are too long for that or
 /// the text is large.
 struct PageWarning: View {
-    let words: HikeWords
+    /// Nil while nothing is wrong. That something is closed is said all the same.
+    private let words: HikeWords?
+    private let closed: String?
     @Environment(\.screen) private var screen
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private static func isUnder(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Bool {
-        textSize.isAccessibilitySize || words.header == nil || !HikeHeader.fits(words, on: screen, isRinged: false)
+    init(words: HikeWords) { (self.words, closed) = (words, words.closedInShort) }
+
+    /// Nil when there is nothing to say.
+    init?(_ words: HikeWords, isWrong: Bool) {
+        guard isWrong || words.closedInShort != nil else { return nil }
+        (self.words, closed) = (isWrong ? words : nil, words.closedInShort)
+    }
+
+    /// Whether it needs the place next to the clock.
+    var isNextToTheClock: Bool { words != nil }
+
+    /// Of the title under the clock. 0 when it fits next to it.
+    private func titleHeight(on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        guard let words else { return 0 }
+        let fits = words.header != nil && HikeHeader.fits(words, on: screen, isRinged: false)
+        return textSize.isAccessibilitySize || !fits ? screen.between(22, 26) : 0
+    }
+
+    private func closedHeight(on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        closed == nil ? 0 : Self.closedSize(on: screen, textSize) + 5
+    }
+
+    /// Of the letters. The line is one of a few words, so it can't grow much.
+    static func closedSize(on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        textSize.isAccessibilitySize ? screen.between(17, 20) : screen.between(14, 16)
     }
 
     /// How much lower the page begins.
-    static func height(_ words: HikeWords, on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
-        isUnder(words, on: screen, textSize) ? screen.between(22, 26) : 0
+    func height(on screen: WatchScreen, _ textSize: DynamicTypeSize) -> Double {
+        titleHeight(on: screen, textSize) + closedHeight(on: screen, textSize)
     }
 
     var body: some View {
-        let height = Self.height(words, on: screen, textSize)
+        let height = titleHeight(on: screen, textSize)
         ZStack {
-            HikeHeader(words: height > 0 ? words.stacked : words)
-            if height > 0, let title = words.stacked.title {
-                Text(title).font(.own(.heavy, screen.between(18, 21))).lineLimit(1).minimumScaleFactor(0.6)
-                    .dynamicTypeSize(.large).foregroundStyle(words.color)
-                    .frame(maxWidth: .infinity).frame(height: height).padding(.horizontal, 10)
-                    .padding(.top, screen.clock.maxY + 1)
-                    .frame(maxHeight: .infinity, alignment: .top)
+            if let words { HikeHeader(words: height > 0 ? words.stacked : words) }
+            VStack(spacing: 0) {
+                if height > 0, let words, let title = words.stacked.title {
+                    Text(title).font(.own(.heavy, screen.between(18, 21))).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(words.color).frame(height: height)
+                }
+                if let closed {
+                    HStack(spacing: 4) {
+                        Sign.closed.image.frame(width: 14, height: 14)
+                        Text(closed).font(.own(.bold, Self.closedSize(on: screen, textSize))).lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.stop).frame(height: closedHeight(on: screen, textSize))
+                }
             }
+            .dynamicTypeSize(.large)
+            .frame(maxWidth: .infinity).padding(.horizontal, 10)
+            .padding(.top, screen.clock.maxY + 1)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .frame(width: screen.width, height: screen.height)
         .ignoresSafeArea().allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(words.spoken)
-        .accessibilityIdentifier("warning")
+        .accessibilityLabel(words?.spoken ?? closed.map(Units.spoken) ?? "")
+        .accessibilityIdentifier(words == nil ? "closed-part" : "warning")
     }
 }
 
 /// The name of a page next to the clock. While something is wrong that is there instead.
 private struct PageTitle: View {
     let name: String
-    let loud: HikeWords?
+    let warning: PageWarning?
     @Environment(\.screen) private var screen
 
     var body: some View {
-        if let loud {
-            PageWarning(words: loud)
-        } else {
+        if let warning { warning }
+        if warning?.isNextToTheClock != true {
             Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
                 .frame(height: 20)
                 .padding(.leading, screen.side(ringed: false)).padding(.top, screen.clock.midY - 10)
@@ -64,7 +99,7 @@ struct ClimbPage: View {
     /// m. Nil when nobody can say it now.
     let left: Double?
     var isHere = true
-    var loud: HikeWords?
+    var warning: PageWarning?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -74,7 +109,7 @@ struct ClimbPage: View {
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Climb", loud: loud)
+            PageTitle(name: "Climb", warning: warning)
             VStack(spacing: 0) {
                 HillView(
                     hill: hill.shape, line: line, way: way, mood: isDimmed ? .dimmed : isHere ? .bright : .faded,
@@ -89,7 +124,7 @@ struct ClimbPage: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 6 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.top, screen.clock.maxY + 6 + (warning?.height(on: screen, textSize) ?? 0))
             .padding(.bottom, screen.between(16, 24))
             .accessibilityElement()
             .accessibilityLabel(
@@ -103,7 +138,7 @@ struct ClimbPage: View {
 /// How far, how long, how fast, and when it gets dark.
 struct NumbersPage: View {
     let session: HikeSession
-    var loud: HikeWords?
+    var warning: PageWarning?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -139,7 +174,7 @@ struct NumbersPage: View {
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Numbers", loud: loud)
+            PageTitle(name: "Numbers", warning: warning)
             TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 20)) { time in
                 let rows = rows(at: time.date)
                 ViewThatFits(in: .vertical) {
@@ -149,7 +184,7 @@ struct NumbersPage: View {
                 }
             }
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
-            .padding(.top, screen.clock.maxY + 4 + (loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0))
+            .padding(.top, screen.clock.maxY + 4 + (warning?.height(on: screen, textSize) ?? 0))
             .padding(.bottom, 14)
             .padding(.leading, screen.side(ringed: false) + 2).padding(.trailing, 14)
         }
@@ -297,7 +332,7 @@ struct ScreenChoice: View {
         let scale = screen.between(0.54, 0.6)
         ZStack {
             Color.black
-            PageTitle(name: "Hike screen", loud: nil)
+            PageTitle(name: "Hike screen", warning: nil)
             TabView(selection: $shown) {
                 ForEach(HikeScreen.allCases) { look in
                     Button {

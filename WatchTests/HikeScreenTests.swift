@@ -11,6 +11,39 @@ struct HikeScreenTests {
     private static let small = WatchScreen(size: CGSize(width: 162, height: 197))
     private static let ultra = WatchScreen(size: CGSize(width: 205, height: 251))
 
+    /// It goes 1,000 m east and comes back 60 m beside that. From the middle on the way back is closed.
+    private struct MadeUp {
+        var hike: Hike
+        private var tracker: HikeTracker
+        private var time = 0.0
+
+        /// - Parameter isPlaced: Whether anybody can say where the closed part is.
+        init(isPlaced: Bool = true) async throws {
+            hike = try await hikeInTheApp("cedar-run-nature-trail")
+            hike.lines = [[(0, 0), (1000, 0), (1000, 60), (500, 60), (0, 60)].map(Self.at)]
+            hike.sections = isPlaced ? [.init(kind: .closed, lines: [[(500, 60), (0, 60)].map(Self.at)])] : []
+            (hike.access.status, hike.access.isPlaced) = (.partlyClosed, isPlaced)
+            tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
+            for east in stride(from: 100.0, through: 300, by: 20) { fix(east, 0, after: 15) }
+        }
+
+        private static func at(_ east: Double, _ north: Double) -> Coordinate {
+            Coordinate(latitude: 45 + north / 111_195, longitude: -84 + east / (111_195 * cos(45 * .pi / 180)))
+        }
+
+        private mutating func fix(_ east: Double, _ north: Double, after seconds: Double) {
+            time += seconds
+            let place = Self.at(east, north)
+            _ = tracker.ingest(
+                GPSFix(t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5, speed: 1))
+        }
+
+        mutating func stand(_ east: Double, _ north: Double) -> Guidance {
+            for _ in 0..<12 { fix(east, north, after: 5) }
+            return Guidance(tracker, on: hike, facing: 90, wantsWayBack: false, walksOn: false)
+        }
+    }
+
     /// Along a hike in the app, and now and then beside it.
     private func walk(_ id: Hike.ID, _ look: (Guidance, WristText, ClosedWalk?) -> Void) async throws {
         let hike = try await hikeInTheApp(id, withHeights: true)
@@ -147,36 +180,12 @@ struct HikeScreenTests {
 
     /// Off the trail, that the way there goes past a closed part is another thing to know than where the trail is.
     @Test func aClosedPartInTheWayIsNews() async throws {
-        func at(_ east: Double, _ north: Double) -> Coordinate {
-            Coordinate(latitude: 45 + north / 111_195, longitude: -84 + east / (111_195 * cos(45 * .pi / 180)))
-        }
-        // It goes there and comes back 60 m beside that. From the middle on the way back is closed.
-        let shut = [at(500, 60), at(0, 60)]
-        var hike = try await hikeInTheApp("cedar-run-nature-trail")
-        hike.lines = [[at(0, 0), at(1000, 0), at(1000, 60), at(500, 60), at(0, 60)]]
-        hike.sections = [.init(kind: .closed, lines: [shut])]
-        (hike.access.status, hike.access.isPlaced) = (.partlyClosed, true)
-        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0)
-        var time = 0.0
+        var walk = try await MadeUp()
         /// What is wrong after a while there.
         func stand(_ east: Double, _ north: Double) throws -> (wrong: Wrong, text: WristText, now: Guidance.Now) {
-            let place = at(east, north)
-            for _ in 0..<12 {
-                time += 5
-                _ = tracker.ingest(
-                    GPSFix(
-                        t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5, speed: 1))
-            }
-            let guidance = Guidance(tracker, on: hike, facing: 90, wantsWayBack: false, walksOn: false)
+            let guidance = walk.stand(east, north)
             let text = WristText(guidance, nil, facing: 90)
             return (try #require(Wrong(guidance, text), "\(text.spoken)"), text, guidance.now)
-        }
-        for east in stride(from: 100.0, through: 300, by: 20) {
-            let place = at(east, 0)
-            time += 15
-            _ = tracker.ingest(
-                GPSFix(t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: 5, speed: 1.3)
-            )
         }
         // South of it nothing is in the way, and north of it the closed part is.
         let plain = try stand(300, -120)
@@ -196,6 +205,104 @@ struct HikeScreenTests {
         #expect(loud.look(at: 14) == .whole && loud.look(at: 15) == .edge)
         loud.note(plain.wrong.what, adding: plain.wrong.closed, stays: plain.wrong.stays, isSeen: true, at: 16)
         #expect(loud.look(at: 16) == .edge)
+    }
+
+    /// The other pages have no room for the note, and what is closed is still on them, for the eye too.
+    @Test func everyPageShowsThatSomethingIsClosed() async throws {
+        var seen: Set<String> = []
+        func look(_ guidance: Guidance, _ text: WristText, closedIn: Double? = nil) throws {
+            let words = HikeWords(text, guidance, nil, closedIn: closedIn)
+            guard Wrong(guidance, text) != nil, words.closed != nil || text.saysClosed,
+                !text.title.localizedCaseInsensitiveContains("closed"),
+                seen.insert("\(text.title) \(words.closed?.prefix(9) ?? "") \(text.note?.suffix(24) ?? "")").inserted
+            else { return }
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let view = PageWarning(words: words).environment(\.dynamicTypeSize, size)
+                    .environment(\.screen, Self.small)
+                #expect(try redPixels(of: view) > 100, "\(words.spoken)")
+            }
+        }
+        var (found, now) = (Set<String>(), [Guidance.Now]())
+        for isPlaced in [true, false] {
+            var walk = try await MadeUp(isPlaced: isPlaced)
+            for (east, north) in [(300.0, -120.0), (250, 150), (460, 160), (480, 170), (490, 180), (495, 200)] {
+                let guidance = walk.stand(east, north)
+                now.append(guidance.now)
+                guard case .offTrail(let to) = guidance.now else { continue }
+                switch to {
+                case .toward(_, let isCloserPartClosed): found.insert(isCloserPartClosed ? "closer" : "toward")
+                case .pastClosed: found.insert("past")
+                case .unplacedClosure: found.insert("unplaced")
+                case .closed, nil: break
+                }
+                try look(guidance, WristText(guidance, nil, facing: 90))
+            }
+            // Something that comes later has the title then.
+            var later = walk.stand(300, 0)
+            later.caution = .battery(0.1, back: nil)
+            try look(later, WristText(later, nil, facing: 90), closedIn: isPlaced ? 1127 : nil)
+        }
+        #expect(found == ["closer", "toward", "past", "unplaced"], "\(now)")
+        #expect(seen.count >= 5, "\(seen)")
+        for id in ["high-country-pathway", "chassell-to-houghton-trail"] {
+            var all: [(Guidance, WristText)] = []
+            try await walk(id) { guidance, text, _ in all.append((guidance, text)) }
+            for (guidance, text) in all { try look(guidance, text) }
+        }
+    }
+
+    /// How many pixels have the red of what is closed.
+    private func redPixels(of view: some View) throws -> Int {
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        let (width, height) = (image.width, image.height)
+        var pixels = [UInt8](repeating: 0, count: 4 * width * height)
+        let context = try #require(
+            CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return stride(from: 0, to: pixels.count, by: 4).count {
+            pixels[$0] > 230 && (120...185).contains(pixels[$0 + 1]) && (110...175).contains(pixels[$0 + 2])
+        }
+    }
+
+    /// In few words, and none of them says more than the screen itself does.
+    @Test func whatIsClosedInFewWords() async throws {
+        var walk = try await MadeUp()
+        func short(_ guidance: Guidance, closedIn: Double? = nil) -> String? {
+            HikeWords(WristText(guidance, nil, facing: 90), guidance, nil, closedIn: closedIn).closedInShort
+        }
+        #expect(short(walk.stand(300, -120)) == "Partly closed")
+        #expect(short(walk.stand(250, 150)) == "Past a closed part")
+        #expect(short(walk.stand(300, 0), closedIn: 1127)?.hasPrefix("Closed in 0.7") == true)
+        // The title says it already.
+        let on = walk.stand(250, 60)
+        #expect(on.now == .onClosed && short(on) == nil, "\(on.now)")
+        var unplaced = try await MadeUp(isPlaced: false)
+        #expect(short(unplaced.stand(300, -120)) == "Partly closed")
+        // Without a closure there is nothing to add, and no line for it.
+        let open = try await hikeInTheApp("cedar-run-nature-trail")
+        let quiet = Guidance(
+            HikeTracker(graph: TrailGraph(hike: open), startedAt: 0), on: open, facing: nil, wantsWayBack: false,
+            walksOn: false)
+        let words = HikeWords(WristText(quiet, nil, facing: nil), quiet, nil)
+        #expect(words.closedInShort == nil && PageWarning(words, isWrong: false) == nil)
+    }
+
+    /// All of the line is on the smallest watch, whatever the text size.
+    @Test func whatIsClosedFitsOnAPage() throws {
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let letters = PageWarning.closedSize(on: Self.small, size)
+            let font = try #require(UIFont(name: "NationalPark-Bold", size: letters))
+            for line in [
+                "Closed part nearby", "Closer part closed", "Past a closed part", "Listed as closed", "Partly closed",
+                "Closed in 10.7\u{00A0}mi",
+            ] {
+                let width = (line as NSString).size(withAttributes: [.font: font]).width
+                // Next to the sign, and it can be a fifth smaller.
+                #expect(width * 0.8 <= Self.small.width - 20 - 18, "\(line)")
+            }
+        }
     }
 
     /// The way back over what was walked is on the ring, for real trails too.

@@ -263,13 +263,13 @@ private struct WordsAtTheBottom: View {
 
 /// Under the time, where something scrolls there.
 struct ClockGround: View {
-    /// The height of the words under the time, if there are any. Nothing shines through behind them.
-    var more = 0.0
+    /// Where there is a warning: how far it goes on under the time. Nothing shines through behind it.
+    var under: Double?
     @Environment(\.screen) private var screen
 
     var body: some View {
-        let height = screen.clock.maxY + more + (more > 0 ? 6 : 10)
-        let black = more > 0 ? (screen.clock.maxY + more) / height : 0.6
+        let height = screen.clock.maxY + (under.map { $0 + 6 } ?? 10)
+        let black = under.map { (screen.clock.maxY + 1 + $0) / height } ?? 0.6
         LinearGradient(
             stops: [.init(color: .black, location: black), .init(color: .clear, location: 1)], startPoint: .top,
             endPoint: .bottom

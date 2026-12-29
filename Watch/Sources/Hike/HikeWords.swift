@@ -17,6 +17,8 @@ struct HikeWords: Equatable {
     var timeName: String?
     /// A line in red, over the number.
     var closed: String?
+    /// The same in two or three words, for the pages that have no room for the note. Nil when the title says it.
+    private(set) var closedInShort: String?
 
     /// - Parameters:
     ///   - closedIn: How far it is along the walk to the closed part, m, when that is known.
@@ -39,6 +41,7 @@ struct HikeWords: Equatable {
         {
             closed = closedIn.map { "Closed in \(Units.short($0))" } ?? "Partly closed"
         }
+        closedInShort = shortly(guidance)
         guard guidance.caution == nil || !BandText.isCalm(guidance), let estimate else { return }
         // Else it is one for level ground, which takes more words than there is room for in two columns.
         guard guidance.forecast?.isClimbKnown == true else { return }
@@ -51,6 +54,23 @@ struct HikeWords: Equatable {
         default: return
         }
         time = Units.duration(hours: estimate.time / 3600, brief: true)
+    }
+
+    /// Whatever of it is about something closed, and never more than that says.
+    private func shortly(_ guidance: Guidance) -> String? {
+        guard (header ?? title)?.localizedCaseInsensitiveContains("closed") != true else { return nil }
+        // That one has a distance and a direction in it.
+        if let closed { return closed == text.closed ? "Closed part nearby" : closed }
+        guard text.saysClosed else { return nil }
+        guard !guidance.isAllClosed else { return "Listed as closed" }
+        switch guidance.now {
+        case .offTrail(.toward(_, isCloserPartClosed: true)), .notReached(.toward(_, isCloserPartClosed: true)):
+            return "Closer part closed"
+        case .offTrail(.pastClosed), .notReached(.pastClosed): return "Past a closed part"
+        case .offTrail(.closed), .notReached(.closed): return "Listed as closed"
+        // Nobody can show where, or there is no way back that avoids it.
+        default: return "Partly closed"
+        }
     }
 
     /// Without a number the words are what there is to read, and they are large.

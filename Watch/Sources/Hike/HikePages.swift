@@ -218,7 +218,7 @@ private struct HikeUnderWay: View {
             onlyWords(text, look)
         } else {
             TabView(selection: $side) {
-                buttons(look == .none ? nil : words(text)).tag(Side.buttons)
+                buttons(PageWarning(words(text), isWrong: look != .none)).tag(Side.buttons)
                 turned(hikePages(text, look)).tag(Side.hike)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -252,16 +252,16 @@ private struct HikeUnderWay: View {
     }
 
     private func hikePages(_ text: WristText, _ look: Loudness.Look) -> some View {
-        let wrong = look == .none ? nil : words(text)
+        let warning = PageWarning(words(text), isWrong: look != .none)
         return ScrollView(.vertical) {
             VStack(spacing: 0) {
                 hike(text, look).frame(width: screen.width, height: screen.height).id(Page.hike)
                 if hasClimb, let hill = session.hill, let line = session.line {
                     ClimbPage(
-                        hill: hill, line: line, left: session.climbLeft, isHere: !isLost, loud: wrong
+                        hill: hill, line: line, left: session.climbLeft, isHere: !isLost, warning: warning
                     ).frame(width: screen.width, height: screen.height).id(Page.climb)
                 }
-                NumbersPage(session: session, loud: wrong)
+                NumbersPage(session: session, warning: warning)
                     .frame(width: screen.width, height: screen.height).id(Page.numbers)
             }
             .scrollTargetLayout()
@@ -434,9 +434,9 @@ private struct HikeUnderWay: View {
 
     // MARK: Buttons
 
-    /// - Parameter loud: What is wrong. It stays in sight here too, as on the other pages.
-    private func buttons(_ loud: HikeWords?) -> some View {
-        let warning = loud.map { PageWarning.height($0, on: screen, textSize) } ?? 0
+    /// - Parameter warning: What is wrong or closed. It stays in sight here too, as on the other pages.
+    private func buttons(_ warning: PageWarning?) -> some View {
+        let height = warning?.height(on: screen, textSize)
         return ScrollView {
             VStack(spacing: 7) {
                 if let main {
@@ -466,11 +466,11 @@ private struct HikeUnderWay: View {
             }
             .padding(.horizontal, 10).padding(.bottom, 24)
         }
-        .contentMargins(.top, screen.clock.maxY + screen.between(4, 10) + warning, for: .scrollContent)
+        .contentMargins(.top, screen.clock.maxY + screen.between(4, 10) + (height ?? 0), for: .scrollContent)
         .ignoresSafeArea()
         .accessibilityIdentifier("buttons")
-        .overlay { ClockGround(more: warning) }
-        .overlay { if let loud { PageWarning(words: loud) } }
+        .overlay { ClockGround(under: height) }
+        .overlay { warning }
         .background(.black)
     }
 
