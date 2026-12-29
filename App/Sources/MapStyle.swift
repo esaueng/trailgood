@@ -81,7 +81,7 @@ enum MapStyle {
         let terrain =
             key.ground.isState ? hills.files(of: key.ground.maps.map(\.terrain)) : key.ground.maps.map(\.terrain)
         let maps: [(basemap: URL, terrain: URL?, contours: URL?, region: Region.ID?)] =
-            (key.ground.hasGaps ? [key.ground.overview].compactMap(\.self).map { ($0, nil, nil, nil) } : [])
+            (key.ground.hasGaps ? [key.ground.overview].compactMap(\.self).map { (withSurroundings($0), nil, nil, nil) } : [])
             + zip(key.ground.maps, terrain).map { ($0.basemap, $1, $0.contours, $0.region) }
         let withContours = key.ground.maps.filter { $0.contours != nil }.map(\.region)
         /// The first map has the ids of the style, as nearly always it is the only one.
@@ -141,6 +141,27 @@ enum MapStyle {
             style["layers"] = together(maps.indices) { $0 }
         }
         return style
+    }
+
+    /// The coarse map with the land and water around the state, so that it doesn't end where the state does. One file, and not
+    /// two on the map: MapLibre 7.1 loses the ground of one where both are.
+    private static func withSurroundings(_ overview: URL) -> URL {
+        guard !UserDefaults.standard.bool(forKey: "mapWithoutAround"), let more = assets?.appending(path: "surroundings.pmtiles") else { return overview }
+        let disk = FileManager.default
+        let folder = URL.cachesDirectory.appending(path: "Overview", directoryHint: .isDirectory)
+        // Newer surroundings have another size.
+        let size = (try? more.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        let copy = folder.appending(path: "\(size)-\(overview.lastPathComponent)")
+        if disk.fileExists(atPath: copy.path) { return copy }
+        do {
+            // Those of older trails.
+            try? disk.removeItem(at: folder)
+            try disk.createDirectory(at: folder, withIntermediateDirectories: true)
+            let new = folder.appending(path: "new")
+            try TileArchive.join(overview, with: more, to: new)
+            try disk.moveItem(at: new, to: copy)
+            return copy
+        } catch { return overview }
     }
 
     /// The coarse map is as good from farther out than this.

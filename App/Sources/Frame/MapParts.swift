@@ -52,6 +52,7 @@ final class TrailsPart: MapPart {
     private var edition: Edition
     private var textSize: UIContentSizeCategory
     private var pins: MLNShapeSource?
+    private var groups: MapTryLook?
     private var trails: MLNShapeSource?
     private var layers: [MLNVectorStyleLayer] = []
     private var style: MLNStyle?
@@ -106,6 +107,7 @@ final class TrailsPart: MapPart {
                 default: dots.width
                 }
             line.lineWidth = Self.growing([10: width * 0.6, 13: width])
+            if MapTry.now != nil { MapTryLook.change(line, width: width) }
             style.addUnderNames(line)
             layers.append(line)
         }
@@ -117,8 +119,12 @@ final class TrailsPart: MapPart {
             dots.circleRadius = Self.growing([5: 2, 8: 4, 11: 7])
             dots.circleStrokeColor = NSExpression(forConstantValue: MapLook.edge.side(dark: isDark))
             dots.circleStrokeWidth = Self.growing([5: 0.5, 11: 1.8])
+            if MapTry.now != nil { continue }
             style.add(dots)
             layers.append(dots)
+        }
+        groups = MapTry.now.map { MapTryLook(
+                $0, trails, closed: edition.hikes.filter { $0.access.status == .closed }.map(\.id), in: style)
         }
 
         // Names come where there is room, those of the nearest trails first as they are the first in the data.
@@ -150,6 +156,7 @@ final class TrailsPart: MapPart {
         // From farther out the red dots say enough.
         closed.minimumZoomLevel = 8
         rules["trail-closed"] = NSPredicate(format: "closed == YES")
+        if MapTry.now != nil { closed.minimumZoomLevel = 9.5 }
         style.add(closed)
         layers.append(closed)
 
@@ -211,6 +218,7 @@ final class TrailsPart: MapPart {
             let traits = UITraitCollection(preferredContentSizeCategory: textSize)
             style.setImage(MapLook.pin("Closed", closed: true, dark: isDark, traits: traits), forName: sign)
         }
+        groups?.draw(hikes)
         source.shape = MLNShapeCollectionFeature(
             shapes: now.map { pin in
                 let point = MLNPointFeature()

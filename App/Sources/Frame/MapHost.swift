@@ -124,6 +124,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         view.delegate = self
         view.setUp()
         view.compassView.isHidden = true
+        if UserDefaults.standard.bool(forKey: "mapDebug") {
+            view.debugMask = [.tileBoundariesMask, .tileInfoMask, .timestampsMask]
+        }
         // All of Michigan fits on a small phone.
         view.minimumZoomLevel = 4
         view.allowsTilting = false
@@ -273,7 +276,11 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         guard isUntouched, isFirst || map.camera == .free,
             let bounds = MLNCoordinateBounds.near(map.place, of: edition.hikes)
         else { return }
-        move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
+        if let pose = MapTry.pose {
+            move(to: pose.moved(by: CGPoint(x: -shift.x, y: -shift.y)), animated: false)
+        } else {
+            move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
+        }
         if isFirst {
             rest()
             // The app was opened in the middle of a hike.
@@ -410,12 +417,73 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
     ]
 
-    /// Around Michigan the map is empty, and nobody finds back from there.
+    private static let michigan = MapArea(
+        MLNCoordinateBounds(
+            sw: CLLocationCoordinate2D(latitude: 41.67, longitude: -90.45),
+            ne: CLLocationCoordinate2D(latitude: 48.35, longitude: -82.31)))
+
+    /// Where the map goes in place of where a finger wants it.
+    private var held: MapPose?
+
+    /// The nearest look at the map with Michigan in what can be seen of it: all of it at the farthest, and from closer up
+    /// some part of it.
+    private func kept(_ wish: MapPose) -> MapPose {
+        var pose = wish
+        let seen = seen.size
+        // A little farther out than how the map begins.
+        pose.zoom = max(pose.zoom, self.pose(around: Self.michigan).zoom - 0.15)
+        var middle = pose.moved(by: shift)
+        let (sw, ne) = (MapPose.flat(Self.michigan.sw), MapPose.flat(Self.michigan.ne))
+        // How much of what can be seen may lie beyond the state.
+        let half = 0.6 / 2 / (512 * exp2(pose.zoom))
+        func held(_ x: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
+            let room = min(size * half, (high - low) / 2)
+            return min(max(x, low + room), high - room)
+        }
+        let old = (middle.x, middle.y)
+        middle.x = held(middle.x, sw.x, ne.x, seen.width)
+        middle.y = held(middle.y, ne.y, sw.y, seen.height)
+        // The numbers of the camera are never quite the same twice.
+        let far = hypot(middle.x - old.0, middle.y - old.1) * 512 * exp2(pose.zoom)
+        guard far > 0.5 || pose.zoom > wish.zoom + 0.001 else { return wish }
+        return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
+    }
+
+    /// Around Michigan there is nothing to find, and nobody finds back from there.
     func mapView(
         _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
     ) -> Bool {
-        let (latitude, longitude) = (new.centerCoordinate.latitude, new.centerCoordinate.longitude)
-        return reason.isDisjoint(with: Self.gestures) || 41...49 ~= latitude && -91...(-82) ~= longitude
+        guard !reason.isDisjoint(with: Self.gestures) else { return true }
+        if MapTry.isWithoutAround {
+            let (latitude, longitude) = (new.centerCoordinate.latitude, new.centerCoordinate.longitude)
+            return 41...49 ~= latitude && -91...(-82) ~= longitude
+        }
+        let middle = Coordinate(latitude: new.centerCoordinate.latitude, longitude: new.centerCoordinate.longitude)
+        // The height of the camera stands for another zoom at another latitude, so a push alone would change it.
+        let zoom =
+            reason.contains(.gesturePan)
+            ? view.zoomLevel : MLNZoomLevelForAltitude(new.altitude, 0, middle.latitude, view.bounds.size)
+        let wish = MapPose(middle: middle, zoom: zoom, direction: new.heading)
+        let best = kept(wish)
+        guard best != wish else { return true }
+        // As far as it can go in the direction of the finger, and not stopped dead.
+        for case let pan as UIPanGestureRecognizer in view.gestureRecognizers ?? [] where pan.state == .changed {
+            // Else what it has moved so far would count again.
+            pan.setTranslation(.zero, in: view)
+        }
+        // Right after MapLibre's own move. A flick that isn't allowed never comes to rest for it, and the map would stay
+        // without its new tiles and names: only another move ends it, so there is always one, of nothing to be seen.
+        if held == nil {
+            Task { [weak self] in
+                guard let self, let best = held else { return }
+                held = nil
+                let nudge = abs(best.zoom - view.zoomLevel) < 1e-5 ? 1e-4 : 0
+                view.setCenter(
+                    best.middle.location, zoomLevel: best.zoom + nudge, direction: best.direction, animated: false)
+            }
+        }
+        held = best
+        return false
     }
 
     func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
@@ -433,6 +501,19 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
+    }
+
+    /// How long each frame takes, ms, while the map moves. Only for trying things out.
+    private var frames: [Double] = []
+    func mapViewDidFinishRenderingFrame(
+        _ view: MLNMapView, fullyRendered: Bool, frameEncodingTime: Double, frameRenderingTime: Double
+    ) {
+        guard UserDefaults.standard.bool(forKey: "mapMeasure") else { return }
+        frames.append(frameEncodingTime * 1000)
+        guard frames.count % 50 == 0 else { return }
+        let all = frames.sorted()
+        let text = "n \(all.count) middle \(all[all.count / 2]) 95% \(all[all.count * 95 / 100]) most \(all.last ?? 0)"
+        try? text.write(to: URL.cachesDirectory.appending(path: "frames.txt"), atomically: true, encoding: .utf8)
     }
 
     func mapViewRegionIsChanging(_ view: MLNMapView) { tellScale() }

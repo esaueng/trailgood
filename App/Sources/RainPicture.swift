@@ -81,7 +81,40 @@ struct RainPicture: Sendable, Equatable {
             return [color.red, color.green, color.blue].map { UInt8($0 * color.alpha / 255) } + [UInt8(color.alpha)]
         }
         var bytes = Data(capacity: pixels.count * 4)
-        for pixel in pixels { bytes.append(contentsOf: table[Int(pixel)]) }
+        let (width, height) = (step.frame.width, step.frame.height)
+        // It thins out towards its edge, where nothing is known any more, and doesn't end in a line. Never over the state.
+        let area = map.area
+        func flat(_ place: Coordinate) -> (x: Double, y: Double) {
+            let sine = sin(place.latitude * .pi / 180)
+            return (place.longitude / 360 + 0.5, 0.5 - log((1 + sine) / (1 - sine)) / (4 * .pi))
+        }
+        let (nw, se) = (
+            flat(Coordinate(latitude: area.north, longitude: area.west)),
+            flat(Coordinate(latitude: area.south, longitude: area.east))
+        )
+        let (stateNW, stateSE) = (
+            flat(Coordinate(latitude: 48.32, longitude: -90.43)),
+            flat(Coordinate(latitude: 41.69, longitude: -82.12))
+        )
+        func shares(_ size: Int, _ low: Double, _ high: Double, _ from: Double, _ to: Double) -> [Int] {
+            let before = (from - low) / (high - low) * Double(size)
+            let after = (high - to) / (high - low) * Double(size)
+            return (0..<size).map { i in
+                guard !UserDefaults.standard.bool(forKey: "mapWithoutAround") else { return 256 }
+                let rise = before > 1 ? min(Double(i) / before, 1) : 1
+                let fall = after > 1 ? min(Double(size - 1 - i) / after, 1) : 1
+                return Int(min(rise, fall) * 256)
+            }
+        }
+        let across = shares(width, nw.x, se.x, stateNW.x, stateSE.x)
+        let down = shares(height, nw.y, se.y, stateNW.y, stateSE.y)
+        for (i, pixel) in pixels.enumerated() {
+            let share = min(across[i % width], down[i / width])
+            let color = table[UserDefaults.standard.bool(forKey: "rainAll") ? Int(RainMap.Step.moderateRain.rawValue) : Int(pixel)]
+            if share == 256 { bytes.append(contentsOf: color) } else {
+                for part in color { bytes.append(UInt8(Int(part) * share / 256)) }
+            }
+        }
         guard let provider = CGDataProvider(data: bytes as CFData),
             let image = CGImage(
                 width: step.frame.width, height: step.frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -89,7 +122,6 @@ struct RainPicture: Sendable, Equatable {
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
                 decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         else { return nil }
-        let area = map.area
         return RainPicture(
             step: step, image: image,
             corners: [
