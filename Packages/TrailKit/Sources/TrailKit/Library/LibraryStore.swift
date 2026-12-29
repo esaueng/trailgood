@@ -190,7 +190,8 @@ struct LibraryStore: Sendable {
         try disk.makeFolder(root)
         try disk.excludeFromBackups(root)
         try disk.makeFolder(parcelsFolder)
-        let name = "\(Int(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+        // Not an `Int`: many watches have 32-bit ones, and there the app would stop here, each time it opens.
+        let name = "\(Int64(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
         let place = parcelsFolder.appending(path: name)
         // Nobody says that the system's place is on the same disk as ours.
         do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
