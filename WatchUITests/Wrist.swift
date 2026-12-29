@@ -182,7 +182,16 @@ extension XCTestCase {
     func endAnyHike(_ app: XCUIApplication) {
         let trails = app.staticTexts.matching(
             NSPredicate(format: "label IN {'Trails', 'Trails near you', 'Other trails'}"))
-        _ = trails.firstMatch.waitForExistence(timeout: 20)
+        // A hike a stopped test left behind long ago is asked about first.
+        let old = app.buttons["End and save"]
+        let isThere = NSPredicate { _, _ in
+            trails.firstMatch.exists || old.exists || self.face(app).exists
+        }
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isThere, object: nil)], timeout: 20)
+        if old.exists {
+            tap("End and save", in: app)
+            _ = trails.firstMatch.waitForExistence(timeout: 20)
+        }
         guard face(app).exists else { return }
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
         if !face(app).label.hasPrefix("Paused") {

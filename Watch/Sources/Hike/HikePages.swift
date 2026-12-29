@@ -585,7 +585,8 @@ private struct SavedView: View {
                                 .lineLimit(1).minimumScaleFactor(0.6)
                             // Hardly anything is no climb to speak of.
                             Text(
-                                [time, climb.flatMap { $0 < 3 ? nil : "\(Units.height($0)) up" }].compactMap(\.self)
+                                [time, climb.flatMap { $0 < Climb.hardlyAny ? nil : "\(Units.height($0)) up" }]
+                                    .compactMap(\.self)
                                     .joined(separator: ", ")
                             )
                             .font(.line).lineHeight(.tight).monospacedDigit()
