@@ -74,14 +74,15 @@ struct WayBackOnRingTests {
     /// - Parameters:
     ///   - here: How far the hiker has walked, m.
     ///   - isForward: Along the course, or the other way round.
+    ///   - scale: How long the data says the walk is, for each metre of its line.
     private func way(
         _ line: [Coordinate], _ kind: RouteCourse.Kind, at here: Double, back: [Coordinate], length: Double? = nil,
-        isForward: Bool = true
+        isForward: Bool = true, scale: Double = 1
     ) throws -> WalkLine.Way? {
         let course = try #require(RouteCourse(line, kind: kind))
         let whole = TrailGraph.Edge(isForward ? line : line.reversed())
         return WalkLine(here: here / whole.length).way(
-            back: .init(length: length ?? TrailGraph.Edge(back).length, line: back), of: whole.length,
+            back: .init(length: length ?? TrailGraph.Edge(back).length, line: back), of: whole.length * scale,
             ahead: [whole.part(from: here, to: whole.length)], on: course)
     }
 
@@ -128,6 +129,51 @@ struct WayBackOnRingTests {
         #expect(try way(Self.round, .loop, at: 500, back: across, length: 500) == nil)
         // It sets off along the walk, and is far too short to go on along it.
         #expect(try way(Self.round, .loop, at: 300, back: part(Self.round, 300, 700), length: 300) == nil)
+    }
+
+    /// Its two legs come together to 8 m at the far end, so there the lines set off beside each other, and both ways are about
+    /// as long. The one that the map draws is the one on the ring, however the length of the walk was measured.
+    @Test(arguments: [0.96, 0.97, 1, 1.03, 1.04], [true, false])
+    func twoLegsBesideEachOther(scale: Double, isForward: Bool) throws {
+        let line = [at(0, 50), at(0, 0), at(452, 46), at(452, 54), at(0, 100), at(0, 50)]
+        let walk = isForward ? line : line.reversed()
+        let length = TrailGraph.Edge(walk).length
+        #expect(abs(length - 1016.7) < 1)
+        for here in [440.0, 480, 498, 502, 508, 514, 518, 540, 580] {
+            #expect(
+                try way(line, .loop, at: here, back: part(walk, here, 0), isForward: isForward, scale: scale)
+                    == .toStart, "\(here)")
+            #expect(
+                try way(line, .loop, at: here, back: part(walk, here, length), isForward: isForward, scale: scale)
+                    == .toEnd, "\(here)")
+        }
+    }
+
+    /// Where they stay beside each other to the end, the line is still on one of them.
+    @Test(arguments: [0.96, 1, 1.04]) func twoLegsThatNeverPart(scale: Double) throws {
+        let line = [at(0, 3), at(0, 0), at(500, 0), at(500, 6), at(0, 6), at(0, 3)]
+        let length = TrailGraph.Edge(line).length
+        #expect(try way(line, .loop, at: 498, back: part(line, 498, 0), scale: scale) == .toStart)
+        #expect(try way(line, .loop, at: 498, back: part(line, 498, length), scale: scale) == .toEnd)
+        #expect(try way(line, .loop, at: 520, back: part(line, 520, length), scale: scale) == .toEnd)
+        // Closer than anybody draws a trail nobody can tell, so nothing is said.
+        let thin = [at(0, 0.5), at(0, 0), at(500, 0), at(500, 1), at(0, 1), at(0, 0.5)]
+        for here in [490.0, 498, 502, 510] {
+            #expect(try way(thin, .loop, at: here, back: part(thin, here, 0), scale: scale) == nil)
+        }
+        #expect(try way(thin, .loop, at: 300, back: part(thin, 300, 0), scale: scale) == .toStart)
+    }
+
+    /// Whatever the data says about its length, on both sides of the far end.
+    @Test(arguments: [0.95, 0.97, 1.03, 1.05]) func thereAndBackMeasuredOtherwise(scale: Double) throws {
+        let line = Self.trail + [at(0, 0)]
+        for here in [200.0, 400, 480, 490, 499] {
+            #expect(try way(line, .thereAndBack, at: here, back: part(Self.trail, here, 0), scale: scale) == .toStart)
+        }
+        for here in [500.0, 501, 510, 520, 600, 800] {
+            #expect(
+                try way(line, .thereAndBack, at: here, back: part(Self.trail, 1000 - here, 0), scale: scale) == .toEnd)
+        }
     }
 
     /// All of a loop is ahead at its beginning, whichever way round the hiker goes. Then only its length can tell.

@@ -96,8 +96,12 @@ public struct WalkLine: Sendable, Hashable {
         switch course.setsOff(back.line, ahead: ahead) {
         case .onward: return after <= limit ? .toEnd : nil
         case .backward: return before <= limit ? .toStart : nil
-        // The same trail there and back, so both are true, and one can be a step around the far end longer.
-        case .both: return min(before, after) > limit ? nil : before < after ? .toStart : .toEnd
+        case .both:
+            guard min(before, after) <= limit else { return nil }
+            // Only as much as the two ways of measuring can't make up.
+            if abs(before - after) > limit { return before < after ? .toStart : .toEnd }
+            // Around the far end of a trail walked there and back both are the same ground, so neither is wrong.
+            return course.kind == .thereAndBack ? (here < 0.5 ? .toStart : .toEnd) : nil
         case .another: return nil
         // Then only what can't be anything else.
         case nil: return (before <= limit) == (after <= limit) ? nil : before <= limit ? .toStart : .toEnd
@@ -126,45 +130,72 @@ extension RouteCourse {
     /// - Parameter ahead: What is still to come, from the hiker on.
     func setsOff(_ line: [Coordinate], ahead: [[Coordinate]]) -> SettingOff? {
         guard line.count >= 2, let first = ahead.first, first.count >= 2 else { return nil }
-        let (line, next) = (TrailGraph.Edge(line), TrailGraph.Edge(first))
         // All of a loop is ahead until the hiker has left its start, from its first point on and not from where they are.
         let left = ahead.reduce(0) { $0 + TrailGraph.Edge($1).length }
         guard !isClosed || left < length - 1 else { return nil }
-        let (far, step) = (min(Self.looks, line.length), min(Self.looks / 2, next.length))
-        guard far >= Self.looks / 4, step >= Self.looks / 4 else { return nil }
-
-        /// From one place on the course to another, m. A loop goes on over its beginning.
-        func along(_ from: Double, _ to: Double) -> Double {
-            let way = to - from
-            guard isClosed else { return way }
-            return way - (way / length).rounded() * length
-        }
-        func offsets(_ place: Coordinate) -> [Double] { passes(near: place, within: Self.beside).map(\.offset) }
-        let (begins, ends) = (offsets(line.point(at: 0)), offsets(line.point(at: far)))
-        let nexts = offsets(next.point(at: step))
+        guard let backs = runs(of: line, first: Self.looks), let ons = runs(of: first, first: Self.looks / 2),
+            !ons.isEmpty
+        else { return nil }
         var found: Set<SettingOff> = []
-        var isKnown = false
-        for here in offsets(next.point(at: 0)) {
-            for on in nexts.map({ along(here, $0) }) where abs(abs(on) - step) <= Self.beside {
-                isKnown = true
-                // The way back can begin a little further on: `ahead` is only as new as the last clear move.
-                for begin in begins where abs(along(here, begin)) <= Self.lag {
-                    for end in ends {
-                        let way = along(begin, end) * (on < 0 ? -1 : 1)
-                        if abs(way - far) <= Self.beside { found.insert(.onward) }
-                        if abs(way + far) <= Self.beside { found.insert(.backward) }
-                    }
-                }
+        for on in ons {
+            // The way back can begin a little further on: `ahead` is only as new as the last clear move.
+            for back in backs where abs(along(on.from, back.from)) <= Self.lag {
+                found.insert(on.isForward == back.isForward ? .onward : .backward)
             }
         }
-        guard isKnown else { return nil }
         return found.count > 1 ? .both : found.first ?? .another
     }
 
-    /// So far along both it looks, m, and a line this close to the course is on it.
+    /// Where on the course a line can begin, and which way along it it can go.
+    private struct Run {
+        let from: Double
+        let isForward: Bool
+        /// How far beside the course the line was at most, m.
+        var beside = 0.0
+    }
+
+    /// All that a line can be a part of. Where two legs of a walk run beside each other these are more than one, so it follows the
+    /// line until they part, and else the leg counts that the line is on. More than one are left where they are the same trail.
+    /// Nil when the line is hardly one.
+    private func runs(of line: [Coordinate], first: Double) -> [Run]? {
+        let line = TrailGraph.Edge(line)
+        guard line.length >= Self.looks / 4 else { return nil }
+        let begins = passes(near: line.point(at: 0), within: Self.beside)
+        var runs = begins.flatMap { begin in
+            [true, false].map { Run(from: begin.offset, isForward: $0, beside: begin.distance) }
+        }
+        var far = min(first, line.length)
+        while true {
+            let places = passes(near: line.point(at: far), within: Self.beside)
+            let next = runs.compactMap { run -> Run? in
+                let end = run.from + (run.isForward ? far : -far)
+                let fits = places.filter { abs(along(end, $0.offset)) <= Self.beside }
+                guard let nearest = fits.map(\.distance).min() else { return nil }
+                return Run(from: run.from, isForward: run.isForward, beside: max(run.beside, nearest))
+            }
+            // All of them end where the line leaves the course.
+            if next.isEmpty, far > first { break }
+            runs = next
+            guard runs.count > 1, far < min(line.length, Self.looksAtMost) else { break }
+            far = min(far + Self.looks, line.length)
+        }
+        let least = runs.map(\.beside).min() ?? 0
+        return runs.filter { $0.beside <= least + Self.apart }
+    }
+
+    /// From one place on the course to another, m. A loop goes on over its beginning.
+    private func along(_ from: Double, _ to: Double) -> Double {
+        let way = to - from
+        return isClosed ? way - (way / length).rounded() * length : way
+    }
+
+    /// So far along both it looks at first, and at most, m. A line this close to the course is on it.
     private static let looks = 40.0
+    private static let looksAtMost = 1000.0
     private static let beside = 10.0
     private static let lag = 60.0
+    /// The lines are drawn from the same trails, so one that is this much further from the course is on another one.
+    private static let apart = 3.0
 }
 
 /// The line along the edge of a watch's screen, clockwise from the middle of its top. A place on it is a part of the whole, from
