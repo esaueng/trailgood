@@ -55,15 +55,17 @@ final class HikeSender: NSObject {
 
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
+    private let screen: Setting<HikeScreenPick>
 
     init(
         store: HikeStore, trails: Library, own: OwnListStore, link: any PhoneLink = SystemLink(),
         defaults: UserDefaults = .standard,
-        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice,
+        screen: Setting<HikeScreenPick> = HikeScreen.choice
     ) {
         (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
         self.own = own
-        self.warnings = warnings
+        (self.warnings, self.screen) = (warnings, screen)
         super.init()
         putBack()
     }
@@ -102,6 +104,8 @@ final class HikeSender: NSObject {
         if let pace = word.pace { take(pace: pace) }
         if let units = word.units, units != self.units.value { self.units.value = units }
         if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
+        // It can be older than what was picked here since.
+        if let screen = word.screen { self.screen.take(screen) }
     }
 
     // MARK: What has stopped the app

@@ -4,7 +4,7 @@ import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Hands it the newest trails and
 /// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
-/// usually is, the units they read, the warnings they want, their routes and favorites, what of all that the watch has, and a
+/// usually is, the units they read, the warnings they want, the hike screen they picked, their routes and favorites, what of all that the watch has, and a
 /// hike under way (`HikeCompanion`), nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     private let store: HikeStore
@@ -53,8 +53,18 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         @Sendable func sendWarnings(_ choices: WarningChoices) { word.change(from: .init()) { $0.warnings = choices } }
         WarningChoices.choice.onChange(sendWarnings)
         sendWarnings(WarningChoices.choice.value)
+        // Only once somebody has picked one, here or on the watch.
+        @Sendable func sendScreen(_ pick: HikeScreenPick) { word.change(from: .init()) { $0.screen = pick } }
+        HikeScreen.choice.onChange(sendScreen)
+        if HikeScreen.choice.isChosen { sendScreen(HikeScreen.choice.value) }
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    /// The hike screen that was picked on the watch. An older app there doesn't say it.
+    private func takeScreen(_ context: [String: Any]) {
+        guard let pick = HikeLink.Word(context).screen else { return }
+        Task { @MainActor in HikeScreen.choice.take(pick) }
     }
 
     /// The watch can't learn it by itself, as its hikes don't stay there.
@@ -103,11 +113,16 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?) {
+        // It can have come while the app was closed.
+        takeScreen(session.receivedApplicationContext)
         look()
         word.again()
         Task { [onReach] in await onReach?() }
     }
-    func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) { look() }
+    func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        takeScreen(context)
+        look()
+    }
     func sessionReachabilityDidChange(_ session: WCSession) {
         if session.isReachable { look() }
         Task { [onReach] in await onReach?() }

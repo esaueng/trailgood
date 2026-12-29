@@ -146,6 +146,8 @@ final class WatchModel {
             await self?.open()
             await self?.hear(word)
         }
+        // The iPhone shows it in Settings. During a hike the watch says nothing, and then this waits until after it.
+        HikeScreen.choice.onChange { [weak self] _ in Task { @MainActor in await self?.sayScreen() } }
         sender.onReach = { [weak self] in self?.companion.reachabilityChanged() }
         // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
         // wake the app only to send them.
@@ -551,9 +553,13 @@ final class WatchModel {
         let ownWord = await own.read(isHiking: sender.isHiking)
         if own.word != before { settle() }
         if let word = await library.word {
-            sender.say(WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? [])))
+            let screen = HikeScreen.choice.isChosen ? HikeScreen.choice.value : nil
+            sender.say(
+                WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? []), screen: screen))
         }
     }
+
+    private func sayScreen() async { if !sender.isHiking { await takeTrails() } }
 
     /// What is here already can have a closure on the way of this hike, and after its beginning it would wait until the end.
     /// Nobody is kept from a hike for long by that: then it begins with what is in use, as if the rest had not come yet.

@@ -104,9 +104,11 @@ final class WatchFirstOpeningUITests: XCTestCase {
         allow(in: app, standingAt: Self.onTrail) { start.exists }
         sleep(1)
         picture("trailhead")
+        isInSight("Start hike", app)
         start.tap()
         if app.buttons["Allow and start"].waitForExistence(timeout: 4) {
             picture("allow")
+            XCTAssertFalse(app.buttons["Not now"].exists)
             tap("Allow and start", in: app)
         }
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
@@ -150,6 +152,27 @@ final class WatchFirstOpeningUITests: XCTestCase {
         XCTAssertTrue(look("ring", app).waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Without the location there are the regions, and the picker is at the end of the list.
+    func testPickAnotherOneInTheList() {
+        let app = openAsNew(["-withoutLocation", "YES"])
+        pick("ring", app)
+        goToTheList(app)
+        reach(app.buttons.matching(identifier: "start-anywhere"), in: app)
+        picture("list-without-a-place")
+        let row = reach(app.buttons.matching(identifier: "hike-screen"), in: app, isFar: true)
+        XCTAssertTrue(row.label.contains("Ring"), row.label)
+        picture("list-end")
+        row.tap()
+        XCTAssertTrue(look("ring", app).waitForExistence(timeout: 10), app.debugDescription)
+        sleep(1)
+        XCTAssertTrue(look("ring", app).isSelected)
+        picture("setting")
+        pick("map", app)
+        let named = NSPredicate(format: "identifier == 'hike-screen' AND label CONTAINS 'Map first'")
+        XCTAssertTrue(app.buttons.matching(named).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(look("map", app).exists)
+    }
+
     /// Apple's question only comes on a watch that was never asked, and only with an iPhone next to it:
     /// `xcrun simctl privacy <watch> reset location app.trailgood.watchkitapp`.
     func testShowTheNearest() throws {
@@ -178,6 +201,33 @@ final class WatchFirstOpeningUITests: XCTestCase {
         picture("near-you-2")
     }
 
+    func testTheList() { readTheList() }
+    func testTheListWithLargeText() { readTheList(largeText: true) }
+
+    /// The trail right here, the nearest ones, a hike without a trail, all of Michigan, and the hike screen last.
+    private func readTheList(largeText: Bool = false) {
+        place(Self.onTrail)
+        endAnyHike(launch())
+        let app = launch(largeText: largeText)
+        let end = largeText ? "-large" : ""
+        if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
+        allow(in: app, standingAt: Self.onTrail) { app.buttons["Start hike"].firstMatch.exists }
+        sleep(1)
+        picture("trailhead\(end)")
+        isInSight("Start hike", app)
+        reach(app.buttons.matching(identifier: "Start hike"), in: app)
+        reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'mi away'")), in: app)
+        turnPage(app, down: true)
+        picture("list-near\(end)")
+        // From the end, as a fast swipe goes past the ones before.
+        for name in ["hike-screen", "About the data", "All of Michigan", "start-anywhere"] {
+            let named = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", name, name)
+            reach(app.buttons.matching(named), in: app, isFar: name == "hike-screen", up: name != "hike-screen")
+            if name == "hike-screen" { picture("list-end\(end)") }
+        }
+        picture("list-anywhere\(end)")
+    }
+
     func testLargeText() {
         let app = openAsNew(largeText: true)
         picture("first-ring-large")
@@ -187,6 +237,33 @@ final class WatchFirstOpeningUITests: XCTestCase {
             isInSight("Show the nearest", app)
             reach(app.buttons.matching(identifier: "All of Michigan"), in: app)
             picture("near-you-large-2")
+        }
+    }
+
+    func testThePermission() throws { try readThePermission() }
+    func testThePermissionWithLargeText() throws { try readThePermission(largeText: true) }
+
+    /// It is closed again, so that the next test still finds it.
+    private func readThePermission(largeText: Bool = false) throws {
+        place(Self.onTrail)
+        endAnyHike(launch())
+        for hasTrail in [true, false] {
+            let app = launch(largeText: largeText)
+            if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
+            allow(in: app, standingAt: Self.onTrail) { app.buttons["Start hike"].firstMatch.exists }
+            if hasTrail {
+                app.buttons["Start hike"].firstMatch.tap()
+            } else {
+                reach(app.buttons.matching(identifier: "hike-screen"), in: app, isFar: true)
+                reach(app.buttons.matching(identifier: "start-anywhere"), in: app, up: true).tap()
+            }
+            guard app.buttons["Allow and start"].waitForExistence(timeout: 8) else {
+                endAnyHike(app)
+                throw XCTSkip("Everything was allowed already")
+            }
+            sleep(1)
+            picture("allow\(hasTrail ? "" : "-without-a-trail")\(largeText ? "-large" : "")")
+            isInSight("Allow and start", app)
         }
     }
 
