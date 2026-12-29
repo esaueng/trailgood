@@ -16,6 +16,8 @@ final class Listener: Sendable {
     /// How many connections were closed from the other side.
     let closed = Mutex(0)
     private let listener: NWListener
+    /// Not a global one: other tests can keep all threads of those busy until a request has waited too long.
+    private let queue = DispatchQueue(label: "Listener")
     var base: URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/v1/hikes/")! }
 
     init() async throws {
@@ -23,10 +25,11 @@ final class Listener: Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in
-            connection.start(queue: .global())
-            self?.read(connection, Data())
+            guard let self else { return }
+            connection.start(queue: queue)
+            read(connection, Data())
         }
-        listener.start(queue: .global())
+        listener.start(queue: queue)
         for _ in 0..<500 where listener.port?.rawValue ?? 0 == 0 { try await Task.sleep(for: .milliseconds(10)) }
     }
 
