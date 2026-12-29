@@ -240,9 +240,12 @@ final class HikeCompanion: HikePartner {
     }
 
     /// The file of a hike that has ended on the watch, while it still goes on here.
-    func hear(_ parcel: HikeParcel) async {
+    /// - Returns: False when that hike isn't the one that is open, whatever is. Then nobody here is walking it, and the file can finish it.
+    func hear(_ parcel: HikeParcel) async -> Bool {
+        guard host?.session?.id == parcel.recording.id else { return false }
         run(pair.hear(parcel, at: now()))
         await work?.value
+        return true
     }
 
     /// Asks the other device what it has, as when the app was opened for that.

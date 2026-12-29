@@ -207,6 +207,52 @@ struct SharedHikeStoreTests {
         #expect(phone.all().count == 1)
     }
 
+    /// The early end was deleted on a full iPhone, so nothing says how much there was of it. The watch went on, and has the only copy
+    /// of that. The list can also be from before it said which end came.
+    @Test(arguments: [true, false]) func neverSaysItHasAnEndThatNeverCame(isOldList: Bool) throws {
+        let early = ended(copy(300))
+        let late = ended(went(copy(300), by: .watch, 900))
+        var there = late
+        there.recording.id = early.recording.id
+        #expect(try phone.receive(parcel(early)))
+        let files = FileManager.default
+        try phone.delete(early.recording)
+        try? files.removeItem(at: phone.root.appending(path: "gone.json"))
+        let list = phone.root.appending(path: "received.json")
+        if isOldList { try JSONEncoder().encode([early.recording.id]).write(to: list) }
+        #expect(try phone.receive(parcel(there)))
+        let saved = try #require(phone.saved(early.recording.id))
+        #expect(try saved.endedAt == there.recording.endedAt && phone.copy(of: saved).lines == there.lines)
+        // Once that was here too, neither comes back.
+        try phone.delete(saved)
+        try? files.removeItem(at: phone.root.appending(path: "gone.json"))
+        #expect(try phone.receive(parcel(there)) && phone.receive(parcel(early)) && phone.all().isEmpty)
+    }
+
+    /// A list from before it said which end came is still read, with all that is in it.
+    @Test func anOldListOfWhatCameIsKept() throws {
+        // As the app recorded before a hike could be on two devices.
+        let hike = ended(
+            HikeCopy(HikeRecording(hike: testHike(), startedAt: 0, pace: .rule), lines: copy(300).lines))
+        let list = phone.root.appending(path: "received.json")
+        try JSONEncoder().encode([UUID(), hike.recording.id]).write(to: list)
+        #expect(try phone.receive(parcel(ended(copy(200)))) && phone.receive(parcel(hike)))
+        #expect(phone.all().count == 1 && phone.saved(hike.recording.id) == nil)
+    }
+
+    /// It ended on the watch while this iPhone was full, and nobody has it open here any more.
+    @Test func theFileFinishesAHikeThatIsNotOpen() throws {
+        let hike = copy(300)
+        var behind = hike
+        behind.lines = Array(hike.lines.prefix(270))
+        try phone.take(behind)
+        let parcel = try parcel(ended(hike))
+        #expect(try !phone.receive(parcel) && phone.receive(parcel, isOpen: false))
+        let saved = try #require(phone.all().first)
+        #expect(try phone.all().count == 1 && saved.endedAt == 300 && phone.copy(of: saved).lines == hike.lines)
+        #expect(phone.waitingParcel(of: saved.id) == nil)
+    }
+
     @Test func theWorkoutOfTheWatchStaysTheOnlyOne() throws {
         let hike = ended(copy(300))
         var here = hike

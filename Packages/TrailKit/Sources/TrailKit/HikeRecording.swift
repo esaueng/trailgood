@@ -534,20 +534,24 @@ public struct HikeStore: Sendable {
     /// The receipt comes before the hike is on the list, so whatever the hiker can delete has one and doesn't come back.
     /// It alone doesn't say that the hike is here: one that was cut off has its folder, and a deleted one has none.
     ///
+    /// - Parameter isOpen: Whether the app may have the hike open, if it isn't over here. When it doesn't, the file finishes it.
     /// - Returns: False while the hike still goes on here. The file is kept, to be received again once it is over.
     @discardableResult
-    public func receive(_ parcel: HikeParcel) throws -> Bool {
+    public func receive(_ parcel: HikeParcel, isOpen: Bool = true) throws -> Bool {
         try Self.changes.withLock { _ in
             let recording = parcel.recording
             let received = try received()
-            let isKnown = received.contains(recording.id)
+            let isKnown = received.contains { $0.covers(recording) }
             func giveReceipt() throws {
                 if isKnown { return }
+                let others = received.filter { $0.id != recording.id }
                 try disk.write(
-                    JSONEncoder().encode(received + [recording.id]), to: root.appending(path: Self.receivedFile))
+                    JSONEncoder().encode(others + [Received(id: recording.id, end: recording.endedAt)]),
+                    to: root.appending(path: Self.receivedFile))
             }
             let folder = folder(of: recording)
-            if let here = saved(recording.id) {
+            if var here = saved(recording.id) {
+                if here.endedAt == nil, !isOpen { here = try close(here) }
                 guard here.endedAt != nil else {
                     let encoder = PropertyListEncoder()
                     encoder.outputFormat = .binary
@@ -601,12 +605,28 @@ public struct HikeStore: Sendable {
         if lines != mine.lines { try replace(with: here, lines) }
     }
 
+    /// A hike that came from another device, and when it was over by then.
+    private struct Received: Codable {
+        var id: UUID
+        /// Nil in a list from before this was noted.
+        var end: Double?
+
+        /// Whether all of `recording` was here. It can have gone on after it was over, and then only the device that sends it has the
+        /// rest. Before this was noted no hike could: those don't say who recorded them.
+        func covers(_ recording: HikeRecording) -> Bool {
+            guard id == recording.id else { return false }
+            guard let end else { return recording.stretches == nil }
+            return recording.endedAt ?? .infinity <= end
+        }
+    }
+
     /// Throws when there are receipts that can't be read now: the next one would replace them all.
-    private func received() throws -> [UUID] {
+    private func received() throws -> [Received] {
         let file = root.appending(path: Self.receivedFile)
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
         let data = try Data(contentsOf: file)
-        return (try? JSONDecoder().decode([UUID].self, from: data)) ?? []
+        if let list = try? JSONDecoder().decode([Received].self, from: data) { return list }
+        return ((try? JSONDecoder().decode([UUID].self, from: data)) ?? []).map { Received(id: $0) }
     }
 
     /// Whether an unfinished hike was still being recorded shortly before `now`.
@@ -621,7 +641,8 @@ public struct HikeStore: Sendable {
 
     /// Ends a recording that does not go on, at its last fix or before the drive home, so it is listed and can
     /// be shared.
-    public func close(_ recording: HikeRecording) throws {
+    @discardableResult
+    public func close(_ recording: HikeRecording) throws -> HikeRecording {
         try repair(recording)
         let fixes = try fixes(of: recording)
         // Distance does not depend on the trail.
@@ -630,6 +651,7 @@ public struct HikeStore: Sendable {
         // The last one saved, even if too rough to count.
         closed.end(tracker.end(at: lastTime(of: recording, fixes)))
         try save(closed)
+        return closed
     }
 
     /// The fixes to share: from the start of the hike to its end, without those too rough to show the way.

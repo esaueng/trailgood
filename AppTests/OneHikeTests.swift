@@ -475,6 +475,39 @@ struct OneHikeTests {
         #expect(try store.copy(of: session.recording).lines == theirs.lines)
     }
 
+    /// It ended on the other device out of reach, and the next one began there. This one had no room for the end of the first, and only
+    /// shows the second. The file of the first finishes it all the same.
+    @Test func theFileOfTheLastHikeFinishesIt() async throws {
+        try there.start(Self.hike)
+        await pass(3)
+        let first = try #require(host.session)
+        walkThere(0...60)
+        await pass(3)
+        there.isReachable = false
+        walkThere(61...90)
+        there.press(.end)
+        try there.start(Self.hike)
+        try isFull(true, first.id)
+        there.isReachable = true
+        companion.reachabilityChanged()
+        await pass(3)
+        #expect(host.session?.id != first.id && store.saved(first.id)?.endedAt == nil)
+        try isFull(false, first.id)
+        await pass(70)
+        let second = try #require(host.session)
+        #expect(second.id == there.hike?.recording.id)
+        // As the watch app sends it. On the iPhone `AppModel` does the rest.
+        let all = try #require(there.saved.first)
+        let watch = HikeStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
+        try watch.take(all)
+        let parcel = try watch.parcel(of: all.recording)
+        #expect(try !store.receive(parcel))
+        let isOpen = await companion.hear(parcel)
+        #expect(try !isOpen && store.receive(parcel, isOpen: isOpen))
+        #expect(try saved(first.id).lines == all.lines && store.saved(first.id)?.endedAt != nil)
+        #expect(host.session === second && !second.isEnded)
+    }
+
     /// It ended on the other device, and this one has no room for the last of it. So it isn't over here yet.
     @Test func isOnlyOverOnceItIsSaved() async throws {
         try there.start(Self.hike)

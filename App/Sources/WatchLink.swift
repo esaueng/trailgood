@@ -66,10 +66,13 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         Task { [onHike] in await onHike() }
     }
 
-    /// The hike is over here too, so the file that came before that can be taken now.
+    /// The hike is over here too, or isn't open any more, so the file that came before that can be taken now.
     func settle(_ hike: HikeRecording.ID) {
-        guard let parcel = store.waitingParcel(of: hike), (try? store.receive(parcel)) == true else { return }
+        guard let parcel = store.waitingParcel(of: hike), (try? store.receive(parcel, isOpen: false)) == true else {
+            return
+        }
         answer(parcel)
+        Task { [onHike] in await onHike() }
     }
 
     private func answer(_ parcel: HikeParcel) {

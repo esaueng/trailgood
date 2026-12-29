@@ -50,6 +50,8 @@ final class AppModel {
     }
     /// A hike begins, and `session` isn't there yet.
     private var isBeginning = false
+    /// The hike that is being opened again, or for the watch.
+    private var reopened: HikeRecording.ID?
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -399,8 +401,8 @@ final class AppModel {
         // It is open all along, as the watch had recorded it.
         if session?.id == recording.id { return companion.goOnAlone() }
         guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
-        isBeginning = true
-        defer { isBeginning = false }
+        (isBeginning, reopened) = (true, recording.id)
+        defer { (isBeginning, reopened) = (false, nil) }
         sending.stop()
         await releasing?.value
         guard let hike = await hike(of: recording, in: edition) else { return }
@@ -442,6 +444,8 @@ final class AppModel {
     private func save(_ recording: HikeRecording) -> Bool {
         do {
             try store.close(recording)
+            // The file from the watch can have waited for that.
+            onHikeOver?(recording.id)
             return true
         } catch {
             problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
@@ -948,13 +952,22 @@ extension AppModel: HikeHost {
         app.endBackgroundTask(time)
     }
 
+    /// The file of a hike that has ended on the watch, but isn't over here. When it isn't open either, such as one whose end this
+    /// iPhone had no room for, the file finishes it. The one that the hiker is asked about waits for the answer.
+    func hear(_ parcel: HikeParcel) async {
+        await open()
+        let hike = parcel.recording.id
+        if await companion.hear(parcel) || reopened == hike || forgotten?.id == hike { return }
+        onHikeOver?(hike)
+    }
+
     func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
         await releasing?.value
         // One that begins here meanwhile goes first, and then the two find out about each other.
         guard session == nil, !isBeginning, case .ready(let edition) = state else { throw CancellationError() }
         // It is a hike like any other from here on, so nothing connects.
-        isBeginning = true
-        defer { isBeginning = false }
+        (isBeginning, reopened) = (true, copy.recording.id)
+        defer { (isBeginning, reopened) = (false, nil) }
         sending.stop()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         let regions = regions(of: handed.hike, in: edition)
