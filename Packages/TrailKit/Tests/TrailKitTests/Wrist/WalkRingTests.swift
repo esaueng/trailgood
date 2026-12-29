@@ -198,6 +198,16 @@ struct WayBackOnRingTests {
         }
     }
 
+    /// Where a closed walk begins, its first and its last metre are one leg and not two.
+    @Test func theBeginningIsOneLeg() throws {
+        let line = [
+            at(0, 0), at(70, 0), at(70, 30), at(0, 30), at(0, 0), at(0, -100), at(-100, -100), at(-100, -1), at(45, -1),
+            at(45, -60), at(0, -60), at(0, 0),
+        ]
+        let course = try #require(RouteCourse(line, kind: .loop))
+        #expect(!course.isWalkedTwice([at(0, -1), at(60, -1), at(70, 0), at(70, 30), at(0, 30), at(0, 0)]))
+    }
+
     /// The trail to a loop, with other points on the way out than on the way in and on the map: up to 1 m to the side.
     @Test(arguments: [0.96, 1, 1.04], [0.5, 1]) func theSameTrailDrawnOtherwise(scale: Double, aside: Double) throws {
         let isIn = stride(from: 290.0, to: 0, by: -10).map {

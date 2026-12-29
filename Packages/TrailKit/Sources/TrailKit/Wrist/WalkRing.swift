@@ -189,8 +189,11 @@ extension RouteCourse {
         var legs = begins.flatMap { [(at: $0.offset, way: step), (at: $0.offset, way: -step)] }
         for i in 1...steps {
             let next = passes(near: line.point(at: step * Double(i)), within: Self.same).map(\.offset)
-            legs = legs.compactMap { leg in
-                next.first { abs(along(leg.at, $0) - leg.way) <= Self.same }.map { (at: $0, way: leg.way) }
+            legs = legs.reduce(into: []) { going, leg in
+                guard let at = next.first(where: { abs(along(leg.at, $0) - leg.way) <= Self.same }) else { return }
+                // Where a closed walk begins, and in a bend, one leg is found more than once.
+                if going.contains(where: { $0.way == leg.way && abs(along($0.at, at)) <= Self.beside }) { return }
+                going.append((at: at, way: leg.way))
             }
             guard legs.count > 1 else { return false }
         }
