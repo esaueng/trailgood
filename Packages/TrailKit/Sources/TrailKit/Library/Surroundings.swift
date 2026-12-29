@@ -68,14 +68,15 @@ public struct Surroundings: Sendable {
         graph = TrailGraph(lines: lines, closed: closed)
     }
 
-    /// A hike without a trail as a map shows it.
+    /// A hike without a trail as a map shows it. A path that several trails share is in it once: the dashes of two lines on
+    /// each other are never in step.
     ///
     /// - Parameter withTrails: Also the trails around it, for a map that has no others.
     public func hike(named name: String, withTrails: Bool) -> Hike {
         var hike = Hike.withoutTrail(named: name)
         hike.access.asOf = read
-        if withTrails { (hike.lines, hike.privateLand) = (lines, land) }
-        if !closed.isEmpty { hike.sections = [Hike.Section(kind: .closed, lines: closed)] }
+        if withTrails { (hike.lines, hike.privateLand) = (TrailLine.once(lines), land) }
+        if !closed.isEmpty { hike.sections = [Hike.Section(kind: .closed, lines: TrailLine.once(closed))] }
         return hike
     }
 }

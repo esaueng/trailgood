@@ -21,7 +21,6 @@ struct SavedHikeView: View {
     private struct Looked { var review: HikeReview? }
 
     var body: some View {
-        let hike = full ?? edition?.outline(recording.hikeID)
         let walked = walked ?? model.knownLines(of: recording) ?? []
         SheetPage {
             if isNew { SavedTitle(name: recording.hikeName) } else { title }
@@ -51,8 +50,9 @@ struct SavedHikeView: View {
         }
         .onMap(
             MapScene(
-                trails: .init(without: Set([hike?.id].compactMap(\.self))),
-                walk: MapScene.Walk(hike: hike, walked: walked, isOver: true), label: "Map of where you walked"),
+                // Until all of the trail is there it is one of the others on the map.
+                trails: .init(without: Set([full?.id].compactMap(\.self))),
+                walk: MapScene.Walk(hike: full, walked: walked, isOver: true), label: "Map of where you walked"),
             MapArea(around: walked.joined()).map(MapCamera.around) ?? .free
         )
         .task { self.walked = await model.lines(of: recording) }

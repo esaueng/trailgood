@@ -44,37 +44,39 @@ struct MapLayers {
     func add(_ layer: MLNStyleLayer) { style.addLayer(layer) }
 }
 
-/// Every trail of the state: a dot with its name, and its lines from close up.
+/// Every trail of the state: its line, and from close up its name. What is closed is a line of its own, as quiet as the
+/// others: the list and the page of the trail say it in words.
 final class TrailsPart: MapPart {
-    static let tappable: Set<String> = ["trail-dots", "trail-dots-closed", "trail-names", "trail-closed"]
-    static let lines: Set<String> = ["trails-line", "trails-dots-line", "trails-edge"]
+    /// The first of its layers. What is to lie under all trails goes below it.
+    static let first = "trails-far-line"
+    static let lines: Set<String> = Set(
+        ["trails-far-line", "trails-far-closed-line", "trails-short-line", "trails-short-closed-line"]
+            + ["trails", "trails-near"].flatMap { id in
+                ["\(id)-edge"] + TrailLook.near.map { "\(id)\($0.part)-line" }
+            })
+    static let names: Set<String> = ["trail-names"]
 
     private var edition: Edition
-    private var textSize: UIContentSizeCategory
     private var pins: MLNShapeSource?
     private var trails: MLNShapeSource?
+    /// Their exact lines, from close up.
+    private let tiles: TrailTiles
+    private var near: MLNComputedShapeSource?
     private var layers: [MLNVectorStyleLayer] = []
-    private var style: MLNStyle?
-    private var isDark = false
     private var scene: MapScene.Trails?
     private var drawnPins: [AreaPin] = []
-    private var drawnEdition: Int?
+    /// Whose lines are on the map: of which edition, and of which trails.
+    private var drawnLines: (edition: Int, only: Set<Hike.ID>?)?
+    private var drawing: Task<Void, Never>?
     /// What each layer shows of its source, but for the trails a screen draws itself.
     private var rules: [String: NSPredicate] = [:]
 
-    init(_ edition: Edition, textSize: UIContentSizeCategory) { (self.edition, self.textSize) = (edition, textSize) }
+    init(_ edition: Edition) { (self.edition, tiles) = (edition, TrailTiles(edition)) }
 
     /// Newer trails and closures.
     func use(_ edition: Edition) {
         guard edition.number != self.edition.number else { return }
         self.edition = edition
-        drawAgain()
-    }
-
-    func use(_ textSize: UIContentSizeCategory) {
-        guard textSize != self.textSize else { return }
-        self.textSize = textSize
-        drawnPins = []
         drawAgain()
     }
 
@@ -85,76 +87,86 @@ final class TrailsPart: MapPart {
     }
 
     func add(to style: MapLayers) {
-        let isDark = style.isDark
-        (self.style, self.isDark, layers, rules) = (style.style, isDark, [], [:])
+        (layers, rules) = ([], [:])
         let (trails, pins) = (style.source("trails"), style.source("trail-pins"))
-        (self.trails, self.pins) = (trails, pins)
-
-        let other = MapLook.Line.other
-        let dots = MapLook.Line.otherDots
-        // The edge is the same for all.
-        let dotted = MapLook.layers("trails-dots", trails, dots, dark: isDark).suffix(1)
-        rules["trails-line"] = NSPredicate(format: "private == NO")
-        rules["trails-dots-line"] = NSPredicate(format: "private == YES")
-        for line in MapLook.layers("trails", trails, other, dark: isDark) + dotted {
-            // From farther out they can't be told apart, and there are only dots.
-            line.minimumZoomLevel = 9.5
-            let width =
-                switch line.identifier {
-                case "trails-edge": other.edge
-                case "trails-line": other.width
-                default: dots.width
-                }
-            line.lineWidth = Self.growing([10: width * 0.6, 13: width])
-            style.addUnderNames(line)
-            layers.append(line)
-        }
-
-        for (id, isClosed, color) in [("trail-dots", false, UIColor.lake), ("trail-dots-closed", true, .stop)] {
-            let dots = MLNCircleStyleLayer(identifier: id, source: pins)
-            rules[id] = NSPredicate(format: "closed == %@", NSNumber(value: isClosed))
-            dots.circleColor = NSExpression(forConstantValue: color.side(dark: isDark))
-            dots.circleRadius = Self.growing([5: 2, 8: 4, 11: 7])
-            dots.circleStrokeColor = NSExpression(forConstantValue: MapLook.edge.side(dark: isDark))
-            dots.circleStrokeWidth = Self.growing([5: 0.5, 11: 1.8])
-            style.add(dots)
-            layers.append(dots)
-        }
+        let near = tiles.source("trails-near", in: style)
+        (self.trails, self.pins, self.near) = (trails, pins, near)
+        addFarLines(trails, to: style)
+        addLines("trails", trails, to: style)
+        addLines("trails-near", near, to: style)
 
         // Names come where there is room, those of the nearest trails first as they are the first in the data.
-        let names = MapLook.words("trail-names", pins, "", dark: isDark)
-        names.text = NSExpression(forKeyPath: "name")
+        let names = MapLook.words("trail-names", pins, "", dark: style.isDark)
+        names.text = NSExpression(
+            format: "mgl_attributed:(%@, %@)", MLNAttributedExpression(NSExpression(forKeyPath: "name")),
+            MLNAttributedExpression(NSExpression(forKeyPath: "state"), fontNames: nil, fontScale: 0.85))
         names.textFontSize = NSExpression(forConstantValue: 13)
-        names.textRadialOffset = NSExpression(forConstantValue: 0.9)
+        names.textRadialOffset = NSExpression(forConstantValue: 0.7)
         names.maximumTextWidth = NSExpression(forConstantValue: 9)
         names.textJustification = NSExpression(forConstantValue: "auto")
         names.minimumZoomLevel = 10
-        rules["trail-names"] = NSPredicate(format: "closed == NO")
         style.add(names)
         layers.append(names)
 
-        // A closed one says so in words, and before any name.
-        let closed = MapLook.words("trail-closed", pins, "", dark: isDark)
-        closed.iconImageName = NSExpression(forKeyPath: "pin")
-        closed.iconPadding = NSExpression(forConstantValue: 3)
-        closed.textVariableAnchor = nil
-        closed.textAnchor = NSExpression(forConstantValue: "top")
-        closed.textRadialOffset = nil
-        closed.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.4)))
-        closed.text = NSExpression(
-            forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: ""),
-            stops: NSExpression(forConstantValue: [10: NSExpression(forKeyPath: "name")]))
-        closed.textFontSize = NSExpression(forConstantValue: 13)
-        closed.maximumTextWidth = NSExpression(forConstantValue: 9)
-        closed.textOptional = NSExpression(forConstantValue: true)
-        // From farther out the red dots say enough.
-        closed.minimumZoomLevel = 8
-        rules["trail-closed"] = NSPredicate(format: "closed == YES")
-        style.add(closed)
-        layers.append(closed)
-
-        (drawnPins, drawnEdition) = ([], nil)
+        (drawnPins, drawnLines) = ([], nil)
         drawAgain()
+    }
+
+    /// Hair-thin and without dashes, so that they show the shape of the state and hide nothing.
+    private func addFarLines(_ source: MLNSource, to style: MapLayers) {
+        func add(_ id: String, only: String = "", from: Double?, to end: Double, _ width: NSExpression) {
+            for look in TrailLook.far {
+                // Its edge would be as wide as the gaps between the trails.
+                var line = look.line
+                (line.edge, line.dash) = (0, [])
+                let layer = MapLook.layers(id + look.part, source, line, dark: style.isDark)[0]
+                layer.lineWidth = width
+                if let from { layer.minimumZoomLevel = Float(from) }
+                layer.maximumZoomLevel = Float(end)
+                self.add(layer, NSPredicate(format: look.rule + only), to: style)
+            }
+        }
+        add("trails-far", from: nil, to: TrailLook.dashes, Self.growing([4: 0.7, 7: 1.1, 9: 1.5]))
+        // One dash and a gap can be all of a short trail. Whole it is seen, and still a line and not a dot.
+        add(
+            "trails-short", only: " AND short == YES AND private == NO", from: TrailLook.dashes, to: TrailTiles.near,
+            Self.growing([9: 2, 12: 2.4]))
+    }
+
+    /// The outlines, or the exact lines that take their place from close up.
+    private func addLines(_ id: String, _ source: MLNSource, to style: MapLayers) {
+        let isNear = source is MLNComputedShapeSource
+        let long = isNear ? "" : " AND (short == NO OR private == YES)"
+        let lines = TrailLook.near.map { look in
+            (look.line, look.rule + long, MapLook.layers(id + look.part, source, look.line, dark: style.isDark))
+        }
+        // The edge is the same for all, and under all of them.
+        let edge = (MapLine.other, isNear ? nil : "short == NO OR private == YES", [lines[0].2[0]])
+        for (look, rule, layers) in [edge] + lines.map({ ($0, $1, $2.suffix(1)) }) {
+            for line in layers {
+                if isNear {
+                    line.minimumZoomLevel = Float(TrailTiles.early)
+                    // Not to be seen, and still there: what is hidden isn't fetched.
+                    line.lineOpacity = NSExpression(
+                        forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: 0.004),
+                        stops: NSExpression(forConstantValue: [TrailTiles.near as NSNumber: 1]))
+                } else {
+                    (line.minimumZoomLevel, line.maximumZoomLevel) = (Float(TrailLook.dashes), Float(TrailTiles.near))
+                }
+                line.lineWidth =
+                    line.identifier.hasSuffix("-edge")
+                    ? Self.growing([9: look.edge * 0.3, 13: look.edge])
+                    : Self.growing([9: look.width * 0.6, 11: look.width * 0.8, 13: look.width])
+                add(line, rule.map { NSPredicate(format: $0) }, to: style)
+            }
+        }
+    }
+
+    private func add(_ layer: MLNVectorStyleLayer, _ rule: NSPredicate?, to style: MapLayers) {
+        rules[layer.identifier] = rule
+        layer.predicate = rule
+        style.addUnderNames(layer)
+        layers.append(layer)
     }
 
     private static func growing(_ stops: [Int: Double]) -> NSExpression {
@@ -164,39 +176,48 @@ final class TrailsPart: MapPart {
     }
 
     func draw(_ scene: MapScene) {
-        guard let pins, let trails, self.scene != scene.trails || drawnEdition == nil else { return }
+        guard let pins, self.scene != scene.trails || drawnLines == nil else { return }
         let (old, new) = (self.scene, scene.trails)
         self.scene = new
         for layer in layers { layer.isVisible = new != nil }
         guard let new else { return }
-        if drawnEdition != edition.number {
-            drawnEdition = edition.number
-            // Read by MapLibre itself, as making 50,000 lines here would stop the app for a moment.
-            Task { [edition] in
-                // The map can have a new style by then, such as a dark one, with a source of its own. MapLibre ends the app when
-                // anything is changed in a source of the old style.
-                if let file = await TrailLines.file(for: edition), edition.number == drawnEdition,
-                    trails === self.trails
-                {
-                    trails.url = file
-                }
-            }
-        }
-        if old?.areDotsOnlyFar != new.areDotsOnlyFar {
-            for layer in layers where layer is MLNCircleStyleLayer {
-                layer.maximumZoomLevel = new.areDotsOnlyFar ? 11.5 : 24
-            }
-        }
+        drawLines(of: new.only)
         if old?.without != new.without || old == nil {
             let isElsewhere = NSPredicate(format: "NOT (id IN %@)", Array(new.without))
+            // A path that another trail uses too is drawn as the one that is left out.
+            let isNoLine = TrailLine.rule(without: new.without)
             for layer in layers {
-                let rule = rules[layer.identifier]
+                let rule = [rules[layer.identifier]].compactMap(\.self)
+                let others = layer is MLNLineStyleLayer ? isNoLine : [isElsewhere]
                 layer.predicate =
                     new.without.isEmpty
-                    ? rule : NSCompoundPredicate(andPredicateWithSubpredicates: [rule, isElsewhere].compactMap(\.self))
+                    ? rule.first : NSCompoundPredicate(andPredicateWithSubpredicates: rule + others)
             }
         }
         drawPins(new.only, in: pins)
+    }
+
+    private func drawLines(of only: Set<Hike.ID>?) {
+        guard let trails, let near, drawnLines == nil || drawnLines! != (edition.number, only) else { return }
+        let isFirst = drawnLines == nil
+        drawnLines = (edition.number, only)
+        tiles.use(edition, only: only)
+        // Else MapLibre hasn't asked for any yet.
+        if !isFirst, let all = MLNCoordinateBounds(around: edition.hikes.lazy.flatMap(\.lines).joined()) {
+            near.invalidateBounds(all)
+        }
+        drawing?.cancel()
+        let turn = TrailLines.shared.next()
+        // Read by MapLibre itself, as making 50,000 lines here would stop the app for a moment.
+        drawing = Task { [edition] in
+            // The map can have a new style by then, such as a dark one, with a source of its own. MapLibre ends the app when
+            // anything is changed in a source of the old style.
+            guard let file = await TrailLines.shared.file(for: edition, only: only, turn: turn), !Task.isCancelled,
+                trails === self.trails
+            else { return }
+            TrailLines.shared.use(file)
+            trails.url = file
+        }
     }
 
     private func drawPins(_ only: Set<Hike.ID>?, in source: MLNShapeSource) {
@@ -205,17 +226,12 @@ final class TrailsPart: MapPart {
         guard now != drawnPins || now.isEmpty else { return }
         drawnPins = now
         let names = Dictionary(hikes.map { ($0.id, $0.name) }) { first, _ in first }
-        // Each text size has its own picture: MapLibre crashes when one in use changes its size.
-        let sign = "closed-\(textSize.rawValue)"
-        if let style, style.image(forName: sign) == nil {
-            let traits = UITraitCollection(preferredContentSizeCategory: textSize)
-            style.setImage(MapLook.pin("Closed", closed: true, dark: isDark, traits: traits), forName: sign)
-        }
         source.shape = MLNShapeCollectionFeature(
             shapes: now.map { pin in
                 let point = MLNPointFeature()
                 point.coordinate = pin.place.location
-                point.attributes = ["id": pin.id, "closed": pin.isClosed, "name": names[pin.id] ?? "", "pin": sign]
+                let state = pin.isClosed ? "\nclosed" : pin.isPartlyClosed ? "\npartly closed" : ""
+                point.attributes = ["id": pin.id, "name": names[pin.id] ?? "", "state": state]
                 return point
             })
     }
@@ -250,7 +266,7 @@ final class RainPart: MapPart {
         leaving?.cancel()
         guard let style else { return }
         if picture != nil || UIAccessibility.isReduceMotionEnabled {
-            RainLayer.show(picture, in: style, below: style.layer(withIdentifier: "trails-edge"))
+            RainLayer.show(picture, in: style, below: style.layer(withIdentifier: TrailsPart.first))
         } else {
             RainLayer.fadeOut(in: style)
             leaving = Task {
@@ -332,7 +348,7 @@ final class WalkPart: MapPart {
         drawn = walk
         // Again when all of the hike is read after its outline, and when newer closures have come.
         if old.hike != new.hike || old.plan?.hike != new.plan?.hike || old.isOver != new.isOver
-            || (old.ahead == nil) != (new.ahead == nil)
+            || (old.ahead == nil) != (new.ahead == nil) || old.closedByOthers != new.closedByOthers
         {
             drawTrails(new, isNew: new.hike != nil && opened != new.hike?.id)
             opened = new.hike?.id
@@ -354,20 +370,21 @@ final class WalkPart: MapPart {
         let (hike, plan) = (walk.hike, walk.plan)
         var lines = plan?.drawn ?? hike?.drawn ?? .init()
         if walk.isOver { lines = hike.map { .init($0, other: $0.lines) } ?? .init() }
+        if !walk.isOver { lines.closedByOthers = walk.closedByOthers }
         // Only what is still to come is loud.
         if let ahead = walk.ahead, let hike {
-            // A route is on trails that are there already.
-            if hike.route == nil {
-                let quiet = hike.byLand(lines.walk)
-                lines.other += quiet.rest
-                lines.otherDots += quiet.mayBePrivate
-            }
+            let quiet = hike.byLand(lines.walk)
+            lines.other += quiet.rest
+            lines.otherDots += quiet.mayBePrivate
             lines.walk = []
             lines.walkDots = hike.byLand(ahead).mayBePrivate
         }
+        // A route is on trails that are on the map already, each path once.
+        if plan != nil || hike?.route != nil { (lines.other, lines.otherDots) = ([], []) }
         dots = lines.walkDots
         for (id, lines) in [
-            ("other", lines.other), ("other-dots", lines.otherDots), ("unknown", lines.unknown), ("closed", lines.closed),
+            ("other", lines.other), ("other-dots", lines.otherDots), ("unknown", lines.unknown),
+            ("closed", lines.closed + lines.closedByOthers),
         ] {
             sources[id]?.shape = MapLook.shape(lines)
         }
@@ -390,7 +407,7 @@ final class WalkPart: MapPart {
         }
         let around = walk.isOver ? nil : hike?.lines(.reroute).max { $0.count < $1.count }
         show("around", [around.map { $0[$0.count / 2] }])
-        show("middles", lines.closed.map { $0[$0.count / 2] })
+        show("middles", lines.signs.map { $0[$0.count / 2] })
         show("parking", hike?.parking.map(\.coordinate) ?? [])
         let route = walk.isOver ? nil : plan?.route ?? hike?.route
         show("start", [route?.line.first])
@@ -464,26 +481,56 @@ final class SpotPart: MapPart {
 
 /// Nothing to see: it takes the room of the scale and of the credit, so that no name lies under them.
 final class QuietPart: MapPart {
+    struct Spot: Equatable {
+        let place: Coordinate
+        /// Its picture is made for this size, so it only grows in steps.
+        let width, height: Int
+
+        init(place: Coordinate, size: CGSize) {
+            self.place = place
+            (width, height) = (Int((size.width / 8).rounded(.up)) * 8, Int((size.height / 8).rounded(.up)) * 8)
+        }
+
+        var image: String { "quiet-\(width)-\(height)" }
+    }
+
+    private var style: MLNStyle?
     private var source: MLNShapeSource?
-    private(set) var places: [Coordinate] = []
+    private(set) var spots: [MapModel.SmallPrint: Spot] = [:]
 
     func add(to style: MapLayers) {
         let source = style.source("quiet")
-        let blank = UIGraphicsImageRenderer(size: CGSize(width: 126, height: 24)).image { _ in }
-        style.style.setImage(blank, forName: "quiet")
-        let layer = MapLook.symbols("quiet", source, image: "quiet")
+        let layer = MapLook.symbols("quiet", source, image: "")
+        layer.iconImageName = NSExpression(forKeyPath: "image")
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         // On top, as the map gives the room to the upper layers first.
         style.add(layer)
-        source.shape = MapLook.points(places)
-        self.source = source
+        (self.style, self.source) = (style.style, source)
+        show()
     }
+
+    func styleGoes() { (style, source) = (nil, nil) }
 
     func draw(_ scene: MapScene) {}
 
-    func move(to new: [Coordinate]) {
-        guard new != places else { return }
-        places = new
-        source?.shape = MapLook.points(new)
+    func move(to new: [MapModel.SmallPrint: Spot]) {
+        guard new != spots else { return }
+        spots = new
+        show()
+    }
+
+    private func show() {
+        guard let style, let source else { return }
+        for spot in spots.values where style.image(forName: spot.image) == nil {
+            let blank = UIGraphicsImageRenderer(size: CGSize(width: spot.width, height: spot.height)).image { _ in }
+            style.setImage(blank, forName: spot.image)
+        }
+        source.shape = MLNShapeCollectionFeature(
+            shapes: spots.values.map { spot in
+                let point = MLNPointFeature()
+                point.coordinate = spot.place.location
+                point.attributes = ["image": spot.image]
+                return point
+            })
     }
 }
