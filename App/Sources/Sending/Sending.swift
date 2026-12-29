@@ -55,7 +55,7 @@ final class Sending {
     private static func cut(
         of hike: HikeRecording, leavingOut reach: HikeCut.Reach, from hikes: HikeStore, _ sent: SentHikes
     ) async throws -> HikeCut {
-        try hikes.cut(of: hike, leavingOut: reach, used: sent.circles, secret: sent.secret())
+        try hikes.cut(of: hike, leavingOut: reach, used: try sent.circles, secret: sent.secret())
     }
 
     /// The hiker has tapped "Send".
@@ -77,22 +77,29 @@ final class Sending {
 
     /// Tries what waits. Without anything that waits, it connects to nothing.
     func run() {
-        states = sent.states
+        look()
         guard mayConnect() else { return }
         rounds += 1
         Task {
             problem = await sender.run { @MainActor [mayConnect] in mayConnect() }
             rounds -= 1
-            states = sent.states
+            look()
         }
     }
+
+    /// A hike begins. What is on its way stops at once, and is tried again after the hike.
+    func stop() { sender.stop() }
+
+    /// When they can't be read now, they are as they were.
+    private func look() { if let now = try? sent.readStates() { states = now } }
 }
 
 extension HikeCut.Reach: Codable {}
 
 #if DEBUG
-    /// A folder in place of the service, for UI tests. A file named `offline` in it means that there is no connection, and
-    /// one named `full` that the service is there but takes nothing now.
+    /// A folder in place of the service, for UI tests. A file named `offline` in it means that there is no connection, one
+    /// named `full` that the service is there but takes nothing now, and one named `slow` that nothing arrives before it is
+    /// gone. Meanwhile there is `under-way`, and `stopped` once the app has given up.
     struct TestBox: HikeBox {
         private let folder: URL
         /// Where the app notes what was sent.
@@ -109,6 +116,8 @@ extension HikeCut.Reach: Codable {}
             FileManager.default.fileExists(atPath: folder.appending(path: name).path)
         }
 
+        private func mark(_ name: String) { try? Data().write(to: folder.appending(path: name)) }
+
         private func connect() throws(HikeBoxProblem) {
             if isThere("offline") { throw .noConnection }
             if isThere("full") { throw .notNow }
@@ -116,6 +125,15 @@ extension HikeCut.Reach: Codable {}
 
         func put(_ body: Data, as name: String) async throws(HikeBoxProblem) {
             try connect()
+            if isThere("slow") {
+                mark("under-way")
+                while isThere("slow") {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch {
+                        mark("stopped")
+                        throw .broken
+                    }
+                }
+            }
             do { try body.write(to: folder.appending(path: "\(name).json")) } catch { throw .notNow }
         }
 

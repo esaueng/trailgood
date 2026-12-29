@@ -516,11 +516,15 @@ sheet and the camera. The map itself is never a new one.
     left out at both ends lies under a circle of Soft. No other trail is on that map.
   - The two numbers are how much goes and how much stays here. "Leave out at both ends" has ¼, ½ or 1 mile, or 400 m, 800 m
     or 1.6 km, and the map changes at once. The choice is kept.
+  - Say "drives that TrailGood notices", never that no drive goes: a slow one can look like a walk. So also say to look at the
+    blue line first.
   - Under that, in four short lines: what goes, who sees it, for how long, and what our server sees. The sentence that says
     what you agree to stands right over "Send". With the largest text both are at the end of the page, so that nobody can
     send without having come by it.
   - Without a signal it says "Waiting for a connection", never that something went wrong. What hasn't left can be kept here
     with "Don't send it", and what has with "Take it back". Deleting the hike takes it back too, and the question says so.
+  - A hike that begins on the iPhone stops all of it at once, and it goes on after the hike. The iPhone doesn't know of a hike
+    on the watch before that is over, so say "while it follows a hike on this iPhone".
   - Say "a trail we draw with its help", never that the hike itself will be on the map.
 - **Hikes** has what this year came to, "Your pace", and every hike with its map, how far, how long and when. The button
   "Settings" is next to the heading.

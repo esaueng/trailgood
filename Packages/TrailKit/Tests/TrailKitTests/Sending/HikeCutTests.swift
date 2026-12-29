@@ -86,10 +86,11 @@ struct HikeCutTests {
 
     private func cut(
         _ walk: PacedWalk, _ reach: HikeCut.Reach = .quarterMile, of hike: Hike = testHike(), startedAt: Double = 0,
-        used: [Coordinate] = [], pauses: [(Double, Double)] = [], secret: Data? = nil
+        used: [Coordinate] = [], pauses: [(Double, Double)] = [], endedAt: Double? = nil, secret: Data? = nil
     ) throws -> HikeCut {
         let store = HikeStore(root: try temporaryFolder())
-        let hike = try walk.saved(in: store, of: hike, startedAt: startedAt, pauses: pauses)
+        var hike = try walk.saved(in: store, of: hike, startedAt: startedAt, pauses: pauses)
+        if let endedAt { hike.endedAt = endedAt }
         return try store.cut(of: hike, leavingOut: reach, used: used, secret: secret ?? self.secret)
     }
 
@@ -178,6 +179,70 @@ struct HikeCutTests {
         #expect(cut.line.pieces.count == 2)
     }
 
+    /// Along a forest road: too slow for `HikeTracker` to call it a drive.
+    @Test(arguments: [4.0, 5, 6.5], [600.0, 3000])
+    func leavesOutASlowDrive(speed: Double, length: Double) throws {
+        for isMeasured in [true, false] {
+            for every in [1, 15] {
+                var walk = PacedWalk()
+                walk.go(to: (3000, 0))
+                walk.go(to: (3000, length), speed: speed)
+                walk.go(to: (6000, length))
+                walk.fixes = walk.fixes.enumerated().filter { $0.offset % every == 0 }.map(\.element)
+                if !isMeasured { for index in walk.fixes.indices { walk.fixes[index].speed = nil } }
+                let cut = try cut(walk)
+                let what = "\(speed) \(length) \(isMeasured) \(every)"
+                #expect(cut.problem == nil, "\(what)")
+                // Nothing of the drive, and both of its ends as far as chosen.
+                #expect(nearest(cut, to: 3000, 0) >= 402, "\(what)")
+                #expect(nearest(cut, to: 3000, length) >= 402, "\(what)")
+                let isOnTheRoad = cut.line.pieces.joined().contains { place in
+                    place.distance(to: [at(3000, 30), at(3000, length - 30)]) < 25
+                }
+                #expect(!isOnTheRoad, "\(what)")
+                // The hiker sees all of it on the map. Without a measured speed the way of a hike doesn't have the drive anyway.
+                #expect(!isMeasured || abs(cut.line.length + cut.lengthHere - 6000 - length) < 150, "\(what)")
+            }
+        }
+    }
+
+    /// Around a lake and back to where it began, so that both ends are the same place.
+    @Test func leavesOutASlowDriveInACircle() throws {
+        var walk = PacedWalk()
+        walk.go(to: (3000, 0))
+        walk.go(to: (3000, 3000), (6000, 3000), (6000, 10), (3000, 10), speed: 5)
+        walk.go(to: (0, 10))
+        let cut = try cut(walk)
+        #expect(!cut.line.pieces.joined().contains { at(4500, 1500).distance(to: $0) < 2200 })
+        #expect(cut.problem == nil)
+    }
+
+    /// Hikers made up as for the pace, with hills, rests and GPS that wanders: none of them drives.
+    @Test func aWalkIsNoDrive() {
+        var (cutUp, runners) = (0, 0)
+        for seed in 0..<40 {
+            var dice = Dice(seed)
+            let hiker = MadeUpHiker(&dice, speed: 1.35)
+            let walk = MadeUpWalk(&dice, length: dice.between(4000, 14_000), hills: dice.between(0, 800))
+            let hike = MadeUpHike(hiker, on: walk, &dice, from: 0, every: 1)
+            if !HikeCut.rides(in: hike.fixes).isEmpty { cutUp += 1 }
+            // The same without the speed that GPS measures, and less often.
+            let bare = hike.fixes.enumerated().filter { $0.offset % 5 == 0 }.map { fix in
+                var fix = fix.element
+                fix.speed = nil
+                return fix
+            }
+            if !HikeCut.rides(in: bare).isEmpty { cutUp += 1 }
+            // Somebody who runs all of it, at 6 mph.
+            var runner = hiker
+            (runner.speed, runner.daily) = (2.7, 0)
+            let run = MadeUpHike(runner, on: walk, &dice, from: 0, every: 1)
+            if !HikeCut.rides(in: run.fixes).isEmpty { runners += 1 }
+        }
+        #expect(cutUp == 0)
+        #expect(runners < 4, "\(runners)")
+    }
+
     @Test func aHikeWithoutATrailIsCutTheSame() throws {
         var driven = PacedWalk()
         driven.go(to: (3000, 0))
@@ -203,6 +268,72 @@ struct HikeCutTests {
         let cut = try cut(walk, pauses: [(from + 0.5, until - 0.5)])
         #expect(nearest(cut, to: 3000, 0) >= 402)
         #expect(nearest(cut, to: 3000, 4000) >= 402)
+    }
+
+    /// The first fix is 20 m from the door, and the circle of an earlier hike is off to the other side.
+    @Test func aCircleThatIsUsedAgainHidesTheDoorAndNotOnlyTheFix() {
+        let walk = [(0...300).map { at(Double($0) * 10, 0) }]
+        let cut = HikeCut(
+            walk, hiding: [.init(at: at(0, 0))], by: .quarterMile, used: [at(-299, 0)], secret: secret)
+        #expect(cut.circles.map(\.middle) == [at(-299, 0)])
+        #expect(nearest(cut, to: 20, 0) >= 402.3)
+    }
+
+    /// Wherever the circle ended up and however far the fix is out, as far as GPS says it can be.
+    @Test func whatIsLeftOutIsMeasuredFromThePlaceItself() {
+        var dice = SeededDice(2)
+        func around(_ place: (Double, Double), _ most: Double) -> (Double, Double) {
+            // Often as far as it can be, as that is where it matters.
+            let distance = most * [1, 1, 0.999, .random(in: 0...1, using: &dice)].randomElement(using: &dice)!
+            let turn = Double.random(in: 0...(2 * .pi), using: &dice)
+            return (place.0 + distance * cos(turn), place.1 + distance * sin(turn))
+        }
+        for round in 0..<3000 {
+            let accuracy = [3.0, 10, 20, 21, 35, 65, 100].randomElement(using: &dice)!
+            let fix = around((0, 0), 1000)
+            // Twice as far as GPS says is rare, and nobody has a fix right at the door.
+            let door = around(fix, 2 * accuracy + 20)
+            var used: [Coordinate] = []
+            if round.isMultiple(of: 2) {
+                let old = around(fix, 300 + max(0, 2 * accuracy - 40))
+                used = [at(old.0, old.1)]
+            }
+            let secret = Data((0..<32).map { _ in UInt8.random(in: 0...255, using: &dice) })
+            for reach in HikeCut.Reach.allCases {
+                let circle = HikeCut(
+                    [], hiding: [.init(at: at(fix.0, fix.1), accuracy: accuracy)], by: reach, used: used, secret: secret
+                ).circles[0]
+                let nearest = circle.radius - circle.middle.distance(to: at(door.0, door.1))
+                #expect(nearest >= reach.distance - 0.5, "\(accuracy) \(used.isEmpty)")
+            }
+        }
+    }
+
+    /// The hiker stopped for a while 70 m further on than where the stop was first noticed.
+    @Test func aLongStopIsWhereTheHikerWasMostOfIt() throws {
+        var walk = PacedWalk()
+        walk.go(to: (4000, 0))
+        walk.stay(700)
+        walk.go(to: (8000, 0))
+        let cut = try cut(walk)
+        let circle = try #require(cut.circles.first { $0.middle.distance(to: at(4000, 0)) < 400 })
+        #expect(circle.radius - circle.middle.distance(to: at(4000, 0)) >= 402)
+        let stops = HikeCut.stops(in: walk.fixes)
+        #expect(stops.count == 1 && stops[0].distance(to: at(4000, 0)) < 5, "\(stops)")
+    }
+
+    @Test func leavesOutMoreWhenGPSWasGoneAtTheEnd() throws {
+        // Into a building, and five minutes later the hike is ended there.
+        var walk = long
+        walk.vanish(300)
+        let gone = try cut(walk, endedAt: walk.time)
+        #expect(nearest(gone, to: 6420, 2000) >= 402 + 420)
+        // Who stood there already hadn't gone on.
+        walk = long
+        walk.stay(30)
+        walk.vanish(300)
+        let stood = try cut(walk, endedAt: walk.time)
+        #expect(stood.circles.last?.radius == stood.circles.first?.radius)
     }
 
     @Test func leavesOutMoreWhenGPSCameLate() throws {
@@ -252,14 +383,14 @@ struct HikeCutTests {
         var edge: [Coordinate] = []
         for step in 0..<400 {
             let turn = Double(step) / 400 * 2 * .pi
-            let distance = 702.336 + 12 * sin(Double(step))
+            let distance = HikeCut.Reach.quarterMile.distance + HikeCut.margin + 12 * sin(Double(step))
             edge.append(at(distance * cos(turn), distance * sin(turn)))
         }
         let cut = HikeCut([edge], hiding: [.init(at: middle)], by: .quarterMile, used: [middle], secret: secret)
         #expect(cut.line.pieces.isEmpty)
         let two = HikeCut(
-            [[at(0, 0), at(705, 0), at(1410, 0)]], hiding: [.init(at: at(0, 0)), .init(at: at(1410, 0))],
-            by: .quarterMile, used: [at(0, 0), at(1410, 0)], secret: secret)
+            [[at(0, 0), at(765, 0), at(1530, 0)]], hiding: [.init(at: at(0, 0)), .init(at: at(1530, 0))],
+            by: .quarterMile, used: [at(0, 0), at(1530, 0)], secret: secret)
         #expect(two.line.pieces.isEmpty)
         #expect(!two.staysHere.isEmpty)
     }
@@ -477,8 +608,8 @@ struct HikeCutTests {
             for cut in cuts {
                 let reach = cut.circles[0].radius - HikeCut.margin
                 for piece in cut.line.pieces {
-                    // GPS says that it starts up to 50 m from the door.
-                    #expect(home.distance(to: piece) > reach - 55)
+                    // GPS says that it starts up to 70 m from the door, and 60 m are allowed for.
+                    #expect(home.distance(to: piece) > reach - 12)
                 }
             }
         }

@@ -103,6 +103,41 @@ final class SendHikeUITests: XCTestCase {
         XCTAssertTrue(state("Sent. Thank you", in: app).waitForExistence(timeout: 10))
     }
 
+    /// Not even what is on its way goes on during a hike.
+    func testAHikeThatBeginsStopsSending() throws {
+        let edition = try editionWithAHike()
+        try edition.setSending("slow", true)
+        place(Self.onTrail)
+        let app = edition.app()
+        app.launch()
+        openTheHike(in: app)
+        openSending(in: app)
+        send(in: app)
+        for _ in 0..<20 where !edition.isSending("under-way") { usleep(500_000) }
+        XCTAssertTrue(edition.isSending("under-way"))
+        XCTAssertFalse(edition.isSending("stopped"))
+
+        go(to: "hikes", in: app)
+        startAnywhere(in: app, at: Self.onTrail)
+        stand(at: Self.onTrail, until: "Hiking", in: app)
+        XCTAssertTrue(edition.isSending("stopped"))
+        // Nor does it begin again, also when the app is opened.
+        try edition.setSending("slow", false)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        // Far enough to be saved.
+        walk(Array(Self.trail))
+        XCTAssertEqual(try edition.sent(), [])
+
+        // By itself after the hike.
+        app.buttons["Pause"].tap()
+        app.buttons["End hike"].tap()
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 5))
+        for _ in 0..<15 where try edition.sent().isEmpty { sleep(1) }
+        XCTAssertEqual(try edition.sent().count, 1)
+    }
+
     func testDeletingAHikeTakesItBack() throws {
         let edition = try editionWithAHike()
         let app = edition.app()

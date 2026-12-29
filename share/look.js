@@ -2,16 +2,18 @@
 //
 //   node look.js <file.json> ... > hikes.geojson
 //
+// The marks of lines that were taken back have nothing to look at, and are left out.
 // Don't open it on a website: that would hand on where somebody hiked.
 import { readFileSync } from "node:fs";
-import { rebuild } from "./hike.js";
+import { isMark, rebuild } from "./hike.js";
 
-const features = process.argv.slice(2).map((file) => ({
+const hikes = process.argv.slice(2).map((file) => [file, readFileSync(file, "utf8")]).filter(([, text]) => !isMark(text));
+const features = hikes.map(([file, text]) => ({
   type: "Feature",
   properties: { file: file.split("/").at(-1) },
   geometry: {
     type: "MultiLineString",
-    coordinates: JSON.parse(rebuild(readFileSync(file, "utf8"))).pieces.map((piece) => piece.map(([lat, lon]) => [lon, lat])),
+    coordinates: JSON.parse(rebuild(text)).pieces.map((piece) => piece.map(([lat, lon]) => [lon, lat])),
   },
 }));
 console.log(JSON.stringify({ type: "FeatureCollection", features }));

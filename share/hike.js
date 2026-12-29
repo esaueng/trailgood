@@ -16,6 +16,11 @@ export const LIMITS = {
 };
 const EARTH = 6_371_000;
 
+/** What stays under a name whose line was taken back: nothing of the hike. A line that was still on its way can't be stored then. */
+export const MARK = JSON.stringify({ format: 1, takenBack: true });
+
+export const isMark = (text) => text === MARK;
+
 /** The body to store. Throws when anything in it isn't as the app writes it. */
 export function rebuild(text) {
   const hike = JSON.parse(text);

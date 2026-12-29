@@ -1,12 +1,12 @@
 // share.trailgood.app: takes the hikes that people send with the TrailGood app, and lets them take a hike back (README.md).
 //
 //   PUT    /v1/hikes/<SHA-256 of the key>   the line of a hike, as JSON
-//   DELETE /v1/hikes/<SHA-256 of the key>   with the key in the header TrailGood-Key
+//   DELETE /v1/hikes/<SHA-256 of the key>   with the key in the header TrailGood-Key: the line goes for good
 //
 // There is nothing else: nobody can read or list hikes here. What is stored is written anew from the numbers that were checked,
 // so nothing else that was in a request can get in. Nothing about a request is written down: no address, no header, no log.
 
-import { counted, LIMITS, rebuild } from "./hike.js";
+import { counted, isMark, LIMITS, MARK, rebuild } from "./hike.js";
 
 const PATH = /^\/v1\/hikes\/([0-9a-f]{64})$/;
 const KEY = /^[0-9a-f]{64}$/;
@@ -39,11 +39,12 @@ async function put(request, name, hikes) {
   } catch {
     return say(400);
   }
-  // Only if there is nothing yet, in one step. No metadata: the storage itself notes when it came, for deleting it in time.
+  // Only if there is nothing yet, which the storage decides when it writes and not before (README.md). No metadata: the storage
+  // itself notes when it came, for deleting it in time.
   if (await hikes.put(place(name), body, { onlyIf: new Headers({ "If-None-Match": "*" }) })) return say(201);
   // The app asks again when it didn't hear the answer.
-  const there = await hikes.get(place(name));
-  return say((await there?.text()) === body ? 200 : 409);
+  const there = await (await hikes.get(place(name)))?.text();
+  return say(there === body ? 200 : isMark(there) ? 410 : 409);
 }
 
 async function remove(request, name, hikes) {
@@ -52,8 +53,10 @@ async function remove(request, name, hikes) {
   const bytes = Uint8Array.from(key.match(/../g), (pair) => parseInt(pair, 16));
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0"));
   if (hash.join("") !== name) return say(403);
-  await hikes.delete(place(name));
-  // The same when there was nothing.
+  // Not deleted but replaced, in one step, by a mark that says nothing but that. The line can still be on its way, as when the
+  // phone lost the connection: it would be stored after this, and nobody would have the key to it any more. So also when there
+  // is nothing yet.
+  await hikes.put(place(name), MARK);
   return say(204);
 }
 

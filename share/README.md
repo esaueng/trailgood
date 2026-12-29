@@ -5,7 +5,7 @@ at them and use them for the trail data. It is the only thing that anybody sends
 
 ## What it takes and stores
 
-`PUT /v1/hikes/<name>` stores a line, and `DELETE /v1/hikes/<name>` deletes it. There is no way to read or list hikes here.
+`PUT /v1/hikes/<name>` stores a line, and `DELETE /v1/hikes/<name>` takes it back. There is no way to read or list hikes here.
 
 ```json
 {"format":1,"pieces":[[[44.51234,-84.70000],[44.51302,-84.70011]]]}
@@ -15,6 +15,9 @@ at them and use them for the trail data. It is the only thing that anybody sends
   version. The app cuts off both ends and thins the points before (`HikeCut.swift` says how, and why).
 - **The name is the SHA-256 of a random key** that only the phone has. Whoever has the key can delete the line, and nobody can tell from
   the name whose it is or which lines belong together.
+- **A line that is taken back leaves a mark**, `{"format":1,"takenBack":true}`, under its name and in its place. The line can still be
+  on its way then, as when the phone lost the connection. With nothing there it would be stored after all, and nobody would have
+  its key any more. The mark says nothing about the hike, and goes after a year like a line.
 - What is stored is written anew from the numbers that were checked, so nothing else can get in. It has no metadata. The storage
   itself notes when a line came, which it needs to delete it after a year.
 - **Nothing about a request is written down**: no address, no header, no log. To stop floods, Cloudflare counts requests per
@@ -30,15 +33,23 @@ at them and use them for the trail data. It is the only thing that anybody sends
 | Answer | |
 |---|---|
 | 201, 200 | Stored, or it was there already with the same line |
-| 204 | Deleted, or there was nothing |
+| 204 | The line is gone for good, also when there was none yet |
 | 400, 413 | Not a line as the app sends it, or too large |
 | 403 | The key doesn't fit the name |
 | 409 | There is another line under this name |
+| 410 | The line of this name was taken back |
 | 404, 405 | There is nothing else here |
 | 429, 503 | Not now. The app tries again later |
 
 `test/example.json` is what the app sends for an invented hike. The tests of the app and of this service both use it, so
 neither can change the format alone. The limits are also in `HikeLine.swift`.
+
+**Why a late line can't get past a mark.** A line is only written if there is nothing under its name, and R2 looks at that
+in the moment in which it writes, not when the request begins: "The condition is always evaluated against the committed state of the
+bucket at the moment the write commits, never against an older snapshot" ([Consistency
+model](https://developers.cloudflare.com/r2/reference/consistency/#conditional-writes), read on December 28, 2026). The mark is written
+without a condition, so it replaces a line that came first. The page shows this with the S3 API. A Worker's `put()` with `onlyIf` is the same condition of the
+same storage, and a test asks it of the storage that runs on this computer.
 
 ## Working on it
 
@@ -60,10 +71,11 @@ Lines are where people walked. Look at them on your own computer, and don't open
    pnpm exec wrangler r2 object get trailgood-shared-hikes/v1/<name>.json --remote --file waiting/<name>.json
    node look.js waiting/*.json > waiting/hikes.geojson
    ```
-   Git ignores `waiting/`. Open `hikes.geojson` in a program on this computer, such as QGIS or JOSM.
+   One of about 30 bytes is the mark of a line that was taken back. `look.js` leaves those out, and whatever else ever reads the
+   bucket has to do the same (`isMark` in `hike.js`). Git ignores `waiting/`. Open `hikes.geojson` in a program on this computer, such as QGIS or JOSM.
 3. Draw what is missing in trailgood-data as a trail line of its own. **Never publish a line as it was sent**, and don't take over
    a part that leads to a house or over private land. One hike alone doesn't show that a trail is there or that it is allowed.
-4. Delete the line, here and on your computer:
+4. Delete the line, here and on your computer. Never delete a mark: it goes by itself.
    ```sh
    pnpm exec wrangler r2 object delete trailgood-shared-hikes/v1/<name>.json --remote
    rm -r waiting
@@ -83,7 +95,7 @@ Each step needs the owner's go. Do them in this order:
    pnpm exec wrangler r2 bucket lifecycle add trailgood-shared-hikes delete-after-a-year v1/ --expire-days 365
    pnpm exec wrangler r2 bucket lifecycle list trailgood-shared-hikes
    ```
-   Cloudflare deletes within about a day after that.
+   Cloudflare deletes within about a day after that. The rule is for the lines and for the marks.
 2. Deploy: `pnpm exec wrangler deploy`. This also makes the domain `share.trailgood.app` and its DNS record.
    Later ones can use the workflow, by hand and on `main` only. It needs a GitHub environment `share` limited to `main`, with
    the environment secrets `CLOUDFLARE_SHARE_API_TOKEN` (may edit this Worker and its domain, and nothing else) and `CLOUDFLARE_SHARE_ACCOUNT_ID`.
@@ -96,6 +108,7 @@ Each step needs the owner's go. Do them in this order:
    curl -i -X PUT -H 'Content-Type: application/json' --data-binary @test/example.json "$url"   # 201
    curl -i "$url"                                                                               # 405
    curl -i -X DELETE -H "TrailGood-Key: $key" "$url"                                            # 204
+   curl -i -X PUT -H 'Content-Type: application/json' --data-binary @test/example.json "$url"   # 410
    ```
 5. Put the privacy policy online, which is in `site/`, before an app that sends anything.
 6. In App Store Connect, answer under "App Privacy": the app collects **Precise Location**, for **Other Purposes**, **not linked** to

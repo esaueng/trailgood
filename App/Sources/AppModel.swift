@@ -34,6 +34,7 @@ final class AppModel {
     var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
+            sending.stop()
             frame.beginHike()
             // As the page of the trail has it.
             let place = session.hike.start ?? session.hike.mark
@@ -47,6 +48,8 @@ final class AppModel {
             }
         }
     }
+    /// A hike begins, and `session` isn't there yet.
+    private var isBeginning = false
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -158,7 +161,9 @@ final class AppModel {
     }
 
     private func openLibrary() async {
-        sending.mayConnect = { [weak self] in self.map { $0.session == nil && $0.forgotten == nil } ?? false }
+        sending.mayConnect = { [weak self] in
+            self.map { $0.session == nil && $0.forgotten == nil && !$0.isBeginning } ?? false
+        }
         let unfinished = store.all().filter { $0.endedAt == nil }
         do {
             var edition = try await library.open(isHiking: !unfinished.isEmpty)
@@ -305,10 +310,13 @@ final class AppModel {
     /// - Parameter hike: As the hiker has seen it.
     func start(_ hike: Hike) async {
         guard session == nil, case .ready(let edition) = state else { return }
+        isBeginning = true
+        sending.stop()
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
         await forecasts.hikeBegan()
         await begin(hike)
+        isBeginning = false
         if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
     }
 
@@ -357,9 +365,11 @@ final class AppModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
-            let hike = await hike(of: recording, in: edition)
-        else { return }
+        guard session == nil, case .ready(let edition) = state, recording.began(on: edition) else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        sending.stop()
+        guard let hike = await hike(of: recording, in: edition) else { return }
         do {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
@@ -375,6 +385,7 @@ final class AppModel {
         sessionRegions = []
         await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
+        sending.run()
     }
 
     /// Ends and saves a hike that does not go on.

@@ -108,11 +108,17 @@ struct TestEdition {
         if offline { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
     }
 
-    /// Whether there is no connection for sending hikes, `offline`, or the service takes none now, `full`.
+    /// Whether there is no connection for sending hikes, `offline`, the service takes none now, `full`, or none arrives as long
+    /// as this lasts, `slow`.
     func setSending(_ mark: String, _ isOn: Bool) throws {
         try FileManager.default.createDirectory(at: hikesArrive, withIntermediateDirectories: true)
         let mark = hikesArrive.appending(path: mark)
         if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
+    /// Whether the app has come this far with one that is `slow`: `under-way`, or `stopped`.
+    func isSending(_ mark: String) -> Bool {
+        FileManager.default.fileExists(atPath: hikesArrive.appending(path: mark).path)
     }
 
     /// The hikes that have arrived.
