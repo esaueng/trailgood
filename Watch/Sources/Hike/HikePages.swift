@@ -396,18 +396,27 @@ private struct HikeUnderWay: View {
         ZStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    if !screen.isSmall {
-                        Sign.paused.image.frame(width: 40, height: 40).accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        if !screen.isSmall {
+                            Sign.paused.image.frame(width: 40, height: 40).accessibilityHidden(true)
+                        }
+                        Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .accessibilityHidden(true)
+                        if !isDimmed {
+                            // They matter more than what a break is.
+                            OneLine {
+                                VStack(spacing: screen.between(5, 7)) {
+                                    Button("Keep hiking") { model.goOn() }.buttonStyle(.main)
+                                        .handGestureShortcut(.primaryAction)
+                                    Button("End hike") { if session.isTiny { question = .tiny } else { model.end() } }
+                                        .buttonStyle(.outline)
+                                }
+                            }
+                            .padding(.top, screen.between(4, 7))
+                        }
                     }
-                    Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .accessibilityHidden(true)
-                    if !isDimmed {
-                        // They matter more than what a break is.
-                        Button("Keep hiking") { model.goOn() }.buttonStyle(.main)
-                            .handGestureShortcut(.primaryAction).padding(.top, screen.between(4, 7))
-                        Button("End hike") { if session.isTiny { question = .tiny } else { model.end() } }
-                            .buttonStyle(.outline).padding(.top, screen.between(5, 7))
-                    }
+                    // All that can be done is in sight, and no line under it is cut in two by the edge.
+                    .frame(minHeight: isDimmed ? nil : screen.height - pausedTop - screen.between(12, 16))
                     if let note = text.note { Text(note).font(.line).lineHeight(.tight).padding(.top, 10) }
                     ForEach(model.problems, id: \.self) {
                         Text($0).font(.line).foregroundStyle(.care).padding(.top, 8)
@@ -421,7 +430,7 @@ private struct HikeUnderWay: View {
                 .padding(.horizontal, screen.between(15, 19))
                 .padding(.bottom, 24)
             }
-            .contentMargins(.top, screen.clock.maxY + (screen.isSmall ? 0 : 6), for: .scrollContent)
+            .contentMargins(.top, pausedTop, for: .scrollContent)
             ClockGround()
             RingView(shown: pausedRing, mood: isDimmed ? .dimmed : .faded).equatable()
         }
@@ -430,6 +439,8 @@ private struct HikeUnderWay: View {
         .accessibilityIdentifier("face")
     }
 
+    private var pausedTop: Double { screen.clock.maxY + (screen.isSmall ? 0 : 6) }
+
     private var pausedRing: RingView.Shown { session.line.map { .walk($0, .onward) } ?? .toward(turn: nil) }
 
     // MARK: Buttons
@@ -437,41 +448,50 @@ private struct HikeUnderWay: View {
     /// - Parameter warning: What is wrong or closed. It stays in sight here too, as on the other pages.
     private func buttons(_ warning: PageWarning?) -> some View {
         let height = warning?.height(on: screen, textSize)
+        let top = screen.clock.maxY + screen.between(3, 8) + (height ?? 0)
         return ScrollView {
-            VStack(spacing: 7) {
-                if let main {
-                    Button {
-                        main.action()
-                        side = .hike
-                    } label: {
-                        Label(main.name, systemImage: session.wantsWayBack ? "figure.walk" : "arrow.uturn.backward")
-                    }
-                    .buttonStyle(TileButton(isMain: true, height: screen.between(60, 84)))
+            VStack(spacing: 0) {
+                HikeButtons(
+                    main: main.map { main in
+                        HikeButtons.Main(
+                            name: main.name, symbol: session.wantsWayBack ? "figure.walk" : "arrow.uturn.backward"
+                        ) {
+                            main.action()
+                            side = .hike
+                        }
+                    }, height: screen.height - top - Self.foot
+                ) {
+                    model.pause()
+                } end: {
+                    question = .end
                 }
-                HStack(spacing: 7) {
-                    Button {
-                        model.pause()
-                    } label: {
-                        Label("Pause", systemImage: "pause.fill")
+                // At the lower edge, and what there is to read begins under it.
+                PageDots(count: 2, current: 0, axis: .horizontal)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        if hasNotes {
+                            Image(systemName: "chevron.compact.down").font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(.soft).padding(.trailing, screen.width * 0.2).accessibilityHidden(true)
+                        }
                     }
-                    Button {
-                        question = .end
-                    } label: {
-                        Label("End", systemImage: "stop.fill")
-                    }
-                }
-                .buttonStyle(TileButton(height: screen.between(56, 74)))
-                PageDots(count: 2, current: 0, axis: .horizontal).padding(.vertical, 1)
-                notes
+                    .frame(height: Self.foot, alignment: .center)
+                VStack(spacing: 7) { notes }.padding(.top, 4)
             }
-            .padding(.horizontal, 10).padding(.bottom, 24)
+            .padding(.horizontal, 10).padding(.bottom, hasNotes ? 24 : 0)
         }
-        .contentMargins(.top, screen.clock.maxY + screen.between(4, 10) + (height ?? 0), for: .scrollContent)
+        .contentMargins(.top, top, for: .scrollContent)
+        .scrollBounceBehavior(.basedOnSize)
         .ignoresSafeArea()
         .accessibilityIdentifier("buttons")
         .overlay { ClockGround(under: height) }
         .overlay { warning }
         .background(.black)
+    }
+    private static let foot = 15.0
+
+    private var hasNotes: Bool {
+        session.shown(withTrails: false).oldClosures() != nil || model.lostTrail != nil || model.companion.line != nil
+            || model.healthProblem != nil
     }
 
     /// What there is to know about the hike itself.
@@ -550,36 +570,6 @@ private struct HikeUnderWay: View {
     }
 }
 
-/// A sign over a word, as large as a finger needs it while walking.
-private struct TileButton: ButtonStyle {
-    var isMain = false
-    let height: Double
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(Tile(isMain: isMain))
-            .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(isMain ? .onLake : .ink)
-            .background(isMain ? .lake : .mist, in: .rect(cornerRadius: 24))
-            .contentShape(.rect(cornerRadius: 24))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-
-    private struct Tile: LabelStyle {
-        let isMain: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            VStack(spacing: 4) {
-                configuration.icon.font(.system(size: isMain ? 26 : 21, weight: .heavy))
-                    .foregroundStyle(isMain ? .onLake : .lake)
-                configuration.title.font(.own(.bold, isMain ? 20 : 17, like: .title3)).lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .padding(.horizontal, 6).padding(.vertical, 4)
-        }
-    }
-}
-
 /// Tells its content whether the display is dimmed.
 private struct Dimmable<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
@@ -644,6 +634,8 @@ private struct SavedView: View {
                 .padding(.bottom, 30)
             }
             .ignoresSafeArea()
+            // What scrolls doesn't run through the words next to the clock.
+            ClockGround()
             RingView(shown: .walk(WalkLine(here: 1), .onward), isHere: false).equatable()
             HStack(spacing: 4) {
                 Sign.tick.image.frame(width: 15, height: 15).accessibilityHidden(true)

@@ -24,8 +24,8 @@ struct TrailFace<Buttons: View>: View {
                     .frame(width: screen.clock.width + 32, height: screen.clock.height + 7)
                     .position(x: screen.clock.midX - 7, y: screen.clock.midY)
             }
-            // Text gives way before a line is out of sight: first the word and the number, which are large anyway, and then the
-            // sign, which goes up next to the clock.
+            // Text gives way before a line is out of sight, but never below its usual size while the sign can still get smaller
+            // or go up next to the clock.
             ViewThatFits(in: .vertical) {
                 ForEach(FaceWords<Buttons>.Limits.all, id: \.self) { limits in
                     FaceWords(text: text, problems: problems, isDimmed: isDimmed, height: screen.height, limits: limits)
@@ -33,7 +33,7 @@ struct TrailFace<Buttons: View>: View {
                         buttons
                     }
                     .frame(maxHeight: .infinity)
-                    .overlay(alignment: .topLeading) { if !limits.hasSign { smallSign } }
+                    .overlay(alignment: .topLeading) { if limits.sign == nil { smallSign } }
                 }
             }
             .padding(.top, screen.clock.maxY + 2)
@@ -82,18 +82,23 @@ struct FaceWords<Buttons: View>: View {
         /// The lines under them.
         var small: DynamicTypeSize
         var titleLines: Int?
-        /// Else it is next to the clock.
-        var hasSign = true
+        /// How large it is. Nil when it is next to the clock.
+        var sign: Double? = 1
 
-        static var smallest: Limits { Limits(large: .xSmall, small: .large, titleLines: 1, hasSign: false) }
-        static var least: Limits { Limits(large: .xSmall, small: .xSmall, titleLines: 1, hasSign: false) }
+        static var smallest: Limits { Limits(large: .xSmall, small: .large, titleLines: 1, sign: nil) }
+        static var least: Limits { Limits(large: .xSmall, small: .xSmall, titleLines: 1, sign: nil) }
         static var all: [Limits] {
             [
-                .init(large: .accessibility5, small: .accessibility5), .init(large: .large, small: .accessibility5),
-                .init(large: .xSmall, small: .accessibility5), .init(large: .xSmall, small: .large),
-                .init(large: .large, small: .accessibility5, hasSign: false),
-                .init(large: .large, small: .accessibility1, hasSign: false),
-                .init(large: .large, small: .large, hasSign: false), smallest, least,
+                .init(large: .accessibility5, small: .accessibility5),
+                .init(large: .accessibility1, small: .accessibility3),
+                .init(large: .accessibility1, small: .accessibility1, sign: 0.7),
+                .init(large: .xLarge, small: .accessibility1), .init(large: .xLarge, small: .accessibility1, sign: 0.7),
+                .init(large: .xLarge, small: .xLarge), .init(large: .xLarge, small: .xLarge, sign: 0.8),
+                .init(large: .xLarge, small: .accessibility3, sign: nil),
+                .init(large: .xLarge, small: .accessibility1, sign: nil),
+                .init(large: .xLarge, small: .xLarge, sign: nil), .init(large: .large, small: .large, sign: nil),
+                smallest,
+                least,
             ]
         }
     }
@@ -112,17 +117,18 @@ struct FaceWords<Buttons: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if limits.hasSign, let sign = text.sign {
+            if let size = limits.sign, let sign = text.sign {
                 // The sign itself is a third of the height, or a quarter with a button under it. Its picture has a little room
                 // around it.
-                let picture = height * (sign == .arrow ? 0.4 : sign == .closed ? 0.3 : 0.22)
+                let picture = height * (sign == .arrow ? 0.4 : sign == .closed ? 0.3 : 0.22) * size
                 sign.image.scaledToFit()
                     .rotationEffect(.degrees(text.turn))
                     .frame(height: picture)
                     .foregroundStyle(strong)
             }
             Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...limits.large)
-                .lineLimit(limits.titleLines).minimumScaleFactor(0.75)
+                // Two or three words stay on one line.
+                .lineLimit(text.title.count <= 14 ? 1 : limits.titleLines).minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
             details.dynamicTypeSize(...limits.small)
@@ -138,7 +144,8 @@ struct FaceWords<Buttons: View>: View {
         if let closed = text.closed {
             // The closed part matters more than how far it is to somewhere, which gets smaller.
             Text(closed).font(.line).lineHeight(.tight).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10).padding(.vertical, 3)
+                // The lines are so tight that the last one has no room of its own under it.
+                .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 7)
                 .foregroundStyle(isDimmed ? .stop : .white)
                 .background(isDimmed ? .black : BandText.Tone.red.ground, in: .rect(cornerRadius: 10))
                 .padding(.top, 2)

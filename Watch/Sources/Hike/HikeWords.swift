@@ -15,6 +15,8 @@ struct HikeWords: Equatable {
     var short: String?
     var time: String?
     var timeName: String?
+    /// The same where that has no room next to the first one.
+    var timeNameInShort: String? { timeName == nil ? nil : "about" }
     /// A line in red, over the number.
     var closed: String?
     /// The same in two or three words, for the pages that have no room for the note. Nil when the title says it.
@@ -60,7 +62,7 @@ struct HikeWords: Equatable {
     private func shortly(_ guidance: Guidance) -> String? {
         guard (header ?? title)?.localizedCaseInsensitiveContains("closed") != true else { return nil }
         // That one has a distance and a direction in it.
-        if let closed { return closed == text.closed ? "Closed part nearby" : closed }
+        if let closed { return closed == text.closed ? "Closed nearby" : closed }
         guard text.saysClosed else { return nil }
         guard !guidance.isAllClosed else { return "Listed as closed" }
         switch guidance.now {

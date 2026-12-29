@@ -123,14 +123,15 @@ struct HikeLook: View {
         ZStack {
             switch look {
             case .ring:
-                map(0.3, words.title == nil ? 0.47 : 0.36)
+                map(0.3, isLong ? 0.33 : 0.47)
                 shade([(0, 0.8), (0.14, 0.6), (0.27, 0)])
-                WordsAtTheBottom(face: face, words: words, side: 20, bottom: screen.between(14, 19))
+                WordsAtTheBottom(face: face, words: words, hiker: isLong ? 0.33 : 0.47, isRinged: true)
                 RingView(shown: face.ring, mood: face.mood, isHere: face.isHere).equatable()
             case .map:
-                map(0.36, words.title == nil ? 0.5 : 0.36)
+                map(0.36, isLong ? 0.33 : 0.5)
                 shade([(0, 0.8), (0.24, 0)])
-                WordsAtTheBottom(face: face, words: words, isInTwo: true, side: 17, bottom: screen.between(12, 15))
+                WordsAtTheBottom(
+                    face: face, words: words, isInTwo: true, hiker: isLong ? 0.33 : 0.5, isRinged: face.edge != nil)
                 edge
             case .number:
                 edge
@@ -147,6 +148,9 @@ struct HikeLook: View {
         let isTooLong = !HikeHeader.fits(face.words, on: screen, isRinged: look == .ring || face.edge != nil)
         return isTooLong || textSize.isAccessibilitySize ? face.words.stacked : face.words
     }
+
+    /// There is so much to say that the hiker has to be higher on the map, or the words would lie over them.
+    private var isLong: Bool { words.title != nil || (words.closed?.count ?? 0) > 16 || !face.problems.isEmpty }
 
     /// Off the trail closer, so that the way back to it is on the screen.
     private func map(_ scale: Double, _ height: Double) -> some View {
@@ -176,7 +180,8 @@ struct HikeHeader: View {
     var isDimmed = false
     @Environment(\.screen) private var screen
 
-    private static func size(on screen: WatchScreen) -> Double { screen.between(13, 14.5) }
+    /// So small that what is mostly there fits as it is: the same words don't have another size on the next screen.
+    private static func size(on screen: WatchScreen) -> Double { screen.between(12, 14.5) }
 
     /// From the edge or the sign to the clock. watchOS puts a small sign of its own in front of that, such as the one for an
     /// iPhone that isn't there.
@@ -185,8 +190,8 @@ struct HikeHeader: View {
         return screen.clock(at: time).minX - 14 - 2 - screen.side(ringed: isRinged) - sign
     }
     private static let gap = 3.0
-    /// So much smaller it can still be read.
-    private static let least = 0.8
+    /// Hardly smaller, for the hours with two digits. What needs more goes over the number.
+    private static let least = 0.9
 
     /// Whether the word has room between the edge and the clock.
     static func fits(_ words: HikeWords, on screen: WatchScreen, isRinged: Bool, at time: Date = .now) -> Bool {
@@ -240,21 +245,37 @@ private struct WordsAtTheBottom: View {
     let face: HikeFace
     let words: HikeWords
     var isInTwo = false
-    let side: Double
-    let bottom: Double
+    /// How far down the screen the hiker is on the map, 0 to 1.
+    let hiker: Double
+    /// Its corners take some of the room.
+    let isRinged: Bool
     @Environment(\.screen) private var screen
 
+    /// Under the arrow of the hiker, as large as there is room for. Only what doesn't even fit there in the usual size begins
+    /// under the clock.
+    private struct Room: Hashable {
+        let limits: TextLimits
+        var isUnderTheHiker = false
+
+        static let all =
+            TextLimits.all.filter { $0.small >= .large }.map { Room(limits: $0, isUnderTheHiker: true) }
+            + TextLimits.all.map { Room(limits: $0) }
+    }
+
     var body: some View {
-        // Under the clock, however much there is to say.
+        let top = face.map.me == nil ? 0 : max(screen.height * hiker + 20 - screen.clock.maxY, 0)
         ViewThatFits(in: .vertical) {
-            ForEach(TextLimits.all, id: \.self) { limits in
-                HikeWordsView(words: words, problems: face.problems, isInTwo: isInTwo, turn: face.turn, limits: limits)
+            ForEach(Room.all, id: \.self) { room in
+                HikeWordsView(
+                    words: words, problems: face.problems, isInTwo: isInTwo, turn: face.turn, limits: room.limits
+                )
+                .padding(.horizontal, isRinged ? 20 : 17)
+                .padding(.bottom, isRinged ? screen.between(14, 19) : screen.between(12, 15))
+                // The map fades out under them, however many they are.
+                .background { WordsGround() }
+                .padding(.top, room.isUnderTheHiker ? top : 0)
             }
         }
-        .padding(.horizontal, side)
-        .padding(.bottom, bottom)
-        // The map fades out under them, however many they are.
-        .background { WordsGround() }
         .frame(maxHeight: screen.height - screen.clock.maxY, alignment: .bottom)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .environment(\.isLuminanceReduced, face.isDimmed)
@@ -315,6 +336,7 @@ struct HikeWordsView: View {
                 HStack(spacing: 4) {
                     Sign.closed.image.frame(width: 14, height: 14).offset(y: 1.5)
                     line(closed)
+                        .multilineTextAlignment(.leading)
                 }
                 .foregroundStyle(isDimmed ? WalkLine.Piece.Kind.closed.color(.dimmed) : .stop)
             }
@@ -328,19 +350,15 @@ struct HikeWordsView: View {
                     .foregroundStyle(words.text.tone == .ink ? plain : words.color(isDimmed: isDimmed))
             }
             if isInTwo, let first = words.number, let time = words.time {
-                let left = pair(first, words.short ?? "", .leading)
-                let right = pair(time, words.timeName ?? "", .trailing)
-                // The left one is mostly narrow, which is room for the right one to stay on one line.
+                // Both names on one line, in one size: rather a shorter one than smaller letters.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        left.fixedSize()
-                        Spacer(minLength: 8)
-                        right.fixedSize()
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        left
-                        Spacer(minLength: 0)
-                        right
+                    ForEach(PairLook.all, id: \.self) { look in
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            pair(first, words.short ?? "", .leading)
+                            Spacer(minLength: 8)
+                            pair(time, (look.isShort ? words.timeNameInShort : words.timeName) ?? "", .trailing)
+                        }
+                        .dynamicTypeSize(...look.size)
                     }
                 }
             } else {
@@ -366,18 +384,34 @@ struct HikeWordsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func line(_ text: String, isLarge: Bool = false) -> some View {
-        Text(text).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).lineHeight(.tight)
-            .monospacedDigit().fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...limits.small)
+    @ViewBuilder private func line(_ text: String, isLarge: Bool = false) -> some View {
+        let line = Text(text).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).lineHeight(.tight)
+            .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        // A few words stay together, however large they are.
+        if text.count <= 20 {
+            OneLine(least: .xSmall) { line }.dynamicTypeSize(...limits.small)
+        } else {
+            line.dynamicTypeSize(...limits.small)
+        }
+    }
+
+    /// Of two numbers next to each other.
+    private struct PairLook: Hashable {
+        let size: DynamicTypeSize
+        let isShort: Bool
+
+        static let all = [DynamicTypeSize.accessibility5, .accessibility1, .xLarge, .large, .small].flatMap { size in
+            [false, true].map { PairLook(size: size, isShort: $0) }
+        }
     }
 
     private func pair(_ number: String, _ name: String, _ side: HorizontalAlignment) -> some View {
         VStack(alignment: side, spacing: 0) {
             Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).lineHeight(.tight).monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
-            line(name).multilineTextAlignment(side == .leading ? .leading : .trailing)
+                .dynamicTypeSize(...limits.large)
+            Text(name).font(.own(.semibold, small)).lineHeight(.tight).dynamicTypeSize(...limits.small)
         }
+        .lineLimit(1).fixedSize()
     }
 }
 
@@ -398,7 +432,7 @@ private struct BigNumber: View {
                 }
             }
             // Next to the dots of the pages.
-            .padding(.horizontal, isRinged ? screen.between(20, 24) : screen.between(13, 17))
+            .padding(.horizontal, isRinged ? screen.between(24, 27) : screen.between(17, 20))
             .frame(maxHeight: .infinity)
             picture
         }

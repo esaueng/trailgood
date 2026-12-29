@@ -212,7 +212,7 @@ final class WatchLooksUITests: XCTestCase {
         openButtons(app)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
         picture("buttons-closed\(end)")
-        for button in ["Pause", "End"] { reach(app.buttons.matching(identifier: button), in: app) }
+        buttonsAreInSight(app)
         // However far down.
         turnPage(app, down: true)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
@@ -242,6 +242,7 @@ final class WatchLooksUITests: XCTestCase {
         openButtons(app)
         XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
         picture("buttons-partly-closed\(end)")
+        buttonsAreInSight(app)
         swipe(left: true, app)
 
         let beside: Place = (45.1089, -84.3834)
@@ -252,7 +253,7 @@ final class WatchLooksUITests: XCTestCase {
         picture("buttons-off-near-closed\(end)")
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Off the trail") == true, app.debugDescription)
         XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
-        for button in ["Pause", "End"] { reach(app.buttons.matching(identifier: button), in: app) }
+        buttonsAreInSight(app)
         turnPage(app, down: true)
         XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
         swipe(left: true, app)
@@ -269,6 +270,18 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertGreaterThan(redRowsAtTheTop() ?? 0, 10, "Nothing red on the page")
         turnTheCrown(-1)
         endAnyHike(app)
+    }
+
+    /// All of them, before anything is scrolled, and of one size.
+    private func buttonsAreInSight(_ app: XCUIApplication) {
+        let screen = app.windows.firstMatch.frame
+        let (pause, end) = (app.buttons["Pause"].frame, app.buttons["End"].frame)
+        for (name, frame) in [("Pause", pause), ("End", end)] {
+            XCTAssertTrue(screen.contains(frame), "\(name) is cut off: \(frame) on \(screen)")
+            XCTAssertGreaterThanOrEqual(frame.height, 49.5, name)
+        }
+        XCTAssertEqual(pause.height, end.height, accuracy: 1)
+        XCTAssertEqual(pause.width, end.width, accuracy: 1)
     }
 
     /// The words of what is wrong that are on the screen, on another page than the hike screen.

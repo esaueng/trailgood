@@ -705,7 +705,7 @@ number.
 | During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
 | Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
-| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking", "Pause" and "End". Below them that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
+| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking" over "Pause" and "End", which fill the screen whatever the text size. Without a way back to ask for, "Pause" is over "End". Below the edge of the screen, with a small arrow that there is more: that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Large map | North is up. The crown goes from what is around you to all of the walk. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
@@ -731,20 +731,28 @@ number.
   and it doesn't answer or put away what the iPhone asks.
 - That the way back to the trail goes past a closed part is news of its own: it has the whole screen too when it comes later.
   At the border of the two it is said once, and again only after it wasn't so for a minute.
-- **On the other pages a warning stays next to the clock**, also one about a closed part that the hiker hasn't dealt with, and
-  with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. What is too long
-  for that place, and all of it with the larger text sizes, stands in a line of its own under the clock. What scrolls is
-  black behind these words, so that no button shines through them.
+- **On the other pages a warning stays right under the clock**, also one about a closed part that the hiker hasn't dealt with,
+  and with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. The name of
+  the page stays next to the clock. What scrolls is black behind the warning, so that no button shines through it.
 - **Every page says that something is closed**, in a red line of two or three words under the clock, unless the title says it:
-  "Partly closed", "Closed in 0.7 mi", "Closed part nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
+  "Partly closed", "Closed in 0.7 mi", "Closed nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
+  When there is a warning too it is the line under it, in letters of the same size.
   Those pages have no room for the note that says it on the hike screen. The line is there when nothing else is wrong too.
 - The ring shows the way back only the way round that the map leads. Where nobody can tell which way that is, such as where
   two legs of a loop run beside each other, it shows none.
 - The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
   closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
   shows a walk with a closed part without it, and no number then says what is "left".
-- The whole hike screen is in sight without scrolling, on the smallest watch too. With large text the number, which is
-  large anyway, gives way first, and then the lines around it. Only buttons may make a screen scroll.
+- **Room for the words.** It holds for every screen of the watch, and is looked at on the smallest one with large text:
+  - Buttons that belong together have letters of one size, and those next to each other are equally high.
+  - A name of two or three words stays on one line. A longer one rather takes two lines than letters smaller than usual.
+  - Larger text never makes anything smaller than it is in the usual size. When there is no room a sign gives way first,
+    then the number, which is large anyway, and then the lines around it.
+  - What can be done is in sight before scrolling, and the edge of the screen cuts no line in two there. What there is to
+    read begins below it.
+  - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring. No words
+    lie over the arrow of the hiker: with much to say the hiker is higher on the map.
+- The whole hike screen is in sight without scrolling, on the smallest watch too. Only buttons may make a screen scroll.
 - What is next to the clock stays as small as the clock, whatever the text size. With the larger sizes the word stands
   over the number too, and grows there.
 - Nobody walks around the ring without a walk to follow. It is quiet then, and an amber mark on it points where the way
@@ -753,7 +761,7 @@ number.
 - When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
   as if it still knew.
 - A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so
-  Map first then has only one. A height is a figure as on the phone.
+  Map first then has only one. Where even "to go, about" is too wide under the time, "about" is enough. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
   and under it "turn around" or "don't go past it".
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
