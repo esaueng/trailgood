@@ -324,10 +324,20 @@ struct HikeWordsView: View {
                     .foregroundStyle(words.text.tone == .ink ? plain : words.color(isDimmed: isDimmed))
             }
             if isInTwo, let first = words.number, let time = words.time {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    pair(first, words.short ?? "", .leading)
-                    Spacer(minLength: 0)
-                    pair(time, words.timeName ?? "", .trailing)
+                let left = pair(first, words.short ?? "", .leading)
+                let right = pair(time, words.timeName ?? "", .trailing)
+                // The left one is mostly narrow, which is room for the right one to stay on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        left.fixedSize()
+                        Spacer(minLength: 0)
+                        right.fixedSize()
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        left
+                        Spacer(minLength: 0)
+                        right
+                    }
                 }
             } else {
                 if let first = words.number {
