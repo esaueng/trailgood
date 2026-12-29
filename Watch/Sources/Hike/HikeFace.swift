@@ -241,7 +241,7 @@ struct TextLimits: Hashable {
 }
 
 /// The number and what it counts, with what matters more over it.
-private struct WordsAtTheBottom: View {
+struct WordsAtTheBottom: View {
     let face: HikeFace
     let words: HikeWords
     var isInTwo = false
@@ -262,6 +262,13 @@ private struct WordsAtTheBottom: View {
             + TextLimits.all.map { Room(limits: $0) }
     }
 
+    private static func bottom(on screen: WatchScreen, isRinged: Bool) -> Double {
+        isRinged ? screen.between(14, 19) : screen.between(12, 15)
+    }
+    static func side(on screen: WatchScreen, isRinged: Bool) -> Double {
+        max(isRinged ? 20 : 17, screen.side(above: bottom(on: screen, isRinged: isRinged), ringed: isRinged))
+    }
+
     var body: some View {
         let top = face.map.me == nil ? 0 : max(screen.height * hiker + 20 - screen.clock.maxY, 0)
         ViewThatFits(in: .vertical) {
@@ -269,8 +276,8 @@ private struct WordsAtTheBottom: View {
                 HikeWordsView(
                     words: words, problems: face.problems, isInTwo: isInTwo, turn: face.turn, limits: room.limits
                 )
-                .padding(.horizontal, isRinged ? 20 : 17)
-                .padding(.bottom, isRinged ? screen.between(14, 19) : screen.between(12, 15))
+                .padding(.horizontal, Self.side(on: screen, isRinged: isRinged))
+                .padding(.bottom, Self.bottom(on: screen, isRinged: isRinged))
                 // The map fades out under them, however many they are.
                 .background { WordsGround() }
                 .padding(.top, room.isUnderTheHiker ? top : 0)
@@ -324,6 +331,7 @@ struct HikeWordsView: View {
     /// Of the number and of the line under it.
     var sizes: (number: Double, line: Double)?
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     private var plain: Color { isDimmed ? Color(hex: 0x9FB0B2) : .ink }
@@ -349,16 +357,18 @@ struct HikeWordsView: View {
                     .dynamicTypeSize(...limits.small)
                     .foregroundStyle(words.text.tone == .ink ? plain : words.color(isDimmed: isDimmed))
             }
-            if isInTwo, let first = words.number, let time = words.time {
+            // They can't grow next to each other, so large text has one of them, and larger.
+            if isInTwo, !textSize.isAccessibilitySize, let first = words.number, let time = words.time {
                 // Both names on one line, in one size: rather a shorter one than smaller letters.
                 ViewThatFits(in: .horizontal) {
                     ForEach(PairLook.all, id: \.self) { look in
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            pair(first, words.short ?? "", .leading)
+                            pair(first, words.short ?? "", .leading, look.size)
                             Spacer(minLength: 8)
-                            pair(time, (look.isShort ? words.timeNameInShort : words.timeName) ?? "", .trailing)
+                            pair(
+                                time, (look.isShort ? words.timeNameInShort : words.timeName) ?? "", .trailing,
+                                look.size)
                         }
-                        .dynamicTypeSize(...look.size)
                     }
                     // "To the parking" has no room next to a time on any watch.
                     single(words.noteWithTime)
@@ -408,16 +418,20 @@ struct HikeWordsView: View {
         let size: DynamicTypeSize
         let isShort: Bool
 
-        static let all = [DynamicTypeSize.accessibility5, .accessibility1, .xLarge, .large, .small].flatMap { size in
+        static let all = [DynamicTypeSize.xxxLarge, .xLarge, .large, .small, .xSmall].flatMap { size in
             [false, true].map { PairLook(size: size, isShort: $0) }
         }
     }
 
-    private func pair(_ number: String, _ name: String, _ side: HorizontalAlignment) -> some View {
+    /// The names are small as it is, so only the numbers get smaller than usual.
+    private func pair(
+        _ number: String, _ name: String, _ side: HorizontalAlignment, _ size: DynamicTypeSize
+    ) -> some View {
         VStack(alignment: side, spacing: 0) {
             Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).lineHeight(.tight).monospacedDigit()
-                .dynamicTypeSize(...limits.large)
-            Text(name).font(.own(.semibold, small)).lineHeight(.tight).dynamicTypeSize(...limits.small)
+                .dynamicTypeSize(...min(limits.large, size))
+            Text(name).font(.own(.semibold, small)).lineHeight(.tight)
+                .dynamicTypeSize(...min(limits.small, max(size, .large)))
         }
         .lineLimit(1).fixedSize()
     }
