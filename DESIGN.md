@@ -753,7 +753,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Others on land that may be private | `#24563B` | `#6FAE8A` | White | Dots of 3.4, one every 7, edge 5 |
 | Closed ones among the other trails | `#941210` | `#FF9A90` | White | 2.4 in a dash of 8, a gap of 3.6, a dot and a gap, edge 5. No sign. |
-| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The last 7 of each dash are red. No sign. |
+| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The first 7 of each dash are red. No sign. |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
@@ -801,9 +801,10 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   under the name, a little smaller. Only the closed part is red where the data says which it is. The list, the page and
   VoiceOver say it in words from every distance. On a hike, its page and a route a closed part is as loud as ever,
   also one that only another trail on the same path says is closed.
-- **Green dashes with a red end** mean that a part of this trail is closed, and the data can't say which. It can be any
+- **Green dashes that begin red** mean that a part of this trail is closed, and the data can't say which. It can be any
   of it, so none of it looks like a trail with no closure listed, and none like one that is closed as a whole. From far
   out, where no piece can be told from the next, all of it is red. The parts that do have a place are red as always.
+  Each line begins with the red, so that also the shortest one shows it.
 - A trail of up to a quarter of a mile is unbroken until the exact lines come, as a single dash with a gap would hide
   it.
 - A path is drawn once, however many trails share it, and as the most careful of them: closed, then closed somewhere, then
@@ -822,7 +823,8 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   trails.
 - The signed way around a closed part is drawn as the walk, with "Way around" next to it.
 - Closed on the walk is always dashed and has its sign, so it can be told from the walk without seeing red or green. A
-  sign is left out where it would cover another one.
+  sign is left out where it would cover another one, and where only another trail on the same path says that less than
+  100 ft of it are closed: the page of this one has no closure listed then.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.

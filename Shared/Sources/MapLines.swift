@@ -22,10 +22,11 @@ struct MapLine {
     /// What is closed on the map of all trails. As thin as the others, with a dot between two dashes, so that it doesn't take
     /// a color to tell. Where a hiker decides or walks by it, it is `closed`.
     static let otherClosed = MapLine(color: .stop, width: 2.4, edge: 5, dash: [8, 3.6, 1.2, 3.6])
-    /// Where a part of a trail is closed and nobody can say which: long dashes with a red end, as neither all red nor all
-    /// green would be true. The first is the whole dash, and the second lies over it but for the end.
-    static let otherPartlyClosed = MapLine(color: .stop, width: 2.4, edge: 5, dash: [17, 5])
-    static let otherPartlyClosedRest = MapLine(color: .otherTrail, width: 2.4, edge: 0, dash: [10, 12])
+    /// Where a part of a trail is closed and nobody can say which: long dashes that begin red, as neither all red nor all
+    /// green would be true. The first is the whole dash, and the second lies over its beginning, so that also the shortest
+    /// line has red.
+    static let otherPartlyClosed = MapLine(color: .otherTrail, width: 2.4, edge: 5, dash: [17, 5])
+    static let otherPartlyClosedStart = MapLine(color: .stop, width: 2.4, edge: 0, dash: [7, 15])
     /// On land that may be private. The walk goes on without a gap under its dots, as what has gaps is closed.
     static let walkDots = MapLine(color: .mapEdge, width: 2.6, edge: 0, dots: 9)
     static let otherDots = MapLine(color: .otherTrail, width: 3.4, edge: 5, dots: 7)
@@ -42,6 +43,12 @@ extension Hike {
         /// On land that may be private: the part of `walk`, and those that would else be in `other`.
         var walkDots: [[Coordinate]] = []
         var otherDots: [[Coordinate]] = []
+        /// Closed too, but only another trail on the same path says so.
+        var closedByOthers: [[Coordinate]] = []
+
+        /// The closed parts with a sign. The page says nothing of those of others, so there a sign for a few steps at a
+        /// junction would say more than anybody knows.
+        var signs: [[Coordinate]] { closed + closedByOthers.filter { Route.length(of: $0) >= 30 } }
 
         init() {}
 

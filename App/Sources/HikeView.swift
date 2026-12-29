@@ -28,10 +28,11 @@ struct HikeView: View {
                 // A UI test leaves the page before that.
                 try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "trailWait")))
             #endif
-            if let hike = try? await edition.hike(id) {
-                full = (hike, await edition.closedByOthers(on: hike), edition.number)
-            } else if !Task.isCancelled {
-                hasOnlyOutline = true
+            await lookUp {
+                guard let hike = try? await edition.hike(id) else { return nil }
+                return (hike, await edition.closedByOthers(on: hike), edition.number)
+            } then: { (new: (Hike, [[Coordinate]], Int)?) in
+                if let new { full = new } else { hasOnlyOutline = true }
             }
         }
     }

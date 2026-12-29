@@ -110,7 +110,12 @@ struct FollowView: View {
         .task(id: edition.number) {
             // The others know the closures of all trails around them already.
             let hike = session.hike
-            if hike.route == nil, !hike.hasNoTrail { closedByOthers = await edition.closedByOthers(on: hike) }
+            guard hike.route == nil, !hike.hasNoTrail else { return }
+            await lookUp {
+                await edition.closedByOthers(on: hike)
+            } then: {
+                closedByOthers = $0
+            }
         }
         .onChange(of: phase, initial: true) {
             session.watch(phase == .active)

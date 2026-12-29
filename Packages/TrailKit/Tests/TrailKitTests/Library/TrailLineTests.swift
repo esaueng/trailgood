@@ -189,6 +189,40 @@ struct TrailLineTests {
         #expect(own.count == 1 && own[0].allSatisfy { $0.distance(to: at(1500, 0)) < 110 })
     }
 
+    /// Whichever trails come and go on the path, and which way they walk it.
+    @Test func aClosedPartWithOtherPointsStaysWherePiecesAreShort() {
+        let path = (0...30).map { at(Double($0) * 10, 0) }
+        var hike = Self.hike("a", [path], status: .partlyClosed)
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(100, 1), at(160, 1)]])]
+        // Every 10 m another trail is on the path.
+        let others = stride(from: 0, to: 30, by: 2).map { Self.hike("b\($0)", [[path[$0 + 1], path[$0]]]) }
+        for hikes in [[hike] + others, others + [hike]] {
+            let lines = TrailLine.once(hikes)
+            #expect(abs(Self.length(lines.filter(\.isClosed)) - 60) < 8)
+            #expect(abs(Self.length(lines) - 300) < 8)
+        }
+        // The others that share it know it too, and it is one part for them.
+        let along = Self.hike("c", [path])
+        let parts = TrailLine.closed(on: along, by: [hike] + others)
+        #expect(parts.count == 1 && parts.allSatisfy { abs($0[0].distance(to: $0[$0.count - 1]) - 60) < 8 })
+        // Its own closure isn't said once more.
+        var own = along
+        own.access.status = .partlyClosed
+        own.sections = [Hike.Section(kind: .closed, lines: [Array(path[9...17])])]
+        #expect(TrailLine.closed(on: own, by: [hike] + others).isEmpty)
+    }
+
+    /// Trails that only cross it aren't closed, however many there are, and don't take its place.
+    @Test func aClosedPartIsOnlyLeftOutWhereATrailIsClosedInstead() {
+        var hike = Self.hike("a", [[at(0, 0), at(300, 0)]], status: .partlyClosed)
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(100, 500), at(160, 500)]])]
+        let others = (0...13).map { index in
+            Self.hike("b\(index)", [[at(98 + Double(index) * 5, 470), at(98 + Double(index) * 5, 530)]])
+        }
+        let closed = TrailLine.once([hike] + others).filter(\.isClosed)
+        #expect(closed.map(\.trails) == [["a"]] && abs(Self.length(closed) - 60) < 1)
+    }
+
     @Test func aHikeWithoutATrailShowsEachPathOnce() async throws {
         let path = [at(0, 0), at(500, 0), at(1000, 0)]
         let edition = try await Self.edition {

@@ -28,22 +28,63 @@ struct TrailLookTests {
         #expect(Self.looks(closed, TrailLook.far) == ["-closed"])
         // With room for pieces it looks like neither.
         #expect(Self.looks(none, TrailLook.near) == [""])
-        #expect(Self.looks(somewhere, TrailLook.near) == ["-partly", "-partly-rest"])
+        #expect(Self.looks(somewhere, TrailLook.near) == ["-partly", "-partly-start"])
         #expect(Self.looks(closed, TrailLook.near) == ["-closed"])
         #expect(Self.looks(try Self.line(.noClosureListed, mayBePrivate: true), TrailLook.near) == ["-dots"])
         let both = try Self.line(.partlyClosed, mayBePrivate: true)
-        #expect(Self.looks(both, TrailLook.near) == ["-partly", "-partly-rest"])
+        #expect(Self.looks(both, TrailLook.near) == ["-partly", "-partly-start"])
         // One line for MapLibre each, so none takes the look of another.
         #expect(TrailLine.alike([none, somewhere, closed, none]).count == 3)
     }
 
     /// Red and green by turns, in dashes of another length than the others have. As quiet as they are.
     @Test func itsPiecesFitAndAreNoHeavier() {
-        let (dash, rest, other) = (MapLine.otherPartlyClosed, MapLine.otherPartlyClosedRest, MapLine.other)
-        #expect(dash.dash.reduce(0, +) == rest.dash.reduce(0, +) && rest.dash[0] < dash.dash[0])
-        #expect(dash.color == MapLine.otherClosed.color && rest.color == other.color)
-        #expect(dash.width == other.width && rest.width == other.width && dash.edge == other.edge)
+        let (dash, start, other) = (MapLine.otherPartlyClosed, MapLine.otherPartlyClosedStart, MapLine.other)
+        #expect(dash.dash.reduce(0, +) == start.dash.reduce(0, +) && start.dash[0] < dash.dash[0])
+        #expect(dash.width == other.width && start.width == other.width && dash.edge == other.edge)
         #expect(dash.dash != other.dash && dash.dash != MapLine.otherClosed.dash)
+        // What lies on top is where each line begins, so the shortest one is red and not green.
+        #expect(start.color == MapLine.otherClosed.color && dash.color == other.color)
+        #expect(TrailLook.near.map(\.part).suffix(3) == ["-partly", "-partly-start", "-closed"])
+    }
+
+    /// The page has no closure listed then, and a big sign for a few steps at a junction would say otherwise.
+    @Test func aFewStepsThatOnlyAnotherTrailSaysAreClosedHaveNoSign() {
+        func part(_ metres: Double) -> [Coordinate] {
+            [Coordinate(latitude: 45, longitude: -85), Coordinate(latitude: 45 + metres / 111_195, longitude: -85)]
+        }
+        var lines = Hike.Drawn()
+        lines.closed = [part(9)]
+        lines.closedByOthers = [part(9), part(29), part(31), part(400)]
+        #expect(lines.signs == [part(9), part(31), part(400)])
+    }
+}
+
+/// What a screen reads for one edition after the other.
+@MainActor
+struct LookupTests {
+    @Test func whatIsNoLongerWantedTakesNoPlace() async {
+        var shown: [String] = []
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let old = Task {
+            await lookUp {
+                // Reading goes on to its end, also when nobody waits for it any more.
+                await Task.detached { for await _ in gate { return } }.value
+                return "old"
+            } then: {
+                shown.append($0)
+            }
+        }
+        await Task.yield()
+        old.cancel()
+        await lookUp {
+            "new"
+        } then: {
+            shown.append($0)
+        }
+        open.yield()
+        await old.value
+        #expect(shown == ["new"])
     }
 }
 

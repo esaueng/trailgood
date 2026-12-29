@@ -370,7 +370,7 @@ final class WalkPart: MapPart {
         let (hike, plan) = (walk.hike, walk.plan)
         var lines = plan?.drawn ?? hike?.drawn ?? .init()
         if walk.isOver { lines = hike.map { .init($0, other: $0.lines) } ?? .init() }
-        if !walk.isOver { lines.closed += walk.closedByOthers }
+        if !walk.isOver { lines.closedByOthers = walk.closedByOthers }
         // Only what is still to come is loud.
         if let ahead = walk.ahead, let hike {
             let quiet = hike.byLand(lines.walk)
@@ -384,7 +384,7 @@ final class WalkPart: MapPart {
         dots = lines.walkDots
         for (id, lines) in [
             ("other", lines.other), ("other-dots", lines.otherDots), ("unknown", lines.unknown),
-            ("closed", lines.closed),
+            ("closed", lines.closed + lines.closedByOthers),
         ] {
             sources[id]?.shape = MapLook.shape(lines)
         }
@@ -407,7 +407,7 @@ final class WalkPart: MapPart {
         }
         let around = walk.isOver ? nil : hike?.lines(.reroute).max { $0.count < $1.count }
         show("around", [around.map { $0[$0.count / 2] }])
-        show("middles", lines.closed.map { $0[$0.count / 2] })
+        show("middles", lines.signs.map { $0[$0.count / 2] })
         show("parking", hike?.parking.map(\.coordinate) ?? [])
         let route = walk.isOver ? nil : plan?.route ?? hike?.route
         show("start", [route?.line.first])
