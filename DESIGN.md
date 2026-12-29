@@ -770,7 +770,8 @@ number.
     then the number, which is large anyway, and then the lines around it.
   - What can be done is in sight before scrolling, and the edge of the screen cuts no line in two there. What there is to
     read begins below it.
-  - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring. No words
+  - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring, and no round
+    corner cuts into the lowest line. No words
     lie over the arrow of the hiker: with much to say the hiker is higher on the map.
 - The whole hike screen is in sight without scrolling, on the smallest watch too. Only buttons may make a screen scroll.
 - What is next to the clock stays as small as the clock, whatever the text size. With the larger sizes the word stands
@@ -782,7 +783,8 @@ number.
   as if it still knew.
 - A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so
   Map first then has only one. Where even "to go, about" is too wide under the time, "about" is enough, and
-  next to "to the parking" no time has room: then there is one number too. A height is a figure as on the phone.
+  next to "to the parking" no time has room: then there is one number too. So it is with the larger text sizes, as one can
+  grow and two can't. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
   and under it "turn around" or "don't go past it".
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the

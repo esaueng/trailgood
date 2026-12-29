@@ -345,7 +345,7 @@ struct HikeScreenTests {
         var walk = try await MadeUp()
         let guidance = walk.stand(250, 150)
         var words = HikeWords(WristText(guidance, nil, facing: 90), guidance, nil)
-        let wide = screen.width - 40
+        let wide = screen.width - 2 * WordsAtTheBottom.side(on: screen, isRinged: true)
         for (number, short, time, timeName) in [
             ("1.0\u{00A0}mi", "left", "30\u{00A0}min", "to go, about"),
             ("12.8\u{00A0}mi", "left", "6¾\u{00A0}h", "to go, about"),
@@ -369,21 +369,71 @@ struct HikeScreenTests {
         }
     }
 
-    /// Whether nothing is drawn in this many columns at either side of it.
-    private func isEmpty(_ picture: CGImage, besides columns: Int) -> Bool {
+    /// Neither a corner of the screen nor one of the ring cuts into the words at the bottom.
+    @Test(arguments: Self.screens) func noCornerCutsIntoTheWords(screen: WatchScreen) async throws {
+        var all: [HikeWords] = []
+        try await walk("cedar-run-nature-trail") { guidance, text, closed in
+            let words = HikeWords(text, guidance, self.estimate(guidance), closedIn: closed?.closedAhead)
+            if !all.contains(where: { $0.title == words.title && ($0.note?.count ?? 0) == (words.note?.count ?? 0) }) {
+                all.append(words)
+            }
+        }
+        #expect(all.count > 4)
+        let ground = MapGround(try await hikeInTheApp("cedar-run-nature-trail"))
+        let whole = CGPath(
+            roundedRect: CGRect(origin: .zero, size: screen.size), cornerWidth: screen.corner,
+            cornerHeight: screen.corner, transform: nil)
+        let ring = CGMutablePath()
+        ring.addLines(between: screen.ring.points(from: 0, to: 1).map { CGPoint(x: $0.x, y: $0.y) })
+        let band = ring.copy(
+            strokingWithWidth: 2 * screen.inset + 1, lineCap: .butt, lineJoin: .round, miterLimit: 10)
+        for isRinged in [false, true] {
+            // What can't be seen of the two lower corners.
+            let hidden = (Int(screen.height / 2)..<Int(screen.height)).flatMap { y in
+                (0..<Int(screen.width)).filter { x in
+                    let place = CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5)
+                    return !whole.contains(place) || isRinged && (band.contains(place) || !ring.contains(place))
+                }.map { (x: $0, y: y) }
+            }
+            #expect(hidden.count > 100)
+            for words in all {
+                for size in [DynamicTypeSize.large, .xLarge, .accessibility1, .accessibility5] {
+                    let view = WordsAtTheBottom(
+                        face: HikeFace(words: words, map: HikeMap(ground: ground)),
+                        words: size.isAccessibilitySize ? words.stacked : words, isInTwo: !isRinged, hiker: 0.33,
+                        isRinged: isRinged
+                    )
+                    .frame(width: screen.width, height: screen.height).foregroundStyle(.white)
+                    .environment(\.screen, screen).environment(\.dynamicTypeSize, size)
+                    let picture = try #require(ImageRenderer(content: view).cgImage)
+                    let pixels = try #require(pixels(of: picture))
+                    let cut = hidden.count { pixels[4 * ($0.y * picture.width + $0.x)] > 60 }
+                    #expect(cut == 0, "\(words.note ?? "") \(size) \(isRinged)")
+                }
+            }
+        }
+    }
+
+    private func pixels(of picture: CGImage) -> [UInt8]? {
         let (width, height) = (picture.width, picture.height)
         var pixels = [UInt8](repeating: 0, count: 4 * width * height)
         let context = CGContext(
             data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         context?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return context != nil
-            && !(0..<height).contains { row in
-                (0..<width).contains {
-                    // A letter may reach a point over its own edge.
-                    ($0 < columns - 1 || $0 > width - columns) && pixels[4 * (row * width + $0) + 3] > 60
-                }
+        return context == nil ? nil : pixels
+    }
+
+    /// Whether nothing is drawn in this many columns at either side of it.
+    private func isEmpty(_ picture: CGImage, besides columns: Int) -> Bool {
+        let (width, height) = (picture.width, picture.height)
+        guard let pixels = pixels(of: picture) else { return false }
+        return !(0..<height).contains { row in
+            (0..<width).contains {
+                // A letter may reach a point over its own edge.
+                ($0 < columns - 1 || $0 > width - columns) && pixels[4 * (row * width + $0) + 3] > 60
             }
+        }
     }
 
     /// The word and the number of a warning are never smaller with large text than without it.

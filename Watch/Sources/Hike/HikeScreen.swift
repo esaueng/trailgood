@@ -35,6 +35,16 @@ struct WatchScreen: Equatable {
     /// right inside one of them.
     var ring: RingShape { RingShape(width: width, height: height, corner: corner - 4, inset: inset) }
 
+    /// How far from the edge words can begin whose lowest line is this far above the bottom, without a corner of the screen or of
+    /// the ring cutting into them.
+    func side(above bottom: Double, ringed: Bool) -> Double {
+        // The ring has a black ground, which is where the map ends.
+        let edge = ringed ? 2 * inset + 0.5 : 0
+        let radius = corner - edge - (ringed ? 4 : 0)
+        let missing = max(radius - max(bottom - edge, 0), 0)
+        return (edge + radius - (radius * radius - missing * missing).squareRoot()).rounded(.up) + 1
+    }
+
     /// Where watchOS draws the time, as seen on the simulators: it doesn't tell. In the hours with two digits it is wider.
     func clock(at time: Date = .now) -> CGRect {
         let hour = Calendar.current.component(.hour, from: time)
