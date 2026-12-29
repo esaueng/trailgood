@@ -74,7 +74,45 @@ struct MapSightTests {
         let sight = Self.sight(45.5, -84.5, 9)
         #expect(
             sight.trails(of: edition)
-                == Set(edition.hikes.filter { $0.lines.contains(where: sight.shows) || sight.shows($0.mark!) }.map(\.id)))
+                == Set(
+                    edition.hikes.filter { $0.lines.contains(where: sight.shows) || sight.shows($0.mark!) }.map(\.id)))
         #expect(Self.sight(45, -86.3, 5).trails(of: edition).count == edition.hikes.count)
+    }
+
+    // MARK: How far the map goes
+
+    private static let seen = CGSize(width: 402, height: 700)
+    private static let shift = CGPoint(x: 0, y: -40)
+
+    private static func kept(_ latitude: Double, _ longitude: Double, _ zoom: Double, turned: Double = 0) -> MapPose {
+        MapPose(middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: turned)
+            .kept(seeing: seen, shift: shift, least: 5)
+    }
+
+    @Test func insideMichiganTheMapGoesWhereItIsMoved() {
+        for (latitude, longitude, zoom) in [(44.5, -85.0, 9.0), (46.6, -88.5, 12.0), (42.3, -83.2, 16.0)] {
+            let pose = MapPose(
+                middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: 30)
+            #expect(pose.kept(seeing: Self.seen, shift: Self.shift, least: 5) == pose)
+        }
+    }
+
+    /// Wherever a finger wants it, a good part of what can be seen is Michigan, and it stays there when it is let go.
+    @Test(arguments: [5.0, 7, 10, 15], [0.0, 40, 270])
+    func theMapStaysAtMichigan(zoom: Double, turned: Double) {
+        for (latitude, longitude) in [(60.0, -85.0), (20, -85), (45, -120), (45, -40), (10, 10)] {
+            let pose = Self.kept(latitude, longitude, zoom, turned: turned)
+            #expect(pose.zoom == zoom && pose.direction == turned)
+            let middle = pose.moved(by: Self.shift).middle
+            #expect((Michigan.sw.latitude...Michigan.ne.latitude).contains(middle.latitude))
+            #expect((Michigan.sw.longitude...Michigan.ne.longitude).contains(middle.longitude))
+            let again = pose.kept(seeing: Self.seen, shift: Self.shift, least: 5)
+            #expect(hypot(again.x - pose.x, again.y - pose.y) * 512 * exp2(zoom) < 1)
+        }
+    }
+
+    @Test func itGoesNoFartherOutThanAllOfMichigan() {
+        #expect(Self.kept(44.5, -85, 2).zoom == 5)
+        #expect(Self.kept(44.5, -85, 4.9995).zoom == 4.9995)
     }
 }

@@ -147,7 +147,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | `Shared/` | What both apps use: a hike being followed, also on both at once (`HikeCompanion.swift`), its words and warnings, colors, signs and fonts |
 | `Packages/TrailKit/Sources/TrailKit/Pair/` | The rules for one hike on two devices: what they tell each other, who records, and which way counts when they were apart |
 | `Packages/TrailKit/` | Trails, closures and maps and how both devices get newer ones, trail network, hike tracking and recording, weather and daylight. No UI. |
-| `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh` |
+| `App/Resources/MapAssets/` | Map style and its fonts, made by `scripts/make-map-assets.sh`, and the map around Michigan, made by `scripts/make-surroundings.py` |
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with both apps, and maps for the tests (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |

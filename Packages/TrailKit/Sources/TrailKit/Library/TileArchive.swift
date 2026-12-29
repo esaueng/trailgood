@@ -29,6 +29,8 @@ public enum TileArchive {
         for count in [Header.Field.addressed, .entries, .contents] { head[count] = UInt64(kept.count) }
         try file.seek(toOffset: 0)
         try file.write(contentsOf: head.data)
+        // It stays for as long as these trails, so it has to be whole after a restart too.
+        try file.synchronize()
         return tiles.count - kept.count
     }
 
@@ -62,6 +64,8 @@ public enum TileArchive {
         head.data.replaceSubrange(Header.bounds, with: other.data[Header.bounds])
         try file.seek(toOffset: 0)
         try file.write(contentsOf: head.data)
+        // It stays for as long as these trails, so it has to be whole after a restart too.
+        try file.synchronize()
     }
 
     /// Where a tile is, counted from the first.

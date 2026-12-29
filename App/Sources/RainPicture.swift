@@ -84,34 +84,27 @@ struct RainPicture: Sendable, Equatable {
         let (width, height) = (step.frame.width, step.frame.height)
         // It thins out towards its edge, where nothing is known any more, and doesn't end in a line. Never over the state.
         let area = map.area
-        func flat(_ place: Coordinate) -> (x: Double, y: Double) {
-            let sine = sin(place.latitude * .pi / 180)
-            return (place.longitude / 360 + 0.5, 0.5 - log((1 + sine) / (1 - sine)) / (4 * .pi))
-        }
-        let (nw, se) = (
-            flat(Coordinate(latitude: area.north, longitude: area.west)),
-            flat(Coordinate(latitude: area.south, longitude: area.east))
-        )
-        let (stateNW, stateSE) = (
-            flat(Coordinate(latitude: 48.32, longitude: -90.43)),
-            flat(Coordinate(latitude: 41.69, longitude: -82.12))
-        )
-        func shares(_ size: Int, _ low: Double, _ high: Double, _ from: Double, _ to: Double) -> [Int] {
-            let before = (from - low) / (high - low) * Double(size)
-            let after = (high - to) / (high - low) * Double(size)
-            return (0..<size).map { i in
-                guard !UserDefaults.standard.bool(forKey: "mapWithoutAround") else { return 256 }
+        let nw = MapPose.flat(Coordinate(latitude: area.north, longitude: area.west))
+        let se = MapPose.flat(Coordinate(latitude: area.south, longitude: area.east))
+        let (stateSW, stateNE) = (MapPose.flat(Michigan.sw), MapPose.flat(Michigan.ne))
+        /// How much of the color is left in each column or row, of 256.
+        func shares(_ count: Int, _ low: Double, _ high: Double, _ from: Double, _ to: Double) -> [Int] {
+            let before = (from - low) / (high - low) * Double(count)
+            let after = (high - to) / (high - low) * Double(count)
+            return (0..<count).map { i in
                 let rise = before > 1 ? min(Double(i) / before, 1) : 1
-                let fall = after > 1 ? min(Double(size - 1 - i) / after, 1) : 1
+                let fall = after > 1 ? min(Double(count - 1 - i) / after, 1) : 1
                 return Int(min(rise, fall) * 256)
             }
         }
-        let across = shares(width, nw.x, se.x, stateNW.x, stateSE.x)
-        let down = shares(height, nw.y, se.y, stateNW.y, stateSE.y)
+        let across = shares(width, nw.x, se.x, stateSW.x, stateNE.x)
+        let down = shares(height, nw.y, se.y, stateNE.y, stateSW.y)
         for (i, pixel) in pixels.enumerated() {
             let share = min(across[i % width], down[i / width])
-            let color = table[UserDefaults.standard.bool(forKey: "rainAll") ? Int(RainMap.Step.moderateRain.rawValue) : Int(pixel)]
-            if share == 256 { bytes.append(contentsOf: color) } else {
+            let color = table[Int(pixel)]
+            if share == 256 {
+                bytes.append(contentsOf: color)
+            } else {
                 for part in color { bytes.append(UInt8(Int(part) * share / 256)) }
             }
         }

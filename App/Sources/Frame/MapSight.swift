@@ -2,6 +2,12 @@ import CoreGraphics
 import Foundation
 import TrailKit
 
+/// The state, from its lower left to its upper right corner.
+enum Michigan {
+    static let sw = Coordinate(latitude: 41.67, longitude: -90.45)
+    static let ne = Coordinate(latitude: 48.35, longitude: -82.12)
+}
+
 /// A look at the world from above: what is in the middle, how close, and which way is up. In the flat units of the map, 1
 /// for the whole world, so that everything on screen is worked out from it alone.
 struct MapPose: Equatable {
@@ -42,6 +48,32 @@ struct MapPose: Equatable {
         new.x += (offset.x * cos(turn) - offset.y * sin(turn)) / scale
         new.y += (offset.x * sin(turn) + offset.y * cos(turn)) / scale
         return new
+    }
+
+    /// The nearest look with Michigan in it: all of it at the farthest, and from closer up some part of it. Around it there is
+    /// nothing to find, and nobody finds back from there. The same when nothing has to change.
+    ///
+    /// - Parameters:
+    ///   - size: What can be seen of the map, points.
+    ///   - shift: From the middle of the map to the middle of that.
+    ///   - least: The farthest zoom.
+    func kept(seeing size: CGSize, shift: CGPoint, least: Double) -> MapPose {
+        var pose = self
+        pose.zoom = max(zoom, least)
+        var middle = pose.moved(by: shift)
+        let old = middle
+        let (sw, ne) = (Self.flat(Michigan.sw), Self.flat(Michigan.ne))
+        // This much of what can be seen may lie beyond the state.
+        let beyond = 0.6
+        func held(_ value: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
+            let room = min(size * beyond / 2 / pose.scale, (high - low) / 2)
+            return min(max(value, low + room), high - room)
+        }
+        middle.x = held(middle.x, sw.x, ne.x, size.width)
+        middle.y = held(middle.y, ne.y, sw.y, size.height)
+        // The numbers of the camera are never quite the same twice.
+        guard hypot(middle.x - old.x, middle.y - old.y) * scale > 0.5 || pose.zoom > zoom + 0.001 else { return self }
+        return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
     }
 
     /// Metres for each point in the middle.

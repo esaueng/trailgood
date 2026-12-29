@@ -32,7 +32,9 @@ struct TileArchiveTests {
         let about = try Gzip.compress(Data("{}".utf8))
         var offset = 127
         for part in [root, about, leaves, tiles] {
-            for value in [offset, part.count] { withUnsafeBytes(of: UInt64(value).littleEndian) { head.append(contentsOf: $0) } }
+            for value in [offset, part.count] {
+                withUnsafeBytes(of: UInt64(value).littleEndian) { head.append(contentsOf: $0) }
+            }
             offset += part.count
         }
         head.append(Data(repeating: 0, count: 127 - head.count))
@@ -46,10 +48,11 @@ struct TileArchiveTests {
     private func contents(_ url: URL) throws -> [UInt64: String] {
         let data = try Data(contentsOf: url)
         let start = (0..<8).reduce(0) { $0 | Int(data[56 + $1]) << (8 * $1) }
-        return Dictionary(uniqueKeysWithValues: try TileArchive.tiles(of: url).map { tile in
-            let from = start + Int(tile.offset)
-            return (tile.id, String(decoding: data[from..<from + Int(tile.length)], as: UTF8.self))
-        })
+        return Dictionary(
+            uniqueKeysWithValues: try TileArchive.tiles(of: url).map { tile in
+                let from = start + Int(tile.offset)
+                return (tile.id, String(decoding: data[from..<from + Int(tile.length)], as: UTF8.self))
+            })
     }
 
     @Test func aCopyLacksOnlyTheTilesOfTheOthers() throws {
@@ -74,6 +77,35 @@ struct TileArchiveTests {
         #expect(try contents(copy).count == 5)
         #expect(try TileArchive.copy(first, all, to: folder.appending(path: "none"), without: []) == 0)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "none").path))
+    }
+
+    /// The coarse map and what is around it. Its own tiles stay, also where the other one has the same.
+    @Test func twoArchivesBecomeOne() throws {
+        let folder = try temporaryFolder()
+        let leaf = try list([(6, 1, 5, 2), (7, 3, 7, 4)])
+        let state = try archive(
+            root: list([(3, 1, 2, 3), (6, 0, 0, UInt64(leaf.count))]), leaves: leaf, tiles: Data("aabbbccdddd".utf8),
+            in: folder, "state")
+        let around = try archive(
+            root: list([(1, 1, 0, 2), (3, 1, 2, 1), (8, 1, 3, 1), (20, 1, 4, 3)]), tiles: Data("xxyzwww".utf8),
+            in: folder, "around")
+        // The map only asks for tiles within the bounds of its file.
+        var data = try Data(contentsOf: around)
+        data.replaceSubrange(102..<118, with: Data(repeating: 9, count: 16))
+        try data.write(to: around)
+        let copy = folder.appending(path: "copy")
+        for _ in 0..<2 {
+            // Also over one that is there.
+            try TileArchive.join(state, with: around, to: copy)
+            #expect(try contents(copy) == [1: "xx", 3: "bbb", 6: "cc", 7: "dddd", 8: "dddd", 9: "dddd", 20: "www"])
+            #expect(try Data(contentsOf: copy)[102..<118] == Data(repeating: 9, count: 16))
+        }
+        #expect(try contents(state) == [3: "bbb", 6: "cc", 7: "dddd", 8: "dddd", 9: "dddd"])
+        // And one that is made can be read by whatever reads the first.
+        #expect(try TileArchive.tiles(of: copy).map(\.id) == [1, 3, 6, 7, 8, 9, 20])
+        #expect(throws: (any Error).self) {
+            try TileArchive.join(state, with: folder.appending(path: "none"), to: folder.appending(path: "no"))
+        }
     }
 
     @Test func somethingElseIsNoArchive() throws {
