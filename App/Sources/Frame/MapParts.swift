@@ -47,13 +47,17 @@ struct MapLayers {
 /// Every trail of the state: a dot with its name, and its lines from close up.
 final class TrailsPart: MapPart {
     static let tappable: Set<String> = ["trail-dots", "trail-dots-closed", "trail-names", "trail-closed"]
-    static let lines: Set<String> = ["trails-line", "trails-dots-line", "trails-edge"]
+    static let lines: Set<String> = Set(
+        ["trails", "trails-near"].flatMap { ["\($0)-line", "\($0)-dots-line", "\($0)-edge"] })
 
     private var edition: Edition
     private var textSize: UIContentSizeCategory
     private var pins: MLNShapeSource?
     private var groups: MapTryLook?
     private var trails: MLNShapeSource?
+    /// Their exact lines, from close up.
+    private let tiles: TrailTiles
+    private var near: MLNComputedShapeSource?
     private var layers: [MLNVectorStyleLayer] = []
     private var style: MLNStyle?
     private var isDark = false
@@ -63,12 +67,16 @@ final class TrailsPart: MapPart {
     /// What each layer shows of its source, but for the trails a screen draws itself.
     private var rules: [String: NSPredicate] = [:]
 
-    init(_ edition: Edition, textSize: UIContentSizeCategory) { (self.edition, self.textSize) = (edition, textSize) }
+    init(_ edition: Edition, textSize: UIContentSizeCategory) {
+        (self.edition, self.textSize, tiles) = (edition, textSize, TrailTiles(edition))
+    }
 
     /// Newer trails and closures.
     func use(_ edition: Edition) {
         guard edition.number != self.edition.number else { return }
         self.edition = edition
+        tiles.use(edition)
+        if let all = MLNCoordinateBounds(around: edition.hikes.lazy.flatMap(\.lines).joined()) { near?.invalidateBounds(all) }
         drawAgain()
     }
 
@@ -91,26 +99,10 @@ final class TrailsPart: MapPart {
         let (trails, pins) = (style.source("trails"), style.source("trail-pins"))
         (self.trails, self.pins) = (trails, pins)
 
-        let other = MapLook.Line.other
-        let dots = MapLook.Line.otherDots
-        // The edge is the same for all.
-        let dotted = MapLook.layers("trails-dots", trails, dots, dark: isDark).suffix(1)
-        rules["trails-line"] = NSPredicate(format: "private == NO")
-        rules["trails-dots-line"] = NSPredicate(format: "private == YES")
-        for line in MapLook.layers("trails", trails, other, dark: isDark) + dotted {
-            // From farther out they can't be told apart, and there are only dots.
-            line.minimumZoomLevel = 9.5
-            let width =
-                switch line.identifier {
-                case "trails-edge": other.edge
-                case "trails-line": other.width
-                default: dots.width
-                }
-            line.lineWidth = Self.growing([10: width * 0.6, 13: width])
-            if MapTry.now != nil { MapTryLook.change(line, width: width) }
-            style.addUnderNames(line)
-            layers.append(line)
-        }
+        let near = tiles.source("trails-near", in: style)
+        self.near = near
+        addLines("trails", trails, to: style)
+        addLines("trails-near", near, to: style)
 
         for (id, isClosed, color) in [("trail-dots", false, UIColor.lake), ("trail-dots-closed", true, .stop)] {
             let dots = MLNCircleStyleLayer(identifier: id, source: pins)
@@ -164,6 +156,36 @@ final class TrailsPart: MapPart {
         drawAgain()
     }
 
+    /// The outlines, or the exact lines that take their place from close up.
+    private func addLines(_ id: String, _ source: MLNSource, to style: MapLayers) {
+        let (other, dots) = (MapLook.Line.other, MapLook.Line.otherDots)
+        // The edge is the same for all.
+        let dotted = MapLook.layers("\(id)-dots", source, dots, dark: style.isDark).suffix(1)
+        rules["\(id)-line"] = NSPredicate(format: "private == NO")
+        rules["\(id)-dots-line"] = NSPredicate(format: "private == YES")
+        for line in MapLook.layers(id, source, other, dark: style.isDark) + dotted {
+            if source is MLNComputedShapeSource {
+                line.minimumZoomLevel = Float(TrailTiles.early)
+                // Not to be seen, and still there: what is hidden isn't fetched.
+                line.lineOpacity = NSExpression(
+                    forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: 0.004),
+                    stops: NSExpression(forConstantValue: [TrailTiles.near as NSNumber: 1]))
+            } else {
+                // From farther out they can't be told apart, and there are only dots.
+                (line.minimumZoomLevel, line.maximumZoomLevel) = (9.5, Float(TrailTiles.near))
+            }
+            let width =
+                switch line.identifier {
+                case "\(id)-edge": other.edge
+                case "\(id)-line": other.width
+                default: dots.width
+                }
+            line.lineWidth = Self.growing([10: width * 0.6, 13: width])
+            style.addUnderNames(line)
+            layers.append(line)
+        }
+    }
+
     private static func growing(_ stops: [Int: Double]) -> NSExpression {
         NSExpression(
             forMLNInterpolating: .zoomLevelVariable, curveType: .linear, parameters: nil,
@@ -196,11 +218,14 @@ final class TrailsPart: MapPart {
         }
         if old?.without != new.without || old == nil {
             let isElsewhere = NSPredicate(format: "NOT (id IN %@)", Array(new.without))
+            // A path that another trail uses too is drawn as the one that is left out.
+            let isNoLine = TrailLine.rule(without: new.without)
             for layer in layers {
-                let rule = rules[layer.identifier]
+                let rule = [rules[layer.identifier]].compactMap(\.self)
+                let others = layer is MLNLineStyleLayer ? isNoLine : [isElsewhere]
                 layer.predicate =
                     new.without.isEmpty
-                    ? rule : NSCompoundPredicate(andPredicateWithSubpredicates: [rule, isElsewhere].compactMap(\.self))
+                    ? rule.first : NSCompoundPredicate(andPredicateWithSubpredicates: rule + others)
             }
         }
         drawPins(new.only, in: pins)
@@ -364,15 +389,14 @@ final class WalkPart: MapPart {
         if walk.isOver { lines = hike.map { .init($0, other: $0.lines) } ?? .init() }
         // Only what is still to come is loud.
         if let ahead = walk.ahead, let hike {
-            // A route is on trails that are there already.
-            if hike.route == nil {
-                let quiet = hike.byLand(lines.walk)
-                lines.other += quiet.rest
-                lines.otherDots += quiet.mayBePrivate
-            }
+            let quiet = hike.byLand(lines.walk)
+            lines.other += quiet.rest
+            lines.otherDots += quiet.mayBePrivate
             lines.walk = []
             lines.walkDots = hike.byLand(ahead).mayBePrivate
         }
+        // A route is on trails that are on the map already, each path once.
+        if plan != nil || hike?.route != nil { (lines.other, lines.otherDots) = ([], []) }
         dots = lines.walkDots
         for (id, lines) in [
             ("other", lines.other), ("other-dots", lines.otherDots), ("unknown", lines.unknown), ("closed", lines.closed),

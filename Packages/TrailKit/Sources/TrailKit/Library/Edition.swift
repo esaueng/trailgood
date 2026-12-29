@@ -15,6 +15,8 @@ public final class Edition: Sendable {
     public let attribution: String
     /// The coarse map of the whole state, for MapLibre. Nil on the watch, which draws its own.
     public let overview: URL?
+    /// The exact lines of the trails around a part of the map. It reads nothing until it is asked.
+    public let upClose: TrailsUpClose
 
     let index: AppIndex
     /// Where each hike is in `hikes`.
@@ -37,6 +39,8 @@ public final class Edition: Sendable {
         places = Dictionary(hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
         attribution = String(decoding: try store.read(index.attribution), as: UTF8.self)
         (self.index, self.closures, self.store) = (index, closures, store)
+        upClose = TrailsUpClose(
+            hikes, files: Dictionary(index.regions.map { ($0.id, $0.trails) }) { first, _ in first }, in: store)
         overview = store.files(of: index).contains(index.overview) ? store.url(of: index.overview) : nil
     }
 
@@ -47,6 +51,10 @@ public final class Edition: Sendable {
         guard let region = self.region(region) else { throw LibraryProblem.noRegion }
         return try await loader.hikes(of: region.id) { try self.readHikes(of: region) }
     }
+
+    /// The outlines of all hikes, each path once, for a map from so far out that 10 m can't be seen. It compares all of them
+    /// with each other, so off the main thread.
+    public func outlinesOnce() -> [TrailLine] { TrailLine.outlines(hikes) }
 
     /// A hike as in `hikes`.
     public func outline(_ id: Hike.ID) -> Hike? { places[id].map { hikes[$0] } }

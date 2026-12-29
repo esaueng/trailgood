@@ -9,12 +9,16 @@ struct HikeView: View {
     @State private var full: (hike: Hike, edition: Int)?
     /// As it was last, for when a newer edition no longer has it.
     @State private var last: Hike?
+    /// The rest of it can't be read, so there is only the outline.
+    @State private var hasOnlyOutline = false
 
     var body: some View {
         let known = full.flatMap { $0.edition == edition.number ? $0.hike : nil }
         Group {
             // One view for both, so that nothing jumps when the rest of it comes.
-            if let hike = known ?? edition.outline(id) ?? last { HikePage(hike: hike, edition: edition) }
+            if let hike = known ?? edition.outline(id) ?? last { 
+                HikePage(hike: hike, edition: edition, isOnMap: !hike.isOutline || hasOnlyOutline)
+            }
         }
         .task(id: edition.number) {
             last = edition.outline(id) ?? last
@@ -22,7 +26,11 @@ struct HikeView: View {
                 // A UI test leaves the page before that.
                 try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "trailWait")))
             #endif
-            if let hike = try? await edition.hike(id) { full = (hike, edition.number) }
+            if let hike = try? await edition.hike(id) {
+                full = (hike, edition.number)
+            } else if !Task.isCancelled {
+                hasOnlyOutline = true
+            }
         }
     }
 }
@@ -31,6 +39,8 @@ private struct HikePage: View {
     /// In outline at first: then it says less, and can't be started.
     let hike: Hike
     let edition: Edition
+    /// Until all of it is there it looks like the other trails on the map. Its outline would lie beside the path.
+    let isOnMap: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.isOpen) private var isOpen
     /// The place under the finger on the elevation.
@@ -67,7 +77,8 @@ private struct HikePage: View {
         }
         .onMap(
             MapScene(
-                trails: .init(without: [hike.id]), walk: MapScene.Walk(hike: hike), spot: spot, label: mapLabel),
+                trails: .init(without: isOnMap ? [hike.id] : []), walk: isOnMap ? MapScene.Walk(hike: hike) : nil,
+                spot: spot, label: mapLabel),
             MapArea(around: hike.lines.joined()).map(MapCamera.around) ?? .free
         )
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }

@@ -34,7 +34,8 @@ struct FollowView: View {
             problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
             oldClosures = session.shown(withTrails: false).oldClosures()
             scene = MapScene(
-                trails: .init(without: [hike.id]),
+                // A route is on trails that are all still there.
+                trails: .init(without: hike.route == nil ? [hike.id] : []),
                 walk: MapScene.Walk(
                     hike: session.shown(withTrails: false), walked: tracker.path,
                     back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead),
