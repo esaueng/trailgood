@@ -360,11 +360,11 @@ struct HikeWordsView: View {
                         }
                         .dynamicTypeSize(...look.size)
                     }
-                    // "To the parking" has no room next to a time on any watch. The note says both.
-                    single
+                    // "To the parking" has no room next to a time on any watch.
+                    single(words.noteWithTime)
                 }
             } else {
-                single
+                single(words.note)
             }
             ForEach(problems, id: \.self) { line($0).foregroundStyle(.care).padding(.top, 2) }
         }
@@ -373,7 +373,7 @@ struct HikeWordsView: View {
     }
 
     /// One number, and what it counts under it.
-    private var single: some View {
+    private func single(_ note: String?) -> some View {
         VStack(spacing: 1) {
             if let first = words.number {
                 HStack(spacing: 6) {
@@ -385,7 +385,7 @@ struct HikeWordsView: View {
                         .lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
                 }
             }
-            if let note = words.note {
+            if let note {
                 // Without a number it is what there is to read.
                 line(note, isLarge: words.number == nil && words.title == nil)
             }
