@@ -162,8 +162,10 @@ struct FreeSpace: Sendable {
     /// Nil when nobody knows.
     var bytes: @Sendable (URL) -> Int? = { url in
         #if os(watchOS)
-            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-            return values?.volumeAvailableCapacity
+            // `volumeAvailableCapacity` is an `Int`, and many watches have 32-bit ones: with more than 2 GB free that would
+            // be any number.
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).allValues
+            return (values?[.volumeAvailableCapacityKey] as? NSNumber).map { Int(clamping: $0.int64Value) }
         #else
             let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             return values?.volumeAvailableCapacityForImportantUsage.map(Int.init)
