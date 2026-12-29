@@ -178,8 +178,8 @@ warn once) are the model for the off-trail warning.
   times on a hike's page still go by the rule for everyone.
 - A route made of a hike is as good as GPS was. Where you walked beside a trail, closer than about 25 m, it is on that trail.
   It has no climb or elevation where it leaves the trails, though the hike has heights from GPS. A part without GPS is
-  bridged along an open trail or for up to 100 m, and else only the longest part becomes the route. Tried with simulated
-  walks on real trails, and by nobody on the ground.
+  bridged along an open trail or for up to 100 m, and one after a break for up to 25 m. Else only the longest part becomes
+  the route. Tried with simulated walks on real trails, and by nobody on the ground.
 - A file that is opened during a hike shows once the hike has ended.
 - The height lines come from a model of the ground with a point about every 15 yards, made smoother to keep the files
   small. A small cliff or a sharp dune can be missing or lie a little off.

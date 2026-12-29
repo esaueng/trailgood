@@ -318,6 +318,9 @@ struct WalkedRouteTests {
         #expect(plan.isReady && plan.route.shape == .loop && plan.own.isEmpty)
         #expect(plan.route.line.contains { $0.distance(to: at(200, 15)) < 1 || $0.distance(to: at(0, 15)) < 1 })
         #expect(plan.hike.lines.joined().contains { $0.distance(to: at(400, 15)) < 1 })
+        // Also when both sides are drawn as one line.
+        let narrow = TrailNetwork(hikes: [hike("main", [places])])
+        #expect(try Self.walked(places, on: narrow, drift: 1).route.shape == .loop)
         // With one trail it is there and back.
         let one = TrailNetwork(hikes: [hike("main", [out])])
         #expect(try Self.walked(places, on: one, drift: 1).route.shape == .thereAndBack)

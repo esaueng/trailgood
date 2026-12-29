@@ -51,6 +51,23 @@ final class MapKindUITests: XCTestCase {
         XCTAssertTrue(words("Kind of map, Map", in: app).waitForExistence(timeout: 5) || app.buttons["Kind of map, Map"].exists)
     }
 
+    /// The map gets a new style with each look, also when iOS takes a picture of the app in light and one in dark as it is
+    /// put away. The lines of the trails that were being read for the one before ended the app.
+    func testAnotherLookWhileTheTrailsAreRead() throws {
+        let app = try appWithTrails(["-trailLinesPause", "10"])
+        app.launch()
+        openSettings(in: app)
+        // Those for the dark map are read long after it is light again.
+        app.buttons["Dark"].tap()
+        XCTAssertTrue(app.buttons["Dark"].isSelected)
+        sleep(1)
+        app.buttons["Light"].tap()
+        XCTAssertTrue(app.buttons["Light"].isSelected)
+        XCTAssertFalse(app.wait(for: .notRunning, timeout: 14))
+        XCTAssertEqual(app.state, .runningForeground)
+        app.buttons["Automatic"].tap()
+    }
+
     /// For a map from before there were any: only the lines are fetched, and not over cellular by themselves.
     func testGetsOnlyTheHeightLines() throws {
         var edition = try TestEdition()
