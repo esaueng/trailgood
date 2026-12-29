@@ -735,7 +735,7 @@ number.
   and with the buttons it doesn't scroll away. The pages are never locked: "Pause" and "End" can be needed just then. The name of
   the page stays next to the clock. What scrolls is black behind the warning, so that no button shines through it.
 - **Every page says that something is closed**, in a red line of two or three words under the clock, unless the title says it:
-  "Partly closed", "Closed in 0.7 mi", "Closed nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
+  "Partly closed", "Closed in 0.7 mi", "Closed part nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
   When there is a warning too it is the line under it, in letters of the same size.
   Those pages have no room for the note that says it on the hike screen. The line is there when nothing else is wrong too.
 - The ring shows the way back only the way round that the map leads. Where nobody can tell which way that is, such as where
@@ -761,7 +761,8 @@ number.
 - When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
   as if it still knew.
 - A time always says "about", and "on level ground" when no heights are known. That has no room next to a second number, so
-  Map first then has only one. Where even "to go, about" is too wide under the time, "about" is enough. A height is a figure as on the phone.
+  Map first then has only one. Where even "to go, about" is too wide under the time, "about" is enough, and
+  next to "to the parking" no time has room: then there is one number too. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
   and under it "turn around" or "don't go past it".
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
