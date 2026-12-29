@@ -131,16 +131,20 @@ struct RegionTrails: Decodable {
 
     /// Only these hikes, still without closures. All of a large region takes more memory for a moment than an app on a watch
     /// may have, so this looks at the `id` in the `properties` of each and reads only those that are wanted. Those that
-    /// aren't in it are left out. Of two with the same id it is the first.
-    static func hikes(_ ids: Set<Hike.ID>, in data: Data) -> [Hike.ID: Hike] {
+    /// aren't in it are left out. Of two with the same id it is the first. They come in the order of the file, as on the phone.
+    /// - Parameter withHeights: Then it goes on to the end of the file for them.
+    static func hikes(_ ids: Set<Hike.ID>, in data: Data, withHeights: Bool = false) -> [Hike] {
         data.withUnsafeBytes { bytes in
-            var found: [Hike.ID: Hike] = [:]
+            var (hikes, found) = ([Hike](), Set<Hike.ID>())
+            var heights: [Hike.ID: String] = [:]
             var (depth, start) = (0, 0)
             // The last text, with its quotes.
             var (text, textHasEscape) = (0...0, false)
             var (isInText, isEscaped) = (false, false)
             // What comes is the value of these, and the hike is a wanted one.
             var (isProperties, isID, isWanted) = (false, false, false)
+            // The same for the part with the heights, and the wanted hike that those in it are of.
+            var (isHeights, heightsOf) = (false, nil as Hike.ID?)
             func lastText() -> String? {
                 textHasEscape
                     ? try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
@@ -154,13 +158,16 @@ struct RegionTrails: Decodable {
                         (isEscaped, textHasEscape) = (true, true)
                     } else if byte == UInt8(ascii: "\"") {
                         (isInText, text) = (false, text.lowerBound...i)
-                        if depth == 4, isID, let id = lastText() { isWanted = ids.contains(id) && found[id] == nil }
+                        if depth == 4, isID, let id = lastText() { isWanted = ids.contains(id) && !found.contains(id) }
+                        if depth == 2, let id = heightsOf { (heights[id], heightsOf) = (lastText(), nil) }
                     }
                     continue
                 }
                 switch byte {
                 case UInt8(ascii: "\""): (isInText, text, textHasEscape) = (true, i...i, false)
                 case UInt8(ascii: ":"):
+                    if depth == 1 { isHeights = withHeights && lastText() == "heights" }
+                    if depth == 2, isHeights { heightsOf = lastText().flatMap { ids.contains($0) ? $0 : nil } }
                     if depth == 3 { isProperties = lastText() == "properties" }
                     if depth == 4 { isID = isProperties && lastText() == "id" }
                 case UInt8(ascii: ","):
@@ -168,6 +175,7 @@ struct RegionTrails: Decodable {
                     if depth == 4 { isID = false }
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
+                    heightsOf = nil
                     // The file itself is an object, with a list of them in it.
                     if depth == 3 { (start, isProperties, isWanted) = (i, false, false) }
                     if depth == 4 { isID = false }
@@ -177,13 +185,16 @@ struct RegionTrails: Decodable {
                     let hike = autoreleasepool {
                         try? JSONDecoder().decode(HikeCollection.Feature.self, from: Data(bytes[start...i])).hike
                     }
-                    guard let hike, ids.contains(hike.id), found[hike.id] == nil else { continue }
-                    found[hike.id] = hike
-                    if found.count == ids.count { return found }
+                    guard let hike, ids.contains(hike.id), found.insert(hike.id).inserted else { continue }
+                    hikes.append(hike)
+                    if found.count == ids.count, !withHeights { return hikes }
                 default: break
                 }
             }
-            return found
+            for i in hikes.indices {
+                hikes[i].heights = heights[hikes[i].id].map { TrailHeights(lines: hikes[i].lines, text: $0) }
+            }
+            return hikes
         }
     }
 }
