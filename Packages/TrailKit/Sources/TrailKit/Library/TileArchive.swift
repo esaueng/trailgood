@@ -29,7 +29,43 @@ public enum TileArchive {
         for count in [Header.Field.addressed, .entries, .contents] { head[count] = UInt64(kept.count) }
         try file.seek(toOffset: 0)
         try file.write(contentsOf: head.data)
+        // It stays for as long as these trails, so it has to be whole after a restart too.
+        try file.synchronize()
         return tiles.count - kept.count
+    }
+
+    /// Copies `archive` to `copy`, and adds the tiles of `more` that it lacks, whose bounds count from then on. Where the disk
+    /// can share the files, the copy only takes room for what is new.
+    public static func join(_ archive: URL, with more: URL, to copy: URL) throws {
+        let own = try tiles(of: archive)
+        let known = Set(own.map(\.id))
+        let new = try tiles(of: more).filter { !known.contains($0.id) }
+        let source = try FileHandle(forReadingFrom: more)
+        defer { try? source.close() }
+        let other = try Header(source)
+        try? FileManager.default.removeItem(at: copy)
+        try FileManager.default.copyItem(at: archive, to: copy)
+        let file = try FileHandle(forUpdating: copy)
+        defer { try? file.close() }
+        var head = try Header(file)
+        // Where a tile is counts from the first one of the archive.
+        let end = try file.seekToEnd() - head[.tiles]
+        try source.seek(toOffset: other[.tiles])
+        guard let data = try source.readToEnd() else { throw LibraryProblem.damaged("tiles") }
+        try file.write(contentsOf: data)
+        head[.tilesLength] = end + UInt64(data.count)
+        let all = own + new.map { Tile(id: $0.id, offset: $0.offset + end, length: $0.length) }
+        let list = try Gzip.compress(packed(all.sorted { $0.id < $1.id }))
+        head[.root] = try file.seekToEnd()
+        try file.write(contentsOf: list)
+        head[.rootLength] = UInt64(list.count)
+        head[.leavesLength] = 0
+        for count in [Header.Field.addressed, .entries, .contents] { head[count] = UInt64(all.count) }
+        head.data.replaceSubrange(Header.bounds, with: other.data[Header.bounds])
+        try file.seek(toOffset: 0)
+        try file.write(contentsOf: head.data)
+        // It stays for as long as these trails, so it has to be whole after a restart too.
+        try file.synchronize()
     }
 
     /// Where a tile is, counted from the first.
@@ -42,8 +78,10 @@ public enum TileArchive {
 
     private struct Header {
         enum Field: Int {
-            case root = 8, rootLength = 16, leaves = 40, leavesLength = 48, addressed = 72, entries = 80, contents = 88
+            case root = 8, rootLength = 16, leaves = 40, leavesLength = 48, tiles = 56, tilesLength = 64, addressed = 72,
+                entries = 80, contents = 88
         }
+        static let bounds = 102..<118
         var data: Data
 
         init(_ file: FileHandle) throws {

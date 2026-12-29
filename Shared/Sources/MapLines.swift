@@ -5,7 +5,7 @@ struct MapLine {
     var color: Shade
     var width: Double
     var edge: Double
-    /// Dash and gap, points. Empty for an unbroken line.
+    /// Dash and gap by turns, points. Empty for an unbroken line.
     var dash: [Double] = []
     /// Instead of a line, round dots of its width, each so far from the last, points.
     var dots: Double?
@@ -19,6 +19,15 @@ struct MapLine {
     /// A part of a route that is on no trail we know.
     static let unknown = MapLine(color: .soft, width: 3, edge: 6, dash: [3, 7])
     static let other = MapLine(color: .otherTrail, width: 2.4, edge: 5, dash: [7, 5])
+    /// What is closed on the map of all trails. As thin as the others, with a dot between two dashes, so that it doesn't take
+    /// a color to tell. Where a hiker decides or walks by it, it is `closed`.
+    static let otherClosed = MapLine(color: .stop, width: 2.4, edge: 5, dash: [8, 3.6, 1.2, 3.6])
+    /// Where a part of a trail is closed and nobody can say which: long dashes, green with red at both ends, as neither all
+    /// red nor all green would be true. Each lies over the one before, and all begin where the line does, so that a line of a
+    /// few points has both colors too.
+    static let otherPartlyClosed = MapLine(color: .stop, width: 2.4, edge: 5, dash: [17, 5])
+    static let otherPartlyClosedMiddle = MapLine(color: .otherTrail, width: 2.4, edge: 0, dash: [14, 8])
+    static let otherPartlyClosedStart = MapLine(color: .stop, width: 2.4, edge: 0, dash: [3, 19])
     /// On land that may be private. The walk goes on without a gap under its dots, as what has gaps is closed.
     static let walkDots = MapLine(color: .mapEdge, width: 2.6, edge: 0, dots: 9)
     static let otherDots = MapLine(color: .otherTrail, width: 3.4, edge: 5, dots: 7)
@@ -35,6 +44,12 @@ extension Hike {
         /// On land that may be private: the part of `walk`, and those that would else be in `other`.
         var walkDots: [[Coordinate]] = []
         var otherDots: [[Coordinate]] = []
+        /// Closed too, but only another trail on the same path says so.
+        var closedByOthers: [[Coordinate]] = []
+
+        /// The closed parts with a sign. The page says nothing of those of others, so there a sign for a few steps at a
+        /// junction would say more than anybody knows.
+        var signs: [[Coordinate]] { closed + closedByOthers.filter { Route.length(of: $0) >= 30 } }
 
         init() {}
 

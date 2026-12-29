@@ -46,7 +46,7 @@ struct DrawView: View {
         }
         .onMap(
             MapScene(
-                trails: .init(areDotsOnlyFar: true), drawing: drawing.scene,
+                drawing: drawing.scene,
                 label: "Map to draw a route on. The list does the same without the map."),
             camera
         )
