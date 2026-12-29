@@ -753,7 +753,7 @@ What you follow is loud. Everything else is quiet. From top to bottom:
 | Other trails | `#24563B` | `#6FAE8A` | White | 2.4 in dashes of 7 and gaps of 5, edge 5 |
 | Others on land that may be private | `#24563B` | `#6FAE8A` | White | Dots of 3.4, one every 7, edge 5 |
 | Closed ones among the other trails | `#941210` | `#FF9A90` | White | 2.4 in a dash of 8, a gap of 3.6, a dot and a gap, edge 5. No sign. |
-| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The first 7 of each dash are red. No sign. |
+| Others with a closed part that nobody can place | `#24563B` and `#941210` | `#6FAE8A` and `#FF9A90` | White | 2.4 in dashes of 17 and gaps of 5, edge 5. The first 3 and the last 3 of each dash are red. No sign. |
 | Roads | `#FFFFFF` | `#59635C` | `#9D9A8C` | 4.2, edge 6. Small roads 2.2, edge 3.6 |
 | Tracks and paths that aren't ours | `#A79F8B`, `#8A7D66` | `#5A5A4C`, `#6E6A59` | None | 1.2 and 1, in short dashes |
 | Streams | `#5FA9D3` | `#2D6A8D` | None | 1.3 |
@@ -801,16 +801,17 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   under the name, a little smaller. Only the closed part is red where the data says which it is. The list, the page and
   VoiceOver say it in words from every distance. On a hike, its page and a route a closed part is as loud as ever,
   also one that only another trail on the same path says is closed.
-- **Green dashes that begin red** mean that a part of this trail is closed, and the data can't say which. It can be any
-  of it, so none of it looks like a trail with no closure listed, and none like one that is closed as a whole. From far
-  out, where no piece can be told from the next, all of it is red. The parts that do have a place are red as always.
-  Each line begins with the red, so that also the shortest one shows it.
+- **Green dashes with red at both ends** mean that a part of this trail is closed, and the data can't say which. It can
+  be any of it, so none of it looks like a trail with no closure listed, and none like one that is closed as a whole. From
+  far out, where no piece can be told from the next, all of it is red. The parts that do have a place are red as always.
+  The red at the ends is short, so that a line of a few points already has both colors.
 - A trail of up to a quarter of a mile is unbroken until the exact lines come, as a single dash with a gap would hide
   it.
 - A path is drawn once, however many trails share it, and as the most careful of them: closed, then closed somewhere, then
-  private. A search or a filter doesn't change that: what is known of a path counts also when the trail it is from isn't
-  among those found. From close up every line is the exact one, so it lies on its path. From far out it may be 30 ft
-  beside it.
+  private. From close up every line is the exact one, so it lies on its path, and what is known of a path counts also when
+  the trail it is from isn't among those a search has found. From far out a line may be 30 ft beside its path, and two
+  paths can't be told from one. So a trail that was found has only what its own record says there. The data puts a closure
+  into the record of every trail that shares 100 ft of it or more.
 - A tap takes the name under the finger, or else the nearest line within 22 points. Where trails share the path it is
   the shortest of them. From far out, where a finger covers several, the map goes closer instead.
 - **The map goes on around Michigan,** with land, water and the names of a few cities, but without trails, so that the

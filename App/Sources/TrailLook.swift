@@ -26,6 +26,7 @@ struct TrailLook {
         TrailLook(part: "-dots", line: .otherDots, rule: "closure == 0 AND private == YES"),
         // A closure says more than private.
         TrailLook(part: "-partly", line: .otherPartlyClosed, rule: "closure == 1"),
+        TrailLook(part: "-partly-middle", line: .otherPartlyClosedMiddle, rule: "closure == 1"),
         TrailLook(part: "-partly-start", line: .otherPartlyClosedStart, rule: "closure == 1"),
         TrailLook(part: "-closed", line: .otherClosed, rule: "closure == 2"),
     ]

@@ -28,24 +28,28 @@ struct TrailLookTests {
         #expect(Self.looks(closed, TrailLook.far) == ["-closed"])
         // With room for pieces it looks like neither.
         #expect(Self.looks(none, TrailLook.near) == [""])
-        #expect(Self.looks(somewhere, TrailLook.near) == ["-partly", "-partly-start"])
+        #expect(Self.looks(somewhere, TrailLook.near) == ["-partly", "-partly-middle", "-partly-start"])
         #expect(Self.looks(closed, TrailLook.near) == ["-closed"])
         #expect(Self.looks(try Self.line(.noClosureListed, mayBePrivate: true), TrailLook.near) == ["-dots"])
         let both = try Self.line(.partlyClosed, mayBePrivate: true)
-        #expect(Self.looks(both, TrailLook.near) == ["-partly", "-partly-start"])
+        #expect(Self.looks(both, TrailLook.near) == ["-partly", "-partly-middle", "-partly-start"])
         // One line for MapLibre each, so none takes the look of another.
         #expect(TrailLine.alike([none, somewhere, closed, none]).count == 3)
     }
 
-    /// Red and green by turns, in dashes of another length than the others have. As quiet as they are.
-    @Test func itsPiecesFitAndAreNoHeavier() {
-        let (dash, start, other) = (MapLine.otherPartlyClosed, MapLine.otherPartlyClosedStart, MapLine.other)
-        #expect(dash.dash.reduce(0, +) == start.dash.reduce(0, +) && start.dash[0] < dash.dash[0])
-        #expect(dash.width == other.width && start.width == other.width && dash.edge == other.edge)
-        #expect(dash.dash != other.dash && dash.dash != MapLine.otherClosed.dash)
-        // What lies on top is where each line begins, so the shortest one is red and not green.
-        #expect(start.color == MapLine.otherClosed.color && dash.color == other.color)
-        #expect(TrailLook.near.map(\.part).suffix(3) == ["-partly", "-partly-start", "-closed"])
+    /// Red, green and red, in dashes of another length than the others have. As quiet as they are.
+    @Test func itsPiecesFitAndAreNoHeavier() throws {
+        let line = try Self.line(.partlyClosed)
+        let looks = TrailLook.near.filter { NSPredicate(format: $0.rule).evaluate(with: line.attributes) }.map(\.line)
+        #expect(Set(looks.map { $0.dash.reduce(0, +) }).count == 1)
+        #expect(looks.allSatisfy { $0.width == MapLine.other.width })
+        #expect(looks.map(\.edge) == [MapLine.other.edge, 0, 0])
+        #expect(looks[0].dash != MapLine.other.dash && looks[0].dash != MapLine.otherClosed.dash)
+        /// What one sees so far from where the line begins, points. The last one lies on top.
+        func color(at place: Double) -> Shade? { looks.last { place < $0.dash[0] }?.color }
+        let (red, green) = (MapLine.otherClosed.color, MapLine.other.color)
+        #expect([1, 2, 4, 6, 13, 15, 16].map(color) == [red, red, green, green, green, red, red])
+        #expect(color(at: 18) == nil)
     }
 
     /// The page has no closure listed then, and a big sign for a few steps at a junction would say otherwise.

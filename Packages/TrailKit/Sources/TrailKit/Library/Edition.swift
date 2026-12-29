@@ -53,10 +53,9 @@ public final class Edition: Sendable {
     }
 
     /// The outlines of all hikes, or of only some, each path once, for a map from so far out that 10 m can't be seen. It
-    /// compares all of them with each other, so off the main thread. What is known of the others still counts where they share
-    /// a path with one of these.
+    /// compares all of them with each other, so off the main thread. Only what these trails say themselves counts.
     public func outlinesOnce(of only: Set<Hike.ID>? = nil) -> [TrailLine] {
-        TrailLine.outlines(hikes, of: only)
+        TrailLine.outlines(only.map { only in hikes.filter { only.contains($0.id) } } ?? hikes)
     }
 
     /// Where a hike shares its path with another trail that is closed there, and the hike's own closures don't say so. For the
@@ -70,7 +69,7 @@ public final class Edition: Sendable {
         }
         guard !near.isEmpty else { return [] }
         // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
-        let others = hike.isOutline ? near : (try? await inFull(Set(near.map(\.id)))) ?? near
+        let others = (try? await inFull(Set(near.map(\.id)))) ?? near
         return TrailLine.closed(on: hike, by: others)
     }
 

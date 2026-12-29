@@ -125,8 +125,8 @@ struct TrailLineTests {
         }
     }
 
-    /// What is known of a path is the same, whichever of its trails a search has found.
-    @Test func aSearchDoesntChangeWhatIsKnownOfAPath() async throws {
+    /// Up close what is known of a path comes from all trails on it, whichever of them a search has found.
+    @Test func upCloseASearchDoesntChangeWhatIsKnownOfAPath() {
         let path = (0...20).map { at(Double($0) * 100, 0) }
         let found = Self.hike("found", [path + [at(2000, 1000)]])
         let closed = Self.hike("closed", [Array(path[0...5])], status: .closed)
@@ -134,24 +134,35 @@ struct TrailLineTests {
         // With other points than the path has, as from another source.
         partly.sections = [Hike.Section(kind: .closed, lines: [[at(810, 1), at(1000, -1), at(1190, 1)]])]
         let unplaced = Self.hike("unplaced", [Array(path[15...20])], status: .partlyClosed)
-        let hikes = [found, closed, partly, unplaced]
-        for lines in [
-            TrailLine.outlines(hikes, of: ["found"]),
-            TrailLine.once(hikes).filter { $0.trails.contains("found") },
-        ] {
-            #expect(lines.allSatisfy { $0.trails.contains("found") })
-            #expect(abs(Self.length(lines) - 3000) < 30)
-            #expect(abs(Self.length(lines.filter(\.isClosed)) - 500 - 380) < 50)
-            #expect(abs(Self.length(lines.filter { $0.closure == .somewhere }) - 500) < 30)
-        }
-        // Through the edition too, as the map gets them.
+        let lines = TrailLine.once([found, closed, partly, unplaced]).filter { $0.trails.contains("found") }
+        #expect(abs(Self.length(lines) - 3000) < 30)
+        #expect(abs(Self.length(lines.filter(\.isClosed)) - 500 - 380) < 50)
+        #expect(abs(Self.length(lines.filter { $0.closure == .somewhere }) - 500) < 30)
+    }
+
+    /// From far out two trails side by side can't be told from two on one path. What is near a trail says nothing of it.
+    @Test func aTrailBesideAClosedOneIsNotClosed() async throws {
         let edition = try await Self.edition {
-            $0.lines = ["a": path, "b": Array(path[0...5])]
+            $0.lines = ["a": [at(0, 0), at(200, 0)], "b": [at(0, 15), at(200, 15)]]
             $0.closed = ["b"]
+            $0.land = ["b": "no_public_owner_found"]
         }.edition
-        let far = edition.outlinesOnce(of: ["a"])
-        #expect(far.allSatisfy { $0.trails == ["a"] } && abs(Self.length(far) - 2000) < 30)
-        #expect(abs(Self.length(far.filter(\.isClosed)) - 500) < 30)
+        let chosen = edition.outlinesOnce(of: ["a"])
+        #expect(chosen.map(\.trails) == [["a"]])
+        #expect(chosen.allSatisfy { $0.closure == .noneListed && !$0.mayBePrivate })
+        let other = edition.outlinesOnce(of: ["b"])
+        #expect(other.map(\.trails) == [["b"]] && other.allSatisfy { $0.isClosed && $0.mayBePrivate })
+    }
+
+    /// Two that share only so much can't be told by nearness, and what a trail says itself needs no such guess.
+    @Test func aShortClosedPartOfItsOwnIsInTheOutlines() {
+        var hike = Self.hike("a", [[at(0, 0), at(1000, 0)]], status: .partlyClosed)
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(500, 8), at(540, 8)]])]
+        let beside = Self.hike("b", [[at(0, 5), at(1000, 5)]])
+        for hikes in [[hike], [hike, beside], [beside, hike]] {
+            let closed = TrailLine.outlines(hikes).filter(\.isClosed)
+            #expect(closed.map(\.trails) == [["a"]] && abs(Self.length(closed) - 40) < 1)
+        }
     }
 
     /// The page of a trail and a hike on it draw the trail over all lines on its path, so they have to know of these.
