@@ -1,0 +1,308 @@
+import SwiftUI
+import TrailKit
+
+/// The name of a page next to the clock. While something is wrong that is there instead.
+private struct PageTitle: View {
+    let name: String
+    let loud: HikeWords?
+    @Environment(\.screen) private var screen
+
+    var body: some View {
+        if let loud {
+            HikeHeader(words: loud).accessibilityHidden(true)
+        } else {
+            Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
+                .frame(height: 20)
+                .padding(.leading, screen.side(ringed: false)).padding(.top, screen.clock.midY - 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The heights of the walk, and what there is still to climb.
+struct ClimbPage: View {
+    let hill: HikeSession.Hill
+    let line: WalkLine
+    var way = WalkLine.Way.onward
+    /// m. Nil when nobody can say it now.
+    let left: Double?
+    var isHere = true
+    var loud: HikeWords?
+    @Environment(\.screen) private var screen
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    private var number: String { Units.height(left ?? hill.up) }
+    private var note: String { left == nil ? "up in all" : "still to climb" }
+
+    var body: some View {
+        ZStack {
+            PageTitle(name: "Climb", loud: loud)
+            VStack(spacing: 0) {
+                HillView(
+                    hill: hill.shape, line: line, way: way, mood: isDimmed ? .dimmed : isHere ? .bright : .faded,
+                    isHere: isHere
+                )
+                .equatable()
+                .frame(maxHeight: screen.height * 0.4)
+                Spacer(minLength: 4)
+                Text(number).font(.own(.heavy, screen.between(33, 40), like: .title)).monospacedDigit().lineLimit(1)
+                    .minimumScaleFactor(0.6).lineHeight(.tight)
+                Text(note).font(.own(.semibold, screen.between(14, 15))).lineHeight(.tight)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
+            .padding(.top, screen.clock.maxY + 6).padding(.bottom, screen.between(16, 24))
+        }
+        .accessibilityElement()
+        .accessibilityLabel(
+            "Climb, \(Units.spoken(number)) \(note)\(line.closed.isEmpty ? "" : ". A part of the trail is closed.")"
+        )
+        .accessibilityIdentifier("climb")
+    }
+}
+
+/// How far, how long, how fast, and when it gets dark.
+struct NumbersPage: View {
+    let session: HikeSession
+    var loud: HikeWords?
+    @Environment(\.screen) private var screen
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    private struct Row: Identifiable {
+        let value: String
+        let name: String
+        var spoken: String?
+        var id: String { name }
+    }
+
+    private func rows(at now: Date) -> [Row] {
+        let seconds = session.recording.duration(at: now.timeIntervalSince1970)
+        let pace = session.tracker.currentPace
+        var rows = [
+            Row(value: Units.long(session.tracker.distance), name: "hiked"),
+            Row(
+                value: Units.time(seconds), name: "time",
+                spoken: Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .wide))),
+            Row(
+                value: pace.map { Units.pace($0) } ?? "–", name: Units.paceName,
+                spoken: pace.map { Units.paceSpoken($0) } ?? "Pace not known"),
+        ]
+        let place = session.tracker.lastFix?.coordinate ?? session.hike.start
+        if let sunset = place.flatMap({ Daylight(on: now, at: $0)?.sunset }) {
+            // Nobody takes it for the morning.
+            let brief = sunset.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+            rows.append(
+                Row(value: brief, name: "sunset", spoken: "Sunset at \(Units.clock(sunset.timeIntervalSince1970))"))
+        }
+        return rows
+    }
+
+    var body: some View {
+        ZStack {
+            PageTitle(name: "Numbers", loud: loud)
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 20)) { time in
+                let rows = rows(at: time.date)
+                ViewThatFits(in: .vertical) {
+                    ForEach([DynamicTypeSize.accessibility2, .xxLarge, .large, .xSmall], id: \.self) { size in
+                        list(rows).dynamicTypeSize(...size)
+                    }
+                }
+            }
+            .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
+            .padding(.top, screen.clock.maxY + 4).padding(.bottom, 14)
+            .padding(.leading, screen.side(ringed: false) + 2).padding(.trailing, 14)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("numbers")
+    }
+
+    private func list(_ rows: [Row]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(row.value).font(.own(.heavy, screen.between(27, 33), like: .title)).monospacedDigit()
+                        .lineHeight(.tight).layoutPriority(1)
+                    Text(row.name).font(.own(.semibold, screen.between(14, 15)))
+                        .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .soft)
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .accessibilityElement()
+                .accessibilityLabel(
+                    row.name == "sunset" || row.name == Units.paceName
+                        ? row.spoken ?? row.value : "\(row.spoken ?? Units.spoken(row.value)), \(row.name)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The map as large as the screen, with north up. The crown makes it larger and smaller.
+struct BigMap: View {
+    let map: HikeMap
+    let start: Coordinate?
+    let label: String
+    /// In the color of what is wrong, if anything.
+    var edge: Color?
+    let close: () -> Void
+    @Environment(\.screen) private var screen
+    /// Of all steps, from the whole walk, 0, to the closest look, 1.
+    @State private var zoom: Double?
+    @FocusState private var isFocused: Bool
+
+    private static let closest = 0.6
+    /// Points for each meter, to begin with.
+    private static let usual = 0.12
+    private var margin: EdgeInsets { EdgeInsets(top: 40, leading: 26, bottom: 30, trailing: 26) }
+
+    /// All of the walk.
+    private var least: Double {
+        let box = map.ground.hasNoTrail && !map.walked.isEmpty ? map.ground.box(of: map.walked) : map.ground.box
+        return min(DrawnMap.scale(of: box, in: screen.size, margin), Self.closest / 2)
+    }
+
+    var body: some View {
+        let least = least
+        let steps = log2(Self.closest / least)
+        let now = zoom ?? min(max(log2(Self.usual / least) / steps, 0), 1)
+        let scale = least * exp2(now * steps)
+        let across = screen.between(28, 32)
+        ZStack {
+            drawn(now == 0 || map.me == nil ? .whole : .north(scale: scale))
+                .accessibilityElement().accessibilityLabel(label).accessibilityIdentifier("map")
+                .accessibilityValue(now == 0 ? "Whole map" : "Around you")
+                .accessibilityAdjustableAction { zoom = min(max(now + ($0 == .increment ? 0.2 : -0.2), 0), 1) }
+                .accessibilityAction(.escape, close)
+            LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.26))
+                .allowsHitTesting(false)
+            if let edge { RingView(shown: .warning(edge)).equatable() }
+            bar(now)
+            ScaleBar(scale: scale).padding(.leading, screen.between(24, 30)).padding(.bottom, screen.between(14, 18))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.lake)
+                    .frame(width: across, height: across).background(.mist, in: .circle).padding(8).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close the map")
+            // All of it is on the screen, though the time is higher on a small watch.
+            .position(x: screen.side(ringed: false) + 14, y: max(screen.clock.midY, across / 2 + 4))
+        }
+        .frame(width: screen.width, height: screen.height)
+        .focusable().focused($isFocused)
+        .digitalCrownRotation(
+            Binding {
+                now
+            } set: {
+                zoom = $0
+            }, from: 0, through: 1, by: 0.02, sensitivity: .medium,
+            isContinuous: false, isHapticFeedbackEnabled: true
+        )
+        .digitalCrownAccessory(.hidden)
+        .onAppear { isFocused = true }
+    }
+
+    private func drawn(_ sight: DrawnMap.Sight) -> DrawnMap {
+        var drawn = map.drawn(sight, margin: margin)
+        drawn.start = start
+        return drawn
+    }
+
+    /// How close the map is, next to the crown.
+    private func bar(_ zoom: Double) -> some View {
+        let high = screen.height * 0.28
+        return Capsule().fill(.white.opacity(0.25)).frame(width: 5, height: high)
+            .overlay(alignment: .bottom) {
+                Capsule().fill(.lake).frame(width: 5, height: 14).offset(y: -zoom * (high - 14))
+            }
+            .padding(.trailing, edge == nil ? 6 : 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct ScaleBar: View {
+    /// Points for each meter.
+    let scale: Double
+
+    var body: some View {
+        if let long = Units.scales.first(where: { $0.metres * scale >= 30 }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Path { path in
+                    path.addLines([
+                        CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 4), CGPoint(x: long.metres * scale - 1, y: 4),
+                        CGPoint(x: long.metres * scale - 1, y: 0),
+                    ])
+                }
+                .stroke(.ink, lineWidth: 2).frame(width: long.metres * scale, height: 5)
+                Text(long.name).font(.own(.bold, 13)).foregroundStyle(.ink)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .shadow(color: .black, radius: 2).shadow(color: .black, radius: 1)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The three hike screens, as they look right now. One tap picks one.
+struct ScreenChoice: View {
+    let face: HikeFace
+    let done: () -> Void
+    @State private var shown = HikeScreen.choice.value
+    @Environment(\.screen) private var screen
+
+    var body: some View {
+        let scale = screen.between(0.54, 0.6)
+        ZStack {
+            Color.black
+            PageTitle(name: "Hike screen", loud: nil)
+            TabView(selection: $shown) {
+                ForEach(HikeScreen.allCases) { look in
+                    Button {
+                        HikeScreen.choice.value = look
+                        done()
+                    } label: {
+                        HikeLook(look: look, face: face)
+                            .frame(width: screen.width, height: screen.height)
+                            .clipShape(.rect(cornerRadius: screen.corner))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: screen.corner)
+                                    .stroke(Color(hex: 0x54666B), lineWidth: 1.5 / scale)
+                            }
+                            // Smaller by itself than any text size.
+                            .dynamicTypeSize(.large)
+                            .scaleEffect(scale)
+                            .frame(width: screen.width * scale, height: screen.height * scale)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement()
+                    .accessibilityLabel(look.name)
+                    .accessibilityAddTraits(look == HikeScreen.choice.value ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("look-\(look.rawValue)")
+                    .tag(look)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .padding(.top, screen.clock.maxY).padding(.bottom, 34)
+            VStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    if shown == HikeScreen.choice.value {
+                        Sign.tick.image.frame(width: 17, height: 17).foregroundStyle(.go)
+                    }
+                    Text(shown.name).font(.own(.heavy, screen.between(17, 19))).foregroundStyle(.ink)
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                PageDots(
+                    count: HikeScreen.allCases.count, current: HikeScreen.allCases.firstIndex(of: shown) ?? 0,
+                    axis: .horizontal)
+            }
+            .accessibilityHidden(true)
+            .padding(.bottom, 9)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(width: screen.width, height: screen.height)
+        .accessibilityAction(.escape, done)
+    }
+}

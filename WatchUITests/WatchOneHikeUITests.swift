@@ -32,28 +32,28 @@ final class WatchOneHikeUITests: XCTestCase {
         }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
         picture("one-hike-face")
-        turnPage(app, down: false)
+        openButtons(app)
         let line = app.descendants(matching: .any)["other-device"].firstMatch
         reach(app.descendants(matching: .any).matching(identifier: "other-device"), in: app)
         XCTAssertEqual(line.label, "Recorded on your iPhone")
         picture("one-hike-recorded-on-the-iphone")
 
         // The iPhone takes a break when the watch says so.
-        tap("Pause or end", in: app)
+        reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         stand(at: Self.onTrail, untilFaceSays: "Paused", in: app)
         picture("one-hike-paused")
         tap("Keep hiking", in: app)
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
 
         // The iPhone is gone, and the watch goes on by itself.
-        turnPage(app, down: false)
+        openButtons(app)
         let alone = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier == 'other-device' AND label ENDSWITH 'Your Apple Watch records now.'"))
         XCTAssertTrue(alone.firstMatch.waitForExistence(timeout: 200))
         reach(alone, in: app)
         picture("one-hike-no-contact")
         XCTAssertTrue(line.label.hasPrefix("No contact with your iPhone since"), line.label)
-        tap("Pause or end", in: app)
+        reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         stand(at: Self.onTrail, untilFaceSays: "Paused", in: app)
         tap("End hike", in: app)
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))

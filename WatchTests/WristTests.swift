@@ -79,11 +79,14 @@ struct WristTests {
     }
 
     private func fits(_ face: WristText, _ size: DynamicTypeSize) throws {
-        let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .smallest) {}
-            .frame(width: 158).environment(\.dynamicTypeSize, size)
+        // What is closed has a button under it.
+        let words = FaceWords(text: face, isDimmed: false, height: 197, limits: .least) {
+            if face.tone == .red { Button("Way back") {}.buttonStyle(.main) }
+        }
+        .frame(width: 150).environment(\.dynamicTypeSize, size)
         let height = try #require(ImageRenderer(content: words).uiImage).size.height
-        // 197 points, less 40 for the clock.
-        #expect(height <= 157 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
+        let screen = WatchScreen(size: CGSize(width: 162, height: 197))
+        #expect(height <= 197 - screen.clock.maxY - 2 - FaceWords<EmptyView>.atBottom, "\(face.spoken)")
     }
 
     /// On the phone the way back has a time. Without its climb that is one for level ground, and has to say so.

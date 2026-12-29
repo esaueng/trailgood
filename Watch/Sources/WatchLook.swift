@@ -25,6 +25,12 @@ extension Font {
     static let button = Font.custom("NationalPark-Bold", size: 20, relativeTo: .title3)
     static let heading = Font.custom("NationalPark-Bold", size: 17, relativeTo: .headline)
     static let words = Font.caption
+
+    /// Our own type in a size that depends on the watch. It grows with the text size like the others.
+    static func own(_ weight: OwnWeight, _ size: Double, like style: Font.TextStyle = .body) -> Font {
+        .custom("NationalPark-\(weight.rawValue)", size: size, relativeTo: style)
+    }
+    enum OwnWeight: String { case semibold = "SemiBold", bold = "Bold", heavy = "ExtraBold" }
 }
 
 /// The main button of a screen, as wide as it.
@@ -32,6 +38,8 @@ struct MainButton: ButtonStyle {
     var color = Color.lake
     var words = Color.onLake
     @Environment(\.isEnabled) private var isEnabled
+    /// As round as the screen.
+    fileprivate static let corner = 25.0
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -39,7 +47,7 @@ struct MainButton: ButtonStyle {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(words)
-            .background(color, in: .rect(cornerRadius: 18))
+            .background(color, in: .rect(cornerRadius: Self.corner))
             .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.5)
     }
 }
@@ -53,8 +61,8 @@ struct OutlineButton: ButtonStyle {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(color)
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(color, lineWidth: 2) }
-            .contentShape(.rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: MainButton.corner).strokeBorder(color, lineWidth: 2) }
+            .contentShape(.rect(cornerRadius: MainButton.corner))
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }

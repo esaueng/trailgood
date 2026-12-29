@@ -57,7 +57,8 @@ extension XCTestCase {
 
     /// The screen as it is, for `build/watch-check`.
     func picture(_ name: String) {
-        let size = Int(XCUIScreen.main.screenshot().image.size.width) < 180 ? "40mm" : "46mm"
+        let width = Int(XCUIScreen.main.screenshot().image.size.width)
+        let size = width < 180 ? "40mm" : width == 205 ? "49mm" : "46mm"
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "\(name)-\(size)"
         attachment.lifetime = .keepAlways
@@ -110,11 +111,44 @@ extension XCTestCase {
         sleep(1)
     }
 
+    /// One swipe to the right on the hike screen, as in Apple's Workout app.
+    func openButtons(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        for _ in 0..<3 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.45)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.45)),
+                withVelocity: .slow, thenHoldForDuration: 0.05)
+            let end = app.buttons["End"].firstMatch
+            if end.waitForExistence(timeout: 2), end.isHittable { return }
+        }
+        picture("no-buttons")
+        XCTFail("No buttons: \(app.debugDescription)")
+    }
+
+    /// What a watch that has chosen this hike screen starts with. A test that says nothing gets the ring.
+    func look(_ name: String) -> [String] {
+        ["-hikeScreen", "<\("\"\(name)\"".utf8.map { String(format: "%02x", $0) }.joined())>"]
+    }
+
+    /// Whether a button is on the screen. The page of the buttons has the same ones, next to it.
+    func shows(_ button: String, in app: XCUIApplication) -> Bool {
+        let window = app.windows.firstMatch.frame
+        return app.buttons.matching(identifier: button).allElementsBoundByIndex.contains {
+            $0.exists && window.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+        }
+    }
+
+    func map(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["map"].firstMatch }
+
     /// Scrolls down a little at a time until it can be tapped.
-    /// - Parameter isFar: It is some screens down.
+    /// - Parameters:
+    ///   - isFar: It is some screens down.
+    ///   - up: It is above what is on the screen, and not below.
     /// - Returns: The one that can. A question can lie over a button with the same words.
     @discardableResult
-    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication, isFar: Bool = false) -> XCUIElement {
+    func reach(_ elements: XCUIElementQuery, in app: XCUIApplication, isFar: Bool = false, up: Bool = false)
+        -> XCUIElement
+    {
         // In a list it only exists once it is near.
         if isFar { for _ in 0..<25 where !elements.firstMatch.exists { app.swipeUp(velocity: .fast) } }
         let window = app.windows.firstMatch
@@ -125,8 +159,9 @@ extension XCTestCase {
                 $0.exists && $0.frame.intersects(screen) && $0.frame.midY < screen.maxY - 20 && $0.isHittable
             }
             if let found { return found }
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(
-                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.35 : 0.75)).press(
+                forDuration: 0.05,
+                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.75 : 0.35)),
                 withVelocity: .slow, thenHoldForDuration: 0.05)
         }
         picture("cannot-reach")
@@ -151,8 +186,8 @@ extension XCTestCase {
         guard face(app).exists else { return }
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
         if !face(app).label.hasPrefix("Paused") {
-            turnPage(app, down: false)
-            tap("Pause or end", in: app)
+            openButtons(app)
+            tap("Pause", in: app)
         }
         tap("End hike", in: app)
         if app.buttons["Stop without saving"].waitForExistence(timeout: 3) {

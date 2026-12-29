@@ -1,0 +1,216 @@
+import XCTest
+
+/// The three hike screens, the pages next to them, and what they look like. The pictures are for DESIGN.md's check.
+@MainActor
+final class WatchLooksUITests: XCTestCase {
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func start(_ arguments: [String] = [], at place: Place, largeText: Bool = false) -> XCUIApplication {
+        self.place(place)
+        endAnyHike(launch())
+        let app = launch(arguments, largeText: largeText)
+        let start = app.buttons["Start hike"].firstMatch
+        if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
+        allow(in: app, standingAt: place) { start.exists }
+        reach(app.buttons.matching(identifier: "Start hike"), in: app).tap()
+        let partly = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Partly closed:'")).firstMatch
+        if partly.waitForExistence(timeout: 4) { tap("Start hike", in: app) }
+        if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
+        allow(in: app, standingAt: place) { face(app).exists }
+        return app
+    }
+
+    private func turnTheCrown(_ delta: Double) {
+        XCUIDevice.shared.rotateDigitalCrown(delta: delta)
+        sleep(2)
+    }
+
+    private func isOnScreen(_ name: String, _ app: XCUIApplication) -> Bool {
+        let found = app.descendants(matching: .any)[name].firstMatch
+        return found.exists && abs(found.frame.midY - app.windows.firstMatch.frame.midY) < 40
+    }
+
+    private func openTheChoice(_ app: XCUIApplication) {
+        face(app).press(forDuration: 1)
+        let any = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'look-'")).firstMatch
+        XCTAssertTrue(any.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+    }
+
+    private func swipe(left: Bool, _ app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        let (right, middle) = (CGVector(dx: 0.85, dy: 0.5), CGVector(dx: 0.1, dy: 0.5))
+        window.coordinate(withNormalizedOffset: left ? right : middle).press(
+            forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: left ? middle : right),
+            withVelocity: .slow, thenHoldForDuration: 0.05)
+        sleep(1)
+    }
+
+    /// Picks a hike screen as a hiker does. During a hike watchOS starts the app by itself, so a test can't tell it another way.
+    private func pick(_ name: String, in app: XCUIApplication) {
+        openTheChoice(app)
+        let look = app.buttons["look-\(name)"]
+        // From one end to the other, and back.
+        for left in [false, false, true, true] {
+            if look.exists, abs(look.frame.midX - app.windows.firstMatch.frame.midX) < 20 { break }
+            swipe(left: left, app)
+        }
+        look.tap()
+        XCTAssertTrue(face(app).waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+    }
+
+    /// Touch and hold, one swipe, one tap. It is still there after the app was killed.
+    func testTheChoiceIsKept() {
+        var app = start(at: Self.onTrail)
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        openTheChoice(app)
+        XCTAssertTrue(app.buttons["look-ring"].isSelected)
+        picture("choice-ring")
+        swipe(left: true, app)
+        picture("choice-map")
+        swipe(left: true, app)
+        picture("choice-number")
+        app.buttons["look-number"].tap()
+        XCTAssertTrue(face(app).waitForExistence(timeout: 5))
+        picture("choice-made")
+
+        app = launch()
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        openTheChoice(app)
+        XCTAssertTrue(app.buttons["look-number"].isSelected)
+        // A tap on the one that is picked already closes it too.
+        app.buttons["look-number"].tap()
+        // Back to what everybody has at first, for the tests after this one.
+        pick("ring", in: app)
+        endAnyHike(app)
+    }
+
+    /// The crown turns hike, climb and numbers, and a new warning is never missed on one of the others.
+    func testTheCrownTurnsThePages() {
+        let app = start(at: Self.onTrail)
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        walk(Array(Self.trail.prefix(6)))
+        XCTAssertTrue(isOnScreen("face", app))
+        turnTheCrown(0.5)
+        XCTAssertTrue(isOnScreen("climb", app), app.debugDescription)
+        picture("climb")
+        turnTheCrown(0.5)
+        XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
+        for words in ["hiked", "time"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", words)).firstMatch.exists)
+        }
+        let sunset = NSPredicate(format: "label BEGINSWITH 'Sunset at'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(sunset).firstMatch.exists)
+        picture("numbers")
+
+        // The warning comes to the front by itself, and makes room for the map.
+        stand(at: Self.offTrail, untilFaceSays: "Off the trail", in: app)
+        XCTAssertTrue(isOnScreen("face", app))
+        picture("off-the-trail-whole")
+        sleep(7)
+        picture("off-the-trail-edge")
+        XCTAssertTrue(face(app).label.hasPrefix("Off the trail"), face(app).label)
+        // The other pages say it too.
+        turnTheCrown(0.5)
+        picture("climb-off-the-trail")
+        turnTheCrown(-0.5)
+        XCTAssertTrue(isOnScreen("face", app))
+        stand(at: Self.trail[5], untilFaceSays: "On the trail", in: app)
+        endAnyHike(app)
+    }
+
+    /// The same moments on all three.
+    func testEveryScreen() { tour(largeText: false) }
+    func testEveryScreenWithLargeText() { tour(largeText: true) }
+
+    private func tour(largeText: Bool) {
+        let app = start(at: Self.onTrail, largeText: largeText)
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        walk(Array(Self.trail.prefix(9)))
+        let end = largeText ? "-large" : ""
+        for name in ["map", "number", "ring"] {
+            pick(name, in: app)
+            stand(at: Self.trail[8], untilFaceSays: "On the trail", in: app)
+            picture("look-\(name)\(end)")
+            stand(at: Self.offTrail, untilFaceSays: "Off the trail", in: app)
+            picture("look-\(name)-off-whole\(end)")
+            // Then the map comes back.
+            sleep(7)
+            picture("look-\(name)-off-edge\(end)")
+            stand(at: Self.trail[8], untilFaceSays: "On the trail", in: app)
+            openButtons(app)
+            tap("Way back", in: app)
+            stand(at: Self.trail[8], untilFaceSays: "to the start", in: app)
+            picture("look-\(name)-way-back\(end)")
+            openButtons(app)
+            tap("Keep hiking", in: app)
+            stand(at: Self.trail[8], untilFaceSays: "On the trail", in: app)
+        }
+        endAnyHike(app)
+    }
+
+    /// The same picture as with the wrist up, only dark. A warning is there at once.
+    func testEveryScreenWithTheWristDown() {
+        for name in ["ring", "map", "number"] {
+            let app = start(look(name) + ["-dimmed", "YES"], at: Self.onTrail)
+            stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+            walk(Array(Self.trail.prefix(5)))
+            picture("look-dimmed-\(name)")
+            stand(at: Self.offTrail, untilFaceSays: "Off the trail", in: app)
+            picture("look-dimmed-\(name)-off")
+            // Without the look of a dimmed screen, which has no buttons.
+            app.terminate()
+        }
+        endAnyHike(launch())
+    }
+
+    /// A closed part is on the screen in all three, once its warning was read as well.
+    func testAClosedPartOnEveryScreen() {
+        // For the whole hike, as watchOS starts the app again without them when it is killed.
+        let app = start(["-withoutReroutes", "YES"], at: Self.towardsDeadEnd[0])
+        stand(at: Self.towardsDeadEnd[0], untilFaceSays: "On the trail", in: app)
+        for name in ["map", "number", "ring"] {
+            pick(name, in: app)
+            stand(at: Self.towardsDeadEnd[0], untilFaceSays: "On the trail", in: app)
+            XCTAssertTrue(face(app).label.localizedCaseInsensitiveContains("closed"), face(app).label)
+            picture("closed-\(name)")
+        }
+        for name in ["ring", "map", "number"] {
+            if name != "ring" { pick(name, in: app) }
+            // Not from the start again, where a hike can end.
+            walk(Array(Self.towardsDeadEnd[(name == "ring" ? 0 : 1)...]))
+            stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
+            // Whichever is picked, it has the whole screen until something is done about it.
+            sleep(7)
+            XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+            picture("closed-\(name)-whole")
+            tap("Way back", in: app)
+            sleep(2)
+            XCTAssertFalse(shows("Way back", in: app))
+            XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
+            picture("closed-\(name)-edge")
+            openButtons(app)
+            tap("Keep hiking", in: app)
+            walk(Self.towardsDeadEnd[1...].reversed())
+            stand(at: Self.towardsDeadEnd[1], untilFaceSays: "On the trail", in: app)
+        }
+        pick("ring", in: app)
+        endAnyHike(app)
+    }
+
+    /// Nobody knows where the hiker is: the last place is shown as an old one.
+    func testNoGPS() {
+        let app = start(at: Self.onTrail)
+        stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
+        walk(Array(Self.trail.prefix(6)))
+        for _ in 0..<90 where !face(app).label.contains("GPS signal lost") {
+            place(Self.trail[5], accuracy: 900)
+            sleep(1)
+        }
+        XCTAssertTrue(face(app).label.contains("GPS signal lost"), face(app).label)
+        picture("no-gps")
+        stand(at: Self.trail[5], untilFaceSays: "On the trail", in: app)
+        endAnyHike(app)
+    }
+}
