@@ -9,6 +9,8 @@ public struct HikeWord: Sendable, Codable {
         public enum Kind: String, Sendable, Codable { case pause, goOn, end, drop }
 
         var id = UUID()
+        /// It counts for this one only. The other device can have begun the next one meanwhile.
+        var hike: UUID
         public var kind: Kind
         /// When, Unix seconds.
         public var at: Double

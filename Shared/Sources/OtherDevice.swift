@@ -77,16 +77,23 @@
         func take(_ line: RawFormat.GPSLine) {
             guard isRecording, let old = hike, old.recording.takes(line.fix) else { return }
             hike = HikeCopy(old.recording, lines: old.lines + [line])
-            pair.add(line)
+            pair.add(line, to: old.recording.id)
         }
 
         func press(_ kind: HikeWord.Order.Kind) {
-            if pair.isFollowing { act(on: pair.say(kind, at: now())) } else { act(kind) }
+            guard let id = hike?.recording.id else { return }
+            if pair.isFollowing { act(on: pair.say(kind, of: id, at: now())) } else { act(kind) }
         }
 
-        func tell(_ what: String, at time: Double) { pair.tell(what, at: time) }
-        func lead(back: Bool) { pair.lead(.init(wantsWayBack: back, walksOn: false, at: now())) }
-        func keep() { (question, _) = (nil, pair.keep()) }
+        func tell(_ what: String, at time: Double) {
+            if let id = hike?.recording.id { pair.tell(what, at: time, of: id) }
+        }
+        func lead(back: Bool) {
+            if let id = hike?.recording.id { pair.lead(.init(wantsWayBack: back, walksOn: false, at: now()), of: id) }
+        }
+        func keep() {
+            if let id = hike?.recording.id { (question, _) = (nil, pair.keep(id)) }
+        }
         func has(workout: Bool) { pair.hasWorkout = workout }
 
         /// The app is closed there, and opened again.
@@ -108,7 +115,7 @@
             case .end: return end(at: now())
             case .drop:
                 (self.hike, isRecording) = (nil, false)
-                return pair.drop(at: now())
+                return pair.drop(hike.recording.id, at: now())
             }
             self.hike = hike
             pair.update(hike.recording)
@@ -125,13 +132,16 @@
         private func act(on steps: [HikePair.Step]) {
             for step in steps {
                 switch step {
-                case .follow(let copy, _): show(copy)
+                case .follow(let copy, _):
+                    show(copy)
+                    pair.hasTaken(copy.recording.id, at: now())
                 case .append(let lines, let recording, _):
                     if let hike { show(HikeCopy(recording, lines: hike.lines + lines)) }
+                    if recording.endedAt != nil { pair.update(recording) }
                 case .takeOver(let recording):
                     if let hike { (self.hike, isRecording) = (HikeCopy(recording, lines: hike.lines), true) }
-                case .act(let kind): act(kind)
-                case .end(let time): end(at: time)
+                case .act(let kind, _): act(kind)
+                case .end(let time, _): end(at: time)
                 case .drop, .giveWay, .close: (hike, isRecording) = (nil, false)
                 case .ask(let end): question = end
                 case .lead, .askIfStillHiking, .resume, .around: break

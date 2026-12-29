@@ -59,10 +59,11 @@ struct HikePairTests {
     @Test(arguments: [HikeSide.phone, .watch]) func theWayBackIsShared(side: HikeSide) throws {
         let both = try started(on: side)
         both.run(100)
-        both[side.other].pair.lead(.init(wantsWayBack: true, walksOn: false, at: both.now))
+        let id = try #require(both[side].shown?.recording.id)
+        both[side.other].pair.lead(.init(wantsWayBack: true, walksOn: false, at: both.now), of: id)
         both.run(1)
         #expect(both[side].way?.wantsWayBack == true)
-        both[side].pair.lead(.init(wantsWayBack: false, walksOn: false, at: both.now))
+        both[side].pair.lead(.init(wantsWayBack: false, walksOn: false, at: both.now), of: id)
         both.run(1)
         #expect(both[side.other].way?.wantsWayBack == false)
     }
@@ -138,7 +139,11 @@ struct HikePairTests {
         let word = try #require(first)
         let steps = watch.hear(try HikeWord(encoded: word.encoded()), at: 1001)
         guard case .follow(let copy, let handed)? = steps.first else { return #expect(Bool(false), "Shows nothing") }
-        #expect(copy.recording.id == recording.id && handed?.hike == hike && watch.isFollowing)
+        #expect(copy.recording.id == recording.id && handed?.hike == hike)
+        // It says so only once the hike is on its disk.
+        #expect(!watch.isFollowing && watch.mine == nil)
+        watch.hasTaken(recording.id, at: 1001)
+        #expect(watch.isFollowing)
         // Once that is known it isn't sent again.
         let answer = watch.speak(at: 1001)
         _ = phone.hear(try #require(answer), at: 1002)
@@ -154,6 +159,7 @@ struct HikePairTests {
         again.begin(HikeCopy(next, lines: []), papers: [try HikePaper(.hike, HandedHike(hike, next))], at: 2000)
         let second = again.speak(at: 2000)
         _ = other.hear(try #require(second), at: 2001)
+        other.hasTaken(next.id, at: 2001)
         #expect(other.isFollowing)
     }
 
@@ -163,7 +169,9 @@ struct HikePairTests {
         both.run(100)
         let start = both.now
         var pair = both.watch.pair
-        if hasSaidSomething { #expect(pair.say(.pause, at: start).isEmpty) }
+        if hasSaidSomething {
+            #expect(try pair.say(.pause, of: #require(both.watch.shown?.recording.id), at: start).isEmpty)
+        }
         _ = pair.speak(at: start)
         #expect(pair.tick(at: start + 1, mayLocate: true).isEmpty)
         // The wrist goes up again.
@@ -203,7 +211,7 @@ struct HikePairTests {
         both.run(31)
         #expect(both.watch.isHiking && both.watch.question?.isDropped == false)
         both.watch.question = nil
-        both.watch.pair.keep()
+        both.watch.pair.keep(try #require(both.watch.shown?.recording.id))
         both.run(5)
         #expect(both.phone.shown?.recording.id == id && both.phone.saved.isEmpty && both.phone.pair.isFollowing)
         both.run(100)
@@ -223,7 +231,7 @@ struct HikePairTests {
         both.isConnected = true
         both.run(31)
         #expect(both.watch.question?.isDropped == true && both.watch.isHiking)
-        both.watch.pair.keep()
+        both.watch.pair.keep(try #require(both.watch.shown?.recording.id))
         both.run(5)
         #expect(both.phone.pair.isFollowing)
     }
@@ -330,6 +338,57 @@ struct HikePairTests {
         #expect(both.phone.saved.count == 1)
     }
 
+    /// The app stays open after a hike. The next one begins on the other device, and is one of its own: nothing of the last one
+    /// may be in it, and that stays as it was saved.
+    @Test(arguments: [HikeSide.phone, .watch], [true, false])
+    func theNextHikeIsNotWrittenIntoTheLast(next: HikeSide, hasContact: Bool) throws {
+        let both = try started(on: next.other)
+        both.run(300)
+        both.isConnected = hasContact
+        both[next.other].press(.end, at: both.now)
+        both.run(hasContact ? 5 : 1)
+        let last = try #require(both[next.other].saved.values.first)
+        // The other one can still be following the last one, or have ended it as well.
+        if !hasContact { both[next].press(.end, at: both.now) }
+        both.run(10)
+        try both[next].start(testHike(), at: both.now)
+        let id = try #require(both[next].shown?.recording.id)
+        both.isConnected = true
+        both.run(60)
+        let other = both[next.other]
+        #expect(other.shown?.recording.id == id && other.pair.mine?.recording.id == id && other.pair.isFollowing)
+        #expect(other.shown?.lines.first?.ts == both[next].shown?.lines.first?.ts)
+        #expect(TwoDevices.areSame(other.saved[last.recording.id], last))
+        both[next].press(.end, at: both.now)
+        both.run(3)
+        #expect(both.phone.saved.count == 2 && both.watch.saved.count == 2)
+        #expect(TwoDevices.areSame(both.phone.saved[id], both.watch.saved[id]))
+        #expect(TwoDevices.areSame(other.saved[last.recording.id], last))
+    }
+
+    /// What the hiker does with the last hike never counts for the next one, whichever they hear of first.
+    @Test(arguments: [HikeWord.Order.Kind.drop, .end, .pause, .goOn])
+    func anOrderIsOnlyForItsHike(kind: HikeWord.Order.Kind) throws {
+        let both = try started(on: .watch)
+        both.run(300)
+        let first = try #require(both.watch.shown?.recording.id)
+        both.isConnected = false
+        both.watch.press(.end, at: both.now)
+        try both.watch.start(testHike(), at: both.now)
+        let second = try #require(both.watch.shown?.recording.id)
+        if kind == .goOn { both.watch.press(.pause, at: both.now) }
+        both.run(2)
+        both.phone.press(kind, at: both.now)
+        #expect(both.phone.pair.isWaiting && both.phone.shown?.recording.id == first)
+        both.isConnected = true
+        both.run(40)
+        #expect(both.watch.shown?.recording.id == second && both.watch.dropped.isEmpty)
+        #expect(both.watch.shown?.recording.isPaused == (kind == .goOn))
+        #expect(both.phone.shown?.recording.id == second && both.watch.saved[first] != nil)
+        // What they wanted for the first one is done with that.
+        #expect((both.phone.saved[first] == nil) == (kind == .drop))
+    }
+
     @Test func aLongHikeArrivesWhole() throws {
         let both = try started(on: .watch)
         both.phone.isOn = false
@@ -365,6 +424,64 @@ struct HikePairTests {
         #expect(idle.words < 150 && watched.words < 1300)
     }
 
+    /// One hike after the other, begun, ended and discarded on either device, with a bad link and now and then a full disk. Nothing
+    /// of one hike is ever in another, what was saved stays as it was, and only what the hiker discards is gone.
+    @Test(arguments: 0..<seeds) func manyHikesStayApart(seed: Int) throws {
+        let both = TwoDevices(seed: UInt64(seed) &+ 5000)
+        both.trouble = 0.2
+        var begun: [UUID: Double] = [:]
+        for _ in 0..<60 {
+            let side = both.pick(0..<2) == 0 ? HikeSide.phone : .watch
+            let device = both[side]
+            switch both.pick(0..<12) {
+            case 0, 1: both.isConnected.toggle()
+            case 2, 3, 4:
+                if device.shown != nil || device.isFull || !device.isOn { break }
+                try device.start(testHike(), at: both.now)
+                begun[device.shown!.recording.id] = both.now
+            case 5, 6: device.press(.end, at: both.now)
+            case 7: device.press(.drop, at: both.now)
+            case 8: device.press(both.pick(0..<2) == 0 ? .pause : .goOn, at: both.now)
+            case 9: device.isFull.toggle()
+            case 10:
+                device.quit()
+                both.run(both.pick(1..<30))
+                device.open(at: both.now)
+            default:
+                guard device.question != nil, let id = device.shown?.recording.id else { break }
+                device.question = nil
+                device.pair.keep(id)
+            }
+            both.run(both.pick(0..<3) == 0 ? both.pick(1..<4) : both.pick(4..<200))
+        }
+        (both.phone.isFull, both.watch.isFull, both.isConnected, both.trouble) = (false, false, true, 0)
+        both.run(150)
+        let letGo = both.phone.letGo.union(both.watch.letGo)
+        for (id, start) in begun {
+            let copies = [both.phone, both.watch].flatMap {
+                [$0.saved[id], $0.shown?.recording.id == id ? $0.shown : nil]
+            }
+            .compactMap(\.self)
+            #expect(!copies.isEmpty || letGo.contains(id), "Lost")
+            for copy in copies {
+                let times = copy.lines.map(\.ts)
+                #expect(zip(times, times.dropFirst()).allSatisfy(<))
+                // One that was ended without an answer keeps the few fixes until that was heard. They don't count.
+                let end = (copy.recording.endedAt ?? .infinity) + HikeBranch.hikesOn / both.speed + 1
+                let isItsOwn = copy.recording.startedAt == start && times.allSatisfy { start < $0 && $0 <= end }
+                #expect(
+                    isItsOwn, "\(start) to \(copy.recording.endedAt ?? 0): \(times.first ?? 0) to \(times.last ?? 0)")
+            }
+        }
+        for device in [both.phone, both.watch] {
+            #expect(!device.notes.contains("not this hike") && !device.notes.contains("nothing to show"))
+        }
+        // In the end both show the same one, unless there are two.
+        if let phone = both.phone.shown, let watch = both.watch.shown, phone.recording.id == watch.recording.id {
+            #expect(both.phone.isLocating != both.watch.isLocating || phone.recording.isPaused)
+        }
+    }
+
     /// Everything at once: a bad link, hours without one, apps that are closed, and a hiker who presses here and there. Whatever
     /// happens, both have the same hike in the end, and nothing of the way is missing or counted twice.
     @Test(arguments: 0..<seeds) func neverMixesOrLosesAnything(seed: Int) throws {
@@ -391,6 +508,8 @@ struct HikePairTests {
             both[side].press(.goOn, at: both.now)
             both.run(20)
         }
+        // On a bad link one of them can lose contact at any moment, also right now.
+        both.trouble = 0
         both.run(200)
         #expect(both.phone.isLocating != both.watch.isLocating)
         let isThis = both.phone.shown?.recording.id == id && both.watch.shown?.recording.id == id

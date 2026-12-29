@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import TrailKit
+import WatchKit
 import WaterKit
 
 @testable import TrailGoodWatch
@@ -164,11 +165,40 @@ struct WristTests {
         }
     }
 
+    /// Health only replaces a workout with one of a greater version.
+    @Test func aHikeThatWentOnReplacesItsFirstWorkout() {
+        var hike = HikeRecording(hike: .withoutTrail(named: ""), startedAt: 1000)
+        hike.end(.init(at: 1000, distance: 0))
+        let none = WristWorkout.version(of: hike)
+        hike.end(.init(at: 4000, distance: 2000))
+        let first = WristWorkout.version(of: hike)
+        hike.end(.init(at: 4100, distance: 2100))
+        #expect(none == 1 && first > none && WristWorkout.version(of: hike) > first)
+    }
+
     @Test func theTapsCanBeToldApart() {
         let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
         let patterns = all.map { $0.pattern.map(\.tap) }
         #expect(Set(patterns).count == all.count)
         // A closed part begins with a long one, and off the trail has none.
         #expect(patterns[0].first == .notification && !patterns[1].contains(.notification))
+    }
+
+    /// Off the trail and close to a closed part at the same fix, or a moment later. The closed part goes first, and the other one is
+    /// neither lost nor said to be given before it was.
+    @Test(arguments: [0, 1]) func aWarningThatIsCutOffComesAfterwards(played: Int) async throws {
+        var (taps, given): ([WKHapticType], [Announcer.Taps]) = ([], [])
+        let queue = TapQueue(wait: { _ in try await Task.sleep(for: .milliseconds(50)) }) { taps.append($0) }
+        queue.add(.offTrail) { given.append(.offTrail) }
+        while taps.count < played { try await Task.sleep(for: .milliseconds(5)) }
+        queue.add(.closed) {
+            #expect(taps.suffix(4) == Announcer.Taps.closed.pattern.map(\.tap)[...])
+            given.append(.closed)
+        }
+        #expect(given.isEmpty)
+        while given.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(given == [.closed, .offTrail])
+        let all = (Announcer.Taps.closed.pattern + Announcer.Taps.offTrail.pattern).map(\.tap)
+        #expect(taps == Array(repeating: .directionUp, count: played) + all)
     }
 }

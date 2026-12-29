@@ -191,6 +191,57 @@ struct OneHikeOnTheWatchTests {
         while link.sent.isEmpty, model.sender.isHiking { try await Task.sleep(for: .milliseconds(100)) }
     }
 
+    /// What was saved is still on the screen when the next hike begins on the iPhone, or when the last one goes on there.
+    @Test(arguments: [true, false]) func aSavedHikeMakesRoom(isAnother: Bool) async throws {
+        let hike = try await hikeInTheApp("cedar-run-nature-trail")
+        let model = await opened()
+        await model.begin(hike)
+        let first = try #require(model.session)
+        let start = clock.now
+        for line in fixes(on: hike, 0..<20, from: start) { places.onUpdate?(PlaceUpdate(line: line)) }
+        clock.pass(160)
+        await pass(32, model)
+        phone.isReachable = false
+        if !isAnother { await pass(90, model) }
+        model.end()
+        #expect(model.session === first && first.isSaved)
+        if isAnother {
+            phone.isReachable = true
+            await pass(5, model)
+            try phone.start(hike, edition: 3)
+            await pass(3, model)
+        } else {
+            for line in fixes(on: hike, 40..<80, from: start) { phone.take(line) }
+            phone.isReachable = true
+            model.companion.reachabilityChanged()
+            await pass(35, model)
+            phone.keep()
+            await pass(35, model)
+        }
+        let now = try #require(model.session)
+        #expect(now !== first && !now.isEnded && now.isFollowing && (now.id == first.id) != isAnother)
+        #expect(model.sender.isHiking && model.problem == nil)
+        // What was still being done with the one that was over changes nothing.
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.session === now && model.sender.isHiking)
+        let store = HikeStore(root: root)
+        #expect(store.all().filter { $0.endedAt == nil }.map(\.id) == [now.id])
+        // The iPhone now says that it has the file of the hike as it was when it was first over. That is no longer all of it.
+        let end = try #require(first.recording.endedAt)
+        clock.pass(60)
+        phone.press(.end)
+        await pass(3, model)
+        #expect(now.isEnded && now.isSaved)
+        while store.saved(now.id)?.endedAt == nil || model.sender.isHiking {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        model.sender.release(now.id)
+        model.sender.isSaved(now.id, with: nil, endedAt: isAnother ? now.recording.startedAt : end)
+        #expect(store.saved(now.id) != nil)
+        model.sender.isSaved(now.id, with: nil, endedAt: now.recording.endedAt)
+        #expect(store.saved(now.id) == nil)
+    }
+
     /// What was started here a moment ago without a word from the iPhone gives way to the hike that is under way there.
     @Test func showsTheHikeThatIsUnderWay() async throws {
         let hike = try await hikeInTheApp("cedar-run-nature-trail")

@@ -509,7 +509,7 @@ final class WatchModel {
     /// Saves the hike first. Its workout comes after, and only then is it sent to the iPhone.
     func end() {
         guard let session else { return }
-        if session.isFollowing { return companion.ask(for: .end) }
+        if session.asksOther { return companion.ask(for: .end) }
         if session.end() { keep(session) }
     }
 
@@ -518,7 +518,11 @@ final class WatchModel {
         let recording = session.recording
         // Right now, or it could be sent before the task begins.
         sender.hold(recording.id)
-        Task { await saveWorkout(of: recording) }
+        Task {
+            await saveWorkout(of: recording)
+            // It can go on again, or the next one have begun, while Health still had this workout.
+            if let session = self.session, !session.isEnded, !workout.isRunning { await accompany(session) }
+        }
         releasing = Task { await release() }
     }
 
@@ -551,9 +555,9 @@ final class WatchModel {
     /// Ends the hike without keeping it.
     func discard() {
         guard let session else { return }
-        if session.isFollowing { return companion.ask(for: .drop) }
+        if session.asksOther { return companion.ask(for: .drop) }
         delete(session)
-        companion.dropped()
+        companion.dropped(session.id)
     }
 
     private func delete(_ session: HikeSession) {
@@ -585,11 +589,11 @@ extension WatchModel: HikeHost {
         companion.hello()
     }
 
-    func follow(_ copy: HikeCopy, on handed: HandedHike) async {
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
         await releasing?.value
         // What was saved can still be on the screen.
         if session?.isEnded == true { close() }
-        guard session == nil else { return }
+        guard session == nil else { throw CancellationError() }
         cancelStart()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         ask = nil
@@ -598,11 +602,11 @@ extension WatchModel: HikeHost {
         do {
             let handed = HandedHike(Self.tested(handed.hike), handed.recording)
             let new = try await HikeSession.follow(copy, on: handed, store: store, places: source())
-            guard session == nil else { return }
+            guard session == nil else { throw CancellationError() }
             session = new
         } catch {
-            problem = "Couldn’t show the hike from your iPhone. \(error.localizedDescription)"
-            return await release()
+            if session == nil { await release() }
+            throw error
         }
         mayNotify = await Announcer.mayNotify()
         // Nothing the iPhone has asked is asked again. Only what this watch may do nobody else can say.
@@ -637,8 +641,14 @@ extension WatchModel: HikeHost {
     func leave(isDeleted: Bool) {
         guard let session else { return }
         if isDeleted { return delete(session) }
-        session.end()
-        keep(session)
+        if session.end() {
+            keep(session)
+        } else {
+            // On a full watch. What is on it is saved when the app opens next.
+            problem = session.saveProblem
+            workout.discard()
+            releasing = Task { await release() }
+        }
         self.session = nil
     }
 
@@ -647,9 +657,8 @@ extension WatchModel: HikeHost {
     func say(_ text: String) { problem = text }
 
     /// With the wrist down only a workout can tap it, or else a notification.
-    func announce(_ warning: Warning) -> Bool {
-        Announcer.announce(warning)
-        return workout.isRunning || mayNotify || WKApplication.shared().applicationState == .active
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
+        Announcer.announce(warning, given: given)
     }
 
     func heard(from hike: HikeSession?) {}

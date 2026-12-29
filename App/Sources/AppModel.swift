@@ -423,9 +423,9 @@ final class AppModel {
 
     /// Ends the hike without keeping it.
     func discard(_ session: HikeSession) {
-        if session.isFollowing { return companion.ask(for: .drop) }
+        if session.asksOther { return companion.ask(for: .drop) }
         delete(session)
-        companion.dropped()
+        companion.dropped(session.id)
     }
 
     private func delete(_ session: HikeSession) {
@@ -439,13 +439,13 @@ final class AppModel {
 
     /// Ends and saves the hike, and opens its page. When it can't be saved the hike stays, and its screen says why.
     func end(_ session: HikeSession) {
-        if session.isFollowing { return companion.ask(for: .end) }
+        if session.asksOther { return companion.ask(for: .end) }
         if session.end() { showSaved(session) }
     }
 
     private func showSaved(_ session: HikeSession) {
         // The one of the watch has the heart rate. Its file says which it is, or that there is none.
-        if companion.otherHasWorkout {
+        if companion.otherHasWorkout(of: session.id) {
             store.expectWorkout(of: session.id, until: Date.now.timeIntervalSince1970 + 86_400)
         }
         let recording = store.saved(session.id) ?? session.recording
@@ -916,24 +916,24 @@ extension AppModel: HikeHost {
         app.endBackgroundTask(time)
     }
 
-    func follow(_ copy: HikeCopy, on handed: HandedHike) async {
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
         await releasing?.value
-        guard session == nil, case .ready(let edition) = state else { return }
+        guard session == nil, case .ready(let edition) = state else { throw CancellationError() }
         if forgotten?.id == copy.recording.id { forgotten = nil }
         let regions = regions(of: handed.hike, in: edition)
         await library.hikeBegan(in: regions)
         await forecasts.hikeBegan()
         do {
             let new = try await HikeSession.follow(copy, on: handed, store: store)
-            guard session == nil else { return }
+            guard session == nil else { throw CancellationError() }
             (session, sessionRegions) = (new, regions)
-            // One that was over here goes on.
-            readHikes()
-            standBy.update(isNeeded: true)
         } catch {
-            problem = "Couldn’t show the hike from your Apple Watch. \(error.localizedDescription)"
-            await release()
+            if session == nil { await release() }
+            throw error
         }
+        // One that was over here goes on.
+        readHikes()
+        standBy.update(isNeeded: true)
     }
 
     /// The hiker has said that iOS may ask, for a hike that is here already.
@@ -964,7 +964,7 @@ extension AppModel: HikeHost {
         guard let session else { return }
         if isDeleted { return delete(session) }
         // What there is of it is kept. The rest comes with the file from the watch.
-        session.end()
+        if !session.end() { problem = session.saveProblem }
         close(saved: session.recording)
     }
 
@@ -976,9 +976,8 @@ extension AppModel: HikeHost {
 
     func say(_ text: String) { problem = text }
 
-    func announce(_ warning: Warning) -> Bool {
-        Announcer.announce(warning)
-        return true
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
+        Announcer.announce(warning, given: given)
     }
 
     func heard(from hike: HikeSession?) {

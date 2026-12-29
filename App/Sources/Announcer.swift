@@ -38,9 +38,14 @@ enum Announcer {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    static func announce(_ warning: Warning) {
-        guard UIApplication.shared.applicationState != .active else { return buzz(warning) }
-        if let notification = warning.notification { UNUserNotificationCenter.current().add(notification) }
+    /// - Parameter given: Called once the hiker has got it.
+    static func announce(_ warning: Warning, given: @escaping @MainActor () -> Void = {}) {
+        guard UIApplication.shared.applicationState != .active else {
+            buzz(warning)
+            return given()
+        }
+        guard let notification = warning.notification else { return }
+        Task { if await UNUserNotificationCenter.current().give(notification) { given() } }
     }
 
     private static func buzz(_ warning: Warning) {

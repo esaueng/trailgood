@@ -14,6 +14,8 @@ final class TwoDevices {
         var isLocating = false
         var saved: [UUID: HikeCopy] = [:]
         var dropped: [UUID: HikeOutline] = [:]
+        /// All that were ever let go here, by the hiker or for one that was under way already.
+        var letGo: Set<UUID> = []
         var question: HikePair.LateEnd?
         var asksIfStillHiking = false
         var notes: [String] = []
@@ -23,6 +25,8 @@ final class TwoDevices {
         var isLeftBehind = false
         var mayLocate = true
         var isOn = true
+        /// No room left: nothing new can be saved.
+        var isFull = false
         var paper: HikePaper?
         var sentBytes = 0
         var sentWords = 0
@@ -44,12 +48,16 @@ final class TwoDevices {
         func take(_ line: RawFormat.GPSLine) {
             guard isLocating, shown?.recording.takes(line.fix) == true else { return }
             shown?.lines.append(line)
-            pair.add(line)
+            pair.add(line, to: shown!.recording.id)
         }
 
         func press(_ kind: HikeWord.Order.Kind, at now: Double) {
             guard shown != nil else { return }
-            if pair.isFollowing { act(on: pair.say(kind, at: now), at: now) } else { act(kind, at: now) }
+            if pair.isFollowing {
+                act(on: pair.say(kind, of: shown!.recording.id, at: now), at: now)
+            } else {
+                act(kind, at: now)
+            }
         }
 
         private func act(_ kind: HikeWord.Order.Kind, at now: Double) {
@@ -59,18 +67,20 @@ final class TwoDevices {
             case .goOn: shown!.recording.goOn(at: now)
             case .end: return end(at: now)
             case .drop:
+                letGo.insert(shown!.recording.id)
                 dropped[shown!.recording.id] = {
                     var outline = shown!.outline
                     outline.over = .init(at: now, distance: 0, isDropped: true)
                     return outline
                 }()
-                pair.drop(at: now)
+                pair.drop(shown!.recording.id, at: now)
                 return close()
             }
             pair.update(shown!.recording)
         }
 
         func end(at time: Double) {
+            if isFull { return }
             let distance = HikeStore.replay(shown!.lines.map(\.fix).filter { $0.t <= time }, of: shown!.recording)
                 .distance
             shown!.recording.end(.init(at: time, distance: distance), fixes: shown!.lines.count)
@@ -83,43 +93,70 @@ final class TwoDevices {
 
         func act(on steps: [HikePair.Step], at now: Double) {
             for step in steps {
+                if case .follow(let copy, let handed) = step {
+                    follow(copy, handed, at: now)
+                    continue
+                }
+                if case .resume(let recording) = step {
+                    resume(recording, at: now)
+                    continue
+                }
+                // Every one is about the hike that is shown.
+                guard step.hike == shown?.recording.id else {
+                    notes.append("not this hike")
+                    continue
+                }
                 switch step {
-                case .follow(let copy, let handed):
-                    if let handed { paper = try? HikePaper(.hike, handed) }
-                    if handed == nil, shown == nil, copy.recording.endedAt == nil { notes.append("nothing to show") }
-                    saved[copy.recording.id] = copy.recording.endedAt == nil ? nil : copy
-                    (shown, isLocating) = (copy.recording.endedAt == nil ? copy : nil, false)
-                    asksIfStillHiking = false
-                    if copy.recording.endedAt != nil { question = nil }
                 case .append(let lines, let recording, _):
                     shown?.lines += lines
+                    if recording.endedAt != nil, isFull {
+                        shown?.recording = recording.goingOn(with: nil)
+                        continue
+                    }
                     shown?.recording = recording
                     if recording.endedAt != nil {
                         saved[recording.id] = shown
+                        pair.update(recording)
                         close()
                     }
                 case .takeOver(let recording):
                     shown?.recording = recording
                     isLocating = true
                     notes.append("took over")
-                case .act(let kind): act(kind, at: now)
-                case .lead(let way): self.way = way
-                case .end(let at): end(at: at)
+                case .act(let kind, _): act(kind, at: now)
+                case .lead(let way, _): self.way = way
+                case .end(let at, _): end(at: at)
                 case .drop:
                     notes.append("dropped")
                     close()
                 case .ask(let end): question = end
                 case .askIfStillHiking: asksIfStillHiking = true
                 case .giveWay:
+                    letGo.insert(step.hike)
                     notes.append("gave way")
                     close()
                 case .close:
                     if let shown { saved[shown.recording.id] = shown }
                     close()
-                case .resume(let recording): resume(recording, at: now)
-                case .around(let around): self.around = around
+                case .around(let around, _): self.around = around
+                case .follow, .resume: break
                 }
             }
+        }
+
+        private func follow(_ copy: HikeCopy, _ handed: HandedHike?, at now: Double) {
+            let id = copy.recording.id
+            if isFull || shown != nil && shown?.recording.id != id {
+                return act(on: pair.couldNotTake(id, at: now), at: now)
+            }
+            if let handed { paper = try? HikePaper(.hike, handed) }
+            if handed == nil, shown == nil, !copy.isOver { notes.append("nothing to show") }
+            saved[id] = copy.isOver ? copy : nil
+            dropped[id] = nil
+            (shown, isLocating) = (copy.isOver ? nil : copy, false)
+            asksIfStillHiking = false
+            if copy.isOver { question = nil }
+            pair.hasTaken(id, at: now)
         }
 
         /// The app is closed, and what isn't on the disk is gone.

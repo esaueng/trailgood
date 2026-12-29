@@ -56,3 +56,14 @@ struct Warning {
         isTry ? "try" : isClosure ? "closure" : caution.map { $0.kind.rawValue } ?? "hike"
     }
 }
+
+extension UNUserNotificationCenter {
+    /// False when the system doesn't show it.
+    @MainActor func give(_ notification: UNNotificationRequest) async -> Bool {
+        let isTaken = await withCheckedContinuation { answer in
+            add(notification) { @Sendable in answer.resume(returning: $0 == nil) }
+        }
+        guard isTaken else { return false }
+        return [.authorized, .provisional].contains(await notificationSettings().authorizationStatus)
+    }
+}

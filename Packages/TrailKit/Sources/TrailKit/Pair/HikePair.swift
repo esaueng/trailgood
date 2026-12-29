@@ -31,6 +31,8 @@ public struct HikePair: Sendable {
         static let again = [3.0, 6, 12, 30]
         /// After this long nobody knows whether they still hike.
         static let goesOnFor = 3600.0
+        /// A hike that couldn't be written, such as on a full device, is tried again after this.
+        static let triesAgainAfter = 25.0
     }
 
     /// How many fixes go at once, and how many bytes of a paper. WatchConnectivity takes some 65 KB.
@@ -40,34 +42,48 @@ public struct HikePair: Sendable {
 
     /// The hike was ended on the other device, and the hiker has walked on since.
     public struct LateEnd: Sendable, Hashable {
+        public var hike: UUID
         public var at: Double
         public var isDropped: Bool
     }
 
+    /// What to do now. Each one is about one hike, and counts for no other: by the time it is done another one can be open.
     public enum Step: Sendable {
-        /// Show this hike and follow it, in place of what there is of it here. One that has ended is saved.
+        /// Show this hike and follow it, in place of what there is of it here. One that has ended is saved. Once that is on the
+        /// disk it has to be said with `hasTaken`, or else with `couldNotTake`: until then nothing has changed.
         case follow(HikeCopy, HandedHike?)
-        /// The other one has recorded this. The hike can have ended with it.
+        /// The other one has recorded this. The hike can have ended with it. That only counts once it is saved, and is said with
+        /// `update`. Until then it comes again.
         case append([RawFormat.GPSLine], HikeRecording, HikeWord.Live?)
         /// From here on this device records.
         case takeOver(HikeRecording)
         /// The hiker did this, there, or here while there was no answer.
-        case act(HikeWord.Order.Kind)
-        case lead(HikeWord.Way)
+        case act(HikeWord.Order.Kind, UUID)
+        case lead(HikeWord.Way, UUID)
         /// The hike ended there at this time, and hasn't gone on here since.
-        case end(at: Double)
+        case end(at: Double, UUID)
         /// The hiker doesn't want to keep it.
-        case drop
+        case drop(UUID)
         case ask(LateEnd)
         /// There has been no contact for so long that nobody knows whether the hike goes on.
-        case askIfStillHiking
+        case askIfStillHiking(UUID)
         /// The hike here has only just begun, and the other device has one already. That is shown instead.
-        case giveWay
+        case giveWay(UUID)
         /// The other device has begun another hike, so what there is of this one is all that comes.
-        case close
+        case close(UUID)
         /// It goes on here.
         case resume(HikeRecording)
-        case around(Surroundings)
+        case around(Surroundings, UUID)
+
+        public var hike: UUID {
+            switch self {
+            case .follow(let copy, _): copy.recording.id
+            case .append(_, let recording, _), .takeOver(let recording), .resume(let recording): recording.id
+            case .act(_, let id), .lead(_, let id), .end(_, let id), .around(_, let id): id
+            case .drop(let id), .askIfStillHiking(let id), .giveWay(let id), .close(let id): id
+            case .ask(let end): end.hike
+            }
+        }
     }
 
     /// What is saved here of a hike that isn't open.
@@ -78,24 +94,56 @@ public struct HikePair: Sendable {
 
     public let side: HikeSide
 
-    /// The hike here. It stays for a while after it has ended, for the other one to hear of that.
-    public private(set) var mine: HikeCopy?
-    /// Somebody has it on a screen here.
-    private var isOpen = false
+    /// All that is only about one hike. With the next hike it begins anew, so nothing of the last one can be left in it.
+    private struct OneHike {
+        /// The one it is all about. Its copy can still be on its way.
+        var id: UUID?
+        var copy: HikeCopy?
+        /// Somebody has it on a screen here.
+        var isOpen = false
+        var isKept = false
+        /// The hiker is being asked.
+        var asksAboutEnd = false
+        var papers: [HikePaper] = []
+        /// When it was opened here.
+        var openedAt = 0.0
+        var hasAskedIfStillHiking = false
+
+        /// The way on of the other one, until all of it is here.
+        var incoming: (end: UUID, from: Int, lines: [RawFormat.GPSLine])?
+        var reading: (tag: HikePaper.Tag, data: Data)?
+        /// All of it is here, and is being written in place of `copy`.
+        var taking: HikeCopy?
+        /// That failed, and is tried again after this time.
+        var triesAgainAt = -Double.infinity
+        /// Something in the last word isn't on the disk yet. So that word doesn't count as heard, and comes again.
+        var isUnsettled = false
+
+        var beats: UUID?
+        var losesTo: UUID?
+        /// The branch of the other one that this one has gone apart from. It has to hear how far the hiker went here.
+        var apartFrom: UUID?
+
+        var order: HikeWord.Order?
+        /// Since then the other one can answer that.
+        var orderedAt = 0.0
+        var took: UUID?
+        var actedAt = -Double.infinity
+        var way: HikeWord.Way?
+        /// The last warnings that the hiker has got here.
+        var told: [HikeWord.Told] = []
+    }
+    private var my = OneHike()
+
+    /// The hike here, as it is on the disk. It stays for a while after it has ended, for the other one to hear of that.
+    public var mine: HikeCopy? { my.copy }
     private var dropped: HikeOutline?
-    private var isKept = false
-    /// The hiker is being asked.
-    private var asksAboutEnd = false
-    private var papers: [HikePaper] = []
 
     /// The last thing that was heard, and when.
     private var theirs: HikeWord?
     private var heardAt: Double?
-    /// When the hike was opened here.
-    private var openedAt = 0.0
     private var askedAt: Double?
     private var tickedAt: Double?
-    private var hasAskedIfStillHiking = false
     /// Nothing was heard for so long that this side goes by itself.
     public private(set) var isLost = false
 
@@ -104,23 +152,8 @@ public struct HikePair: Sendable {
     private var state = 1
     private var isDue = false
     private var said = (at: -Double.infinity, fixes: 0, times: 0)
-
-    /// The way on of the other one, until all of it is here.
-    private var incoming: (end: UUID, from: Int, lines: [RawFormat.GPSLine])?
-    private var reading: (tag: HikePaper.Tag, data: Data)?
     /// Papers that can't be read here, such as those of a newer app.
     private var unreadable: Set<String> = []
-    private var beats: UUID?
-    private var losesTo: UUID?
-    /// The branch of the other one that this one has gone apart from. It has to hear how far the hiker went here.
-    private var apartFrom: UUID?
-
-    private var order: HikeWord.Order?
-    /// Since then the other one can answer that.
-    private var orderedAt = 0.0
-    private var took: UUID?
-    private var actedAt = -Double.infinity
-    private var way: HikeWord.Way?
 
     /// The other device has a hike under way that isn't this one.
     public private(set) var elsewhere: String?
@@ -135,120 +168,134 @@ public struct HikePair: Sendable {
             if oldValue?.isBlind != live?.isBlind || oldValue?.isNotSaving != live?.isNotSaving { changed() }
         }
     }
-    /// The last warnings that the hiker has got here.
-    private var told: [HikeWord.Told] = []
 
     public init(side: HikeSide) { self.side = side }
 
     private mutating func changed() { (state, isDue, said.times) = (state + 1, true, 0) }
 
+    /// From here on it is all about another hike, or about none.
+    private mutating func turn(to id: UUID?) { my = OneHike(id: id) }
+
+    /// The hike that is open, or that the other device was last heard to have ended.
+    private func isMine(_ id: UUID) -> Bool { my.copy?.recording.id == id }
+
     // MARK: What there is
 
     /// The hike goes on, and the other one records it.
-    public var isFollowing: Bool {
-        mine.map { $0.recording.endedAt == nil && $0.recording.writer == side.other } ?? false
-    }
-    private var isRecording: Bool { mine.map { $0.recording.endedAt == nil && $0.recording.writer == side } ?? false }
+    public var isFollowing: Bool { mine.map { !$0.isOver && $0.recording.writer == side.other } ?? false }
+    private var isRecording: Bool { mine.map { !$0.isOver && $0.recording.writer == side } ?? false }
     /// Since when nothing was heard, once that is so long that it matters.
-    public var lostSince: Double? { isLost ? heardAt ?? openedAt : nil }
+    public var lostSince: Double? { isLost ? heardAt ?? my.openedAt : nil }
     /// Something the hiker did is on its way.
-    public var isWaiting: Bool { order != nil }
+    public var isWaiting: Bool { my.order != nil }
     public var hasHeard: Bool { heardAt != nil }
-    /// By the last word, Apple Health gets the hike from the other device.
-    public var otherHasWorkout: Bool { theirs?.hasWorkout ?? false }
+    /// By the last word, Apple Health gets this hike from the other device.
+    public func otherHasWorkout(of id: UUID) -> Bool { theirs?.hasWorkout == true && theirs?.hike?.outline.id == id }
+
+    /// Something is still being fetched, or written.
+    private var isUnderWay: Bool { my.incoming != nil || my.reading != nil || my.taking != nil }
 
     /// There may be something to say or to do later, also when nothing happens.
     public var isBusy: Bool {
-        if mine.map({ $0.recording.endedAt == nil }) ?? false || incoming != nil || reading != nil { return true }
+        if mine.map({ !$0.isOver }) ?? false || isUnderWay { return true }
         // Until the other one has heard how it ended, but not forever: its file or the next start says it too.
         return (mine != nil || dropped != nil) && hasHeard && isUnheard && said.times < 20
     }
     /// Somebody waits for an answer, or for the hike to appear.
-    public var isInAHurry: Bool { order != nil || incoming != nil || reading != nil || theirs?.isWatched ?? false }
+    public var isInAHurry: Bool { my.order != nil || isUnderWay || theirs?.isWatched ?? false }
     private var isUnheard: Bool { theirs?.heard != .init(run: run, state: state) }
 
     /// What there is can't wait.
     public mutating func hurry() { isDue = true }
 
-    /// Whether the other one has given the same warning at about that time.
-    public func hasTold(_ what: String, at time: Double) -> Bool {
-        theirs?.told.contains { $0.what == what && abs($0.at - time) <= Times.sameWarning } ?? false
+    /// Whether the other one has given the same warning on the same hike.
+    /// - Parameter margin: How far apart both can say that it was, s.
+    public func hasTold(_ what: String, at time: Double, within margin: Double) -> Bool {
+        guard let theirs, let mine, theirs.hike?.outline.id == mine.recording.id else { return false }
+        return theirs.told.contains { $0.what == what && abs($0.at - time) <= margin }
     }
 
     // MARK: What happens here
 
     /// A hike has started here, or is open again.
     public mutating func begin(_ copy: HikeCopy, papers: [HikePaper], at now: Double) {
-        let isSame = copy.recording.id == mine?.recording.id
-        (mine, isOpen, self.papers) = (copy, true, papers)
-        if isSame { return changed() }
-        (isKept, asksAboutEnd, isLost, askedAt, hasAskedIfStillHiking) = (false, false, false, nil, false)
-        (incoming, reading, beats, losesTo, order, way, elsewhere) = (nil, nil, nil, nil, nil, nil, nil)
-        (openedAt, heardAt) = (now, nil)
+        if isMine(copy.recording.id) {
+            (my.copy, my.isOpen, my.papers) = (copy, true, papers)
+            return changed()
+        }
+        turn(to: copy.recording.id)
+        (my.copy, my.isOpen, my.papers, my.openedAt) = (copy, true, papers, now)
+        if dropped?.id == copy.recording.id { dropped = nil }
+        (isLost, askedAt, heardAt, elsewhere) = (false, nil, nil, nil)
         changed()
     }
 
     /// Only once it is on the disk. The other one never has more than that.
-    public mutating func add(_ line: RawFormat.GPSLine) { mine?.lines.append(line) }
+    public mutating func add(_ line: RawFormat.GPSLine, to hike: UUID) {
+        if isMine(hike) { my.copy?.lines.append(line) }
+    }
 
-    /// A break has begun or ended, the hike has got its name, or is over.
+    /// A break has begun or ended, the hike has got its name, or is over. An end is only said once it is on the disk.
     public mutating func update(_ recording: HikeRecording) {
         guard let old = mine?.recording, old.id == recording.id else { return }
-        mine?.recording = recording
-        if old.pauses != recording.pauses { actedAt = recording.pauses?.last.map { $0.to ?? $0.from } ?? actedAt }
-        if recording.endedAt != nil { (isOpen, order, asksAboutEnd) = (false, nil, false) }
+        my.copy?.recording = recording
+        if old.pauses != recording.pauses { my.actedAt = recording.pauses?.last.map { $0.to ?? $0.from } ?? my.actedAt }
+        if recording.endedAt != nil {
+            (my.isOpen, my.order, my.asksAboutEnd, my.isUnsettled) = (false, nil, false, false)
+        }
         if old != recording { changed() }
     }
 
-    public mutating func add(_ paper: HikePaper) {
-        papers.removeAll { $0.tag.kind == paper.tag.kind }
-        papers.append(paper)
+    public mutating func add(_ paper: HikePaper, to hike: UUID) {
+        guard isMine(hike) else { return }
+        my.papers.removeAll { $0.tag.kind == paper.tag.kind }
+        my.papers.append(paper)
         changed()
     }
 
     /// The hiker didn't want to keep it.
-    public mutating func drop(at now: Double) {
-        guard var outline = mine?.outline else { return }
+    public mutating func drop(_ hike: UUID, at now: Double) {
+        guard isMine(hike), var outline = mine?.outline else { return }
         outline.over = .init(at: now, distance: 0, isDropped: true)
-        forget()
+        turn(to: nil)
         dropped = outline
-    }
-
-    /// It can't be shown here.
-    public mutating func forget() {
-        (mine, isOpen, papers, order, asksAboutEnd, incoming) = (nil, false, [], nil, false, nil)
         changed()
     }
 
     /// The hiker has done something while the other one records.
-    public mutating func say(_ kind: HikeWord.Order.Kind, at now: Double) -> [Step] {
-        if isLost { return takeOver(at: now) + [.act(kind)] }
-        (order, orderedAt) = (.init(kind: kind, at: now), now)
+    public mutating func say(_ kind: HikeWord.Order.Kind, of hike: UUID, at now: Double) -> [Step] {
+        guard isMine(hike) else { return [] }
+        if isLost, my.taking == nil { return takeOver(at: now) + [.act(kind, hike)] }
+        (my.order, my.orderedAt) = (.init(hike: hike, kind: kind, at: now), now)
         changed()
         return []
     }
 
-    public mutating func lead(_ way: HikeWord.Way) {
-        self.way = way
+    public mutating func lead(_ way: HikeWord.Way, of hike: UUID) {
+        guard isMine(hike) else { return }
+        my.way = way
         changed()
     }
 
-    public mutating func tell(_ what: String, at time: Double) {
-        told = (told + [.init(what: what, at: time)]).suffix(8)
+    /// The hiker has got this warning. Never before they have.
+    public mutating func tell(_ what: String, at time: Double, of hike: UUID) {
+        guard isMine(hike) else { return }
+        my.told = (my.told + [.init(what: what, at: time)]).suffix(8)
         changed()
     }
 
     /// The hiker goes on, whatever was said on the other device.
-    public mutating func keep() {
-        (isKept, asksAboutEnd) = (true, false)
+    public mutating func keep(_ hike: UUID) {
+        guard isMine(hike) else { return }
+        (my.isKept, my.asksAboutEnd) = (true, false)
         changed()
     }
 
     private mutating func takeOver(at now: Double) -> [Step] {
-        guard isFollowing else { return [] }
+        guard isFollowing, my.taking == nil else { return [] }
         let (side, count) = (side, mine?.lines.count ?? 0)
-        mine?.recording.beginStretch(by: side, after: count)
-        (order, incoming) = (nil, nil)
+        my.copy?.recording.beginStretch(by: side, after: count)
+        (my.order, my.incoming) = (nil, nil)
         changed()
         return mine.map { [.takeOver($0.recording)] } ?? []
     }
@@ -260,26 +307,51 @@ public struct HikePair: Sendable {
     public mutating func tick(at now: Double, mayLocate: Bool) -> [Step] {
         let hasSlept = tickedAt.map { now - $0 > Times.asleepAfter } ?? false
         tickedAt = now
-        guard isFollowing, isOpen, let mine else { return [] }
-        if hasSlept, order != nil || askedAt != nil {
+        guard isFollowing, my.isOpen, my.taking == nil, let mine else { return [] }
+        if hasSlept, my.order != nil || askedAt != nil {
             // The answer may be on its way in this moment.
-            (orderedAt, askedAt, isDue) = (now, askedAt.map { _ in now }, true)
+            (my.orderedAt, askedAt, isDue) = (now, askedAt.map { _ in now }, true)
         }
-        if let order, now - orderedAt >= Times.orderIn {
+        if let order = my.order, now - my.orderedAt >= Times.orderIn {
             // The hiker is right here, so this one does it.
             isLost = true
-            return takeOver(at: now) + [.act(order.kind)]
+            return takeOver(at: now) + [.act(order.kind, order.hike)]
         }
-        let last = heardAt ?? openedAt
+        let last = heardAt ?? my.openedAt
         if now - last >= Times.askAfter, askedAt == nil { (askedAt, isDue) = (now, true) }
         if !isLost, now - last >= Times.lostAfter, let askedAt, now - askedAt >= Times.answerIn { isLost = true }
-        guard isLost, mayLocate, !mine.recording.isPaused, !hasAskedIfStillHiking else { return [] }
+        guard isLost, mayLocate, !mine.recording.isPaused, !my.hasAskedIfStillHiking else { return [] }
         let known = max(heardAt ?? 0, mine.lines.last?.ts ?? mine.recording.startedAt)
         if now - known > Times.goesOnFor {
-            hasAskedIfStillHiking = true
-            return [.askIfStillHiking]
+            my.hasAskedIfStillHiking = true
+            return [.askIfStillHiking(mine.recording.id)]
         }
         return takeOver(at: now)
+    }
+
+    // MARK: On the disk
+
+    /// The hike of the last `follow` is on the disk here, as the other one has it. Only from now on this one says so.
+    public mutating func hasTaken(_ hike: UUID, at now: Double) {
+        guard let copy = my.taking, copy.recording.id == hike else { return }
+        (my.copy, my.taking, my.incoming) = (copy, nil, nil)
+        (my.beats, my.losesTo, my.isKept, my.asksAboutEnd) = (nil, nil, false, false)
+        (my.isOpen, my.openedAt, my.hasAskedIfStillHiking, my.isUnsettled) = (!copy.isOver, now, false, false)
+        if copy.isOver { my.order = nil }
+        if dropped?.id == hike { dropped = nil }
+        // Whatever was said meanwhile has to be said again.
+        (isLost, askedAt) = (false, copy.isOver ? nil : now)
+        changed()
+    }
+
+    /// It isn't, such as on a full device. Then all is as it was, and it is tried again later.
+    /// - Returns: What the hiker did meanwhile, for this device to do.
+    public mutating func couldNotTake(_ hike: UUID, at now: Double) -> [Step] {
+        guard my.taking?.recording.id == hike else { return [] }
+        (my.taking, my.isUnsettled, my.triesAgainAt) = (nil, true, now + Times.triesAgainAfter)
+        guard isRecording, let order = my.order else { return [] }
+        my.order = nil
+        return [.act(order.kind, order.hike)]
     }
 
     // MARK: Hearing
@@ -297,33 +369,29 @@ public struct HikePair: Sendable {
         theirs?.piece = nil
         // Somebody who doesn't know this hike isn't recording it.
         if !isFollowing || word.hike?.outline.id == mine?.recording.id {
-            (heardAt, askedAt, isLost, hasAskedIfStillHiking) = (now, nil, false, false)
+            (heardAt, askedAt, isLost, my.hasAskedIfStillHiking) = (now, nil, false, false)
         }
         if word.asks || before?.run != word.run || before?.state != word.state { isDue = true }
+        // It says all of this again, as it isn't told that it was heard.
+        if my.taking != nil { return [] }
+        my.isUnsettled = false
 
-        var steps: [Step] = []
-        if let took = word.took, took == order?.id { order = nil }
-        let isUnasked = mine == nil && papers.isEmpty && reading == nil
-        if isUnasked, let piece = word.piece, piece.from == 0, !unreadable.contains(piece.hash),
-            let tag = word.offers.first(where: { $0.hash == piece.hash && $0.kind == .hike })
-        {
-            reading = (tag, Data())
-        }
-        steps += read(word)
+        if let took = word.took, took == my.order?.id { my.order = nil }
+        var steps = open(word, known: known)
         steps += meet(word, at: now, known: known)
-        // It isn't one to show here.
-        if isUnasked, mine == nil, incoming == nil { (papers, reading) = ([], nil) }
-        if let order = word.order, order.id != took { steps += take(order, at: now) }
-        if let new = word.way, new.at > way?.at ?? -.infinity, word.hike?.outline.id == mine?.recording.id {
-            way = new
-            steps.append(.lead(new))
+        if let order = word.order, order.id != my.took { steps += take(order, at: now) }
+        if let new = word.way, new.at > my.way?.at ?? -.infinity, let id = mine?.recording.id,
+            word.hike?.outline.id == id
+        {
+            my.way = new
+            steps.append(.lead(new, id))
         }
         // There is more to get than what has just come by itself.
         if let have = word.have, let mine, have.end == mine.outline.end, have.fixes < min(said.fixes, mine.lines.count)
         {
             isDue = true
         }
-        if let want = word.wants, papers.contains(where: { $0.tag.hash == want.hash }) { isDue = true }
+        if let want = word.wants, my.papers.contains(where: { $0.tag.hash == want.hash }) { isDue = true }
         return steps
     }
 
@@ -341,98 +409,124 @@ public struct HikePair: Sendable {
         return hear(word, at: now)
     }
 
+    /// Only for the hike it was said of. Said of another one it isn't answered, and then it is done there.
     private mutating func take(_ order: HikeWord.Order, at now: Double) -> [Step] {
-        guard isRecording, isOpen else { return [] }
-        took = order.id
+        guard isMine(order.hike), isRecording, my.isOpen else { return [] }
+        my.took = order.id
         changed()
         // Whoever said it has long done it there, or something else was said here since.
-        guard now - order.at <= 3 * Times.orderIn, order.at >= actedAt else { return [] }
-        actedAt = order.at
-        return [.act(order.kind)]
+        guard now - order.at <= 3 * Times.orderIn, order.at >= my.actedAt else { return [] }
+        my.actedAt = order.at
+        return [.act(order.kind, order.hike)]
     }
 
-    private mutating func meet(_ word: HikeWord, at now: Double, known: (UUID) -> Known?) -> [Step] {
-        if let gone = word.dropped, gone.id == mine?.recording.id, mine?.recording.endedAt == nil {
-            return hearOfEnd(gone, word)
+    /// Whatever of `word` belongs to the hike that is open here, or to the one that is there.
+    private mutating func open(_ word: HikeWord, known: (UUID) -> Known?) -> [Step] {
+        let steps = turn(to: word, known: known)
+        // Along with the first word, unasked.
+        if mine == nil, my.id != nil, my.papers.isEmpty, my.reading == nil, let piece = word.piece, piece.from == 0,
+            !unreadable.contains(piece.hash),
+            let tag = word.offers.first(where: { $0.hash == piece.hash && $0.kind == .hike })
+        {
+            my.reading = (tag, Data())
         }
-        guard let subject = word.hike else {
-            elsewhere = nil
+        return steps + read(word)
+    }
+
+    /// While none is under way here, this one is all about the hike that is under way there. The last one that was here is saved, and
+    /// nothing of it goes into the next.
+    private mutating func turn(to word: HikeWord, known: (UUID) -> Known?) -> [Step] {
+        guard mine?.isOver ?? true else { return [] }
+        guard let subject = word.hike, !subject.outline.isOver else {
+            // What was being fetched is over. Its file brings it.
+            if mine == nil { turn(to: nil) }
             return []
         }
         let them = subject.outline
-        if let mine, mine.recording.id != them.id, mine.recording.endedAt == nil {
-            return meetAnother(subject, word, at: now)
+        if my.id == them.id { return [] }
+        switch known(them.id) {
+        case .dropped(let outline) where !subject.isKept:
+            // The other one hears of it, and says whether the hiker has walked on.
+            turn(to: nil)
+            if dropped?.id != outline.id {
+                dropped = outline
+                changed()
+            }
+        case .copy(let copy, let paper):
+            turn(to: them.id)
+            (my.copy, my.papers) = (copy, paper.map { [$0] } ?? [])
+            changed()
+            if !copy.isOver, copy.recording.writer == side, them.writer == side.other,
+                copy.outline.relation(to: them) != .behind
+            {
+                // It was cut off here, and the other one goes on with it. Then so does this one, and they find out.
+                return [.resume(copy.recording)]
+            }
+        default: turn(to: them.id)
+        }
+        return []
+    }
+
+    private mutating func meet(_ word: HikeWord, at now: Double, known: (UUID) -> Known?) -> [Step] {
+        if let gone = word.dropped, let mine, isMine(gone.id), !mine.isOver, word.hike?.outline.id != gone.id,
+            !my.isKept, !my.asksAboutEnd
+        {
+            return hearOfEnd(gone, word, at: now)
         }
         elsewhere = nil
-        if mine?.recording.id != them.id {
-            // Its file brings one that is over.
-            if them.isOver { return [] }
-            switch known(them.id) {
-            case .dropped(let outline) where !subject.isKept:
-                // The other one hears of it, and says whether the hiker has walked on.
-                forget()
-                dropped = outline
-                return []
-            case .copy(let copy, let paper):
-                (mine, isOpen, papers, isKept) = (copy, false, paper.map { [$0] } ?? [], false)
-                (incoming, beats, losesTo, way) = (nil, nil, nil, nil)
-                changed()
-                if copy.recording.endedAt == nil, copy.recording.writer == side, them.writer == side.other,
-                    copy.outline.relation(to: them) != .behind
-                {
-                    // It was cut off here, and the other one goes on with it. Then so does this one, and they find out.
-                    return [.resume(copy.recording)]
-                }
-            default: return collect(subject, word)
-            }
-        }
+        guard let subject = word.hike else { return [] }
+        let them = subject.outline
+        if let mine, !mine.isOver, !isMine(them.id) { return meetAnother(subject, word, at: now, known: known) }
+        guard my.id == them.id else { return [] }
+        if mine == nil { return collect(subject, word, at: now) }
         guard let me = mine?.outline else { return [] }
         if me.isOver, !them.isOver {
             // The other one finds out what that means for it.
-            if apartFrom != them.end, me.relation(to: them) == .apart {
-                apartFrom = them.end
+            if my.apartFrom != them.end, me.relation(to: them) == .apart {
+                my.apartFrom = them.end
                 changed()
             }
-            return subject.isKept ? collect(subject, word) : []
+            return subject.isKept ? collect(subject, word, at: now) : []
         }
         switch me.relation(to: them) {
         case .same:
-            incoming = nil
+            my.incoming = nil
             guard isFollowing, let mine else { return [] }
-            return isOpen ? [.append([], mine.recording, word.live)] : collect(subject, word)
+            return my.isOpen ? [.append([], mine.recording, word.live)] : collect(subject, word, at: now)
         case .ahead: return []
-        case .behind: return me.writer == side || !isOpen ? collect(subject, word) : goAlong(subject, word)
+        case .behind: return me.writer == side || !my.isOpen ? collect(subject, word, at: now) : goAlong(subject, word)
         case .apart:
-            if apartFrom != them.end {
-                apartFrom = them.end
+            if my.apartFrom != them.end {
+                my.apartFrom = them.end
                 changed()
             }
             // Who only follows has nothing of their own.
-            if me.writer == side.other { return collect(subject, word) }
+            if me.writer == side.other { return collect(subject, word, at: now) }
             if them.writer == side { return [] }
             return switch (me.isOver, them.isOver) {
-            case (false, false): decide(subject, word)
-            case (false, true): hearOfEnd(them, word)
+            case (false, false): decide(subject, word, at: now)
+            case (false, true): hearOfEnd(them, word, at: now)
             case (true, _): []
             }
         }
     }
 
-    /// More of the same. It is added right away, also while not all of it is here.
+    /// More of the same. It is added right away, also while not all of it is here. That it is over only counts once it is saved.
     private mutating func goAlong(_ subject: HikeWord.Subject, _ word: HikeWord) -> [Step] {
-        guard let at = mine?.lines.count else { return [] }
-        let new = Self.lines(in: word, of: subject.outline.end, from: at)
-        mine?.lines += new
-        let isAll = at + new.count >= subject.outline.fixes
-        let last = mine?.lines.last?.ts ?? subject.outline.startedAt
-        mine?.recording.take(subject.outline, until: isAll ? nil : last)
-        mine?.recording.hikeName = subject.name
+        guard var copy = mine else { return [] }
+        let new = Self.lines(in: word, of: subject.outline.end, from: copy.lines.count)
+        copy.lines += new
+        let isAll = copy.lines.count >= subject.outline.fixes
+        let last = copy.lines.last?.ts ?? subject.outline.startedAt
+        copy.recording.take(subject.outline, until: isAll ? nil : last)
+        copy.recording.hikeName = subject.name
         if !new.isEmpty || !isAll { isDue = true }
-        guard let recording = mine?.recording else { return [] }
-        if recording.endedAt != nil {
-            (isOpen, order) = (false, nil)
-            changed()
+        let recording = copy.recording
+        if copy.isOver {
+            copy.recording = recording.goingOn(with: mine?.recording.pace)
+            my.isUnsettled = true
         }
+        my.copy = copy
         return [.append(new, recording, isAll ? word.live : nil)]
     }
 
@@ -445,25 +539,27 @@ public struct HikePair: Sendable {
     }
 
     /// Takes the hike as the other one has it, once all of it is here.
-    private mutating func collect(_ subject: HikeWord.Subject, _ word: HikeWord) -> [Step] {
+    private mutating func collect(_ subject: HikeWord.Subject, _ word: HikeWord, at now: Double) -> [Step] {
         let them = subject.outline
         let from = mine?.outline.common(with: them).fixes ?? 0
-        if incoming?.end != them.end || incoming?.from != from { (incoming, isDue) = ((them.end, from, []), true) }
-        let new = Self.lines(in: word, of: them.end, from: from + (incoming?.lines.count ?? 0))
-        incoming?.lines += new
-        guard let lines = incoming?.lines, from + lines.count >= them.fixes else {
+        if my.incoming?.end != them.end || my.incoming?.from != from {
+            (my.incoming, isDue) = ((them.end, from, []), true)
+        }
+        let new = Self.lines(in: word, of: them.end, from: from + (my.incoming?.lines.count ?? 0))
+        my.incoming?.lines += new
+        guard let lines = my.incoming?.lines, from + lines.count >= them.fixes else {
             isDue = isDue || !new.isEmpty
             return []
         }
-        let paper = papers.first { $0.tag.kind == .hike }
-        if paper == nil, !isOpen, !them.isOver { return [] }
+        let paper = my.papers.first { $0.tag.kind == .hike }
+        if paper == nil, !my.isOpen, !them.isOver { return [] }
         var handed: HandedHike?
-        if !isOpen, !them.isOver, let paper {
+        if !my.isOpen, !them.isOver, let paper {
             handed = try? paper.value()
             guard handed?.recording.id == them.id else {
                 // Such as from a newer app. Then each goes by itself, as before.
                 unreadable.insert(paper.tag.hash)
-                papers = []
+                my.papers = []
                 return []
             }
         }
@@ -471,27 +567,29 @@ public struct HikePair: Sendable {
         copy.lines = Array(copy.lines.prefix(from)) + lines
         copy.recording.take(them)
         copy.recording.hikeName = subject.name
-        (mine, incoming, beats, losesTo, isKept, isLost, isOpen) = (copy, nil, nil, nil, false, false, !them.isOver)
-        if them.isOver { order = nil }
-        changed()
+        guard now >= my.triesAgainAt else {
+            my.isUnsettled = true
+            return []
+        }
+        my.taking = copy
         return [.follow(copy, handed)]
     }
 
     /// Both have gone on. Only the iPhone decides, or both could for a moment think that they have won, or lost.
-    private mutating func decide(_ subject: HikeWord.Subject, _ word: HikeWord) -> [Step] {
+    private mutating func decide(_ subject: HikeWord.Subject, _ word: HikeWord, at now: Double) -> [Step] {
         guard let mine else { return [] }
         let (me, them) = (mine.outline, subject.outline)
-        if side == .watch { return word.beats == me.end ? collect(subject, word) : [] }
-        if losesTo == them.end { return collect(subject, word) }
-        if beats == them.end { return [] }
+        if side == .watch { return word.beats == me.end ? collect(subject, word, at: now) : [] }
+        if my.losesTo == them.end { return collect(subject, word, at: now) }
+        if my.beats == them.end { return [] }
         guard let walked = word.walked, walked.against == me.end else { return [] }
         if wins(over: them, walked: walked.distance) {
-            beats = them.end
+            my.beats = them.end
             changed()
             return []
         }
-        losesTo = them.end
-        return collect(subject, word)
+        my.losesTo = them.end
+        return collect(subject, word, at: now)
     }
 
     private func wins(over them: HikeOutline, walked: Double) -> Bool {
@@ -502,55 +600,78 @@ public struct HikePair: Sendable {
     }
 
     /// The hike is over there, and goes on here. Never without asking when the hiker has walked on.
-    private mutating func hearOfEnd(_ them: HikeOutline, _ word: HikeWord) -> [Step] {
-        guard let mine, let over = them.over, !isKept, !asksAboutEnd else { return [] }
+    private mutating func hearOfEnd(_ them: HikeOutline, _ word: HikeWord, at now: Double) -> [Step] {
+        guard let mine, let over = them.over, !my.isKept, !my.asksAboutEnd else { return [] }
         let me = mine.outline
         if me.writer == side {
             // Who drops a hike has seen next to nothing of it.
             let since =
                 over.isDropped ? mine.walked(after: me.common(with: them).fixes) : mine.walked(after: over.at)
             if since >= HikeBranch.hikesOn {
-                asksAboutEnd = true
-                return [.ask(LateEnd(at: over.at, isDropped: over.isDropped))]
+                my.asksAboutEnd = true
+                return [.ask(LateEnd(hike: me.id, at: over.at, isDropped: over.isDropped))]
             }
         }
         if over.isDropped {
-            forget()
+            turn(to: nil)
             dropped = them
-            return [.drop]
+            changed()
+            return [.drop(me.id)]
         }
         // They only ended it, as this one didn't answer. All that was recorded until then is here.
-        if them.fixes == me.common(with: them).fixes { return [.end(at: over.at)] }
+        if them.fixes == me.common(with: them).fixes {
+            my.isUnsettled = true
+            return [.end(at: over.at, me.id)]
+        }
         guard let subject = word.hike, let walked = word.walked, walked.against == me.end else { return [] }
-        if losesTo != them.end, wins(over: them, walked: walked.distance) { return [.end(at: over.at)] }
-        losesTo = them.end
-        return collect(subject, word)
+        if my.losesTo != them.end, wins(over: them, walked: walked.distance) {
+            my.isUnsettled = true
+            return [.end(at: over.at, me.id)]
+        }
+        my.losesTo = them.end
+        return collect(subject, word, at: now)
     }
 
     /// Two hikes are never mixed.
-    private mutating func meetAnother(_ subject: HikeWord.Subject, _ word: HikeWord, at now: Double) -> [Step] {
+    private mutating func meetAnother(
+        _ subject: HikeWord.Subject, _ word: HikeWord, at now: Double, known: (UUID) -> Known?
+    ) -> [Step] {
         let them = subject.outline
         // Of an old one, or of one that the other has from here and will hear about.
         guard let mine, !them.isOver, them.writer != side else { return [] }
+        let id = mine.recording.id
+        var steps: [Step]
         if mine.recording.writer == side.other {
-            forget()
-            return [.close] + collect(subject, word)
+            if my.order?.kind == .drop {
+                // Said here a moment ago, and nobody there has that hike any more.
+                drop(id, at: now)
+                steps = [.drop(id)]
+            } else {
+                turn(to: nil)
+                steps = [.close(id)]
+            }
+        } else {
+            let isLater = (mine.recording.startedAt, side.rawValue) > (them.startedAt, side.other.rawValue)
+            guard mine.isTiny(at: now), !subject.isTiny || isLater else {
+                elsewhere = subject.name
+                return []
+            }
+            drop(id, at: now)
+            steps = [.giveWay(id)]
         }
-        let isLater = (mine.recording.startedAt, side.rawValue) > (them.startedAt, side.other.rawValue)
-        if mine.isTiny(at: now), !subject.isTiny || isLater {
-            drop(at: now)
-            return [.giveWay] + collect(subject, word)
-        }
-        elsewhere = subject.name
-        return []
+        (heardAt, askedAt, isLost) = (now, nil, false)
+        steps += open(word, known: known)
+        return steps + meet(word, at: now, known: known)
     }
 
     // MARK: Papers
 
     /// What is still to be read: first the hike itself, and then what is around it.
     private var wantedPaper: HikePaper.Tag? {
-        guard let theirs, incoming != nil || isFollowing else { return nil }
-        func has(_ kind: HikePaper.Kind) -> HikePaper? { papers.first { $0.tag.kind == kind } }
+        guard let theirs, let id = my.id, theirs.hike?.outline.id == id, my.incoming != nil || isFollowing else {
+            return nil
+        }
+        func has(_ kind: HikePaper.Kind) -> HikePaper? { my.papers.first { $0.tag.kind == kind } }
         return theirs.offers.first { $0.kind == .hike && has(.hike) == nil && !unreadable.contains($0.hash) }
             ?? theirs.offers.first {
                 $0.kind == .around && has(.around)?.tag != $0 && !unreadable.contains($0.hash)
@@ -558,23 +679,23 @@ public struct HikePair: Sendable {
     }
 
     private mutating func read(_ word: HikeWord) -> [Step] {
-        guard let piece = word.piece, let tag = reading?.tag, piece.hash == tag.hash,
-            piece.from == reading?.data.count
+        guard let piece = word.piece, let tag = my.reading?.tag, piece.hash == tag.hash,
+            piece.from == my.reading?.data.count
         else { return [] }
-        reading?.data.append(piece.data)
+        my.reading?.data.append(piece.data)
         isDue = true
-        guard let data = reading?.data, data.count >= tag.size else { return [] }
-        reading = nil
+        guard let data = my.reading?.data, data.count >= tag.size else { return [] }
+        my.reading = nil
         let paper = HikePaper(tag.kind, data: data)
         guard paper.tag == tag else { return [] }
-        papers.removeAll { $0.tag.kind == tag.kind }
-        papers.append(paper)
+        my.papers.removeAll { $0.tag.kind == tag.kind }
+        my.papers.append(paper)
         guard tag.kind == .around else { return [] }
         guard let around: Surroundings = try? paper.value() else {
             unreadable.insert(tag.hash)
             return []
         }
-        return [.around(around)]
+        return my.id.map { [.around(around, $0)] } ?? []
     }
 
     // MARK: Speaking
@@ -589,21 +710,21 @@ public struct HikePair: Sendable {
 
         var word = HikeWord(from: side, run: run)
         (word.number, word.sentAt, word.state) = (number, now, state)
-        word.heard = theirs.map { .init(run: $0.run, state: $0.state) }
+        if my.taking == nil, !my.isUnsettled { word.heard = theirs.map { .init(run: $0.run, state: $0.state) } }
         word.asks = isAsking || askedAt != nil
         word.dropped = dropped
-        (word.order, word.took, word.way, word.beats) = (order, took, way, beats)
-        (word.isWatched, word.hasWorkout, word.told) = (isWatched, hasWorkout, told)
+        (word.order, word.took, word.way, word.beats) = (my.order, my.took, my.way, my.beats)
+        (word.isWatched, word.hasWorkout, word.told) = (isWatched, hasWorkout, my.told)
         if let mine {
             word.hike = .init(
-                outline: mine.outline, name: mine.recording.hikeName, isKept: isKept,
-                isTiny: mine.recording.endedAt == nil && mine.isTiny(at: now))
+                outline: mine.outline, name: mine.recording.hikeName, isKept: my.isKept,
+                isTiny: !mine.isOver && mine.isTiny(at: now))
             if isRecording { word.live = live }
-            word.offers = papers.map(\.tag)
+            word.offers = my.papers.map(\.tag)
         }
         speakOfTheirs(&word)
         if isRecording, word.piece == nil, theirs?.wants == nil, theirs?.hike?.outline.id != mine?.recording.id,
-            let paper = papers.first(where: { $0.tag.kind == .hike }), paper.data.count <= Self.unasked
+            let paper = my.papers.first(where: { $0.tag.kind == .hike }), paper.data.count <= Self.unasked
         {
             word.piece = .init(hash: paper.tag.hash, from: 0, data: paper.data)
         }
@@ -614,17 +735,17 @@ public struct HikePair: Sendable {
     private mutating func speakOfTheirs(_ word: inout HikeWord) {
         guard let theirs else { return }
         if let tag = wantedPaper {
-            if reading?.tag != tag { reading = (tag, Data()) }
-            word.wants = .init(hash: tag.hash, from: reading?.data.count ?? 0)
+            if my.reading?.tag != tag { my.reading = (tag, Data()) }
+            word.wants = .init(hash: tag.hash, from: my.reading?.data.count ?? 0)
         }
-        if let want = theirs.wants, let paper = papers.first(where: { $0.tag.hash == want.hash }),
+        if let want = theirs.wants, let paper = my.papers.first(where: { $0.tag.hash == want.hash }),
             want.from < paper.data.count
         {
             word.piece = .init(
                 hash: want.hash, from: want.from, data: paper.data.dropFirst(want.from).prefix(Self.most.bytes))
         }
         let them = theirs.hike?.outline
-        if let incoming, incoming.end == them?.end {
+        if let incoming = my.incoming, incoming.end == them?.end {
             word.have = .init(end: incoming.end, fixes: incoming.from + incoming.lines.count)
         } else if let them, let mine, mine.recording.id == them.id, mine.outline.relation(to: them) != .apart {
             word.have = .init(end: them.end, fixes: min(mine.lines.count, them.fixes))
@@ -647,7 +768,7 @@ public struct HikePair: Sendable {
         // Nobody is there yet to hear of nothing.
         let hasNews = mine != nil || dropped != nil || theirs != nil
         // Still to come: a part of the hike, or a paper.
-        if isUnheard && hasNews || incoming != nil || reading != nil || order != nil,
+        if isUnheard && hasNews || my.incoming != nil || my.reading != nil || my.order != nil,
             since >= Times.again[min(max(said.times, 1), Times.again.count) - 1]
         {
             return true

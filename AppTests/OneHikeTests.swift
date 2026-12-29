@@ -40,8 +40,14 @@ private final class TestHost: HikeHost {
 
     init(store: HikeStore) { self.store = store }
 
-    func follow(_ copy: HikeCopy, on handed: HandedHike) async {
-        session = try? await HikeSession.follow(copy, on: handed, store: store, places: places)
+    /// What was saved stays on the screen, as on the watch.
+    var showsWhatWasSaved = false
+    /// Whether a warning gets to the hiker, and what waits for that.
+    var givesWarnings = true
+    private(set) var ungiven: [@MainActor () -> Void] = []
+
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
+        session = try await HikeSession.follow(copy, on: handed, store: store, places: places)
     }
     func perform(_ kind: HikeWord.Order.Kind) {
         switch kind {
@@ -49,12 +55,13 @@ private final class TestHost: HikeHost {
         case .goOn: session?.goOn()
         case .end: if session?.end() == true { hasEnded() }
         case .drop:
+            let id = session?.id
             leave(isDeleted: true)
-            companion?.dropped()
+            if let id { companion?.dropped(id) }
         }
     }
     func end(at end: HikeTracker.End, fixes: Int) { if session?.end(at: end, fixes: fixes) == true { hasEnded() } }
-    func hasEnded() { (session, saved) = (nil, saved + 1) }
+    func hasEnded() { (session, saved) = (showsWhatWasSaved ? session : nil, saved + 1) }
     func leave(isDeleted: Bool) {
         if isDeleted { try? session?.discard() } else { session?.end() }
         session = nil
@@ -66,9 +73,9 @@ private final class TestHost: HikeHost {
     }
     func askIfStillHiking() { asks += 1 }
     func say(_ text: String) { said.append(text) }
-    func announce(_ warning: Warning) -> Bool {
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
         if warning.event == .offTrail { announced += 1 }
-        return true
+        if givesWarnings { given() } else { ungiven.append(given) }
     }
     func heard(from hike: HikeSession?) {}
 }
@@ -394,7 +401,152 @@ struct OneHikeTests {
         #expect(there.hike?.lines.count == 121 && !there.isRecording && !session.isFollowing)
     }
 
+    // MARK: No room left
+
+    /// Whatever is written, there is no room for it. What is there already can be read, and removed.
+    private func isFull(_ isFull: Bool, _ hike: UUID) throws {
+        let folders = [store.root, store.root.appending(path: hike.uuidString)]
+        for folder in folders {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: isFull ? 0o500 : 0o700], ofItemAtPath: folder.path)
+        }
+        let file = store.root.appending(path: "\(hike.uuidString)/gps.ndjson.gz")
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: isFull ? 0o400 : 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    /// Both have recorded alone, and the way of the other one counts. On a full device it can't be put in place. Then this one goes on
+    /// with its own, says nothing else, and never writes parts of two ways into one file.
+    @Test func neverMixesTwoWaysOnAFullDevice() async throws {
+        let session = try await startHere()
+        walkHere(0...60)
+        await pass(31)
+        there.isReachable = false
+        await pass(90)
+        #expect(there.isRecording)
+        // This one stays in the car.
+        walkHere(150...155)
+        walkThere(150...400)
+        session.keepAll()
+        let mine = try store.copy(of: session.recording)
+        try isFull(true, session.id)
+        there.isReachable = true
+        companion.reachabilityChanged()
+        await pass(40)
+        #expect(!session.isFollowing && host.places.isOn && there.isRecording)
+        #expect(host.said.count == 1 && host.said.first?.hasPrefix("Couldn’t save the hike from your") == true)
+        walkThere(401...420)
+        await pass(10)
+        #expect(try store.copy(of: #require(store.saved(session.id))).lines == mine.lines)
+        // With room again there is one hike.
+        try isFull(false, session.id)
+        await pass(70)
+        #expect(session.isFollowing && !host.places.isOn && !session.isEnded)
+        there.press(.end)
+        await pass(5)
+        #expect(try saved(session.id).lines == there.saved.first?.lines && there.saved.first?.lines.count == 61 + 271)
+        #expect(host.saved == 1 && store.all().count == 1 && host.said.count == 1)
+    }
+
+    /// It ended on the other device, and this one has no room for the last of it. So it isn't over here yet.
+    @Test func isOnlyOverOnceItIsSaved() async throws {
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        walkThere(0...60)
+        await pass(31)
+        session.keepAll()
+        try isFull(true, session.id)
+        walkThere(61...90)
+        there.press(.end)
+        await pass(5)
+        #expect(host.session === session && !session.isEnded && host.saved == 0 && session.saveProblem != nil)
+        try isFull(false, session.id)
+        await pass(60)
+        #expect(host.session == nil && host.saved == 1)
+        #expect(try saved(session.id).lines == there.saved.first?.lines && there.saved.first?.lines.count == 91)
+    }
+
+    /// Without contact, and with no room to note that this device records now. Its fixes never stand under the name of the other one.
+    @Test func neverWritesUnderTheNameOfTheOther() async throws {
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        walkThere(0...60)
+        await pass(31)
+        session.keepAll()
+        let info = store.root.appending(path: session.id.uuidString)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: info.path)
+        there.isReachable = false
+        await pass(90)
+        #expect(!session.isFollowing)
+        walkHere(150...170)
+        session.keepAll()
+        #expect(try store.copy(of: #require(store.saved(session.id))).lines.count == 61)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: info.path)
+        session.keepAll()
+        let copy = try store.copy(of: #require(store.saved(session.id)))
+        #expect(copy.lines.count == 61 + 21 && copy.recording.writer == ThisDevice.side)
+        host.perform(.end)
+    }
+
     // MARK: Two hikes
+
+    /// The app stays open after a hike.
+    @Test(arguments: [true, false]) func theNextHikeIsOneOfItsOwn(isStillShown: Bool) async throws {
+        host.showsWhatWasSaved = isStillShown
+        let first = try await startHere()
+        walkHere(0...120)
+        await pass(31)
+        host.perform(.end)
+        await pass(5)
+        let last = try saved(first.id)
+        #expect((host.session != nil) == isStillShown)
+        try there.start(Self.hike)
+        await pass(3)
+        let session = try #require(host.session)
+        #expect(session.id != first.id && session.isFollowing && !session.isEnded)
+        walkThere(200...300)
+        there.press(.end)
+        await pass(5)
+        #expect(try saved(first.id).lines == last.lines && saved(session.id).lines.count == 101)
+        #expect(store.all().count == 2)
+    }
+
+    /// Ended here, and what was saved is still on the screen. But the hiker has walked on with the other one, and says so there.
+    @Test func goesOnAfterItWasEndedHere() async throws {
+        host.showsWhatWasSaved = true
+        let ended = try await startHere()
+        walkHere(0...60)
+        await pass(31)
+        there.isReachable = false
+        await pass(90)
+        #expect(there.isRecording)
+        host.perform(.end)
+        #expect(ended.isEnded && ended.isSaved)
+        walkThere(200...400)
+        there.isReachable = true
+        companion.reachabilityChanged()
+        await pass(40)
+        #expect(there.question != nil)
+        there.keep()
+        await pass(40)
+        let session = try #require(host.session)
+        #expect(session.id == ended.id && !session.isEnded && !session.isSaved && session.isFollowing)
+        #expect(store.saved(session.id)?.endedAt == nil)
+        walkThere(401...450)
+        await pass(31)
+        #expect(abs(session.tracker.distance - 450 * 1.4) < 15)
+        // Without contact it can still go on by itself.
+        there.isReachable = false
+        await pass(90)
+        #expect(!session.isFollowing && host.places.isOn)
+        walkHere(550...600)
+        host.perform(.end)
+        #expect(try saved(session.id).lines.count == 61 + 201 + 50 + 51 && store.all().count == 1)
+    }
 
     @Test func aSecondOneIsNotMixedIn() async throws {
         try there.start(Self.hike)
@@ -437,6 +589,21 @@ struct OneHikeTests {
         } else {
             #expect(host.announced == 1)
         }
+    }
+
+    /// It only says so once the hiker has really got the warning.
+    @Test(.enabled(if: ThisDevice.side == .watch)) func aWarningIsOnlyToldOnceItIsGiven() async throws {
+        host.givesWarnings = false
+        _ = try await startHere()
+        walkHere(0...120)
+        await pass(3)
+        walkHere(121...180, aside: 90)
+        await there.tick()
+        let (what, time) = try #require(warnings(asideFrom: 121, to: 180).first)
+        #expect(host.announced == 1 && !there.pair.hasTold(what, at: time, within: 10))
+        for given in host.ungiven { given() }
+        await there.tick()
+        #expect(there.pair.hasTold(what, at: time, within: 10))
     }
 
     /// What a tracker on the other device says of the same places.

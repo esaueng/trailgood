@@ -20,8 +20,9 @@ protocol HikeHost: AnyObject {
     var store: HikeStore { get }
     /// The app may begin to use GPS now.
     var mayLocate: Bool { get }
-    /// Shows a hike that the other device records, with everything that comes with a hike.
-    func follow(_ copy: HikeCopy, on handed: HandedHike) async
+    /// Shows a hike that the other device records, with everything that comes with a hike. In place of one that is over, when that is
+    /// still on the screen. Throws when it isn't on the disk here.
+    func follow(_ copy: HikeCopy, on handed: HandedHike) async throws
     /// The hiker did this, here or on the other device.
     func perform(_ kind: HikeWord.Order.Kind)
     /// It was over at that time.
@@ -35,8 +36,9 @@ protocol HikeHost: AnyObject {
     func goOn(with recording: HikeRecording) async
     func askIfStillHiking()
     func say(_ text: String)
-    /// Gives a warning here. False when it can't reach the hiker.
-    func announce(_ warning: Warning) -> Bool
+    /// Gives a warning here.
+    /// - Parameter given: Called once the hiker has really got it, and never when it can't reach them.
+    func announce(_ warning: Warning, given: @escaping @MainActor () -> Void)
     /// The other device was just heard. Nil when it doesn't matter any more.
     func heard(from hike: HikeSession?)
 }
@@ -54,6 +56,8 @@ final class HikeCompanion: HikePartner {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var workID = 0
     @ObservationIgnored private var isSeen = false
+    /// The hike that couldn't be taken over, and that the hiker knows of.
+    @ObservationIgnored private var failed: HikeRecording.ID?
     /// Since then this device records what the other one began.
     private var hasTakenOver = false
     /// How it is with the device that records, by its last word.
@@ -102,7 +106,7 @@ final class HikeCompanion: HikePartner {
     var isWaiting: Bool { pair.isWaiting }
 
     /// The other device keeps this hike as a workout.
-    var otherHasWorkout: Bool { pair.otherHasWorkout }
+    func otherHasWorkout(of hike: HikeRecording.ID) -> Bool { pair.otherHasWorkout(of: hike) }
 
     /// This device keeps the hike as a workout. Only for the watch.
     func has(workout: Bool) {
@@ -130,18 +134,19 @@ final class HikeCompanion: HikePartner {
     }
 
     /// The hiker didn't want to keep it.
-    func dropped() {
+    func dropped(_ hike: HikeRecording.ID) {
         lateEnd = nil
-        pair.drop(at: now())
+        pair.drop(hike, at: now())
         talk()
         keepTime()
     }
 
     /// Whether the hiker goes on, though the hike was ended on the other device.
     func answer(keeps: Bool) {
-        guard lateEnd != nil else { return }
+        guard let end = lateEnd else { return }
         lateEnd = nil
-        if keeps { pair.keep() } else { host?.perform(.end) }
+        guard end.hike == host?.session?.id else { return }
+        if keeps { pair.keep(end.hike) } else { host?.perform(.end) }
         talk()
     }
 
@@ -153,7 +158,7 @@ final class HikeCompanion: HikePartner {
 
     // MARK: HikePartner
 
-    func recorded(_ line: RawFormat.GPSLine) { pair.add(line) }
+    func recorded(_ line: RawFormat.GPSLine, on hike: UUID) { pair.add(line, to: hike) }
 
     func changed(_ recording: HikeRecording) {
         pair.update(recording)
@@ -163,13 +168,15 @@ final class HikeCompanion: HikePartner {
     }
 
     func ask(for kind: HikeWord.Order.Kind) {
-        run(pair.say(kind, at: now()))
+        guard let hike = host?.session?.id else { return }
+        run(pair.say(kind, of: hike, at: now()))
         talk()
         keepTime()
     }
 
     func lead(_ way: HikeWord.Way) {
-        pair.lead(way)
+        guard let hike = host?.session?.id else { return }
+        pair.lead(way, of: hike)
         talk()
     }
 
@@ -182,10 +189,10 @@ final class HikeCompanion: HikePartner {
     }
 
     func found(_ around: Surroundings) {
-        guard !pair.isFollowing else { return }
+        guard !pair.isFollowing, let hike = host?.session?.id else { return }
         Task {
             guard let paper = await Self.paper(around) else { return }
-            pair.add(paper)
+            pair.add(paper, to: hike)
             talk()
         }
     }
@@ -195,26 +202,31 @@ final class HikeCompanion: HikePartner {
 
     /// How long the iPhone waits for the watch to give the same warning, s.
     private static let warnsAfter = 5.0
+    /// Both find something about the trail at the same fix, or nearly. What comes later each looks for in its own time, s.
+    private static let sameTime = (event: 10.0, caution: 60.0)
 
-    /// The wrist is the better place. So the iPhone stays quiet once the watch has said that it gave the same warning, and only
-    /// then: rather two than none.
+    /// The wrist is the better place. So the iPhone stays quiet once the watch has said that the hiker got the same warning there, and
+    /// only then: rather two than none.
     func tell(_ warning: Warning, what: String, at time: Double) {
-        guard let host else { return }
+        guard let host, let hike = host.session?.id else { return }
         if ThisDevice.side == .phone, pair.hasHeard, !pair.isLost, wire.isReachable, !isSeen {
             // The watch finds the same in the same places, so it has to have them.
             pair.hurry()
             talk()
             let limit = now() + Self.warnsAfter
+            let margin = warning.caution == nil ? Self.sameTime.event : Self.sameTime.caution
             Task { [weak self] in
                 while let self, now() < limit {
-                    if pair.hasTold(what, at: time) { return }
+                    if pair.hasTold(what, at: time, within: margin) { return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                _ = self?.host?.announce(warning)
+                self?.host?.announce(warning) {}
             }
-        } else if host.announce(warning) {
-            pair.tell(what, at: time)
-            talk()
+        } else {
+            host.announce(warning) { [weak self] in
+                self?.pair.tell(what, at: time, of: hike)
+                self?.talk()
+            }
         }
     }
 
@@ -312,42 +324,62 @@ final class HikeCompanion: HikePartner {
         }
     }
 
+    /// The other device only hears that the hike is here once it is on the disk. When it can't be, all goes on as before, and it is tried
+    /// again later.
     private func follow(_ copy: HikeCopy, _ handed: HandedHike?) async {
         guard let host else { return }
-        (hasTakenOver, lateEnd) = (false, nil)
-        if let session = host.session, session.id == copy.recording.id {
-            do {
+        let id = copy.recording.id
+        let isHere = host.session.map { $0.id == id && (!$0.isEnded || copy.isOver) } ?? false
+        do {
+            if isHere, let session = host.session {
                 try await session.take(copy)
-            } catch {
-                return host.say("Couldn’t save the hike from your \(ThisDevice.other). \(error.localizedDescription)")
+                pair.hasTaken(id, at: now())
+                if session.isEnded { host.hasEnded() } else { host.hasChanged() }
+            } else {
+                guard host.session?.isEnded ?? true, !copy.isOver, let handed else { throw CancellationError() }
+                try await host.follow(copy, on: handed)
+                guard let session = host.session, session.id == id else { throw CancellationError() }
+                // The pair has all of it already.
+                _ = session.takeOpened()
+                pair.hasTaken(id, at: now())
+                session.partner = self
+                session.isPartnerNew()
             }
-            return session.isEnded ? host.hasEnded() : host.hasChanged()
+            (hasTakenOver, lateEnd, failed) = (false, nil, nil)
+        } catch {
+            if !(error is CancellationError), failed != id {
+                failed = id
+                let what = isHere ? "save" : "show"
+                host.say("Couldn’t \(what) the hike from your \(ThisDevice.other). \(error.localizedDescription)")
+            }
+            run(pair.couldNotTake(id, at: now()))
         }
-        guard host.session == nil, let handed else { return }
-        await host.follow(copy, on: handed)
-        guard let session = host.session, session.id == copy.recording.id else { return pair.forget() }
-        // The pair has all of it already.
-        _ = session.takeOpened()
-        session.partner = self
-        session.isPartnerNew()
+        talk()
         keepTime()
     }
 
     private func doNow(_ step: HikePair.Step) {
-        guard let host else { return }
+        // By now another hike can be open, and it isn't for that.
+        guard let host, let session = host.session, session.id == step.hike else { return }
         switch step {
         case .append(let lines, let recording, let live):
-            guard let session = host.session, session.id == recording.id else { return }
+            guard !session.isEnded else { return }
             if let live { self.live = live }
             session.append(lines, recording, live)
-            if session.isEnded { host.hasEnded() } else { host.hasChanged() }
+            guard session.isEnded else { return host.hasChanged() }
+            // Now that it is saved.
+            pair.update(session.recording)
+            lateEnd = nil
+            host.hasEnded()
         case .takeOver(let recording):
             hasTakenOver = true
-            host.session?.takeOver(recording)
+            session.takeOver(recording)
             host.hasChanged()
-        case .act(let kind): host.perform(kind)
-        case .lead(let way): host.session?.lead(way)
-        case .end(let time): if let mine = pair.mine { host.end(at: mine.end(at: time), fixes: mine.lines.count) }
+        case .act(let kind, _): host.perform(kind)
+        case .lead(let way, _): session.lead(way)
+        case .end(let time, let id):
+            guard let mine = pair.mine, mine.recording.id == id else { return }
+            host.end(at: mine.end(at: time), fixes: mine.lines.count)
         case .drop: host.leave(isDeleted: true)
         case .ask(let end): lateEnd = end
         case .askIfStillHiking: host.askIfStillHiking()
@@ -355,7 +387,7 @@ final class HikeCompanion: HikePartner {
             host.leave(isDeleted: true)
             host.say("A hike is already under way on your \(ThisDevice.other). Here it is.")
         case .close: host.leave(isDeleted: false)
-        case .around(let around): host.session?.add(around)
+        case .around(let around, _): session.add(around)
         case .follow, .resume: break
         }
     }
