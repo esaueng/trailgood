@@ -454,6 +454,32 @@ struct EditionTransferTests {
         #expect(try await watch.hike("z") == nil)
     }
 
+    /// Only what a route needs is read there: the trails around it, with their closures and heights.
+    @Test func aRouteIsTheSameOnBoth() async throws {
+        let text = heightText([[200, 230, 210]])
+        let made = try MadeUpEdition.make {
+            ($0.length, $0.heights, $0.closed) = (2000, ["a": text, "b": text], ["c"])
+        }
+        let (phone, watch) = (try await edition(made), try await Watch(made).open())
+        // "a", "b" and "c" lie one behind the other, and "c" is in another region.
+        func line(_ id: Character) -> [Coordinate] {
+            let east = Double(id.asciiValue!) * 2000 - 200_000
+            return [at(east, 0), at(east + 1000, 300), at(east + 2000, 0)]
+        }
+        // The first ends before the closed one begins.
+        let (open, shut) = (route(line("a") + [line("b")[1]]), route(line("b") + line("c").dropFirst()))
+        for route in [open, shut] {
+            let (here, there) = (await phone.plan(route), await watch.plan(route))
+            #expect(here.route == there.route && here.hike == there.hike && here.along == there.along)
+            #expect(here.closed == there.closed && here.isReady == there.isReady && here.climb == there.climb)
+        }
+        let plan = await watch.plan(open)
+        #expect(plan.isReady && (plan.climb?.up ?? 0) > 40)
+        // Nobody is led into what is closed.
+        let blocked = await watch.plan(shut)
+        #expect(!blocked.isReady && blocked.closedLength > 1900 && blocked.hike.route == nil)
+    }
+
     @Test func aTrailIsFoundWhateverIsInItsWords() throws {
         func feature(_ id: String, _ about: String) -> [String: Any] {
             [
@@ -467,16 +493,24 @@ struct EditionTransferTests {
         }
         // Brackets, quotes and another trail's name in a text, and things before and after the list.
         let file: [String: Any] = [
-            "a": [["id": "two"], [1, 2]], "z": ["two": 2],
+            "a": [["id": "two"], [1, 2]], "z": ["two": "2"], "heights": ["one": "two", "two": #"cX "A\"#, "x": "one"],
             "features": [
                 feature("one", #"}]} "two" \"#), feature("three/\u{e9}", #"{"id":"two"}"#), feature("two", "]]"),
             ],
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(try RegionTrails.feature("one", in: data)?.hike.name == #"}]} "two" \"#)
-            #expect(try RegionTrails.feature("two", in: data)?.hike.name == "]]")
-            #expect(try RegionTrails.feature("four", in: data) == nil)
+            func names(_ ids: Set<String>) throws -> [String] {
+                try RegionTrails.features(ids, in: data).features.map(\.hike.name)
+            }
+            #expect(try names(["one"]) == [#"}]} "two" \"#])
+            #expect(try names(["two"]) == ["]]"])
+            #expect(try names(["four"]) == [])
+            #expect(
+                try RegionTrails.features(["two", "one"], in: data).heights == ["one": "two", "two": #"cX "A\"#])
+            #expect(try RegionTrails.features(["four"], in: data).heights.isEmpty)
+            // In the order of the file, as on the phone.
+            #expect(try names(["two", "four", "three/\u{e9}", "one"]).count == 3)
         }
     }
 }

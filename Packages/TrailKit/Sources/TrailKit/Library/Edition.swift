@@ -55,18 +55,23 @@ public final class Edition: Sendable {
     public func hike(_ id: Hike.ID) async throws -> Hike? {
         guard let region = outline(id)?.region else { return nil }
         // All of a large region takes more memory for a moment than an app on a watch may have.
-        if store.isOnWatch { return try await readHike(id, of: region) }
+        if store.isOnWatch { return try await readHikes([id], of: region).first }
         return try await hikes(in: region).first { $0.id == id }
     }
 
+    /// Some hikes of a region, on a watch.
     @concurrent
-    private func readHike(_ id: Hike.ID, of region: Region.ID) async throws -> Hike? {
+    private func readHikes(_ ids: Set<Hike.ID>, of region: Region.ID, withHeights: Bool = false) async throws -> [Hike]
+    {
         guard let region = self.region(region) else { throw LibraryProblem.noRegion }
-        // It is in the catalog, so it has to be here.
-        guard let feature = try RegionTrails.feature(id, in: store.read(region.trails)) else {
-            throw LibraryProblem.damaged(region.trails.name)
+        let read = try RegionTrails.features(ids, in: store.read(region.trails))
+        // They are in the catalog, so they have to be here.
+        guard Set(read.features.map(\.hike.id)) == ids else { throw LibraryProblem.damaged(region.trails.name) }
+        return read.features.map { feature in
+            var hike = feature.hike
+            if withHeights { hike.heights = read.heights[hike.id].map { TrailHeights(lines: hike.lines, text: $0) } }
+            return full(hike, in: region)
         }
-        return full(feature.hike, in: region)
     }
 
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
@@ -109,7 +114,9 @@ public final class Edition: Sendable {
         var best: (hike: Hike.ID, coordinate: Coordinate, distance: Double)?
         for hike in hikes {
             for line in hike.lines where line.count >= 2 && here.meets(Bounds(line), margin: best?.distance ?? reach) {
-                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else { continue }
+                guard let near = TrailGraph.Edge(line).nearest(to: place, within: best?.distance ?? reach) else {
+                    continue
+                }
                 best = (hike.id, near.point, near.distance)
             }
         }
@@ -127,8 +134,10 @@ public final class Edition: Sendable {
     /// closed there would be missing.
     @concurrent
     public func plan(_ route: Route) async -> RoutePlan {
-        guard let network = try? await network(along: route.line) else { return RoutePlan(unread: route) }
-        return network.plan(route)
+        // On a watch too it says how far it goes up, as on the phone.
+        let near = await Self.hikes(hikes, along: route.line)
+        guard let hikes = try? await inFull(near, withHeights: true) else { return RoutePlan(unread: route) }
+        return await Self.join(hikes).plan(route)
     }
 
     @concurrent
@@ -150,14 +159,15 @@ public final class Edition: Sendable {
     private func network(of near: Set<Hike.ID>) async throws -> TrailNetwork { await Self.join(try await inFull(near)) }
 
     /// All of these hikes, from whichever regions they are in.
-    func inFull(_ near: Set<Hike.ID>) async throws -> [Hike] {
+    /// - Parameter withHeights: On a watch they are only read when they are needed. The phone always has them.
+    func inFull(_ near: Set<Hike.ID>, withHeights: Bool = false) async throws -> [Hike] {
         let wanted = Dictionary(grouping: near) { outline($0)?.region }
         var full: [Hike] = []
         for region in regions {
             guard let ids = wanted[region.id] else { continue }
             if store.isOnWatch {
-                // One after the other, for the same reason as in `hike`.
-                for id in ids.sorted() { if let hike = try await readHike(id, of: region.id) { full.append(hike) } }
+                // Only these, for the same reason as in `hike`.
+                full += try await readHikes(Set(ids), of: region.id, withHeights: withHeights)
             } else {
                 full += try await hikes(in: region.id).filter { near.contains($0.id) }
             }

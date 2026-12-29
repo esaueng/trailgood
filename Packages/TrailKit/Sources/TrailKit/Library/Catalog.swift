@@ -129,13 +129,34 @@ struct RegionTrails: Decodable {
         }
     }
 
-    /// Only one hike. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
-    /// for the text of that hike and reads nothing else.
-    static func feature(_ id: Hike.ID, in data: Data) throws -> HikeCollection.Feature? {
-        let name = try JSONEncoder().encode(id)
-        return data.withUnsafeBytes { bytes -> HikeCollection.Feature? in
-            var (depth, start) = (0, 0)
+    /// Only some hikes. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
+    /// for the text of those hikes and reads nothing else. It goes over the file once, however many they are.
+    static func features(
+        _ ids: Set<Hike.ID>, in data: Data
+    ) throws -> (features: [HikeCollection.Feature], heights: [Hike.ID: String]) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        var names: [Data: Hike.ID] = [:]
+        for id in ids {
+            // A slash can be written in two ways.
+            names[try encoder.encode(id)] = id
+            names[try JSONEncoder().encode(id)] = id
+        }
+        let lengths = Set(names.keys.map(\.count))
+        return data.withUnsafeBytes { bytes in
+            var (features, heights) = ([HikeCollection.Feature](), [Hike.ID: String]())
+            var (depth, start, textStart) = (0, 0, 0)
             var (isInText, isEscaped) = (false, false)
+            // The last text, and the name of the part of the file and of the heights that what follows belongs to.
+            var text = 0..<0
+            var part = 0..<0
+            var key: Hike.ID?
+            /// The hike whose id was seen in the object that is being read. It can be a text that only looks like one.
+            var isWanted = false
+            func name(_ range: Range<Int>) -> Hike.ID? {
+                lengths.contains(range.count) ? names[Data(bytes[range])] : nil
+            }
+            let heightsName = Data(#""heights""#.utf8)
             for (i, byte) in bytes.enumerated() {
                 if isInText {
                     if isEscaped {
@@ -144,28 +165,37 @@ struct RegionTrails: Decodable {
                         isEscaped = true
                     } else if byte == UInt8(ascii: "\"") {
                         isInText = false
+                        text = textStart..<i + 1
+                        if depth == 4, !isWanted { isWanted = name(text) != nil }
+                        if depth == 2, let id = key {
+                            heights[id] = try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
+                            key = nil
+                        }
                     }
                     continue
                 }
                 switch byte {
-                case UInt8(ascii: "\""): isInText = true
+                case UInt8(ascii: "\""): (isInText, textStart) = (true, i)
+                case UInt8(ascii: ":"):
+                    if depth == 1 { part = text }
+                    if depth == 2, Data(bytes[part]) == heightsName { key = name(text) }
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
+                    key = nil
                     // The file itself is an object, with a list of them in it.
-                    if depth == 3 { start = i }
+                    if depth == 3 { (start, isWanted) = (i, false) }
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
                     depth -= 1
-                    guard depth == 2 else { continue }
-                    let text = Data(bytes[start...i])
-                    guard text.range(of: name) != nil,
-                        let feature = try? JSONDecoder().decode(HikeCollection.Feature.self, from: text),
-                        feature.hike.id == id
+                    guard depth == 2, isWanted,
+                        let feature = try? JSONDecoder().decode(
+                            HikeCollection.Feature.self, from: Data(bytes[start...i])),
+                        ids.contains(feature.hike.id)
                     else { continue }
-                    return feature
+                    features.append(feature)
                 default: break
                 }
             }
-            return nil
+            return (features, heights)
         }
     }
 }

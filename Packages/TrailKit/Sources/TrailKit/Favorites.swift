@@ -53,8 +53,11 @@ public struct Favorites: Sendable {
     public init(folder: URL) { file = folder.appending(path: "trails.json") }
 
     /// The one that got its star last comes first. None when the file can't be read.
-    public var all: [Favorite] {
-        let saved = (try? load()) ?? Saved()
+    public var all: [Favorite] { (try? read()) ?? [] }
+
+    /// The same, but it throws when there is a file that can't be read now, so that this doesn't look like no stars at all.
+    func read() throws -> [Favorite] {
+        let saved = try load()
         let trails = saved.trails.map { (favorite: Favorite.trail($0.id), at: $0.at, name: $0.id) }
         let routes = (saved.routes ?? []).map { (favorite: Favorite.route($0.id), at: $0.at, name: $0.id.uuidString) }
         return (trails + routes).sorted { ($0.at, $1.name) > ($1.at, $0.name) }.map(\.favorite)
