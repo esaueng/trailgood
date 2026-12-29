@@ -17,10 +17,9 @@ struct TheMap: UIViewRepresentable {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var textSize
 
     func makeCoordinator() -> MapHost {
-        MapHost(map, sheet, edition: edition, textSize: UIContentSizeCategory(textSize))
+        MapHost(map, sheet, edition: edition)
     }
 
     func makeUIView(context: Context) -> SizedMapView {
@@ -39,7 +38,6 @@ struct TheMap: UIViewRepresentable {
         host.use(kind)
         host.useStyle(of: ground, dark: colorScheme == .dark, isMetric: isMetric)
         host.use(edition)
-        host.trails.use(UIContentSizeCategory(textSize))
         host.draw(scene, place: place)
         host.begin()
     }
@@ -102,11 +100,13 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// How often the map was moved: only the end of the last glide counts.
     private var moves = 0
 
-    init(_ map: MapModel, _ sheet: SheetModel, edition: Edition, textSize: UIContentSizeCategory) {
+    init(_ map: MapModel, _ sheet: SheetModel, edition: Edition) {
         (self.map, self.sheet) = (map, sheet)
         self.edition = edition
-        trails = TrailsPart(edition, textSize: textSize)
-        parts = [RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), SendPart(), DrawPart(), SpotPart(), quiet]
+        trails = TrailsPart(edition)
+        parts = [
+            RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), SendPart(), DrawPart(), SpotPart(), quiet,
+        ]
         super.init()
         map.host = self
         sheet.onSettle = { [weak self] in self?.sheetSettled() }
@@ -124,9 +124,6 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         view.delegate = self
         view.setUp()
         view.compassView.isHidden = true
-        if UserDefaults.standard.bool(forKey: "mapDebug") {
-            view.debugMask = [.tileBoundariesMask, .tileInfoMask, .timestampsMask]
-        }
         // All of Michigan fits on a small phone.
         view.minimumZoomLevel = 4
         view.allowsTilting = false
@@ -276,11 +273,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         guard isUntouched, isFirst || map.camera == .free,
             let bounds = MLNCoordinateBounds.near(map.place, of: edition.hikes)
         else { return }
-        if let pose = MapTry.pose {
-            move(to: pose.moved(by: CGPoint(x: -shift.x, y: -shift.y)), animated: false)
-        } else {
-            move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
-        }
+        move(to: pose(around: MapArea(bounds), closest: 13), animated: !isFirst)
         if isFirst {
             rest()
             // The app was opened in the middle of a hike.
@@ -417,47 +410,19 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
     ]
 
-    private static let michigan = MapArea(
-        MLNCoordinateBounds(
-            sw: CLLocationCoordinate2D(latitude: 41.67, longitude: -90.45),
-            ne: CLLocationCoordinate2D(latitude: 48.35, longitude: -82.31)))
-
     /// Where the map goes in place of where a finger wants it.
     private var held: MapPose?
 
-    /// The nearest look at the map with Michigan in what can be seen of it: all of it at the farthest, and from closer up
-    /// some part of it.
+    /// With Michigan in sight, and no farther out than a little more than all of it.
     private func kept(_ wish: MapPose) -> MapPose {
-        var pose = wish
-        let seen = seen.size
-        // A little farther out than how the map begins.
-        pose.zoom = max(pose.zoom, self.pose(around: Self.michigan).zoom - 0.15)
-        var middle = pose.moved(by: shift)
-        let (sw, ne) = (MapPose.flat(Self.michigan.sw), MapPose.flat(Self.michigan.ne))
-        // How much of what can be seen may lie beyond the state.
-        let half = 0.6 / 2 / (512 * exp2(pose.zoom))
-        func held(_ x: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
-            let room = min(size * half, (high - low) / 2)
-            return min(max(x, low + room), high - room)
-        }
-        let old = (middle.x, middle.y)
-        middle.x = held(middle.x, sw.x, ne.x, seen.width)
-        middle.y = held(middle.y, ne.y, sw.y, seen.height)
-        // The numbers of the camera are never quite the same twice.
-        let far = hypot(middle.x - old.0, middle.y - old.1) * 512 * exp2(pose.zoom)
-        guard far > 0.5 || pose.zoom > wish.zoom + 0.001 else { return wish }
-        return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
+        let all = pose(around: MapArea(MLNCoordinateBounds(sw: Michigan.sw.location, ne: Michigan.ne.location)))
+        return wish.kept(seeing: seen.size, shift: shift, least: all.zoom - 0.15)
     }
 
-    /// Around Michigan there is nothing to find, and nobody finds back from there.
     func mapView(
         _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
     ) -> Bool {
         guard !reason.isDisjoint(with: Self.gestures) else { return true }
-        if MapTry.isWithoutAround {
-            let (latitude, longitude) = (new.centerCoordinate.latitude, new.centerCoordinate.longitude)
-            return 41...49 ~= latitude && -91...(-82) ~= longitude
-        }
         let middle = Coordinate(latitude: new.centerCoordinate.latitude, longitude: new.centerCoordinate.longitude)
         // The height of the camera stands for another zoom at another latitude, so a push alone would change it.
         let zoom =
@@ -501,19 +466,6 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         // Told later, as this can arrive during a view update.
         if !map.isMoved { Task { map.isMoved = true } }
-    }
-
-    /// How long each frame takes, ms, while the map moves. Only for trying things out.
-    private var frames: [Double] = []
-    func mapViewDidFinishRenderingFrame(
-        _ view: MLNMapView, fullyRendered: Bool, frameEncodingTime: Double, frameRenderingTime: Double
-    ) {
-        guard UserDefaults.standard.bool(forKey: "mapMeasure") else { return }
-        frames.append(frameEncodingTime * 1000)
-        guard frames.count % 50 == 0 else { return }
-        let all = frames.sorted()
-        let text = "n \(all.count) middle \(all[all.count / 2]) 95% \(all[all.count * 95 / 100]) most \(all.last ?? 0)"
-        try? text.write(to: URL.cachesDirectory.appending(path: "frames.txt"), atomically: true, encoding: .utf8)
     }
 
     func mapViewRegionIsChanging(_ view: MLNMapView) { tellScale() }
@@ -583,26 +535,60 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             return
         }
         let finger = tap.location(in: view)
-        let around = CGRect(x: finger.x - 22, y: finger.y - 22, width: 44, height: 44)
-        func hikes(_ layers: Set<String>) -> [(id: String, away: Double)] {
-            view.visibleFeatures(in: around, styleLayerIdentifiers: layers).compactMap { feature in
-                guard let id = feature.attribute(forKey: "id") as? String else { return nil }
-                let point = view.convert(feature.coordinate, toPointTo: view)
-                return (id, hypot(point.x - finger.x, point.y - finger.y))
-            }
-        }
         let place = view.convert(finger, toCoordinateFrom: view)
         let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
         // Nobody opens another trail in the middle of a hike.
         if map.scene.isOnTrail { return map.onBareMap(coordinate) }
         // Half of what a finger covers.
         if let pose, map.onPlace(coordinate, 22 * pose.metres) { return }
-        let dots = hikes(TrailsPart.tappable)
-        guard let nearest = dots.min(by: { $0.away < $1.away })?.id ?? hikes(TrailsPart.lines).first?.id else {
-            return map.onPick?(coordinate) ?? map.onBareMap(coordinate)
-        }
-        guard isVeryFar, Set(dots.map(\.id)).count > 1 else { return map.onTrail(nearest) }
+        let trails = trails(under: finger, in: view)
+        guard let nearest = trails.first else { return map.onPick?(coordinate) ?? map.onBareMap(coordinate) }
+        guard isVeryFar, trails.count > 1 else { return map.onTrail(nearest) }
         goCloser(to: coordinate)
+    }
+
+    /// The trails that a finger can mean, the nearest first.
+    private func trails(under finger: CGPoint, in view: MLNMapView) -> [Hike.ID] {
+        func features(_ layers: Set<String>, within reach: Double) -> [any MLNFeature] {
+            let around = CGRect(x: finger.x - reach, y: finger.y - reach, width: 2 * reach, height: 2 * reach)
+            return view.visibleFeatures(in: around, styleLayerIdentifiers: layers)
+        }
+        func name(within reach: Double) -> Hike.ID? {
+            features(TrailsPart.names, within: reach).lazy.compactMap { $0.attribute(forKey: "id") as? String }.first
+        }
+        if let name = name(within: 2) { return [name] }
+        let lines = features(TrailsPart.lines, within: 22).map { line in
+            (trails: TrailLine.trails(line), away: Self.away(line, from: finger, in: view))
+        }.sorted { $0.away < $1.away }
+        // Where several share a path, the shortest is the one that is about here. The others only come by.
+        func isShorter(_ a: Hike.ID, _ b: Hike.ID) -> Bool {
+            (edition.outline(a)?.trailMiles ?? .infinity, a) < (edition.outline(b)?.trailMiles ?? .infinity, b)
+        }
+        let only = map.scene.trails?.only
+        var found: [Hike.ID] = []
+        for line in lines {
+            found += line.trails.filter { !found.contains($0) && only?.contains($0) ?? true }.sorted(by: isShorter)
+        }
+        return found.isEmpty ? [name(within: 22)].compactMap(\.self) : found
+    }
+
+    /// How far a line on the map is from a finger, points.
+    private static func away(_ line: any MLNFeature, from finger: CGPoint, in view: MLNMapView) -> Double {
+        let lines = (line as? MLNMultiPolyline)?.polylines ?? [line as? MLNPolyline].compactMap(\.self)
+        var least = Double.infinity
+        for line in lines {
+            let points = UnsafeBufferPointer(start: line.coordinates, count: Int(line.pointCount)).map {
+                view.convert($0, toPointTo: view)
+            }
+            for (from, to) in zip(points, points.dropFirst()) {
+                let (dx, dy) = (to.x - from.x, to.y - from.y)
+                let length = dx * dx + dy * dy
+                let share =
+                    length > 0 ? min(max(((finger.x - from.x) * dx + (finger.y - from.y) * dy) / length, 0), 1) : 0
+                least = min(least, hypot(from.x + share * dx - finger.x, from.y + share * dy - finger.y))
+            }
+        }
+        return least
     }
 
     /// A finger covers many trails.

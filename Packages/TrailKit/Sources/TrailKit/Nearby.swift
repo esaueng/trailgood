@@ -11,16 +11,18 @@ public struct Nearby: Sendable, Identifiable {
     public var id: Hike.ID { hike.id }
 }
 
-/// What the dot of a hike on the map shows. While all are the same, the map needn't be drawn again.
+/// What the name of a hike on the map shows. While all are the same, the map needn't be drawn again.
 public struct AreaPin: Sendable, Hashable {
     public let id: Hike.ID
     public let place: Coordinate
     public let isClosed: Bool
+    public let isPartlyClosed: Bool
 
     /// Nil when nothing says where to put it.
     public init?(_ hike: Hike) {
         guard let place = hike.mark else { return nil }
-        (id, self.place, isClosed) = (hike.id, place, hike.access.status == .closed)
+        (id, self.place) = (hike.id, place)
+        (isClosed, isPartlyClosed) = (hike.access.status == .closed, hike.access.status == .partlyClosed)
     }
 }
 

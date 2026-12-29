@@ -52,9 +52,11 @@ public final class Edition: Sendable {
         return try await loader.hikes(of: region.id) { try self.readHikes(of: region) }
     }
 
-    /// The outlines of all hikes, each path once, for a map from so far out that 10 m can't be seen. It compares all of them
-    /// with each other, so off the main thread.
-    public func outlinesOnce() -> [TrailLine] { TrailLine.outlines(hikes) }
+    /// The outlines of all hikes, or of only some, each path once, for a map from so far out that 10 m can't be seen. It
+    /// compares all of them with each other, so off the main thread.
+    public func outlinesOnce(of only: Set<Hike.ID>? = nil) -> [TrailLine] {
+        TrailLine.outlines(only.map { only in hikes.filter { only.contains($0.id) } } ?? hikes)
+    }
 
     /// A hike as in `hikes`.
     public func outline(_ id: Hike.ID) -> Hike? { places[id].map { hikes[$0] } }

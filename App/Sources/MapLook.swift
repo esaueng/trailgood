@@ -29,9 +29,10 @@ enum MapLook {
         } else if !line.dash.isEmpty {
             // In widths of the line. The round ends make each dash a width longer.
             top.lineDashPattern = NSExpression(
-                forConstantValue: [
-                    (line.dash[0] - line.width / 2) / line.width, (line.dash[1] + line.width / 2) / line.width,
-                ])
+                forConstantValue: line.dash.enumerated().map { index, length in
+                    let change = index.isMultiple(of: 2) ? -line.width / 2 : line.width / 2
+                    return max(length + change, 0) / line.width
+                })
         }
         return line.edge > 0 ? [layer("edge", line.edgeColor, line.edge), top] : [top]
     }

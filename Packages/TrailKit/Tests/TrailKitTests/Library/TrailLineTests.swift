@@ -57,7 +57,8 @@ struct TrailLineTests {
         // One that crosses it stays whole, and so does one 40 m beside it.
         let crossing = Self.hike("c", [[at(1000, -500), at(1000, 500)]])
         let beside = Self.hike("d", [[at(0, 40), at(3000, 40)]])
-        #expect(TrailLine.outlines([long, crossing, beside]).map(\.points) == [long, crossing, beside].flatMap(\.lines))
+        #expect(
+            TrailLine.outlines([long, crossing, beside]).map(\.points) == [long, crossing, beside].flatMap(\.lines))
     }
 
     /// Of two on one path the one that says more to look out for is drawn, wherever it is in the list.
@@ -67,6 +68,43 @@ struct TrailLineTests {
         let closed = Self.hike("c", [line], status: .closed)
         #expect(TrailLine.outlines([sure, doubted]).map(\.trails) == [["b"]])
         #expect(TrailLine.outlines([sure, doubted, closed]).map(\.trails) == [["c"]])
+    }
+
+    @Test func aShortTrailIsMarkedAsOne() {
+        let hikes = [
+            Self.hike("a", [[at(0, 0), at(200, 0)], [at(0, 0), at(0, 250)]]),
+            Self.hike("b", [[at(0, 5000), at(900, 5000)]]),
+        ]
+        #expect(TrailLine.outlines(hikes).map(\.isShort) == [true, true, false])
+    }
+
+    /// Of a trail with a closed part only that part is closed, on the map up close and from far out.
+    @Test func onlyTheClosedPartIsClosed() {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        var hike = Self.hike("a", [path], status: .partlyClosed)
+        hike.sections = [
+            Hike.Section(kind: .closed, lines: [Array(path[5...10])]),
+            Hike.Section(kind: .reroute, lines: [Array(path[0...2])]),
+        ]
+        let other = Self.hike("b", [Array(path[8...12])])
+        let exact = TrailLine.once([hike, other])
+        #expect(abs(Self.length(exact.filter(\.isClosed)) - 500) < 1 && abs(Self.length(exact) - 2000) < 1)
+        // Where both are, it is closed for whoever looks at the map.
+        #expect(exact.filter(\.isClosed).map(\.trails) == [["a"], ["a", "b"]])
+        let far = TrailLine.outlines([other, hike])
+        #expect(abs(Self.length(far.filter(\.isClosed)) - 500) < 1 && abs(Self.length(far) - 2000) < 100)
+        #expect(TrailLine.once([Self.hike("c", [path], status: .closed)]).allSatisfy { $0.isClosed })
+        #expect(TrailLine.outlines([Self.hike("c", [path], status: .closed)]).allSatisfy { $0.isClosed })
+    }
+
+    /// A closure from another source has other points than the trail, a little beside it.
+    @Test func aClosedPartWithOtherPointsHidesTheTrailUnderIt() {
+        var hike = Self.hike("a", [[at(0, 0), at(2000, 0)]], status: .partlyClosed)
+        hike.sections = [Hike.Section(kind: .closed, lines: [[at(505, 1), at(800, -1), at(1003, 1)]])]
+        let lines = TrailLine.once([hike])
+        #expect(abs(Self.length(lines.filter(\.isClosed)) - 498) < 2)
+        #expect(lines.filter { !$0.isClosed }.count == 2)
+        #expect(abs(Self.length(lines.filter { !$0.isClosed }) - 1502) < 25)
     }
 
     @Test func aHikeWithoutATrailShowsEachPathOnce() async throws {
@@ -122,7 +160,8 @@ struct TrailLineTests {
             let points = lines.flatMap(\.points)
             #expect(!points.isEmpty && points.allSatisfy { point in exact.contains { $0.distance(to: point) < 0.2 } })
         }
-        #expect(edition.upClose.lines(inTile: Self.tile(exact[5], 11).x, Self.tile(exact[5], 11).y, zoom: 11).count == 1)
+        #expect(
+            edition.upClose.lines(inTile: Self.tile(exact[5], 11).x, Self.tile(exact[5], 11).y, zoom: 11).count == 1)
         // Only the region that is there, and once for all tiles in a square.
         #expect(read().count <= 2 && read().allSatisfy { $0.contains("east") })
         let (x, y) = Self.tile(at(100_000, 0), 12)

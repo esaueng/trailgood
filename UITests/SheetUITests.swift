@@ -134,6 +134,44 @@ final class SheetUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Compass"].firstMatch.exists)
     }
 
+    /// From far out a finger covers many trails, so the first tap only looks closer. The ones after it open one.
+    func testATapOnATrailFromFarOutLooksCloser() throws {
+        let app = try launched()
+        showAllOfMichigan(in: app)
+        lowerTheSheet(in: app)
+        let find = app.buttons["tab-find"].firstMatch
+        func count() -> Int { Int(find.label.components(separatedBy: " on this map")[0].filter(\.isNumber)) ?? 0 }
+        let all = count()
+        XCTAssertGreaterThan(all, 100, find.label)
+        // The middle of the Lower Peninsula has a trail within reach of nearly every tap.
+        for y in stride(from: 0.4, through: 0.7, by: 0.04) where count() == all {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: y)).tap()
+            sleep(2)
+            // It was the bare map: the next tap brings the bar back.
+            if !find.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: y)).tap()
+                XCTAssertTrue(find.waitForExistence(timeout: 5))
+            }
+        }
+        XCTAssertTrue(0 < count() && count() < all, find.label)
+        XCTAssertFalse(app.buttons["Start hike"].exists)
+        keepPicture(of: app, "Closer after a tap from far out")
+    }
+
+    /// In the middle of a long trail, whose mark is miles away.
+    func testCountsATrailWhereverItsLineIs() throws {
+        let bridge: Place = (45.1162, -84.3775)
+        let app = try launched(at: bridge)
+        letItKnowWhere(app, at: bridge)
+        let isThere = NSPredicate(format: "label CONTAINS ' on this map' AND NOT (label CONTAINS 'None')")
+        let find = app.buttons["tab-find"].firstMatch
+        sleep(3)
+        app.pinch(withScale: 2, velocity: 2)
+        sleep(3)
+        wait(for: [XCTNSPredicateExpectation(predicate: isThere, object: find)], timeout: 20)
+        keepPicture(of: app, "On a long trail, from close up")
+    }
+
     func testSearchesAllOfMichigan() throws {
         let app = try launched()
         search(for: "tahquamenon", in: app)

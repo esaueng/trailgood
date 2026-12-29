@@ -9,11 +9,12 @@ final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
     /// From here on they are fetched, so that they are there in time.
     static let early = 11.5
 
-    private let trails: Mutex<TrailsUpClose>
+    private let trails: Mutex<(lines: TrailsUpClose, only: Set<Hike.ID>?)>
 
-    init(_ edition: Edition) { trails = Mutex(edition.upClose) }
+    init(_ edition: Edition) { trails = Mutex((edition.upClose, nil)) }
 
-    func use(_ edition: Edition) { trails.withLock { $0 = edition.upClose } }
+    /// - Parameter only: The trails that are on the map, or nil for all.
+    func use(_ edition: Edition, only: Set<Hike.ID>?) { trails.withLock { $0 = (edition.upClose, only) } }
 
     @MainActor func source(_ id: String, in style: MapLayers) -> MLNComputedShapeSource {
         let source = MLNComputedShapeSource(
@@ -27,9 +28,11 @@ final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
     }
 
     func featuresInTileAt(x: UInt, y: UInt, zoomLevel: UInt) -> [any MLNShape & MLNFeature] {
-        let trails = trails.withLock(\.self)
-        let lines = trails.lines(inTile: Int(x), Int(y), zoom: Int(zoomLevel))
-        return Dictionary(grouping: lines, by: \.look).values.map { lines in
+        let (trails, only) = trails.withLock(\.self)
+        let lines = trails.lines(inTile: Int(x), Int(y), zoom: Int(zoomLevel)).filter { line in
+            only.map { line.trails.contains(where: $0.contains) } ?? true
+        }
+        return TrailLine.alike(lines).map { lines in
             let feature = MLNMultiPolylineFeature(
                 polylines: lines.map { line in
                     let points = line.points.map(\.location)
@@ -43,15 +46,29 @@ final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
 
 extension TrailLine {
     /// What makes two lines look the same and stand for the same.
-    fileprivate struct Look: Hashable {
+    private struct Look: Hashable {
         var trails: [Hike.ID]
-        var mayBePrivate: Bool
+        var mayBePrivate, isClosed, isShort: Bool
     }
-    fileprivate var look: Look { Look(trails: trails, mayBePrivate: mayBePrivate) }
 
-    /// For the rules of the layers: `id` is the trail that a tap opens, and `ids` has all of them, each between two bars.
+    /// The lines that MapLibre can have as one. It keeps what it knows of each for every tile, so one by one they would
+    /// take twice the memory of the whole app.
+    static func alike(_ lines: [TrailLine]) -> [[TrailLine]] {
+        let looks = Dictionary(grouping: lines) { line in
+            Look(
+                trails: line.trails, mayBePrivate: line.mayBePrivate, isClosed: line.isClosed, isShort: line.isShort)
+        }
+        return Array(looks.values)
+    }
+
+    /// For the rules of the layers. `ids` has all trails on it, each between two bars.
     var attributes: [String: Any] {
-        ["id": trails.first ?? "", "ids": Self.mark(trails), "private": mayBePrivate]
+        ["ids": Self.mark(trails), "private": mayBePrivate, "closed": isClosed, "short": isShort]
+    }
+
+    /// The trails of a line on the map.
+    static func trails(_ line: any MLNFeature) -> [Hike.ID] {
+        (line.attribute(forKey: "ids") as? String)?.split(separator: "|").map(String.init) ?? []
     }
 
     static func mark(_ trails: [Hike.ID]) -> String { "|\(trails.joined(separator: "|"))|" }

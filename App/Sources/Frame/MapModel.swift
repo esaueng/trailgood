@@ -6,14 +6,12 @@ import TrailKit
 
 /// What a screen wants on the map. Something new to show is a new field here and a `MapPart` that draws it.
 struct MapScene: Equatable {
-    /// The trails of the state: a dot with a name for each, and their lines from close up.
+    /// The trails of the state: their lines, and from close up their names.
     struct Trails: Equatable {
-        /// Only these have a dot. Nil for all.
+        /// Only these are on the map. Nil for all.
         var only: Set<Hike.ID>?
         /// These are drawn as something else, such as the walk.
         var without: Set<Hike.ID> = []
-        /// Dots only where no line can be told from another: closer, the lines are what is tapped.
-        var areDotsOnlyFar = false
     }
 
     /// The hike or route a screen is about.
