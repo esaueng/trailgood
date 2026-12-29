@@ -120,7 +120,7 @@ struct HikeScreenPicker: View {
         .disabled(picked != nil)
     }
 
-    private static let space = "gallery"
+    private nonisolated static let space = "gallery"
 
     private var caption: some View {
         VStack(spacing: 0) {
