@@ -69,9 +69,9 @@ struct WalkRingTests {
 }
 
 struct RingShapeTests {
-    private let ring = RingShape(size: CGSize(width: 205, height: 251), corner: 48, inset: 6.5)
+    private let ring = RingShape(width: 205, height: 251, corner: 48, inset: 6.5)
 
-    private func isNear(_ a: CGPoint, _ x: Double, _ y: Double) -> Bool { hypot(a.x - x, a.y - y) < 0.01 }
+    private func isNear(_ a: RingShape.Point, _ x: Double, _ y: Double) -> Bool { hypot(a.x - x, a.y - y) < 0.01 }
 
     @Test func goesClockwiseFromTheTop() {
         #expect(isNear(ring.point(at: 0), 102.5, 6.5) && isNear(ring.point(at: 1), 102.5, 6.5))
@@ -116,8 +116,8 @@ struct RingShapeTests {
     /// The screens of older watches are smaller, and a corner can't be larger than the screen.
     @Test func anyScreenHasOne() {
         for shape in [
-            RingShape(size: CGSize(width: 162, height: 197), corner: 0, inset: 6),
-            RingShape(size: CGSize(width: 40, height: 40), corner: 200, inset: 4),
+            RingShape(width: 162, height: 197, corner: 0, inset: 6),
+            RingShape(width: 40, height: 40, corner: 200, inset: 4),
         ] {
             let points = shape.points(from: 0, to: 1)
             #expect(points.allSatisfy { $0.x.isFinite && $0.y.isFinite } && shape.length > 0)

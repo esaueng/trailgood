@@ -105,6 +105,11 @@ public struct WalkLine: Sendable, Hashable {
 /// The line along the edge of a watch's screen, clockwise from the middle of its top. A place on it is a part of the whole, from
 /// 0 to 1.
 public struct RingShape: Sendable {
+    /// Not a `CGPoint`: its numbers are smaller ones on a 32-bit watch.
+    public struct Point: Hashable, Sendable {
+        public var x, y: Double
+    }
+
     private let middle: (x: Double, y: Double)
     /// Half of the straight sides, and the radius of the corners.
     private let across: Double
@@ -112,12 +117,12 @@ public struct RingShape: Sendable {
     private let radius: Double
 
     /// - Parameters:
-    ///   - size: Of the screen.
+    ///   - width: Of the screen, and its height.
     ///   - corner: The radius of its corners.
     ///   - inset: How far inside its edge the line is.
-    public init(size: CGSize, corner: Double, inset: Double) {
-        let (width, height) = (max(size.width - 2 * inset, 1), max(size.height - 2 * inset, 1))
-        middle = (size.width / 2, size.height / 2)
+    public init(width: Double, height: Double, corner: Double, inset: Double) {
+        middle = (width / 2, height / 2)
+        let (width, height) = (max(width - 2 * inset, 1), max(height - 2 * inset, 1))
         radius = min(max(corner - inset, 0), width / 2, height / 2)
         (across, down) = (width / 2 - radius, height / 2 - radius)
     }
@@ -135,11 +140,11 @@ public struct RingShape: Sendable {
         }
     }
 
-    public func point(at place: Double) -> CGPoint {
+    public func point(at place: Double) -> Point {
         var rest = (place - place.rounded(.down)) * length
         /// From the middle of the screen.
-        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: middle.x + x, y: middle.y + y) }
-        func corner(_ x: Double, _ y: Double, from start: Double) -> CGPoint {
+        func at(_ x: Double, _ y: Double) -> Point { Point(x: middle.x + x, y: middle.y + y) }
+        func corner(_ x: Double, _ y: Double, from start: Double) -> Point {
             let turn = radius > 0 ? start + rest / radius : start
             return at(x + radius * sin(turn), y - radius * cos(turn))
         }
@@ -164,7 +169,7 @@ public struct RingShape: Sendable {
     }
 
     /// The line from one place to another. `to` can be past 1, over the top.
-    public func points(from: Double, to: Double) -> [CGPoint] {
+    public func points(from: Double, to: Double) -> [Point] {
         guard to > from else { return [] }
         let steps = max(Int(((to - from) * length / 2).rounded(.up)), 1)
         let even = (0...steps).map { from + (to - from) * Double($0) / Double(steps) }
