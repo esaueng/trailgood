@@ -126,7 +126,9 @@ after a minute.
 The watch tests answer what watchOS asks. Its question about the location only comes up on a watch simulator that is
 paired with an iPhone. On another one, first run
 `xcrun simctl privacy <watch> grant location app.trailgood.watchkitapp`. Run the iPhone tests on a simulator without a
-paired watch: on one with, the tests can't take back the permission for the location.
+paired watch: on one with, the tests can't take back the permission for the location. And run the watch tests
+on a watch that isn't paired with a running iPhone, or with one that has TrailGood: else watchOS takes the watch app off
+again in the middle of them.
 
 Both apps have the HealthKit capability, so your app IDs need it too: the one of the iPhone app and the one of the watch
 app, which ends in `.watchkitapp`. Xcode adds it when it signs for you.

@@ -150,6 +150,7 @@
 
         /// `-otherDevice begins` for one that starts a hike shortly after the app has opened, and `-otherDevice follows` for one that
         /// takes part in a hike that is started here. With `-otherLeaves 20` it is gone so many seconds after that.
+        /// With `-otherEnds 90` the hike is ended there so long after it left, and it is back a minute later.
         static let inTheApp: OtherDevice? = {
             guard let role = UserDefaults.standard.string(forKey: "otherDevice") else { return nil }
             let device = OtherDevice()
@@ -172,7 +173,11 @@
                     }
                     if hike != nil || step > 0 { step += 1 }
                     let leaves = UserDefaults.standard.double(forKey: "otherLeaves")
-                    if leaves > 0, step > Int(leaves) { isReachable = false }
+                    let ends = UserDefaults.standard.double(forKey: "otherEnds")
+                    if leaves > 0, step > Int(leaves) {
+                        if ends > 0, step == Int(leaves + ends) { press(.end) }
+                        isReachable = ends > 0 && step > Int(leaves + ends) + 60
+                    }
                     if isReachable, begins, let place = Self.place(on: line, after: Double(step) * 1.4) {
                         take(
                             RawFormat.GPSLine(

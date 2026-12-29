@@ -59,4 +59,33 @@ final class WatchOneHikeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))
         tap("Done", in: app)
     }
+
+    /// Who still walks with the hike is asked before it ends.
+    func testEndedOnTheIPhoneLongAgo() {
+        place(Self.onTrail)
+        var app = launch()
+        endAnyHike(app)
+        app.terminate()
+        app = launch([
+            "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail", "-otherLeaves", "30", "-otherEnds", "85",
+        ])
+        if app.buttons["Allow"].firstMatch.waitForExistence(timeout: 30) {
+            tap("Allow", in: app)
+            var quiet = 0
+            allow(in: app, standingAt: Self.onTrail) {
+                quiet = face(app).exists && face(app).isHittable ? quiet + 1 : 0
+                return quiet > 10
+            }
+        }
+        let asks = app.staticTexts["Still hiking?"]
+        for _ in 0..<6 where !asks.exists {
+            walk(Self.trail)
+            if !asks.exists { walk(Self.trail.reversed()) }
+        }
+        XCTAssertTrue(asks.waitForExistence(timeout: 20))
+        picture("one-hike-ended-long-ago")
+        tap("End hike", in: app)
+        XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 15))
+        tap("Done", in: app)
+    }
 }

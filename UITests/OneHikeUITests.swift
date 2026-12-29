@@ -77,4 +77,30 @@ final class OneHikeUITests: XCTestCase {
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'"))
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
     }
+
+    /// Who still walks with the hike is asked before it ends.
+    func testEndedOnTheWatchLongAgo() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        allowWhatIsAsked()
+        launchToHike(app)
+        endAnyHike(in: app)
+        app.terminate()
+        app.launchArguments = [
+            "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail", "-otherLeaves", "15", "-otherEnds", "85",
+        ]
+        launchToHike(app)
+        wait(for: "Your iPhone records now.", in: app, seconds: 150)
+        let asks = app.staticTexts["Still hiking?"]
+        for _ in 0..<4 where !asks.exists {
+            walk(Self.trail)
+            if !asks.exists { walk(Self.trail.reversed()) }
+        }
+        XCTAssertTrue(asks.waitForExistence(timeout: 20))
+        keepPicture(of: app, "Ended on the watch long ago")
+        app.buttons["Keep hiking"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        endAnyHike(in: app)
+    }
 }
