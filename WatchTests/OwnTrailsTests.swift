@@ -58,7 +58,7 @@ final class OwnTrailsTests {
     }
 
     /// As the system hands it over.
-    private func come(_ list: OwnList, _ number: Int) async throws {
+    private func come(_ list: OwnList, _ number: Int64) async throws {
         try own.keep(list, number: number)
         await model.takeTrails()
     }
@@ -85,7 +85,7 @@ final class OwnTrailsTests {
 
     @Test func theListComesAndTheIPhoneLearnsThatItDid() async throws {
         await model.open()
-        #expect(model.own.list.isEmpty && link.said.last?.own?.message["number"] as? Int == 0)
+        #expect(model.own.list.isEmpty && link.said.last?.own?.message["number"] as? Int64 == 0)
         let route = try await alongCedarRun()
         let list = OwnList(routes: [route], favorites: [.route(route.id), .trail("norway-ridge-pathway")])
         try await come(list, 5)

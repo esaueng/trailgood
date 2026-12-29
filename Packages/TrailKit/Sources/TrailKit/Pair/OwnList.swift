@@ -37,15 +37,16 @@ public struct OwnWord: Sendable, Hashable, Codable {
     /// Of what is in it. Empty when nothing is.
     public var state: String
     /// Only grows, so an older list that comes late is known as one.
-    public var number: Int
+    /// Milliseconds, which are too many for the `Int` of a watch with 32-bit numbers (Series 6 to 8, SE 2).
+    public var number: Int64
 
-    init(state: String = "", number: Int = 0) { (self.state, self.number) = (state, number) }
+    init(state: String = "", number: Int64 = 0) { (self.state, self.number) = (state, number) }
 
     /// For WatchConnectivity.
     public var message: [String: Any] { ["state": state, "number": number] }
 
     public init?(_ message: [String: Any]) {
-        guard let state = message["state"] as? String, let number = message["number"] as? Int else { return nil }
+        guard let state = message["state"] as? String, let number = message["number"] as? Int64 else { return nil }
         self.init(state: state, number: number)
     }
 }
@@ -60,14 +61,14 @@ struct OwnParcel: Sendable, Codable {
     enum Problem: Error { case newer, damaged, tooLarge }
 
     var version = OwnParcel.version
-    var number: Int
+    var number: Int64
     /// The hash of `contents` before it was packed. Empty when nothing is in the list.
     var state: String
     var contents: Data
 
     var word: OwnWord { OwnWord(state: state, number: number) }
 
-    init(number: Int = 0, _ list: OwnList) throws {
+    init(number: Int64 = 0, _ list: OwnList) throws {
         let encoder = JSONEncoder()
         // The same list always gives the same text.
         encoder.outputFormatting = .sortedKeys
@@ -183,7 +184,7 @@ public struct OwnListStore: Sendable {
 
     #if DEBUG
         /// As if it came from an iPhone, through the same file. For tests of the watch app.
-        public func keep(_ list: OwnList, number: Int) throws {
+        public func keep(_ list: OwnList, number: Int64) throws {
             let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             try OwnParcel(number: number, list).write(to: file)
             try keep(parcel: file)
@@ -196,9 +197,9 @@ public struct OwnListStore: Sendable {
         Self.changes.withLock { _ in
             let files = disk.contents(of: inbox)
             guard !files.isEmpty else { return }
-            let held: Int
+            let held: Int64
             do { held = try heldParcel()?.number ?? 0 } catch { return }
-            var best: (file: URL, number: Int)?
+            var best: (file: URL, number: Int64)?
             for file in files {
                 do {
                     let parcel = try OwnParcel(contentsOf: file)

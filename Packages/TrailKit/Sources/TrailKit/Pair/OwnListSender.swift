@@ -21,7 +21,7 @@ public final class OwnListSender {
     /// What was sent last.
     struct Sent: Codable, Equatable {
         var state: String
-        var number: Int
+        var number: Int64
         var file: HikeOutbox.Sent
         /// What the watch had said before.
         var heard: OwnWord?
@@ -98,7 +98,7 @@ public final class OwnListSender {
             return
         }
         takeBack(in: folder)
-        parcel.number = max(Int(time * 1000), (link.ownWord?.number ?? 0) + 1, (sent?.number ?? 0) + 1)
+        parcel.number = max(Int64(time * 1000), (link.ownWord?.number ?? 0) + 1, (sent?.number ?? 0) + 1)
         let file = folder.appending(path: "\(UUID().uuidString).\(Self.kind)")
         let before = sent?.state == parcel.state ? sent?.file : nil
         var new = Sent(

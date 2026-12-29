@@ -132,7 +132,7 @@ struct OwnListStoreTests {
 
     init() throws { store = OwnListStore(root: try temporaryFolder().appending(path: "Own")) }
 
-    private func come(_ number: Int, _ names: String..., disk: Disk = Disk()) throws {
+    private func come(_ number: Int64, _ names: String..., disk: Disk = Disk()) throws {
         var store = store
         store.disk = disk
         let file = try temporaryFolder().appending(path: "parcel")
@@ -151,7 +151,7 @@ struct OwnListStoreTests {
         #expect(try names().isEmpty)
         store.takeNew()
         #expect(try names() == ["Two"] && store.held().word.number == 2)
-        for number in [1, 5, 3, 4] { try come(number, "\(number)") }
+        for number: Int64 in [1, 5, 3, 4] { try come(number, "\(number)") }
         store.takeNew()
         #expect(try names() == ["5"] && waiting == 0)
         try come(4, "4")
@@ -470,6 +470,9 @@ struct OwnListSenderTests {
 
     @Test func theWordOfTheWatchCanBeSent() throws {
         let word = OwnWord(state: "ab", number: 1_800_000_000_000)
+        // Neither a Mac nor a simulator has the 32-bit `Int` of many watches, where this number would stop the app.
+        let parcel = try OwnParcel(OwnList())
+        #expect(type(of: word.number) == Int64.self && type(of: parcel.number) == Int64.self)
         #expect(OwnWord(word.message) == word)
         #expect(PropertyListSerialization.propertyList(word.message, isValidFor: .binary))
         #expect(OwnWord([:]) == nil && OwnWord(["state": 1, "number": 2]) == nil)

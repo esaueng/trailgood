@@ -136,7 +136,7 @@ extension OwnListStore {
             let store = OwnListStore(root: folder.appending(path: "OnWatch", directoryHint: .isDirectory))
             let routes = RouteStore(root: folder.appending(path: "Routes", directoryHint: .isDirectory))
             if let list = try? OwnList(routes: routes, favorites: Favorites(folder: folder)) {
-                try? store.keep(list, number: Int(Date.now.timeIntervalSince1970 * 1000))
+                try? store.keep(list, number: Int64(Date.now.timeIntervalSince1970 * 1000))
             }
             return store
         }
