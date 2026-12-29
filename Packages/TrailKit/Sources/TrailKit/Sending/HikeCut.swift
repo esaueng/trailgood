@@ -101,6 +101,8 @@ public struct HikeCut: Sendable, Hashable {
     /// The same from one fix to the next, where a bend can hide more. A missed ride tells where someone lives, and a hike with two
     /// wrong readings in a row only loses a part, so rather too much than too little.
     static let mostAtOnce = 3.5
+    /// One or two fast readings can be wrong, so it takes this many.
+    static let enoughReadings = 3
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
     /// Shorter pieces are left out, m. They would be crumbs between two circles, or along the edge of one.
@@ -383,7 +385,7 @@ extension HikeCut {
             let least = speed * (b.t - a.t)
             if to - from >= 2, read[to] - read[from] >= least,
                 (straight[to] - straight[from]) * mostWinding >= read[to] - read[from],
-                fixes[marks[from]...marks[to]].count(where: { $0.speed ?? 0 >= speed }) >= 2
+                fixes[marks[from]...marks[to]].count(where: { $0.speed ?? 0 >= speed }) >= enoughReadings
             {
                 return true
             }
@@ -401,6 +403,13 @@ extension HikeCut {
                 guard to < marks.count else { break }
                 if isFast(from, to, ride) { rides.append(from...to) }
             }
+        }
+        // Those in a row that agree aren't wrong, however close together the bends put the places.
+        for row in fixes.indices.filter({ fixes[$0].speed != nil }).split(whereSeparator: { fixes[$0].speed! < ride }) {
+            guard let first = row.first, let last = row.last, row.count >= enoughReadings,
+                fixes[last].t - fixes[first].t >= rideAfter
+            else { continue }
+            rides.append(marks.lastIndex { $0 <= first }!...(marks.firstIndex { $0 >= last } ?? marks.count - 1))
         }
         // Both ends to where it was slow.
         func isRidden(_ from: Int) -> Bool {

@@ -409,24 +409,95 @@ struct HikeSenderTests {
         #expect(box.hikes.count == 4)
     }
 
-    /// Damaged before it went. Nobody knows whether it arrived, so it is taken back before the file goes.
+    /// Damaged before an answer came. Only the service can refuse a line, so this one is taken back, and can be sent again then.
     @Test(arguments: [HikeBoxProblem.noConnection, .broken])
-    func aDamagedFileThatWaitsIsNotSent(problem: HikeBoxProblem) async throws {
+    func aDamagedFileThatWaitsIsTakenBack(problem: HikeBoxProblem) async throws {
         let (hike, cut) = try hike()
         try sent.send(cut, of: hike.id)
         box.state.withLock { state in
             if problem == .broken { state.losesAnswers = true } else { state.problems = [problem] }
         }
         await run()
-        box.state.withLock { $0.losesAnswers = false }
+        #expect(box.hikes.count == (problem == .broken ? 1 : 0))
         try Data("{".utf8).write(to: file(of: hike))
+        box.state.withLock { ($0.losesAnswers, $0.problems) = (false, [.notNow]) }
         await run()
-        #expect(try sent.states == [hike.id: .refused])
+        if problem == .broken {
+            // It is still there, and the page says so.
+            #expect(try sent.states == [hike.id: .takingBack])
+            #expect(try !sent.send(cut, of: hike.id))
+            await run()
+        }
+        #expect(try sent.states == [hike.id: .takenBack])
+        #expect(box.hikes.isEmpty)
+        box.state.withLock { $0.problems = [] }
         #expect(try sent.send(cut, of: hike.id))
         await run()
         #expect(try sent.states == [hike.id: .sent])
-        // Only the new one is there.
         #expect(try box.hikes.count == 1 && files.count == 1)
+    }
+
+    /// The answer to the first try got lost, and the service doesn't take the second.
+    @Test func whatMayHaveArrivedIsNotRefused() async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        box.state.withLock { $0.losesAnswers = true }
+        await run()
+        box.state.withLock { ($0.losesAnswers, $0.problems) = (false, [.refused, .noConnection]) }
+        await run()
+        #expect(try sent.states == [hike.id: .takingBack])
+        await run()
+        #expect(try sent.states == [hike.id: .takenBack] && box.hikes.isEmpty)
+    }
+
+    /// However a hike came to have two files: it is taken back when both are, whichever comes first.
+    @Test(arguments: [("0", "f"), ("f", "0")], [SentHikes.State.sent, .leaving, .takingBack])
+    func aHikeIsTakenBackWhenAllOfItIs(digits: (String, String), other: SentHikes.State) async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        let one = try file(of: hike)
+        for (digit, state) in [(digits.0, SentHikes.State.sent), (digits.1, other)] {
+            let key = try #require(Data(hex: String(repeating: digit, count: 64)))
+            let entry = SentHikes.Entry(key: key, hike: hike.id, state: state)
+            try FileManager.default.copyItem(at: one, to: place.appending(path: entry.fileName))
+            box.state.withLock { $0.hikes[entry.name] = cut.line.body }
+        }
+        try FileManager.default.removeItem(at: one)
+        #expect(try sent.states == [hike.id: .sent])
+        try sent.takeBack(hike.id)
+        for problems in [[HikeBoxProblem.broken], [nil, .broken]] {
+            box.state.withLock { $0.problems = problems }
+            #expect(await run() == .broken)
+            #expect(try sent.states == [hike.id: .takingBack])
+            #expect(try !sent.send(cut, of: hike.id))
+        }
+        #expect(box.hikes.count == 1)
+        await run()
+        #expect(try sent.states == [hike.id: .takenBack] && box.hikes.isEmpty)
+    }
+
+    /// The app quits after so many changes on the disk, and is opened again without a connection.
+    @Test(arguments: 0..<5) func aDeletedHikeLeavesOnlyItsKey(changes: Int) async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        await run()
+        let left = Mutex(changes)
+        var quits = sent
+        quits.disk.willChange = {
+            try left.withLock { left in
+                left -= 1
+                if left < 0 { throw CocoaError(.userCancelled) }
+            }
+        }
+        try hikes.delete(hike)
+        quits.forget { $0 == hike.id }
+        // As it is opened, before anything is asked.
+        _ = HikeSender(hikes: hikes, sent: SentHikes(folder: place), box: box)
+        #expect(try files.map { try Data(contentsOf: $0) } == [Data()])
+        #expect(try sent.entries.map(\.state) == [.takingBack])
+        #expect(box.asked == ["put"])
+        await run()
+        #expect(try files.isEmpty && box.hikes.isEmpty)
     }
 
     /// "Delete all hikes", with a damaged file and without a connection at first.
