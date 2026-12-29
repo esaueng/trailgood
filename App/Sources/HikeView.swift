@@ -38,7 +38,10 @@ private struct HikePage: View {
 
     var body: some View {
         SheetPage {
-            PageTitle(title: hike.name, text: whereText) { bookmark }
+            PageTitle(title: hike.name, text: whereText) {
+                StarButton(favorite: .trail(hike.id))
+                ShareTrail(hike: hike)
+            }
             TrailNumbers(hike: hike, pace: model.paces.pace).padding(.top, 12).padding(.bottom, 14)
         } content: {
             NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 10)
@@ -86,18 +89,6 @@ private struct HikePage: View {
             : hike.lines(.closed).isEmpty
                 ? "" : "A part of it is closed\(hike.lines(.reroute).isEmpty ? "" : ", with a signed way around it"). "
         return "\(closed)Map of \(hike.name)"
-    }
-
-    private var bookmark: some View {
-        let isKept = model.later.contains(hike.id)
-        return Button { model.keep(hike.id, !isKept) } label: {
-            Image(systemName: isKept ? "bookmark.fill" : "bookmark").font(.system(size: 20, weight: .semibold))
-                .accessibilityHidden(true)
-        }
-        .buttonStyle(CircleButton(hasGround: false))
-        .accessibilityLabel("Keep for later")
-        .accessibilityValue(isKept ? "Kept, it’s in Plan" : "")
-        .accessibilityAddTraits(isKept ? .isSelected : [])
     }
 
     private var facts: some View {

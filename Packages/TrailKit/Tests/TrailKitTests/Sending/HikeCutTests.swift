@@ -182,7 +182,7 @@ struct HikeCutTests {
     /// Of how many measured speeds one is missing: none, every other one, or all.
     private static let missing = [0, 2, 1]
     /// Seconds from fix to fix.
-    private static let every = [1, 5, 15, 30]
+    private static let every = [1, 5, 10, 15, 30]
 
     /// The same walk with fewer fixes, or fewer speeds.
     private func thinned(_ walk: PacedWalk, every: Int, missing: Int, from first: Int = 0) -> PacedWalk {
@@ -217,10 +217,20 @@ struct HikeCutTests {
         }
     }
 
-    /// 600 m of road through bends, and only 240 m further. Where the fixes are too far apart to see the bends, only the measured
+    /// A road through bends: so long is the way from one to the next, m, and so much of it goes ahead.
+    struct Road { let bend, ahead: Double }
+    /// In the first two the places are hardly further apart than those of a walk.
+    private static let roads = [
+        Road(bend: 25, ahead: 0.1), Road(bend: 25, ahead: 0.36), Road(bend: 50, ahead: 0.4),
+        Road(bend: 100, ahead: 0.4),
+        Road(bend: 150, ahead: 0.4),
+    ]
+
+    /// 600 m of road through bends, and only 60 to 240 m further. Where the fixes are too far apart to see the bends, only the measured
     /// speed shows it, and with one of those a minute the road has to be longer: a single one can be wrong.
-    @Test(arguments: [4.0, 5, 6.5], [50.0, 100, 150])
-    func leavesOutASlowDriveThroughBends(speed: Double, bend: Double) {
+    @Test(arguments: [4.0, 5, 6.5], roads)
+    func leavesOutASlowDriveThroughBends(speed: Double, road: Road) {
+        let bend = road.bend
         for missing in Self.missing {
             for every in Self.every where missing != 1 || speed >= 5 && Double(max(every, 10)) * speed < bend * 0.8 {
                 for first in stride(from: 0, to: every, by: 4) {
@@ -231,20 +241,22 @@ struct HikeCutTests {
                     let from = walk.time
                     let bends = Int((every == 30 && missing == 2 ? 1500 : 600) / bend)
                     for index in 1...bends {
-                        let north = index.isMultiple(of: 2) ? 0 : bend * 0.84.squareRoot()
-                        walk.go(to: (1000 + 0.4 * bend * Double(index), north), speed: speed)
+                        let north = index.isMultiple(of: 2) ? 0 : bend * (1 - road.ahead * road.ahead).squareRoot()
+                        walk.go(to: (1000 + road.ahead * bend * Double(index), north), speed: speed)
                     }
                     let to = walk.time
                     walk.go(to: (3000, 0))
                     let fixes = thinned(walk, every: every, missing: missing, from: first).fixes
                     let rides = HikeCut.rides(in: fixes)
                     let what =
-                        "\(speed) \(bend) \(missing) \(every) \(first) \(rides.map { fixes[$0.lowerBound].t - from }) "
+                        "\(speed) \(road) \(missing) \(every) \(first) \(rides.map { fixes[$0.lowerBound].t - from }) "
                     #expect(rides.count == 1, "\(what)")
                     // A circle hides what is close to its ends.
                     if let ride = rides.first {
-                        #expect((fixes[ride.lowerBound].t - from) * speed < 200, "\(what)")
-                        #expect((to - fixes[ride.upperBound].t) * speed < 200, "\(what)")
+                        let end = 1000 + road.ahead * bend * Double(bends)
+                        let (first, last) = (fixes[ride.lowerBound], fixes[ride.upperBound])
+                        #expect(first.t <= from || first.coordinate.distance(to: at(1000, 0)) < 200, "\(what)")
+                        #expect(last.t >= to || last.coordinate.distance(to: at(end, 0)) < 200, "\(what)")
                     }
                 }
             }

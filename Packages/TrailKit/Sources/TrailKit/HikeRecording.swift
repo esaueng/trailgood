@@ -360,6 +360,11 @@ public struct HikeStore: Sendable {
         replay(try track(of: recording), of: recording).path.filter { $0.count >= 2 }
     }
 
+    /// The same line to make a route of: in its pieces, and those that a drive lies between apart from each other.
+    public func walks(of recording: HikeRecording) throws -> [[WalkedPiece]] {
+        replay(try track(of: recording), of: recording).walks
+    }
+
     /// The tracker as it was after the last saved fix and break.
     public func tracker(
         of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil
@@ -427,7 +432,8 @@ public enum HikeGPX {
     /// A gap longer than this starts a new segment, s, as in MadeGood.
     fileprivate static let segmentGap = GPXWriter.defaultSegmentGap
 
-    public static func string(name: String, fixes: [GPSFix]) -> String {
+    /// - Parameter hasTimes: Also when the hiker was where. Without them nobody can tell the day, or how fast they were.
+    public static func string(name: String, fixes: [GPSFix], hasTimes: Bool = true) -> String {
         var xml = """
             <?xml version="1.0" encoding="UTF-8"?>
             <gpx version="1.1" creator="TrailGood" xmlns="http://www.topografix.com/GPX/1/1">
@@ -441,10 +447,9 @@ public enum HikeGPX {
         for fix in fixes {
             if let last, fix.t - last > segmentGap { xml += "    </trkseg>\n    <trkseg>\n" }
             last = fix.t
-            let time = Date(timeIntervalSince1970: fix.t).formatted(.iso8601)
+            let time = hasTimes ? "<time>\(Date(timeIntervalSince1970: fix.t).formatted(.iso8601))</time>" : ""
             let height = fix.altitude.map { "<ele>\($0)</ele>" } ?? ""
-            xml +=
-                "      <trkpt lat=\"\(fix.latitude)\" lon=\"\(fix.longitude)\">\(height)<time>\(time)</time></trkpt>\n"
+            xml += "      <trkpt lat=\"\(fix.latitude)\" lon=\"\(fix.longitude)\">\(height)\(time)</trkpt>\n"
         }
         return xml + "    </trkseg>\n  </trk>\n</gpx>\n"
     }

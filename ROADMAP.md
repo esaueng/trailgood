@@ -140,8 +140,8 @@ Wishes from using the app, sorted on December 28, 2026:
 
 1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Today the two know nothing of each other during a hike.
    It comes first, as it changes how a hike is recorded, and the rest builds on that.
-2. **Share a trail or a route in one tap, and favorites** ([step 6](#6-find-plan-and-remember)). Both are small and need
-   no server.
+2. **Share a trail or a route in one tap, and favorites** ([step 6](#6-find-plan-and-remember)). Done, but not tried
+   between two iPhones yet.
 3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first.
 4. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
 5. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
@@ -363,7 +363,7 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 **Find**
 
 - [ ] Ask in your own words, and see and correct the filters it understood (see [AI on the phone](#ai-on-the-phone)).
-- [x] Filters for a walk under 2 hours, loops, hilly and flat. Trails kept for later are under Plan.
+- [x] Filters for a walk under 2 hours, loops, hilly and flat. Favorites are under Plan.
 - [ ] More of them: surface, permit. "Accessible" only when the whole walk is, and "not known" when a part is missing.
       Dogs only where a source says so.
 - [x] A height profile, where the heights are known. A finger on it shows the place on the map.
@@ -394,14 +394,16 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
       done.
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
-- [ ] **Favorites**: one star for routes and trails. They come first in Plan and on the watch. The star replaces "Keep
-      for later" on trails, so there is one list and not two, and what was kept becomes a favorite. Only you see it.
-- [ ] **Share in one tap**, from the page of any trail, route or finished hike: AirDrop, Messages or whatever else is on
-      the phone. After an AirDrop the other iPhone opens it right in TrailGood.
+- [x] **Favorites**: one star for routes and trails. They come first in Plan. The star replaces "Keep for later" on
+      trails, so there is one list and not two, and what was kept is a favorite. Only you see it.
+- [ ] Favorites first on the watch, together with your own routes there.
+- [x] **Share in one tap**, from the page of any trail, route or finished hike: AirDrop, Messages or whatever else is on
+      the phone.
   - A route or a hike goes as a file, so no server is involved. Say so when it shows where a hike began.
   - A trail goes as a link. It opens the app, or the website for someone without it. Which trail it is stays in the part
     of a link that a browser never sends to a server.
   - The phone that opens it checks the newest closures it has, like for every plan.
+- [ ] Try that between two iPhones: after an AirDrop the other one should open it right in TrailGood.
 - [x] Phone: get the maps a plan needs, and see when it gets dark today. All of it works offline afterwards.
 - [ ] Plan for another day, with its sunset.
 - [ ] Send the plan and expected return time to someone.
@@ -409,6 +411,9 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       on the hikes with only one way to walk them.
 - [x] Phone and watch: start a hike without a trail or a route. It saves where you walk, leads back the way you came and
       warns near what is closed around you. Tried with simulated walks only.
+- [x] Phone: make a route of a hike you did and hike it again, on trails or off them. It stays on the phone. Tried with
+      simulated walks only.
+- [ ] Its climb where it leaves the trails, from the hike's own heights. And the same from a hike of the watch, on the watch.
 - [ ] Follow a plan, with the next turn, on the phone and the watch. The phone says when you are off your route, but not
       yet where to turn.
 

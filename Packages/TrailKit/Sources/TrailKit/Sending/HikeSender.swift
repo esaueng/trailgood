@@ -30,6 +30,13 @@ public actor HikeSender {
 
     public init(hikes: HikeStore, sent: SentHikes, box: any HikeBox) {
         (self.hikes, self.sent, self.box) = (hikes, sent, box)
+        tidy()
+    }
+
+    /// The app can have been closed right after a hike was deleted. Needs no connection.
+    private nonisolated func tidy() {
+        let isThere = FileManager.default.fileExists(atPath: hikes.root.path)
+        sent.forget { isThere && !hikes.hasFolder($0) }
     }
 
     /// One round after the other, so that a hike which is on its way has arrived before it is taken back.
@@ -62,8 +69,7 @@ public actor HikeSender {
     }
 
     private func round(_ mayConnect: @Sendable () async -> Bool) async -> HikeBoxProblem? {
-        // One can have been deleted right before the app was closed.
-        if FileManager.default.fileExists(atPath: hikes.root.path) { sent.forget { !hikes.hasFolder($0) } }
+        tidy()
         guard let entries = try? sent.entries else { return .notNow }
         var problem: HikeBoxProblem?
         for entry in entries where [.waiting, .leaving, .takingBack].contains(entry.state) {
@@ -73,7 +79,8 @@ public actor HikeSender {
                 if let (line, wasMaybeThere) = try sent.leaves(entry.key) {
                     switch await put(line.body, as: entry.name) {
                     case nil: try sent.hasLeft(entry.key, now: .sent)
-                    case .refused: try sent.hasLeft(entry.key, now: .refused)
+                    // An earlier try may have arrived all the same.
+                    case .refused: try sent.hasLeft(entry.key, now: wasMaybeThere ? .takingBack : .refused)
                     case .noConnection where !wasMaybeThere:
                         try sent.hasLeft(entry.key, now: .waiting)
                         return .noConnection

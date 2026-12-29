@@ -25,13 +25,13 @@ public struct SentHikes: Sendable {
         case takingBack
         /// It stays until the hike is deleted, as the next hike from there needs its circles.
         case takenBack
-        /// The service doesn't take it. Trying the same again would not help.
+        /// The service has said that it doesn't take it, and it was never there. Trying the same again would not help.
         case refused
     }
 
     struct Entry: Equatable {
         let key: Data
-        /// Nil once the hike is deleted here, or sent again. The line still has to be taken back.
+        /// Nil once the hike is deleted here. The line still has to be taken back.
         var hike: HikeRecording.ID?
         var state: State
 
@@ -64,14 +64,17 @@ public struct SentHikes: Sendable {
     public var states: [HikeRecording.ID: State] {
         get throws {
             let pairs = try entries.compactMap { entry in entry.hike.map { ($0, entry.state) } }
-            return Dictionary(pairs) { $1 }
+            // A hike has more than one file only if something went wrong. What still may be there counts most.
+            let order: [State] = [.takenBack, .refused, .waiting, .takingBack, .leaving, .sent]
+            return Dictionary(pairs) { order.firstIndex(of: $0)! > order.firstIndex(of: $1)! ? $0 : $1 }
         }
     }
 
     /// What was sent of a hike, or is to be. Nil when it can't be read.
     public func line(of hike: HikeRecording.ID) -> HikeLine? {
         Self.changes.withLock { _ in
-            (try? list())?.first { $0.hike == hike }.flatMap { try? content(of: $0) }?.line
+            (try? list())?.filter { $0.hike == hike && $0.state != .takenBack }.compactMap { try? content(of: $0) }
+                .first?.line
         }
     }
 
@@ -119,21 +122,26 @@ public struct SentHikes: Sendable {
     /// One that hasn't left yet is taken back at once, and the service never hears of it.
     public func takeBack(_ hike: HikeRecording.ID) throws {
         try Self.changes.withLock { _ in
-            for entry in try list() where entry.hike == hike {
-                switch entry.state {
-                case .waiting: try move(entry, to: .takenBack)
-                case .leaving, .sent: try move(entry, to: .takingBack)
-                case .takingBack, .takenBack, .refused: break
-                }
-            }
+            for entry in try list() where entry.hike == hike { try takeBack(entry) }
         }
     }
 
-    /// Hikes were deleted here. What was sent of them is taken back too. What doesn't work now, the next round does.
+    private func takeBack(_ entry: Entry) throws {
+        switch entry.state {
+        case .waiting: try move(entry, to: .takenBack)
+        case .leaving, .sent: try move(entry, to: .takingBack)
+        case .takingBack, .takenBack, .refused: break
+        }
+    }
+
+    /// Hikes were deleted here. What was sent of them is taken back too. What doesn't work now, or was cut off as the app was closed,
+    /// is done the next time.
     public func forget(_ isGone: (HikeRecording.ID) -> Bool) {
         Self.changes.withLock { _ in
             for entry in (try? list()) ?? [] where entry.hike.map(isGone) ?? false { try? letGo(entry) }
-            // The app was closed while it wrote one.
+            for entry in (try? list()) ?? [] where entry.hike == nil && disk.size(of: file(of: entry)) != 0 {
+                try? disk.empty(file(of: entry))
+            }
             for file in [next, next.appendingPathExtension("new")] { try? disk.remove(file) }
         }
     }
@@ -146,8 +154,8 @@ public struct SentHikes: Sendable {
             guard let entry = try list().first(where: { $0.key == key }), [.waiting, .leaving].contains(entry.state)
             else { return nil }
             guard let line = try content(of: entry)?.line else {
-                // Damaged. The hiker can send it again.
-                try move(entry, to: .refused)
+                // Damaged. It may be there all the same. The hiker can send it again then.
+                try takeBack(entry)
                 return nil
             }
             if entry.state == .waiting { try move(entry, to: .leaving) }
@@ -203,12 +211,13 @@ public struct SentHikes: Sendable {
         try disk.rename(file(of: entry), to: file(of: Entry(key: entry.key, hike: entry.hike, state: state)))
     }
 
-    /// The hike doesn't need it any more. Only its key does, until the service has deleted the line.
+    /// The hike is gone or sent again. If the line may be at the service, the key stays until it isn't. `forget` empties the file.
     private func letGo(_ entry: Entry) throws {
-        if [.waiting, .takenBack].contains(entry.state) { return try disk.remove(file(of: entry)) }
-        let gone = file(of: Entry(key: entry.key, hike: nil, state: .takingBack))
-        try disk.rename(file(of: entry), to: gone)
-        try? Data().write(to: gone)
+        switch entry.state {
+        case .waiting, .takenBack, .refused: try disk.remove(file(of: entry))
+        case .leaving, .sent, .takingBack:
+            try disk.rename(file(of: entry), to: file(of: Entry(key: entry.key, hike: nil, state: .takingBack)))
+        }
     }
 }
 

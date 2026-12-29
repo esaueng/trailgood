@@ -68,6 +68,12 @@ struct Disk: Sendable {
         try files.removeItem(at: url)
     }
 
+    /// Forgets what is in it.
+    func empty(_ url: URL) throws {
+        try willChange()
+        try Data().write(to: url)
+    }
+
     /// Writes `piece` into `whole` from `offset` on, and forgets what was there behind that.
     func append(_ piece: URL, to whole: URL, at offset: Int) throws {
         try willChange()

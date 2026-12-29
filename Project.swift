@@ -72,7 +72,11 @@ let project = Project(
                 // From scripts/get-pack.sh.
                 .folderReference(path: "Pack/Trails"),
             ],
-            entitlements: .dictionary(["com.apple.developer.healthkit": true]),
+            entitlements: .dictionary([
+                "com.apple.developer.healthkit": true,
+                // Links to a trail open the app. iOS asks Apple's servers which links those are, not this app.
+                "com.apple.developer.associated-domains": ["applinks:trailgood.app"],
+            ]),
             dependencies: [
                 .external(name: "TrailKit"), .external(name: "MapLibre"), .target(name: "TrailGoodWatch"),
             ]),

@@ -98,7 +98,8 @@ struct PrivateLand: Sendable, Hashable {
 
 extension Hike {
     /// Parts `lines`, which are on the trails of this hike or route, by whether the data says that the land may be private.
-    /// Of the rest nobody may say that it is public.
+    /// Of the rest nobody may say that it is public. The parts of a route on no trail we know are among the first too: nobody
+    /// knows whose land that is.
     public func byLand(_ lines: [[Coordinate]]) -> (rest: [[Coordinate]], mayBePrivate: [[Coordinate]]) {
         guard let privateLand else { return mayBePrivate == nil ? (lines, []) : ([], lines) }
         let parts = lines.map(privateLand.split)
