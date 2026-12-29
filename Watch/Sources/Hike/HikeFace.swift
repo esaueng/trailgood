@@ -374,7 +374,8 @@ struct HikeWordsView: View {
                     single(words.noteWithTime)
                 }
             } else {
-                single(words.note)
+                // Large text takes away the second number, but not what it says.
+                single(isInTwo && words.number != nil ? words.noteWithTime : words.note)
             }
             ForEach(problems, id: \.self) { line($0).foregroundStyle(.care).padding(.top, 2) }
         }
