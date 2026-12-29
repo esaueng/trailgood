@@ -58,6 +58,8 @@ final class OwnTrails {
     /// Lists wait for each other, so that only one region is in memory for them at a time.
     @ObservationIgnored private var queue: Task<Void, Never>?
 
+    @ObservationIgnored private var reading: Task<OwnWord?, Never>?
+
     init(store: OwnListStore) { self.store = store }
 
     // MARK: From the iPhone
@@ -67,6 +69,17 @@ final class OwnTrails {
     /// - Returns: What to say to the iPhone. Nil when nobody knows, such as on a locked watch: the list stays as it was.
     @discardableResult
     func read(isHiking: Bool = false) async -> OwnWord? {
+        // Two at almost the same time could else end in either order, and the older list stay.
+        let before = reading
+        let task = Task { () -> OwnWord? in
+            _ = await before?.value
+            return await readNow(isHiking: isHiking)
+        }
+        reading = task
+        return await task.value
+    }
+
+    private func readNow(isHiking: Bool) async -> OwnWord? {
         guard let held = await Self.held(in: store, takingNew: !isHiking) else { return nil }
         if held.list != list {
             list = held.list

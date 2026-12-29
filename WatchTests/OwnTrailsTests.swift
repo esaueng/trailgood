@@ -106,6 +106,24 @@ final class OwnTrailsTests {
         #expect(model.own.list.isEmpty)
     }
 
+    /// Such as when watchOS hands over two while the app opens.
+    @Test func theNewestIsShownHoweverManyComeAtOnce() async throws {
+        await model.open()
+        let route = try await alongCedarRun()
+        try await withThrowingTaskGroup { group in
+            for number in 1...Int64(12) {
+                group.addTask { @MainActor [self] in
+                    var route = route
+                    route.name = "\(number)"
+                    try own.keep(OwnList(routes: [route]), number: number)
+                    await model.own.read()
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(model.own.list.routes.map(\.name) == ["12"])
+    }
+
     @Test func aFileGoesWhereItBelongs() async throws {
         await model.open()
         let route = try await alongCedarRun()
