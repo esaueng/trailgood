@@ -101,7 +101,8 @@ public struct HikeCut: Sendable, Hashable {
     /// The same from one fix to the next, where a bend can hide more. A missed ride tells where someone lives, and a hike with two
     /// wrong readings in a row only loses a part, so rather too much than too little.
     static let mostAtOnce = 3.5
-    /// One or two fast readings can be wrong, so it takes this many.
+    /// One or two fast readings can be wrong, so it takes this many. Two of them do where no reading was slower than `rideEnds`, and
+    /// the places aren't either: around wrong ones in a pause or on a walk something is slow.
     static let enoughReadings = 3
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
@@ -384,10 +385,16 @@ extension HikeCut {
             let (a, b) = (fixes[marks[from]], fixes[marks[to]])
             let least = speed * (b.t - a.t)
             if to - from >= 2, read[to] - read[from] >= least,
-                (straight[to] - straight[from]) * mostWinding >= read[to] - read[from],
-                fixes[marks[from]...marks[to]].count(where: { $0.speed ?? 0 >= speed }) >= enoughReadings
+                (straight[to] - straight[from]) * mostWinding >= read[to] - read[from]
             {
-                return true
+                let measured = fixes[marks[from]...marks[to]].compactMap(\.speed)
+                let fast = measured.count { $0 >= speed }
+                if fast >= enoughReadings { return true }
+                if fast >= 2, measured.count >= enoughReadings, measured.allSatisfy({ $0 >= rideEnds }),
+                    straight[to] - straight[from] >= rideEnds * (b.t - a.t)
+                {
+                    return true
+                }
             }
             if b.t - a.t >= 4 * rideAfter, seen[to] - seen[from] >= least { return true }
             return a.coordinate.distance(to: b.coordinate) - (a.horizontalAccuracy ?? 0) - (b.horizontalAccuracy ?? 0)

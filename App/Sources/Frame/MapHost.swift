@@ -282,7 +282,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func follow(_ camera: MapCamera) {
-        guard view != nil else { return }
+        // The app can open in the middle of a hike. Until the map has its size there is no middle to put anything in, and
+        // `begin` comes back here then.
+        guard view != nil, begun != nil else { return }
         switch camera {
         case .here: break
         case .free:

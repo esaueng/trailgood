@@ -263,6 +263,48 @@ struct HikeCutTests {
         }
     }
 
+    /// Half a minute around two corners, and only two readings are as fast as a ride. None is as slow as a walk.
+    @Test func leavesOutAShortSlowDriveAroundCorners() {
+        var walk = PacedWalk()
+        walk.go(to: (1000, 0))
+        let from = walk.time
+        walk.go(to: (1034, 0), (1034, 34), (1068, 34), speed: 3.4)
+        let to = walk.time
+        walk.go(to: (3000, 34))
+        walk.fixes = walk.fixes.filter { ($0.t - from).truncatingRemainder(dividingBy: 5) == 0 }
+        for index in walk.fixes.indices where [5, 10].contains(walk.fixes[index].t - from) {
+            walk.fixes[index].speed = 4
+        }
+        for index in walk.fixes.indices where walk.fixes[index].t == from { walk.fixes[index].speed = 3.4 }
+        let rides = HikeCut.rides(in: walk.fixes)
+        #expect(rides.count == 1)
+        #expect(rides.allSatisfy { walk.fixes[$0.lowerBound].t <= from && walk.fixes[$0.upperBound].t >= to })
+    }
+
+    /// Half a minute in which each reading is wrong, but the places are those of a walk.
+    @Test func aWalkWithOnlyWrongReadingsIsNoDrive() {
+        let speeds = [4, nil, nil, 4, nil, nil, 2.4]
+        let fixes = speeds.enumerated().map {
+            fix(Double($0.offset) * 5, Double($0.offset) * 7.5, 0, speed: $0.element)
+        }
+        #expect(HikeCut.rides(in: fixes).isEmpty)
+    }
+
+    /// 240 m of road a minute, and only 40 m further. One fix a minute, and every other one without a speed.
+    @Test func leavesOutADriveWithAReadingEveryOtherMinute() {
+        let fixes = (0...4).map { minute in
+            fix(Double(minute) * 60, Double(minute) * 40, 0, speed: minute.isMultiple(of: 2) ? 4 : nil)
+        }
+        #expect(HikeCut.rides(in: fixes) == [0...4])
+    }
+
+    /// A place every 10 s, but in six minutes no speed.
+    @Test func leavesOutADriveWithoutReadingsInItsMiddle() {
+        let speeds = [0: 2.4, 1: 4.2, 3: 4.2, 39: 4.2]
+        let fixes = (0..<40).map { fix(Double($0) * 10, Double($0) * 21, 0, speed: speeds[$0]) }
+        #expect(HikeCut.rides(in: fixes) == [0...39])
+    }
+
     /// Around a lake and back to where it began, so that both ends are the same place.
     @Test func leavesOutASlowDriveInACircle() throws {
         var walk = PacedWalk()
