@@ -101,8 +101,11 @@ public struct HikeCut: Sendable, Hashable {
     /// The same from one fix to the next, where a bend can hide more. A missed ride tells where someone lives, and a hike with two
     /// wrong readings in a row only loses a part, so rather too much than too little.
     static let mostAtOnce = 3.5
-    /// One or two fast readings can be wrong, so it takes this many.
+    /// One or two fast readings can be wrong, so it takes this many. Where none was slower than `rideEnds`, two of them have to be
+    /// as fast as a ride: around wrong ones in a pause or on a walk there are slow ones.
     static let enoughReadings = 3
+    /// Readings further apart than this, s, say nothing about the time between them.
+    static let mostBetween = 90.0
     /// Two pieces that end so close to each other are one, m: the hiker rested there.
     static let joined = 30.0
     /// Shorter pieces are left out, m. They would be crumbs between two circles, or along the edge of one.
@@ -384,10 +387,12 @@ extension HikeCut {
             let (a, b) = (fixes[marks[from]], fixes[marks[to]])
             let least = speed * (b.t - a.t)
             if to - from >= 2, read[to] - read[from] >= least,
-                (straight[to] - straight[from]) * mostWinding >= read[to] - read[from],
-                fixes[marks[from]...marks[to]].count(where: { $0.speed ?? 0 >= speed }) >= enoughReadings
+                (straight[to] - straight[from]) * mostWinding >= read[to] - read[from]
             {
-                return true
+                let measured = fixes[marks[from]...marks[to]].compactMap(\.speed)
+                let fast = measured.count { $0 >= speed }
+                if fast >= enoughReadings { return true }
+                if fast >= 2, measured.count >= enoughReadings, measured.allSatisfy({ $0 >= rideEnds }) { return true }
             }
             if b.t - a.t >= 4 * rideAfter, seen[to] - seen[from] >= least { return true }
             return a.coordinate.distance(to: b.coordinate) - (a.horizontalAccuracy ?? 0) - (b.horizontalAccuracy ?? 0)
@@ -405,10 +410,17 @@ extension HikeCut {
             }
         }
         // Those in a row that agree aren't wrong, however close together the bends put the places.
-        for row in fixes.indices.filter({ fixes[$0].speed != nil }).split(whereSeparator: { fixes[$0].speed! < ride }) {
-            guard let first = row.first, let last = row.last, row.count >= enoughReadings,
-                fixes[last].t - fixes[first].t >= rideAfter
-            else { continue }
+        var rows: [[Int]] = [[]]
+        for index in fixes.indices {
+            guard let speed = fixes[index].speed else { continue }
+            if speed < ride || rows[rows.count - 1].last.map({ fixes[index].t - fixes[$0].t > mostBetween }) ?? false {
+                rows.append([])
+            }
+            if speed >= ride { rows[rows.count - 1].append(index) }
+        }
+        for row in rows where row.count >= enoughReadings {
+            let (first, last) = (row[0], row[row.count - 1])
+            guard fixes[last].t - fixes[first].t >= rideAfter else { continue }
             rides.append(marks.lastIndex { $0 <= first }!...(marks.firstIndex { $0 >= last } ?? marks.count - 1))
         }
         // Both ends to where it was slow.

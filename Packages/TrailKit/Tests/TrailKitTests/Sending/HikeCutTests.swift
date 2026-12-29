@@ -263,6 +263,34 @@ struct HikeCutTests {
         }
     }
 
+    /// Half a minute around two corners, and only two readings are as fast as a ride. None is as slow as a walk.
+    @Test func leavesOutAShortSlowDriveAroundCorners() {
+        var walk = PacedWalk()
+        walk.go(to: (1000, 0))
+        let from = walk.time
+        walk.go(to: (1034, 0), (1034, 34), (1068, 34), speed: 3.4)
+        let to = walk.time
+        walk.go(to: (3000, 34))
+        walk.fixes = walk.fixes.filter { ($0.t - from).truncatingRemainder(dividingBy: 5) == 0 }
+        for index in walk.fixes.indices where [5, 10].contains(walk.fixes[index].t - from) {
+            walk.fixes[index].speed = 4
+        }
+        for index in walk.fixes.indices where walk.fixes[index].t == from { walk.fixes[index].speed = 3.4 }
+        let rides = HikeCut.rides(in: walk.fixes)
+        #expect(rides.count == 1)
+        #expect(rides.allSatisfy { walk.fixes[$0.lowerBound].t <= from && walk.fixes[$0.upperBound].t >= to })
+    }
+
+    /// Wrong readings a quarter of an hour apart, and none between them.
+    @Test func threeWrongReadingsFarApartAreNoDrive() {
+        var walk = PacedWalk()
+        walk.go(to: (2520, 0))
+        for index in walk.fixes.indices {
+            walk.fixes[index].speed = [0, 899, 1799].contains(index) ? 4 : nil
+        }
+        #expect(HikeCut.rides(in: walk.fixes).isEmpty)
+    }
+
     /// Around a lake and back to where it began, so that both ends are the same place.
     @Test func leavesOutASlowDriveInACircle() throws {
         var walk = PacedWalk()
