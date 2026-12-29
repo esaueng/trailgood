@@ -40,6 +40,7 @@ final class TrailsFromTheIPhoneTests {
         let onTheWay: Set<UUID> = []
         private var said: WatchWord?
         var word: EditionWord? { said?.trails }
+        var aside: AsideWord { said?.aside ?? AsideWord([]) }
         var folder: URL?
         var parcels: [URL] = []
 
@@ -51,7 +52,7 @@ final class TrailsFromTheIPhoneTests {
             if isActive { said = word }
             return isActive
         }
-        func send(_ parcel: URL) { parcels.append(parcel) }
+        func send(_ parcel: URL, of edition: Int) { parcels.append(parcel) }
         func takeBack() { parcels = [] }
     }
 

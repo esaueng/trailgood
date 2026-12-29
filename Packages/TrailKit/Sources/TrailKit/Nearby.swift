@@ -67,6 +67,8 @@ public struct NearbyList: Sendable {
     public private(set) var place: Coordinate?
     /// What is to be shown once it may. `isNew` when the hikes themselves are others, from newer data.
     private var next: (hikes: [Nearby], place: Coordinate?, isNew: Bool)?
+    /// Something that was given to it isn't on the screen yet.
+    public var isWaiting: Bool { next != nil }
 
     /// - Parameter hikes: Sorted from `place`.
     public init(_ hikes: [Nearby], from place: Coordinate?) { (self.hikes, self.place) = (hikes, place) }

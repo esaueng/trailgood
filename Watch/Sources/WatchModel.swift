@@ -54,6 +54,10 @@ final class WatchModel {
     private(set) var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
+            // Each time anew, also when the app was closed before anyone saw it.
+            if session.recording.hasLostTrail == true { problem = session.recording.goesOnWithoutTrail }
+            // What was new on the list isn't on the screen any more.
+            if !isSettled { settle() }
             session.findTrails = { [weak self] place, path in
                 guard let self, case .ready(let edition) = state else { return nil }
                 // Less than on the phone, as the watch works slower and shows less at once.
@@ -73,6 +77,34 @@ final class WatchModel {
     private var steps: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "app.trailgood", category: "hike")
+
+    /// Newer trails and closures have come from the iPhone, and stopped the app.
+    private(set) var hasLeftNewerAside = false
+    /// What the list of trails really shows. Something new can wait there until nothing moves under the finger.
+    struct Shown: Equatable {
+        /// Nil while some of its trails wait.
+        var edition: Int?
+        var own: OwnWord?
+    }
+    /// Notes about work that is over and whose outcome was not on the screen for a moment yet. Only `willBeSeen` adds to them.
+    @ObservationIgnored private var unseen: [(step: StepNotes.Step, where: Screen)] = []
+    private enum Screen { case list, hike }
+    /// Nil while no list is on the screen.
+    @ObservationIgnored private var shown: Shown?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    /// How long something new is watched on the screen. Tests don't wait that long.
+    @ObservationIgnored var moment = Duration.seconds(2)
+    /// The hiker has seen what there is now.
+    @ObservationIgnored private var isSettled = false
+    @ObservationIgnored private var isInFront = false
+    /// The edition whose trails were sorted since the app was opened.
+    @ObservationIgnored private var sorted: Int?
+    @ObservationIgnored private var hasHeard = false
+    /// Tests have one that takes long.
+    @ObservationIgnored var sort: @Sendable ([Hike], Coordinate?) async -> [Nearby] = {
+        await WatchModel.sorted($0, from: $1)
+    }
+    private var notes: StepNotes? { library.notes }
 
     let whereabouts = Whereabouts()
     let sender: HikeSender
@@ -103,12 +135,12 @@ final class WatchModel {
             companion = HikeCompanion(wire: wire ?? PhoneWire(), now: now)
         #endif
         (store, self.library) = (HikeStore(root: root), library)
-        own = OwnTrails(store: ownStore)
+        own = OwnTrails(store: ownStore, notes: library.notes)
         sender = HikeSender(store: store, trails: library, own: ownStore, link: link)
         sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
         sender.onWord = { [weak self] word in
             await self?.open()
-            await self?.companion.hear(word)
+            await self?.hear(word)
         }
         sender.onReach = { [weak self] in self?.companion.reachabilityChanged() }
         // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
@@ -138,7 +170,9 @@ final class WatchModel {
             places = await edition.places()
             // With the first list, so that nothing moves there.
             await own.read(isHiking: sender.isHiking)
+            hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
             state = .ready(edition)
+            settle()
             companion.begin(for: self)
             #if DEBUG
                 if let id = UserDefaults.standard.string(forKey: "otherTrail") {
@@ -159,6 +193,104 @@ final class WatchModel {
         // Those that came just before the app was closed.
         await takeTrails()
     }
+
+    // MARK: Staying open
+
+    /// The app has come to the front, or is in the background now, where watchOS ends apps whenever it likes.
+    func app(isInFront: Bool) {
+        notes?.app(isInFront: isInFront)
+        guard isInFront != self.isInFront else { return }
+        self.isInFront = isInFront
+        guard case .ready = state, !isSettled else { return }
+        settling?.cancel()
+        Task { if self.isInFront { await willShowList() } else { settle() } }
+    }
+
+    /// The hiker comes to the list of trails, or comes back to it, and has not seen for a moment what is on it now.
+    private func willShowList() async {
+        // One that has begun before may not end the notes that begin here.
+        settling?.cancel()
+        await settling?.value
+        if isInFront, case .ready(let edition) = state, !isHikeShown {
+            await library.willBeShown(edition.number)
+            own.willBeShown()
+        }
+        settle()
+    }
+
+    /// What the list of trails shows from now on. Nil when it isn't on the screen any more.
+    func shows(_ shown: Shown?) {
+        guard shown != self.shown else { return }
+        self.shown = shown
+        if shown != nil, !isSettled { settle() }
+    }
+
+    private var isHikeShown: Bool { session.map { !$0.isEnded } ?? false }
+
+    /// The work that this note is about is over. What came of it is on the screen now, or soon, and drawing it can stop the app too. So
+    /// the note goes on, and `settle` ends it. Work of which nothing comes to the screen ends its note itself.
+    private func willBeSeen(_ step: StepNotes.Step?, on screen: Screen) {
+        if let step { unseen.append((step, screen)) }
+        settle()
+    }
+
+    /// To be called whenever something new is done, and whenever the screen shows something else. A note is about one piece of work. It
+    /// ends once that is over **and** what came of it was on the screen for a moment, or the app isn't on the screen after it.
+    ///
+    /// So each call begins the moment anew, and nothing that comes during it can be ended by it: work that is under way isn't in `unseen`,
+    /// and an edition or a list is asked for by its name. What isn't on the screen by then waits for the next call.
+    private func settle() {
+        // Before that nothing is on the screen.
+        guard notes != nil, case .ready = state else { return }
+        isSettled = false
+        let before = settling
+        before?.cancel()
+        settling = Task {
+            // Never two at the same time.
+            await before?.value
+            if isInFront { try? await Task.sleep(for: moment) }
+            guard !Task.isCancelled, case .ready(let edition) = state else { return }
+            if isInFront, !isHikeShown {
+                await settleList(edition.number)
+            } else {
+                // Off the screen, or a hike is on it. Of that all was seen, but nothing of any list.
+                for (step, _) in unseen { step.end() }
+                unseen = []
+                own.isNotShown()
+                await library.wasShown(edition.number, isSure: false)
+            }
+            if case .ready(let edition) = state {
+                hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
+            }
+        }
+    }
+
+    /// The hiker looks at the list, or at something that lies over it.
+    private func settleList(_ edition: Int) async {
+        let shown = shown
+        let hasAll = shown?.edition == edition
+        // The hike it was about is over.
+        for (step, screen) in unseen where hasAll || screen == .hike { step.end() }
+        unseen.removeAll { hasAll || $0.where == .hike }
+        isSettled = hasAll && shown?.own == own.word
+        if let word = shown?.own { await own.wasShown(word) }
+        if hasAll { await library.wasShown(edition, isSure: true) }
+    }
+
+    /// What the iPhone says about a hike. The first word after opening and a large one are noted. They come every few seconds, so
+    /// when one has stopped the app, none is read any more that day: the hike goes on on the iPhone, and the watch can be used.
+    private func hear(_ word: Data) async {
+        guard let notes else { return await companion.hear(word) }
+        let day = StepNotes.Thing(.word, "day\(Int64(Date.now.timeIntervalSince1970 / 86_400))")
+        if notes.isAside(day) { return }
+        guard !hasHeard || word.count > 4096 else { return await companion.hear(word) }
+        let step = notes.begin(.hear, [day], needsTwo: true)
+        await companion.hear(word)
+        hasHeard = true
+        step.end()
+    }
+
+    private static func thing(_ recording: HikeRecording) -> StepNotes.Thing { .init(.hike, recording.id.uuidString) }
 
     private func withoutWorkout() -> [HikeRecording] {
         store.all().filter { $0.endedAt != nil && $0.healthWorkout == nil }
@@ -192,8 +324,17 @@ final class WatchModel {
     /// hour, and then only after asking.
     private func resume(_ recordings: [HikeRecording], in edition: Edition) async {
         for unfinished in recordings {
-            guard let hike = await hike(of: unfinished, in: edition) else {
+            // One that came from the iPhone and has stopped the app twice only goes on when the hiker says so. One of the watch
+            // itself goes on whatever was.
+            let isHanded = unfinished.writer == .phone
+            if isHanded, notes?.isAside(Self.thing(unfinished)) == true, session == nil, forgotten == nil {
+                forgotten = unfinished
+                continue
+            }
+            let step = isHanded ? notes?.begin(.follow, [Self.thing(unfinished)], needsTwo: true) : nil
+            guard let way = await way(of: unfinished, in: edition) else {
                 if close(unfinished), !unfinished.began(on: edition) { problem = unfinished.endedOnOtherTrails }
+                step?.end()
                 continue
             }
             if session == nil, forgotten == nil {
@@ -203,11 +344,43 @@ final class WatchModel {
                     forgotten = unfinished
                     continue
                 }
-                await resume(unfinished, on: hike)
-                if session != nil { continue }
+                await resume(way.recording, on: way.hike)
+                if session != nil {
+                    willBeSeen(step, on: .hike)
+                    continue
+                }
             }
             close(unfinished)
+            step?.end()
         }
+    }
+
+    #if DEBUG
+        /// A UI test can't fill the disk, so with `losesItsTrail` a hike that starts loses its trail the next time the app opens. That is noted
+        /// at the start, as watchOS opens the app again without what the test gave it.
+        private static let lostByATest = "lostByATest"
+    #endif
+
+    private typealias Way = (recording: HikeRecording, hike: Hike)
+
+    /// What it goes on as. Nil when it can't.
+    ///
+    /// On a full watch there is no room to keep the trail beside a hike, and then the edition it began on is all there is. When that has
+    /// stopped the app, the hiker is still walking, so the watch goes on recording, as without a trail.
+    private func way(of recording: HikeRecording, in edition: Edition) async -> Way? {
+        // For as long as it lasts, whatever is there by now: the hiker was told so at each start, and is told again.
+        if recording.hasLostTrail == true { return (recording, .withoutTrail(named: recording.hikeName)) }
+        #if DEBUG
+            if UserDefaults.standard.string(forKey: Self.lostByATest) == recording.id.uuidString {
+                UserDefaults.standard.removeObject(forKey: Self.lostByATest)
+                return (recording.withoutTrail, .withoutTrail(named: recording.hikeName))
+            }
+        #endif
+        if let hike = await hike(of: recording, in: edition) { return (recording, hike) }
+        guard recording.writer != .phone, !recording.began(on: edition), let number = recording.edition,
+            notes?.isAside(.edition(number)) == true
+        else { return nil }
+        return (recording.withoutTrail, .withoutTrail(named: recording.hikeName))
     }
 
     private func hike(of recording: HikeRecording, in edition: Edition) async -> Hike? {
@@ -285,8 +458,8 @@ final class WatchModel {
         isBeginning = true
         defer { isBeginning = false }
         await releasing?.value
-        guard let hike = await hike(of: recording, in: edition) else { return }
-        await resume(recording, on: hike)
+        guard let way = await way(of: recording, in: edition) else { return }
+        await resume(way.recording, on: way.hike)
         guard let session else { return }
         companion.began(session)
         await library.hikeBegan(in: [])
@@ -324,8 +497,12 @@ final class WatchModel {
     func takeTrails() async {
         guard case .ready = state else { return }
         if case .new(let edition) = await library.unpackParcels() { await use(edition) }
+        let before = own.word
         let ownWord = await own.read(isHiking: sender.isHiking)
-        if let word = await library.word { sender.say(WatchWord(trails: word, own: ownWord)) }
+        if own.word != before { settle() }
+        if let word = await library.word {
+            sender.say(WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? [])))
+        }
     }
 
     /// What is here already can have a closure on the way of this hike, and after its beginning it would wait until the end.
@@ -351,6 +528,8 @@ final class WatchModel {
     private func release() async {
         let edition = await library.hikeEnded()
         sender.isHiking = false
+        // The list comes next, and the app can have opened with the hike.
+        if !isSettled { await willShowList() }
         if let edition { await use(edition) }
         await takeTrails()
     }
@@ -359,23 +538,36 @@ final class WatchModel {
     private func use(_ edition: Edition) async {
         guard case .ready(let old) = state, edition.number > old.number else { return }
         let place = nearby.place
-        let hikes = place == nil ? [] : await Self.sorted(edition.hikes, from: place)
+        let hikes = place == nil ? [] : await sort(edition.hikes, place)
         let places = await edition.places()
         // Another one can have come meanwhile.
         guard case .ready(let old) = state, edition.number > old.number else { return }
         (nearby, self.places) = (Order(hikes: hikes, place: place, edition: edition.number), places)
+        if place != nil { sorted = edition.number }
+        hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
         state = .ready(edition)
+        settle()
     }
 
     /// Sorts the trails from where the hiker is now.
-    func sortTrails() async {
-        guard case .ready(let edition) = state, let place = whereabouts.place,
+    /// - Parameter found: Only in tests, which have no GPS.
+    func sortTrails(from found: Coordinate? = nil) async {
+        guard case .ready(let edition) = state, let place = found ?? whereabouts.place,
             place != nearby.place || edition.number != nearby.edition
         else { return }
-        let hikes = await Self.sorted(edition.hikes, from: place)
+        // Only until they were shown once: after that the same was done before.
+        let isFirst = sorted != edition.number
+        let step = isFirst ? await library.willBeSorted(edition) : nil
+        let hikes = await sort(edition.hikes, place)
         // Only the last place counts, and only the newest edition.
-        guard !Task.isCancelled, case .ready(let now) = state, now.number == edition.number else { return }
+        guard !Task.isCancelled, case .ready(let now) = state, now.number == edition.number else {
+            step?.end()
+            return
+        }
         nearby = Order(hikes: hikes, place: place, edition: edition.number)
+        guard isFirst else { return }
+        sorted = edition.number
+        willBeSeen(step, on: .list)
     }
 
     /// Goes over every point of every trail, so off the main thread.
@@ -526,6 +718,11 @@ final class WatchModel {
                 Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store,
                 places: source())
             session = started
+            #if DEBUG
+                if UserDefaults.standard.bool(forKey: "losesItsTrail") {
+                    UserDefaults.standard.set(started.id.uuidString, forKey: Self.lostByATest)
+                }
+            #endif
             // Recording doesn't wait for it.
             await accompany(started)
             mayNotify = await Announcer.mayNotify()
@@ -540,6 +737,8 @@ final class WatchModel {
 
     /// What is wrong with the hike under way, apart from what the face says.
     var problems: [String] { [session?.saveProblem].compactMap(\.self) }
+    /// Its trail couldn't be opened any more. This stands on the page of the buttons for as long as the hike lasts.
+    var lostTrail: String? { session?.recording.hasLostTrail == true ? HikeRecording.lostTrail : nil }
     var healthProblem: String? { workout.problem?.text(mayNotify: mayNotify) }
 
     func pause() {
@@ -629,6 +828,18 @@ final class WatchModel {
     func close() { session = nil }
 }
 
+extension HikeRecording {
+    /// Never that it will warn: it only knows the closures of an older edition now.
+    fileprivate var goesOnWithoutTrail: String {
+        "The trails for your hike on \(hikeName) couldn’t be opened. TrailGood goes on recording, and knows the way you came. It can’t lead you along the trail now, and may not warn you of closed parts. Follow posted signs."
+    }
+
+    /// The same, in as few words as it can be said.
+    fileprivate static var lostTrail: String {
+        "The trails for this hike couldn’t be opened. TrailGood can’t lead you along the trail, and may not warn you of closed parts. Follow posted signs."
+    }
+}
+
 // MARK: On the iPhone and the watch
 
 extension WatchModel: HikeHost {
@@ -648,9 +859,10 @@ extension WatchModel: HikeHost {
         guard !isBeginning else { throw CancellationError() }
         // What was saved can still be on the screen.
         if session?.isEnded == true { close() }
-        guard session == nil else { throw CancellationError() }
+        guard session == nil, notes?.isAside(Self.thing(copy.recording)) != true else { throw CancellationError() }
         isBeginning = true
         defer { isBeginning = false }
+        let step = notes?.begin(.follow, [Self.thing(copy.recording)], needsTwo: true)
         cancelStart()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         ask = nil
@@ -661,7 +873,9 @@ extension WatchModel: HikeHost {
             let new = try await HikeSession.follow(copy, on: handed, store: store, places: source())
             guard session == nil else { throw CancellationError() }
             session = new
+            willBeSeen(step, on: .hike)
         } catch {
+            step?.end()
             if session == nil { await release() }
             throw error
         }

@@ -41,6 +41,14 @@ struct Disk: Sendable {
         try rename(next, to: url)
     }
 
+    /// The same without waiting until it is on the disk for good: an app that is stopped has written it, a watch without power
+    /// may not have.
+    func writeQuickly(_ data: Data, to url: URL) throws {
+        try willChange()
+        try willWrite()
+        try data.write(to: url, options: .atomic)
+    }
+
     /// In place of what is there.
     func rename(_ from: URL, to: URL) throws {
         try willChange()

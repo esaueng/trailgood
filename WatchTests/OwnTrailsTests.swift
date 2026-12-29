@@ -68,8 +68,9 @@ final class OwnTrailsTests {
         final class Phone: WatchEnd {
             var folder: URL?
             var word: EditionWord?
+            let aside = AsideWord([])
             var parcel: URL?
-            func send(_ parcel: URL) { self.parcel = parcel }
+            func send(_ parcel: URL, of edition: Int) { self.parcel = parcel }
             func takeBack() {}
         }
         let phone = Phone()

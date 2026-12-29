@@ -29,6 +29,28 @@ struct HikeRecordingTests {
         #expect(store.all() == [recording])
     }
 
+    /// It stays with the hike, and is in no other. An app that doesn't know of it reads the rest.
+    @Test func aLostTrailIsNotedOnlyWhereItIsLost() throws {
+        let store = HikeStore(root: try temporaryFolder())
+        var hike = HikeRecording(hike: testHike(), startedAt: 0, edition: 3)
+        hike.beginStretch(by: .watch, after: 0)
+        #expect(!String(decoding: try JSONEncoder().encode(hike), as: UTF8.self).contains("hasLostTrail"))
+        #expect(!hike.hasNoTrail && hike.hasLostTrail == nil)
+        let lost = hike.withoutTrail
+        try store.save(lost)
+        #expect(store.saved(hike.id) == lost && lost.hasLostTrail == true && lost.hasNoTrail)
+        #expect(lost.goingOn(with: nil).hasLostTrail == true)
+        // What the other device says of the hike doesn't touch it.
+        var taken = lost
+        taken.take(hike.outline(fixes: 0))
+        #expect(taken.hasLostTrail == true)
+        #expect(HikeRecording(hike: .withoutTrail(named: "Hike"), startedAt: 0).hasLostTrail == nil)
+        // Replayed it is a hike without a trail like any other.
+        let fixes = (0..<100).map { line(Double($0)).fix }
+        let own = HikeRecording(hike: .withoutTrail(named: "Hike"), startedAt: 0)
+        #expect(HikeStore.replay(fixes, of: lost).distance == HikeStore.replay(fixes, of: own).distance)
+    }
+
     @Test func writesGPXWithAGapAsTwoSegments() throws {
         let xml = HikeGPX.string(name: "Bell & <Falls>", fixes: [line(0), line(1), line(60)].map(\.fix))
         #expect(xml.contains("<name>Bell &amp; &lt;Falls&gt;</name>"))

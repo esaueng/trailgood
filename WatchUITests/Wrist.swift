@@ -169,6 +169,39 @@ extension XCTestCase {
         return elements.firstMatch
     }
 
+    /// Scrolls slowly over something that is said, with a picture of each part, and fails unless all of it was to be seen.
+    /// With large text it can be longer than the screen.
+    func readAll(_ said: XCUIElement, in app: XCUIApplication, picture name: String) {
+        let window = app.windows.firstMatch
+        let screen = window.frame
+        // Below the clock.
+        let top = screen.minY + 30
+        // How far down it was seen, from its own top.
+        var seen: CGFloat = 0
+        var pictures = 0
+        for _ in 0..<20 {
+            guard said.exists else { break }
+            let frame = said.frame
+            let from = max(top - frame.minY, 0)
+            let to = min(screen.maxY - frame.minY, frame.height)
+            if to > from, from <= seen + 1 {
+                // A small rest at the edge isn't worth a picture.
+                if to > seen + 8 || to >= frame.height {
+                    pictures += 1
+                    picture(pictures == 1 ? name : "\(name)-\(pictures)")
+                }
+                seen = max(seen, to)
+                if seen >= frame.height - 1 { return }
+            }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
+            sleep(1)
+        }
+        picture("cannot-read")
+        XCTFail("Only \(seen) of \(said.exists ? said.frame.height : 0) points of it were to be seen")
+    }
+
     func tap(_ button: String, in app: XCUIApplication) {
         let buttons = app.buttons.matching(identifier: button)
         // In a list it only exists once it is near.

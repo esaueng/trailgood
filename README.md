@@ -76,10 +76,11 @@ the warning over the whole screen. You pick what a hike looks like: the walk as 
 it, the map alone, or one big number. The crown turns to the climb and to your numbers. The hike is recorded on the
 watch, saved in Apple Health as a hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health
 only puts the heart rate and distance into a workout that the app may read, so on the watch TrailGood asks for those
-two. It never reads them itself. Its list has your favorites first, then the nearest trails, and all others by region
-and park or county. Newer trails and closures come from the iPhone, only the files that the watch doesn't have, once the
-watch app was opened for the first time. The watch checks their signature itself, and never uses them in the middle of a
-hike.
+two. It never reads them itself. Its list has your favorites first, then the nearest trails, and all others by region and
+park or county. Newer trails and closures come from the iPhone, only the files that the watch doesn't have, once the watch
+app was opened for the first time. The watch checks their signature itself, and never uses them in the middle of a hike.
+Should something from the iPhone ever make the app close, it leaves that aside the next time it opens and goes on with what it
+had before. Where it speaks of closures it then says that newer ones couldn't be opened.
 
 Your saved routes and your favorites come from the iPhone by themselves too, straight and over no server. So you can open a
 route on the watch and start it there. The watch lays it on its own newest trails and closures, by the same rules as the

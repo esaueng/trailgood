@@ -703,7 +703,7 @@ number.
 | During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
 | Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
-| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking", "Pause" and "End". Below them that the closures are old, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
+| Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking", "Pause" and "End". Below them that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Large map | North is up. The crown goes from what is around you to all of the walk. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
@@ -713,6 +713,14 @@ number.
 - "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the
   watch can't connect to anything, it says "Open TrailGood on your iPhone to get new ones." New ones come without a word,
   and the list doesn't move under the finger for them.
+- When newer trails and closures have made the app close, it goes on with those it had and says so in one sentence, on the list,
+  on the page of a trail or route, and in "About the data": "Newer trails and closures from your iPhone couldn't be opened."
+  On the list it comes above everything that starts a hike, at a trailhead in the card right over "Start hike", and a double
+  tap doesn't start one then. With old closures it takes the place of "Open TrailGood on your iPhone to get new ones", as
+  that wouldn't help. A route that has made the app close stays in the list as "Can't check this route". A hike from the
+  iPhone that did so twice only goes on after "Still hiking?". One of the watch whose trail can't be opened any more goes on
+  as a hike without a trail, and the watch says that it can't lead along the trail and may not warn of closed parts. It says so
+  each time the app opens until the hike is over, and it stands under the buttons all along.
 - **A warning has the whole screen**, in amber or red, whichever hike screen or page was open. What is amber makes room
   for the map after five seconds with the wrist up, or after a tap, and an amber edge stays for as long as it is true.
   What is closed stays until the hiker does something about it: "Way back", or "See the map". Then the edge is red. The
