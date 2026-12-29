@@ -10,6 +10,8 @@ struct Disk: Sendable {
     var willChange: @Sendable () throws -> Void = {}
     /// The same for all but removing, which a full disk still allows. It doesn't allow renaming.
     var willWrite: @Sendable () throws -> Void = {}
+    /// Before a whole file is read and unpacked, by its name.
+    var willRead: @Sendable (String) -> Void = { _ in }
 
     private var files: FileManager { .default }
 

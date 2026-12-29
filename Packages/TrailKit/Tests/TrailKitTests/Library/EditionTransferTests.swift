@@ -474,10 +474,48 @@ struct EditionTransferTests {
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(try RegionTrails.feature("one", in: data)?.hike.name == #"}]} "two" \"#)
-            #expect(try RegionTrails.feature("two", in: data)?.hike.name == "]]")
-            #expect(try RegionTrails.feature("four", in: data) == nil)
+            #expect(RegionTrails.hikes(["one"], in: data)["one"]?.name == #"}]} "two" \"#)
+            #expect(RegionTrails.hikes(["two"], in: data)["two"]?.name == "]]")
+            #expect(RegionTrails.hikes(["four"], in: data).isEmpty)
+            let all = RegionTrails.hikes(["one", "two", "three/\u{e9}", "four"], in: data)
+            #expect(Set(all.keys) == ["one", "two", "three/\u{e9}"] && all["two"]?.name == "]]")
         }
+    }
+
+    /// Of two with the same name it is always the first, however many are asked for. And a name can be written with escapes.
+    @Test func aTrailIsTheSameOneAloneAndWithOthers() throws {
+        func feature(_ id: String, _ name: String) -> String {
+            #"{"type":"Feature","properties":{"id":"\#(id)","name":"\#(name)","place":"","shape":"loop","trail_miles":1,"confidence":"unverified","parking":[],"sources":[],"issues":[]},"geometry":{"type":"LineString","coordinates":[[-83,45],[-84,45]]}}"#
+        }
+        let features = [
+            feature("a", "first"), feature("a", "second"), feature(#"\u0062"#, "b"), feature("c/d", "c"),
+            feature(#"e\/f"#, "e"),
+            // Named like another one, and the same letter written in two ways.
+            feature("e\u{301}", "a"), feature("\u{e9}", "second"),
+        ]
+        let data = Data(#"{"features":[\#(features.joined(separator: ","))]}"#.utf8)
+        let ids: Set = ["a", "b", "c/d", "e/f", "\u{e9}"]
+        let all = RegionTrails.hikes(ids, in: data)
+        #expect(all.mapValues(\.name) == ["a": "first", "b": "b", "c/d": "c", "e/f": "e", "\u{e9}": "a"])
+        for id in ids { #expect(RegionTrails.hikes([id], in: data) == [id: all[id]!]) }
+    }
+
+    /// Unpacked, the trails of a region have up to 11 MB. Once for each trail nearby took more memory than a watch has.
+    @Test func theWatchReadsARegionOnceForAllTrailsAroundAPlace() async throws {
+        let edition = try MadeUpEdition.make {
+            $0.lines = [
+                "a": [at(100, 0), at(200, 0)], "b": [at(300, 0), at(400, 0)], "c": [at(500, 0), at(600, 0)],
+            ]
+        }
+        let watch = try Watch(edition)
+        let names = Mutex<[String]>([])
+        let disk = Disk(willRead: { name in names.withLock { $0.append(name) } })
+        let open = try await watch.open(disk: disk)
+        names.withLock { $0 = [] }
+        let around = try await open.surroundings(of: at(0, 0))
+        #expect(around.hike(named: "", withTrails: true).lines.count == 3)
+        let read = names.withLock { $0 }
+        #expect(!read.isEmpty && Set(read).count == read.count, "\(read)")
     }
 }
 
