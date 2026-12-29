@@ -75,8 +75,9 @@ final class WatchRoutesUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any).matching(first).firstMatch.waitForExistence(timeout: 20),
             app.debugDescription)
-        // Further down as long as nobody knows where the hiker is.
-        if !app.buttons["Start hike"].waitForExistence(timeout: 5) {
+        // Further down as long as nobody knows where the hiker is. A watch that was asked before knows it already.
+        let known = NSPredicate(format: "label == 'Start hike' OR label CONTAINS 'mi away'")
+        if !app.buttons.matching(known).firstMatch.waitForExistence(timeout: 8) {
             reach(app.buttons.matching(identifier: "Show the nearest first"), in: app, isFar: true).tap()
             app.swipeDown(velocity: .fast)
             app.swipeDown(velocity: .fast)
