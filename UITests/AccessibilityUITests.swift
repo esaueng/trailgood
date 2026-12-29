@@ -411,6 +411,41 @@ final class AccessibilityUITests: XCTestCase {
         app.terminate()
     }
 
+    /// What of a hike goes to TrailGood, before and after it was sent.
+    func testScreensOfSendingAHike() throws { try auditSending("L", "light") }
+
+    func testScreensOfSendingAHikeInDarkColors() throws { try auditSending("L", "dark") }
+
+    func testScreensOfSendingAHikeWithTheLargestText() throws { try auditSending("AccessibilityXXXL", "light") }
+
+    private func auditSending(_ textSize: String, _ colors: String) throws {
+        let edition = try editionWithAHike()
+        try edition.setSending("offline", true)
+        let app = edition.app([
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+        ])
+        app.launch()
+        openTheHike(in: app)
+        func check(_ screen: String) throws {
+            sleep(2)
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)")
+        }
+        openSending(in: app)
+        try check("Help the map")
+        raiseTheSheet(in: app)
+        for _ in 0..<(textSize == "L" ? 1 : 6) { app.scrollViews.firstMatch.swipeUp(velocity: .fast) }
+        try check("Help the map, its end")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.buttons["Try now"].waitForExistence(timeout: 10))
+        for _ in 0..<6 where !app.staticTexts["Help the map"].isHittable { app.scrollViews.firstMatch.swipeDown() }
+        try check("Waiting to be sent")
+        try edition.setSending("offline", false)
+        app.buttons["Try now"].tap()
+        XCTAssertTrue(app.buttons["Take it back"].waitForExistence(timeout: 10))
+        try check("Sent")
+    }
+
     /// Every page under Settings, from its top to its end.
     func testScreensOfSettings() throws { try auditSettings("L", "light") }
 
@@ -497,6 +532,7 @@ final class AccessibilityUITests: XCTestCase {
         // Words that scroll under the bar or the main button are only hard to read there.
         var under = [
             app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"],
+            app.buttons["Try now"], app.buttons["Take it back"],
         ]
         if !isSheet {
             under += [

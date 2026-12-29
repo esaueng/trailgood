@@ -1,6 +1,7 @@
 #if DEBUG
     import Foundation
     import TrailKit
+    import WaterKit
 
     /// The trails and maps that a UI test brings along, so that it never needs a connection. Not in the app that people get.
     struct TestLibrary {
@@ -36,6 +37,48 @@
                 bundle: URL(filePath: given["TRAILS_IN_APP"] ?? folder, directoryHint: .isDirectory), from: self.folder,
                 key: key, pause: .milliseconds(given["TRAILS_PAUSE"].flatMap(Int.init) ?? 0),
                 rule: { Maps.cellularRule })
+        }
+
+        /// The hikes of the test alone, and not those that are in the simulator.
+        static var hikes: URL? {
+            ProcessInfo.processInfo.environment["HIKES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+        }
+
+        /// A hike that was finished two days ago, as no test can walk for hours. The first time only.
+        ///
+        /// - Returns: Whether there is a new one.
+        func putHike(on edition: Edition, in store: HikeStore) -> Bool {
+            let given = ProcessInfo.processInfo.environment
+            guard let root = Self.hikes, !FileManager.default.fileExists(atPath: root.path),
+                let hike = edition.hikes.first(where: { $0.id == given["HIKED_ON"] }),
+                let places = given["HIKED_ALONG"]?.split(separator: " ")
+                    .map({ $0.split(separator: ",").compactMap { Double($0) } })
+            else { return false }
+            let line = places.map { Coordinate(latitude: $0[0], longitude: $0[1]) }
+            var time = Date.now.timeIntervalSince1970 - 2 * 86_400
+            let recording = HikeRecording(hike: hike, startedAt: time)
+            do {
+                try store.save(recording)
+                let writer = try store.writer(for: recording)
+                for (from, to) in zip(line, line.dropFirst()) {
+                    // A fix every two seconds, at the pace of a walk.
+                    let steps = max(Int(from.distance(to: to) / 2.6), 1)
+                    for step in 1...steps {
+                        let share = Double(step) / Double(steps)
+                        time += 2
+                        writer.append(
+                            RawFormat.GPSLine(
+                                ts: time, lat: from.latitude + (to.latitude - from.latitude) * share,
+                                lon: from.longitude + (to.longitude - from.longitude) * share, alt: 200, hacc: 5,
+                                spd: 1.3))
+                    }
+                }
+                guard writer.flushAndWait() else { return false }
+                try store.close(recording)
+                return true
+            } catch {
+                return false
+            }
         }
 
         func putMaps() async {

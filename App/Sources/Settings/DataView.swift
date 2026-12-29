@@ -143,7 +143,7 @@ struct DataView: View {
                         canTry
                             ? "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too. Remove \(inHealth.count == 1 ? "it" : "them") there as well? If that doesn’t work from your iPhone, TrailGood tells you."
                             : "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too, and \(inHealth.count == 1 ? "stays" : "stay") there. You can delete \(inHealth.count == 1 ? "it" : "them") in the Health app."
-                    ])
+                    ]) + [model.sending.textBeforeDeleting(hikes)].compactMap(\.self)
         ) {
             if canTry {
                 Button("Delete here and in Apple Health") { delete(alsoFromHealth: true) }

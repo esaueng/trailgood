@@ -1,0 +1,17 @@
+// share.trailgood.app: takes the hikes that people send from the app (README.md). No account ID here, and no secret: it has none.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trailgood-share",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "share.trailgood.app", "custom_domain": true }],
+  // Private: no public address, no custom domain of its own. Each hike is deleted after 365 days (README.md).
+  "r2_buckets": [{ "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" }],
+  // By address, which is not stored. More than anybody needs, and little for someone who wants to fill the storage.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
+  // Nothing about any request is written down.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
+  "logpush": false
+}

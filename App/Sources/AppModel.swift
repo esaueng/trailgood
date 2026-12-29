@@ -34,6 +34,7 @@ final class AppModel {
     var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
+            sending.stop()
             frame.beginHike()
             // As the page of the trail has it.
             let place = session.hike.start ?? session.hike.mark
@@ -47,6 +48,8 @@ final class AppModel {
             }
         }
     }
+    /// A hike begins, and `session` isn't there yet.
+    private var isBeginning = false
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording?
     /// Why a hike could not start or be deleted, for an alert.
@@ -105,6 +108,8 @@ final class AppModel {
     let health: HealthHikes
     /// How fast the hiker usually is.
     let paces: Paces
+    /// Hikes that go to TrailGood, to help the map.
+    let sending: Sending
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
@@ -116,9 +121,14 @@ final class AppModel {
     #endif
 
     init() {
-        store = HikeStore(root: URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory))
+        var hikes = URL.applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory)
+        #if DEBUG
+            hikes = TestLibrary.hikes ?? hikes
+        #endif
+        store = HikeStore(root: hikes)
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
+        sending = Sending(store)
         favorites = stars.all
         #if DEBUG
             if let test = TestLibrary() {
@@ -151,6 +161,9 @@ final class AppModel {
     }
 
     private func openLibrary() async {
+        sending.mayConnect = { [weak self] in
+            self.map { $0.session == nil && $0.forgotten == nil && !$0.isBeginning } ?? false
+        }
         let unfinished = store.all().filter { $0.endedAt == nil }
         do {
             var edition = try await library.open(isHiking: !unfinished.isEmpty)
@@ -162,6 +175,7 @@ final class AppModel {
             await takeOverOldMap()
             #if DEBUG
                 await test?.putMaps()
+                if let test, test.putHike(on: edition, in: store) { reload() }
             #endif
             await maps.follow()
             nearby = Order(hikes: await Self.sorted(edition.hikes, from: nil), edition: edition.number)
@@ -216,6 +230,7 @@ final class AppModel {
         await library.appIsInFront(true)
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
+        sending.run()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
@@ -295,10 +310,13 @@ final class AppModel {
     /// - Parameter hike: As the hiker has seen it.
     func start(_ hike: Hike) async {
         guard session == nil, case .ready(let edition) = state else { return }
+        isBeginning = true
+        sending.stop()
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
         await forecasts.hikeBegan()
         await begin(hike)
+        isBeginning = false
         if session == nil { await release() } else { await library.hikeBegan(in: sessionRegions) }
     }
 
@@ -350,9 +368,11 @@ final class AppModel {
     }
 
     func goOn(with recording: HikeRecording) async {
-        guard session == nil, case .ready(let edition) = state, recording.began(on: edition),
-            let hike = await hike(of: recording, in: edition)
-        else { return }
+        guard session == nil, case .ready(let edition) = state, recording.began(on: edition) else { return }
+        isBeginning = true
+        defer { isBeginning = false }
+        sending.stop()
+        guard let hike = await hike(of: recording, in: edition) else { return }
         do {
             session = try await HikeSession.resume(recording, hike: hike.hike, store: store)
             sessionRegions = hike.regions
@@ -368,6 +388,7 @@ final class AppModel {
         sessionRegions = []
         await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
+        sending.run()
     }
 
     /// Ends and saves a hike that does not go on.
@@ -425,6 +446,7 @@ final class AppModel {
             try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
+            sending.forget(recording.id)
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
@@ -467,6 +489,7 @@ final class AppModel {
         for id in deleted.gone {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)
+            sending.forget(id)
         }
         try? FileManager.default.removeItem(at: Self.exports)
         reload()
