@@ -221,9 +221,8 @@ final class OwnTrailsTests {
         await model.begin(seen)
         let now = try edition.number
         #expect(now == before + 1 && model.session == nil && !model.sender.isHiking)
-        #expect(
-            model.problem?.hasPrefix(onARoute ? "This route can’t be walked now." : "The closures on this trail have just")
-                == true)
+        let why = onARoute ? "This route can’t be walked now." : "The closures on this trail have just"
+        #expect(model.problem?.hasPrefix(why) == true)
     }
 
     @Test func aRouteThatIsNotAsItWasSeenDoesNotStart() async throws {
