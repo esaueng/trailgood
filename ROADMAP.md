@@ -407,6 +407,9 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
       on the hikes with only one way to walk them.
 - [x] Phone and watch: start a hike without a trail or a route. It saves where you walk, leads back the way you came and
       warns near what is closed around you. Tried with simulated walks only.
+- [x] Phone: make a route of a hike you did and hike it again, on trails or off them. It stays on the phone. Tried with
+      simulated walks only.
+- [ ] Its climb where it leaves the trails, from the hike's own heights. And the same from a hike of the watch, on the watch.
 - [ ] Follow a plan, with the next turn, on the phone and the watch. The phone says when you are off your route, but not
       yet where to turn.
 

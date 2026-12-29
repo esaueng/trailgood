@@ -123,6 +123,14 @@ public final class Edition: Sendable {
         return try await network(of: near)
     }
 
+    /// A saved route on the trails and closures of today. Where those around it can't be read nobody is led along it: what is
+    /// closed there would be missing.
+    @concurrent
+    public func plan(_ route: Route) async -> RoutePlan {
+        guard let network = try? await network(along: route.line) else { return RoutePlan(unread: route) }
+        return network.plan(route)
+    }
+
     @concurrent
     private static func hikes(_ hikes: [Hike], along line: [Coordinate]) async -> Set<Hike.ID> {
         let around = Bounds(line)

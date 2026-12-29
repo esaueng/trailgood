@@ -342,8 +342,11 @@ final class AppModel {
     func regions(near place: Coordinate?) -> Set<Region.ID> {
         guard case .ready(let edition) = state else { return [] }
         guard let place else { return Set(edition.regions.map(\.id)) }
-        let near = edition.nearestTrail(to: place, within: 50_000).flatMap { edition.outline($0.hike)?.region }
-        return Set([near].compactMap(\.self))
+        return Set([Self.region(near: place, in: edition)].compactMap(\.self))
+    }
+
+    private nonisolated static func region(near place: Coordinate?, in edition: Edition) -> Region.ID? {
+        place.flatMap { edition.nearestTrail(to: $0, within: 50_000) }.flatMap { edition.outline($0.hike)?.region }
     }
 
     func goOn(with recording: HikeRecording) async {
@@ -569,7 +572,7 @@ final class AppModel {
         }
         if let route = recording.route {
             let plan = await Self.plan(route, in: edition)
-            if !plan.along.isEmpty { return (plan.hike, plan.regions) }
+            if plan.isReady || !plan.along.isEmpty { return (plan.hike, plan.regions) }
         }
         return (try? await edition.hike(recording.hikeID)).map { ($0, Set([$0.region].compactMap(\.self))) }
     }
@@ -611,9 +614,13 @@ final class AppModel {
     /// Only with the trails along the route: joining those of the whole state would take many seconds.
     @concurrent
     private static func plan(_ route: Route, in edition: Edition) async -> RoutePlan {
-        // Without its trails a route still shows, as one that can't be walked.
-        let network = (try? await edition.network(along: route.line)) ?? TrailNetwork(hikes: [])
-        return network.plan(route)
+        placed(await edition.plan(route), in: edition)
+    }
+
+    private nonisolated static func placed(_ plan: RoutePlan, in edition: Edition) -> RoutePlan {
+        var plan = plan
+        if plan.along.isEmpty { plan.region = region(near: plan.route.line.first, in: edition) }
+        return plan
     }
 
     /// To build a route on the trails around a hike, or to change one there. Nil when they can't be read.
@@ -698,6 +705,44 @@ final class AppModel {
     func suggestedName(for line: [Coordinate], on hike: Hike?, besides id: Route.ID? = nil) -> String {
         Route.suggestedName(for: line, on: hike?.name, not: routes.filter { $0.id != id }.map(\.route.name))
     }
+
+    /// A route made of a finished hike, with a name to begin with. It is only saved when the hiker says so.
+    struct Walked: Identifiable {
+        var plan: RoutePlan
+        /// How much of the hike isn't in it, m, as GPS was missing in between.
+        var left: Double
+        var id: Route.ID { plan.id }
+    }
+
+    /// Nil when there is too little of it, or when it can't be read.
+    func route(of recording: HikeRecording) async -> Walked? {
+        guard case .ready(let edition) = state else { return nil }
+        guard var walked = try? await Self.route(of: recording, from: store, in: edition) else { return nil }
+        let (plan, taken) = (walked.plan, routes.map(\.route.name))
+        // What most of it is on names it, and else what the hike was called.
+        let isOnTrails = plan.ownLength <= plan.route.length / 2
+        walked.plan.name(
+            recording.route.map { Route.numbered($0.name, not: taken) }
+                ?? Route.suggestedName(
+                    for: plan.route.line, on: (isOnTrails ? plan.along.first?.name : nil) ?? recording.hikeName,
+                    not: taken))
+        return walked
+    }
+
+    @concurrent
+    private static func route(
+        of recording: HikeRecording, from store: HikeStore, in edition: Edition
+    ) async throws -> Walked? {
+        let walks = try store.walks(of: recording)
+        let network = try await edition.network(along: walks.joined().flatMap(\.line))
+        guard let walked = network.line(walked: walks) else { return nil }
+        let route = Route(
+            name: "", savedAt: Date.now.timeIntervalSince1970, line: walked.line, walkedOn: recording.id)
+        return Walked(plan: placed(network.plan(route), in: edition), left: walked.left)
+    }
+
+    /// The route that was made of a hike.
+    func plan(madeOf recording: HikeRecording) -> RoutePlan? { routes.first { $0.route.walkedOn == recording.id } }
 
     /// Opens a route from a file, such as one a friend has sent. It is only saved when the hiker says so.
     func open(_ url: URL) async {

@@ -30,6 +30,10 @@ struct RouteView: View {
             .padding(.top, 12).padding(.bottom, 14)
         } content: {
             NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
+            if let own = OwnWayText(plan) {
+                UnsureBlock(title: OwnWayText.title, text: own.text).padding(.bottom, 10)
+                    .accessibilityIdentifier("own-way")
+            }
             if let land = LandText(plan) { LandBlock(land: land).padding(.bottom, 10) }
             if plan.isReady { HikeCautions(hike: plan.hike, time: time) }
             Spacer(minLength: 4)
@@ -72,8 +76,12 @@ struct RouteView: View {
 
     @ViewBuilder private var facts: some View {
         let notes = notes
-        if !plan.along.isEmpty || !notes.isEmpty {
+        let made = plan.route.walkedOn.flatMap { hike in model.recordings.first { $0.id == hike } }
+        if !plan.along.isEmpty || !notes.isEmpty || !plan.own.isEmpty {
             PageBlock("This route") {
+                if let made {
+                    Fact("Made from", "Your hike on \(Units.day(Date(timeIntervalSince1970: made.startedAt)))")
+                }
                 if !plan.along.isEmpty { Fact("Along", plan.along.map(\.name).formatted(.list(type: .and))) }
                 if plan.isReady {
                     if plan.route.shape == .oneWay, let start = plan.route.line.first, let end = plan.route.line.last {
@@ -103,8 +111,8 @@ struct RouteView: View {
 
     private var changes: some View {
         VStack(spacing: 0) {
-            // Otherwise it is the main button.
-            if plan.isReady {
+            // Otherwise it is the main button. On the hiker's own way there is no trail to draw along.
+            if plan.isReady, plan.own.isEmpty {
                 row("Change the route", "point.topleft.down.to.point.bottomright.curvepath") { change() }
             }
             row("Rename", "pencil") {
@@ -136,7 +144,7 @@ struct RouteView: View {
 
     @ViewBuilder private var dock: some View {
         if !plan.isReady {
-            if plan.unplaced.isEmpty, !plan.known.isEmpty {
+            if plan.unplaced.isEmpty, !plan.known.isEmpty, plan.own.isEmpty {
                 Button(isSaved || !plan.closed.isEmpty ? "Change the route" : "Draw on from what fits") { change() }
                     .buttonStyle(.main)
             } else {
@@ -188,8 +196,12 @@ struct RouteView: View {
             title: "Share this route",
             texts: [
                 "You send a file with the route’s name, “\(plan.route.name)”, and its line on the map.",
-                "Nothing in it is about you: not who you are, not when you made it, and not where you are.",
-                "TrailGood opens it, and so do other hiking apps. It’s a GPX file.",
+                plan.route.walkedOn == nil
+                    ? "Nothing in it is about you: not who you are, not when you made it, and not where you are."
+                    : "The line is where you walked. If that begins at your home, whoever has the file can see where it is. The file doesn’t say who you are or when you were there.",
+                plan.own.isEmpty
+                    ? "TrailGood opens it, and so do other hiking apps. It’s a GPX file."
+                    : "It’s a GPX file, for other hiking apps. TrailGood shows it to others too, but leads them only along trails we know.",
             ]
         ) {
             ShareLink(item: SharedRoute(route: plan.route), preview: SharePreview("\(plan.route.name).gpx")) {

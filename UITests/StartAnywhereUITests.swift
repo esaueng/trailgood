@@ -20,7 +20,7 @@ final class StartAnywhereUITests: XCTestCase {
         takeLocationAway(from: app)
         launchToHike(app)
         endAnyHike(in: app)
-        go(to: "hikes", in: app)
+        deleteHikesWithoutATrail(in: app)
         XCTAssertTrue(app.buttons["start-anywhere"].firstMatch.waitForTheTrails())
         keepPicture(of: app, "Hikes with the start of a hike")
         startAnywhere(in: app, at: Self.onTrail)
@@ -62,7 +62,7 @@ final class StartAnywhereUITests: XCTestCase {
         sleep(2)
         keepPicture(of: app, "Saved without a trail")
         app.buttons["Done"].tap()
-        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
+        let saved = hikesWithoutATrail(in: app)
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
@@ -70,7 +70,111 @@ final class StartAnywhereUITests: XCTestCase {
         app.buttons["Delete this hike"].tap()
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Hikes"].waitForExistence(timeout: 5))
-        XCTAssertEqual(saved.count, count - 1)
+        // Its row fades away.
+        let isGone = NSPredicate { _, _ in saved.count == count - 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: isGone, evaluatedWith: nil)], timeout: 5), .completed)
+    }
+
+    /// A way through the woods beside the trail becomes a route of the hiker's own, which leads them along it again.
+    func testHikesTheSameWayAgain() throws {
+        let way: [Place] = [(44.6465, -83.2985), (44.6476, -83.2992), (44.6481, -83.3006)]
+        let name = "Through the woods"
+        place(way[0])
+        let app = try appWithTrails()
+        launchToHike(app)
+        endAnyHike(in: app)
+        deleteRoute(name, in: app)
+        go(to: "hikes", in: app)
+        startAnywhere(in: app, at: way[0])
+        stand(at: way[0], until: "Hiking", in: app)
+        walk(way)
+        end(in: app)
+        let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save as a route'")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 90))
+        keepPicture(of: app, "A hike to save as a route")
+        save.tap()
+        let field = app.textFields["route-name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        XCTAssertTrue((field.value as? String)?.hasPrefix("Hike near ") == true, "\(field.value ?? "")")
+        keepPicture(of: app, "The name of a route from a hike")
+        app.buttons["Clear the name"].tap()
+        field.typeText(name)
+        app.buttons["Save"].tap()
+
+        let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open your route'")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(open.label.contains(name), open.label)
+        keepPicture(of: app, "A hike that was saved as a route")
+        open.tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
+        XCTAssertTrue(notice("Closures unknown", in: app).exists)
+        XCTAssertTrue(notice("Your own way", in: app).exists)
+        XCTAssertFalse(app.buttons["Change the route"].exists)
+        keepPicture(of: app, "A route from a hike")
+
+        // The map of that region may not be on this iPhone.
+        app.buttons["Start hike"].firstMatch.tap()
+        let without = app.buttons["Start without it"]
+        if without.waitForExistence(timeout: 5) { without.tap() }
+        answerBeforeAHike(in: app, at: way[2])
+        let line = app.staticTexts["status-line"]
+        stand(at: way[2], until: "On your route", in: app)
+        walk([way[2], way[1]])
+        XCTAssertEqual(app.staticTexts["status"].label, "On your route")
+        keepPicture(of: app, "On a route from a hike")
+        // It goes on after the app was closed.
+        app.terminate()
+        launchToHike(app)
+        stand(at: way[1], until: "On your route", in: app)
+        walk([way[1], (44.6476, -83.2982)])
+        stand(at: (44.6476, -83.2982), until: "Off your route", in: app)
+        XCTAssertTrue(line.label.hasPrefix("Your route is "), line.label)
+        keepPicture(of: app, "Off a route from a hike")
+        end(in: app)
+        app.buttons["Done"].tap()
+        deleteRoute(name, in: app)
+        // The hike that it was made of is still there.
+        go(to: "hikes", in: app)
+        XCTAssertTrue(hikesWithoutATrail(in: app).firstMatch.waitForExistence(timeout: 5))
+        deleteHikesWithoutATrail(in: app)
+    }
+
+    private func hikesWithoutATrail(in app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
+    }
+
+    /// Also those of a run that failed. The list only knows the rows in sight, so with many of them nothing could be counted.
+    private func deleteHikesWithoutATrail(in app: XCUIApplication) {
+        go(to: "hikes", in: app)
+        let hike = hikesWithoutATrail(in: app).firstMatch
+        for _ in 0..<30 where hike.waitForExistence(timeout: 2) {
+            hike.tap()
+            XCTAssertTrue(app.buttons["Delete this hike"].waitForExistence(timeout: 5))
+            app.buttons["Delete this hike"].tap()
+            let (delete, here) = (app.buttons["Delete"], app.buttons["Delete only here"])
+            if delete.waitForExistence(timeout: 2) { delete.tap() } else { here.tap() }
+            XCTAssertTrue(app.buttons["Delete this hike"].waitForNonExistence(timeout: 5))
+            sleep(1)
+        }
+    }
+
+    private func deleteRoute(_ name: String, in app: XCUIApplication) {
+        go(to: "plan", in: app)
+        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90))
+        // A route tells its shape, and a hike its day.
+        let row = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@ AND NOT label CONTAINS ' in '", name)
+        ).firstMatch
+        guard row.waitForExistence(timeout: 1) else { return }
+        row.tap()
+        let delete = app.buttons["Delete this route"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        scroll(to: delete, in: app)
+        delete.tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Your routes"].waitForExistence(timeout: 5))
     }
 
     /// From Find, where no trail has that name, to a part of another trail that is closed.

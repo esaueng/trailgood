@@ -1,7 +1,7 @@
 import Foundation
 import WaterKit
 
-/// A way over the trails that a hiker has put together, or opened from a file.
+/// A way over the trails that a hiker has put together, or opened from a file, or one that they have walked before.
 ///
 /// It is kept as the line it follows and not as the trails it uses: those can change with every new pack, and the line
 /// is fitted to them again each time (`TrailNetwork.plan`).
@@ -19,9 +19,15 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
     /// When it was first saved, Unix seconds. Never shared.
     public var savedAt: Double
     public var line: [Coordinate]
+    /// The hiker's own hike that it was made from. They have walked all of it, so it can be followed where there is no trail
+    /// we know, too. Nil for one that was drawn or came from a file, however much it looks like it. Never shared.
+    public private(set) var walkedOn: HikeRecording.ID?
 
-    public init(id: UUID = UUID(), name: String, savedAt: Double, line: [Coordinate]) {
+    public init(
+        id: UUID = UUID(), name: String, savedAt: Double, line: [Coordinate], walkedOn: HikeRecording.ID? = nil
+    ) {
         self.id = id
+        self.walkedOn = walkedOn
         self.name = Self.clean(name)
         self.savedAt = savedAt
         self.line = line
@@ -43,8 +49,12 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
 
     /// What to call one that has no name yet: the hike it uses most and its shape, with a number when there is one.
     public static func suggestedName(for line: [Coordinate], on hike: String?, not taken: [String]) -> String {
-        let name = suggestedName(for: line, on: hike)
-        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+        numbered(suggestedName(for: line, on: hike), not: taken)
+    }
+
+    /// With a number when there is one of that name.
+    public static func numbered(_ name: String, not taken: [String]) -> String {
+        taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
     }
 
     /// The name is the one it got by itself, so it changes with the route. One that the hiker gave it stays.

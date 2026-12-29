@@ -45,8 +45,11 @@ extension RoutePlan {
         return [kind.prefix(1).uppercased() + kind.dropFirst(), climb?.text].compactMap(\.self).joined(separator: ", ")
     }
 
-    /// The third: "On 3 trails". Nil when it is on none we know.
-    var trailsLine: String? { along.isEmpty ? nil : along.count == 1 ? "On one trail" : "On \(along.count) trails" }
+    /// The third: "On 3 trails". Nil when it is on none we know and not the hiker's own way either.
+    var trailsLine: String? {
+        let trails = along.isEmpty ? nil : along.count == 1 ? "On one trail" : "On \(along.count) trails"
+        return own.isEmpty ? trails : trails.map { "\($0) and your own way" } ?? OwnWayText.title
+    }
 }
 
 /// Why a place can't be added to a route.
