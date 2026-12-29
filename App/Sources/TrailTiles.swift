@@ -5,9 +5,7 @@ import TrailKit
 /// Gives MapLibre the exact lines of the trails, one tile after the other, as it asks for them from its own threads. So the
 /// map only waits for what is on the screen, and nobody follows it as it moves.
 final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
-    /// From here on 10 m, which an outline can be beside its trail, is more than a point. The lines of both are less than that
-    /// apart here, so nobody sees the change.
-    static let near = 12.0
+    static let near = MapSight.near
     /// From here on they are fetched, so that they are there in time.
     static let early = 11.5
 

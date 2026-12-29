@@ -1,0 +1,80 @@
+import CoreGraphics
+import Foundation
+import Testing
+
+@testable import TrailKit
+
+/// Which trails are on a part of the map: any part of their lines, as the map draws them.
+struct MapSightTests {
+    private static func sight(_ latitude: Double, _ longitude: Double, _ zoom: Double, turned: Double = 0) -> MapSight {
+        MapSight(
+            view: MapPose(
+                middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: turned),
+            size: CGSize(width: 402, height: 720))
+    }
+
+    /// The trails that come with the app.
+    private static let edition = Task {
+        let pack = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Pack/Trails", directoryHint: .isDirectory)
+        let root = URL.temporaryDirectory.appending(path: "Sight-\(UUID())", directoryHint: .isDirectory)
+        return try await Library.inApp(root: root, bundle: pack).library.open(isHiking: false)
+    }
+
+    /// Places on the screen, points right of its middle and below it.
+    private static func line(_ places: [(Double, Double)], on sight: MapSight) -> [Coordinate] {
+        places.map { sight.view.moved(by: CGPoint(x: $0.0, y: $0.1)).middle }
+    }
+
+    @Test(arguments: [0, 33, 180])
+    func aLineIsSeenWhereverItComesBy(turned: Double) {
+        let sight = Self.sight(45.776, -84.774, 15, turned: turned)
+        func shows(_ places: (Double, Double)...) -> Bool { sight.shows(Self.line(places, on: sight)) }
+        #expect(shows((0, 0), (10, 10)))
+        // Right across it, with no point on it.
+        #expect(shows((-5000, -20), (5000, 30)))
+        #expect(shows((0, -3000), (0, 3000)))
+        // Over a corner only, and just past it.
+        #expect(shows((100, -480), (300, -180)))
+        #expect(!shows((190, -500), (390, -200)))
+        #expect(!shows((-5000, -400), (5000, -400)))
+        #expect(!shows((300, 0), (300, 100), (900, 100)))
+        #expect(!sight.shows([Coordinate]()))
+        #expect(abs(sight.away([Self.line([(-500, 40), (500, 40)], on: sight)]) - 40) < 0.1)
+    }
+
+    /// Close in the mark of a trail is mostly somewhere else, and the trail is still on the map.
+    @Test func aTrailIsOnTheMapWithoutItsMark() async throws {
+        let edition = try await Self.edition.value
+        let sight = Self.sight(45.7760, -84.7741, 16.2)
+        let here = sight.trails(of: edition)
+        #expect(here.isSuperset(of: ["frog-pond-trail", "the-headlands-trails"]))
+        #expect(here.allSatisfy { !(edition.outline($0)?.mark.map(sight.shows) ?? false) })
+        // Out on Lake Michigan there is none.
+        #expect(Self.sight(44, -87, 13).trails(of: edition).isEmpty)
+        #expect(Self.sight(44, -87, 10).trails(of: edition).isEmpty)
+    }
+
+    /// Nothing is left out by looking at the boxes first, nor by the squares it is read in.
+    @Test(arguments: [(45.7760, -84.7741), (45.0083, -84.6637), (45.3439, -83.5906)], [13.0, 15.5, 17])
+    func theLinesOnTheMapAreAllCounted(place: (Double, Double), zoom: Double) async throws {
+        let edition = try await Self.edition.value
+        let sight = Self.sight(place.0, place.1, zoom, turned: 20)
+        var expected: Set<Hike.ID> = []
+        for region in ["straits", "northeast-michigan", "grand-traverse", "au-sable"] {
+            for hike in try await edition.hikes(in: region) where hike.lines.contains(where: sight.shows) {
+                expected.insert(hike.id)
+            }
+        }
+        #expect(!expected.isEmpty && sight.trails(of: edition) == expected)
+    }
+
+    @Test func fartherOutItIsByTheOutlines() async throws {
+        let edition = try await Self.edition.value
+        let sight = Self.sight(45.5, -84.5, 9)
+        #expect(
+            sight.trails(of: edition)
+                == Set(edition.hikes.filter { $0.lines.contains(where: sight.shows) || sight.shows($0.mark!) }.map(\.id)))
+        #expect(Self.sight(45, -86.3, 5).trails(of: edition).count == edition.hikes.count)
+    }
+}

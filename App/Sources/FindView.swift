@@ -248,11 +248,15 @@ struct FindView: View {
         guard let sight = wish.sight else { return Found() }
         let fitting = wish.filters.isEmpty ? edition.hikes : edition.hikes.filter(fits)
         let middle = sight.view.middle
-        // By how far it is on the map, which is what the hiker sees.
+        let here = sight.trails(of: edition)
+        // By how far it is on the map, which is what the hiker sees. Of one whose mark is somewhere else, it is its line.
         let byDistance = fitting.compactMap { hike in
-            hike.mark.map { (hike: hike, offset: sight.view.offset(to: $0), mark: $0) }
-        }.map { (hike: $0.hike, away: hypot($0.offset.x, $0.offset.y), isSeen: sight.shows($0.mark), mark: $0.mark) }
-            .sorted { ($0.away, $0.hike.id) < ($1.away, $1.hike.id) }
+            hike.mark.map { mark in
+                let (offset, isSeen) = (sight.view.offset(to: mark), here.contains(hike.id))
+                let away = isSeen && !sight.shows(mark) ? sight.away(hike.lines) : hypot(offset.x, offset.y)
+                return (hike: hike, away: away, isSeen: isSeen, mark: mark)
+            }
+        }.sorted { ($0.away, $0.hike.id) < ($1.away, $1.hike.id) }
         let seen = byDistance.filter(\.isSeen)
         let shown = seen.isEmpty ? Array(byDistance.prefix(nearest)) : seen
         return Found(

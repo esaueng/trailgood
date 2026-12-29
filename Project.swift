@@ -158,7 +158,8 @@ let project = Project(
             deploymentTargets: .iOS("26.0"),
             sources: [
                 "AppTests/**", "UITests/TestWeather.swift", "Shared/Sources/**", "App/Sources/Announcer.swift",
-                "App/Sources/MapScale.swift", "App/Sources/Forecasts.swift", "App/Sources/WeatherReport.swift",
+                "App/Sources/MapScale.swift", "App/Sources/Frame/MapSight.swift", "App/Sources/Forecasts.swift",
+                "App/Sources/WeatherReport.swift",
                 "App/Sources/RainPicture.swift", "App/Sources/DaylightText.swift", "App/Sources/HikeWords.swift",
                 "App/Sources/Paces.swift", "App/Sources/RouteText.swift", "App/Sources/SmallSign.swift",
                 "App/Sources/Maps.swift", "App/Sources/Regions/RegionOutlines.swift", "UITests/TestEdition.swift",

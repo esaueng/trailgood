@@ -1,0 +1,136 @@
+import CoreGraphics
+import Foundation
+import TrailKit
+
+/// A look at the world from above: what is in the middle, how close, and which way is up. In the flat units of the map, 1
+/// for the whole world, so that everything on screen is worked out from it alone.
+struct MapPose: Equatable {
+    var x = 0.0
+    var y = 0.0
+    var zoom = 0.0
+    /// What is up, degrees from north.
+    var direction = 0.0
+
+    static func flat(_ place: Coordinate) -> (x: Double, y: Double) {
+        let sine = sin(place.latitude * .pi / 180)
+        return (place.longitude / 360 + 0.5, 0.5 - log((1 + sine) / (1 - sine)) / (4 * .pi))
+    }
+
+    init(middle: Coordinate, zoom: Double, direction: Double) {
+        (x, y) = Self.flat(middle)
+        (self.zoom, self.direction) = (zoom, direction)
+    }
+
+    /// Points for one unit.
+    fileprivate var scale: Double { 512 * exp2(zoom) }
+
+    var middle: Coordinate {
+        Coordinate(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (x - 0.5) * 360)
+    }
+
+    /// How far to the right of the middle and below it a place is, points.
+    func offset(to place: Coordinate) -> CGPoint {
+        let (px, py) = Self.flat(place)
+        let (dx, dy, turn) = ((px - x) * scale, (py - y) * scale, -direction * .pi / 180)
+        return CGPoint(x: dx * cos(turn) - dy * sin(turn), y: dx * sin(turn) + dy * cos(turn))
+    }
+
+    /// With what is `offset` away from the middle in the middle.
+    func moved(by offset: CGPoint) -> MapPose {
+        let turn = direction * .pi / 180
+        var new = self
+        new.x += (offset.x * cos(turn) - offset.y * sin(turn)) / scale
+        new.y += (offset.x * sin(turn) + offset.y * cos(turn)) / scale
+        return new
+    }
+
+    /// Metres for each point in the middle.
+    var metres: Double { 40_075_016.686 * cos(middle.latitude * .pi / 180) / scale }
+}
+
+/// What can be seen of the map between the status bar and the sheet, once it has come to rest.
+struct MapSight: Equatable {
+    var view: MapPose
+    var size: CGSize
+
+    func shows(_ place: Coordinate) -> Bool {
+        let offset = view.offset(to: place)
+        return abs(offset.x) <= size.width / 2 && abs(offset.y) <= size.height / 2
+    }
+
+    /// Whether any part of a line can be seen.
+    func shows(_ line: [Coordinate]) -> Bool {
+        guard var from = line.first.map(view.offset) else { return false }
+        for place in line {
+            let to = view.offset(to: place)
+            if meets(from, to) { return true }
+            from = to
+        }
+        return false
+    }
+
+    /// Whether the straight line between two places on the screen comes by.
+    private func meets(_ from: CGPoint, _ to: CGPoint) -> Bool {
+        // The part of it, from 0 to 1, that is between the left and the right edge and between the upper and the lower one.
+        var (first, last) = (0.0, 1.0)
+        for (start, way, half) in [(from.x, to.x - from.x, size.width / 2), (from.y, to.y - from.y, size.height / 2)] {
+            guard way != 0 else {
+                if abs(start) > half { return false }
+                continue
+            }
+            let (one, other) = ((-half - start) / way, (half - start) / way)
+            (first, last) = (max(first, min(one, other)), min(last, max(one, other)))
+        }
+        return first <= last
+    }
+
+    /// How far a trail is from the middle at its nearest, points.
+    func away(_ lines: [[Coordinate]]) -> Double {
+        var least = Double.infinity
+        for line in lines {
+            guard var from = line.first.map(view.offset) else { continue }
+            for place in line {
+                let to = view.offset(to: place)
+                let (dx, dy) = (to.x - from.x, to.y - from.y)
+                let length = dx * dx + dy * dy
+                let share = length > 0 ? min(max(-(from.x * dx + from.y * dy) / length, 0), 1) : 0
+                least = min(least, hypot(from.x + share * dx, from.y + share * dy))
+                from = to
+            }
+        }
+        return least
+    }
+
+    /// The corners of the box around it, which is larger when north isn't up.
+    var box: (sw: Coordinate, ne: Coordinate) {
+        let corners = [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)].map { x, y in
+            view.moved(by: CGPoint(x: x * size.width / 2, y: y * size.height / 2)).middle
+        }
+        let (latitudes, longitudes) = (corners.map(\.latitude), corners.map(\.longitude))
+        return (
+            Coordinate(latitude: latitudes.min() ?? 0, longitude: longitudes.min() ?? 0),
+            Coordinate(latitude: latitudes.max() ?? 0, longitude: longitudes.max() ?? 0)
+        )
+    }
+
+    /// The trails that are on this part of the map: any part of their lines, wherever their mark is. By the same lines as the
+    /// map has, so that both agree. Reads from the disk when it is close, so never on the main thread.
+    func trails(of edition: Edition) -> Set<Hike.ID> {
+        let (sw, ne) = box
+        guard view.zoom < Self.near else { return edition.upClose.trails(from: sw, to: ne, where: shows) }
+        return Set(
+            edition.upClose.outlines(from: sw, to: ne)
+                .filter { $0.mark.map(shows) ?? false || $0.lines.contains(where: shows) }.map(\.id))
+    }
+
+    /// From here on 10 m, which an outline can be beside its trail, is more than a point. The map has the exact lines from here
+    /// on, less than that away from the outlines, so nobody sees the change.
+    static let near = 12.0
+
+    /// Less than a point apart: the map has only been somewhere else in between.
+    func isAsGoodAs(_ other: MapSight) -> Bool {
+        let offset = view.offset(to: other.view.middle)
+        return size == other.size && view.direction == other.view.direction && hypot(offset.x, offset.y) < 1
+            && abs(view.zoom - other.view.zoom) < 0.005
+    }
+}
