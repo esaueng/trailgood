@@ -23,6 +23,8 @@ struct StartView: View {
     /// Which list that is.
     @State private var word: OwnWord?
     @State private var path: [Step] = []
+    /// How high the list is to begin with.
+    @State private var firstView: CGFloat = 0
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
@@ -39,7 +41,8 @@ struct StartView: View {
         let favorites = own.shown(in: edition).filter { $0 != here.map { .trail($0.id) } }
         NavigationStack(path: $path) {
             List {
-                if let here { hereCard(here) }
+                // What comes next begins below the first view, and isn't cut by its edge.
+                if let here { hereCard(here).frame(minHeight: firstView, alignment: .top) }
                 NavigationLink(value: Step.map) { MapRow() }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
                 if !favorites.isEmpty {
@@ -87,6 +90,7 @@ struct StartView: View {
                 NavigationLink("About the data", value: Step.about).font(.words)
             }
             .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { firstView = $0 }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .hike(let id): HikeView(id: id, edition: edition)

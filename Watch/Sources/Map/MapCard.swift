@@ -35,45 +35,60 @@ struct MapCard: View {
 
     var body: some View {
         let text = MapCardText(hike, away: away)
-        HStack(alignment: .center, spacing: 0) {
+        Group {
             if let open {
                 Button(action: open) { words(text) }.buttonStyle(.plain)
-                    .accessibilityIdentifier("map-card")
             } else {
-                words(text).accessibilityElement(children: .combine).accessibilityIdentifier("map-card")
-            }
-            if count > 1 {
-                Button(action: next) {
-                    VStack(spacing: 2) {
-                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
-                        Text(MapWords.number(index, of: count)).font(.own(.semibold, 12)).fixedSize()
-                    }
-                    .foregroundStyle(.lake)
-                    .frame(minWidth: 46, maxHeight: .infinity).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(MapWords.next), \(MapWords.number(index, of: count))")
-                .accessibilityIdentifier("map-card-next")
+                words(text).accessibilityElement(children: .combine)
             }
         }
+        .accessibilityIdentifier("map-card")
+        .overlay(alignment: .bottomTrailing) { if count > 1 { nextButton } }
         .fixedSize(horizontal: false, vertical: true)
         .background(Color(hex: Shade.paper.dark).opacity(0.93), in: .rect(cornerRadius: screen.corner - 7))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityAction(.escape, close)
     }
 
+    /// How wide the button for the next trail is.
+    private static let side = 50.0
+
+    private var nextButton: some View {
+        Button(action: next) {
+            VStack(spacing: 2) {
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold))
+                Text(MapWords.number(index, of: count)).font(.own(.semibold, 13)).lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .foregroundStyle(.lake)
+            .padding(.trailing, 6)
+            .frame(width: Self.side, height: 58).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(MapWords.next), \(MapWords.number(index, of: count))")
+        .accessibilityIdentifier("map-card-next")
+    }
+
     private func words(_ text: MapCardText) -> some View {
         VStack(alignment: .leading, spacing: 1) {
+            // Never cut off: many names only differ at the end.
             Text(text.name).font(.own(.bold, 16)).lineHeight(.tight).foregroundStyle(.ink)
-                .lineLimit(2).minimumScaleFactor(0.8)
-            Text(text.summary).foregroundStyle(.ink).lineLimit(2).minimumScaleFactor(0.8)
-            if let away = text.away { Text(away).foregroundStyle(.soft).lineLimit(1) }
-            NoticeFlag(notice: NoticeText(hike))
-            if hike.mayBePrivate != nil { LandTitle(font: .own(.semibold, 13)) }
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(text.summary).foregroundStyle(.ink).lineLimit(2).minimumScaleFactor(0.6)
+                // Each of these is a few words, and stays on its line.
+                Group {
+                    if let away = text.away { Text(away).foregroundStyle(.soft) }
+                    NoticeFlag(notice: NoticeText(hike))
+                    if hike.mayBePrivate != nil { LandTitle(font: .own(.semibold, 13)) }
+                }
+                .lineLimit(1).minimumScaleFactor(0.5)
+            }
+            .padding(.trailing, count > 1 ? Self.side - 6 : 0)
         }
         .font(.own(.semibold, 13))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, screen.between(13, 16)).padding(.trailing, 6).padding(.vertical, 9)
+        .padding(.leading, screen.between(13, 16)).padding(.trailing, 8).padding(.vertical, 9)
         .contentShape(.rect)
     }
 }

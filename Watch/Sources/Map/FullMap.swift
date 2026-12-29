@@ -83,6 +83,8 @@ struct MapScreen: View {
         var index = 0
         /// Of the one shown.
         var ground: MapGround
+        /// Where the finger was.
+        var tapped: WorldPoint?
         var trail: Int { trails[index] }
     }
 
@@ -205,11 +207,21 @@ struct MapScreen: View {
 
     private func pick(_ trails: [Int], at point: CGPoint? = nil) {
         guard let first = trails.first else { return picked = nil }
-        picked = Picked(trails: trails, ground: MapGround(pickedOutline: edition.hikes[first]))
-        // Not under the card.
-        if let point, point.y > size(ofCard: true).minY - 16 {
-            engine.move(by: CGSize(width: 0, height: point.y - size(ofCard: true).minY + 40))
-        }
+        let isCardThere = picked != nil
+        picked = Picked(
+            trails: trails, ground: MapGround(pickedOutline: edition.hikes[first]),
+            tapped: point.map { engine.camera.place(at: $0, in: screen.size) })
+        // Otherwise once it is known how high the card is.
+        if isCardThere { makeRoom() }
+    }
+
+    /// What was tapped goes halfway between the clock and the card, unless it is in sight above the card anyway.
+    private func makeRoom() {
+        guard let tapped = picked?.tapped else { return }
+        let point = engine.camera.point(tapped, in: screen.size)
+        let card = size(ofCard: true).minY
+        guard point.y > card - 16 else { return }
+        engine.move(by: CGSize(width: 0, height: point.y - (screen.clock.maxY + card) / 2))
     }
 
     /// The next trail on the same path.
@@ -238,9 +250,13 @@ struct MapScreen: View {
         let button = across + 8
         let middle = closeButton
         var taken = [
-            screen.clock.insetBy(dx: -4, dy: -3),
+            // And the sign before it, such as the red one when the iPhone is away.
+            CGRect(
+                x: screen.clock.minX - 24, y: 0, width: screen.width - screen.clock.minX + 24,
+                height: screen.clock.maxY + 4),
             CGRect(x: middle.x - button / 2, y: middle.y - button / 2, width: button, height: button),
         ]
+        taken += roundCorners
         if picked != nil {
             taken.append(size(ofCard: true).insetBy(dx: 0, dy: -3))
         } else {
@@ -250,12 +266,20 @@ struct MapScreen: View {
                     CGRect(x: backButton.x - button / 2, y: backButton.y - button / 2, width: button, height: button))
             }
         }
-        // The hiker is where they are followed. Elsewhere a name may lie beside them.
-        if let me, engine.isFollowing {
-            let point = engine.camera.point(WorldPoint(me), in: screen.size)
-            taken.append(CGRect(x: point.x.rounded() - 14, y: point.y.rounded() - 14, width: 28, height: 28))
-        }
         return taken
+    }
+
+    /// What the round corners of the screen cut off, in a few steps.
+    private var roundCorners: [CGRect] {
+        let radius = screen.corner
+        let steps = [0, 0.08, 0.2, 0.4, 1]
+        return zip(steps, steps.dropFirst()).flatMap { from, to in
+            let wide = radius * (1 - (1 - (1 - from) * (1 - from)).squareRoot())
+            let (top, high) = (from * radius, (to - from) * radius)
+            return [0, screen.width - wide].flatMap { x in
+                [top, screen.height - top - high].map { CGRect(x: x, y: $0, width: wide, height: high) }
+            }
+        }
     }
 
     private var closeButton: CGPoint {
@@ -280,6 +304,7 @@ struct MapScreen: View {
                 $0.size.height
             } action: {
                 cardHeight = $0
+                makeRoom()
             }
             .padding(margin)
             .frame(maxHeight: .infinity, alignment: .bottom)

@@ -185,6 +185,21 @@ struct MapEngineTests {
         #expect(engine.pictures.count <= 9)
     }
 
+    @Test func noNameCoversTheHiker() async throws {
+        let place = try await onATrail().place
+        let free = try await engine(at: 14, place, seen: true)
+        try await wait { !free.names.isEmpty && !free.inSight.isEmpty }
+        let name = try #require(free.names.first)
+        let frame = name.frame(in: free.camera, Self.size)
+        let there = free.camera.place(at: CGPoint(x: frame.midX, y: frame.midY), in: Self.size)
+        let engine = try await engine(at: 14, place)
+        engine.hiker(at: there)
+        engine.isSeen = true
+        try await wait { !engine.inSight.isEmpty }
+        let hiker = engine.camera.point(there, in: Self.size)
+        #expect(!engine.names.contains { $0.frame(in: engine.camera, Self.size).contains(hiker) })
+    }
+
     /// Far away and back, when the lines there are no longer in memory: they have to be read again.
     @Test func theExactLinesComeBack() async throws {
         let engine = try await engine(at: 14, seen: true)

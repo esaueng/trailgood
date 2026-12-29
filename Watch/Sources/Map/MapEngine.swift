@@ -392,7 +392,14 @@ final class MapEngine {
         naming = Task { [weak self] in
             guard let self else { return }
             // What moves fast can't be read.
-            let (camera, clear, unnamed) = (camera, clear, unnamed)
+            let (camera, unnamed) = (camera, unnamed)
+            // No name covers the hiker either, nor touches their arrow.
+            let clear =
+                clear
+                + [me].compactMap(\.self).map {
+                    let point = camera.point($0, in: size)
+                    return CGRect(x: point.x - 21, y: point.y - 21, width: 42, height: 42)
+                }
             let found = await studio.names(
                 in: camera, size, clear: clear, shown: Set(names.map(\.id)), without: unnamed)
             guard !Task.isCancelled else { return }

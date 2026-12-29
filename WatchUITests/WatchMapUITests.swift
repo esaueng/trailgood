@@ -24,7 +24,7 @@ final class WatchMapUITests: XCTestCase {
             app.buttons.firstMatch.exists && !app.buttons["Finding you"].exists && !nearest.exists
         }
         sleep(1)
-        picture("start-with-map")
+        picture("start-with-map" + (largeText ? "-large" : ""))
         // With large text a trailhead takes all of the screen.
         reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
         XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
@@ -94,17 +94,27 @@ final class WatchMapUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(card(app).waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(card(app).label.contains("mi"), card(app).label)
-        sleep(1)
+        sleep(2)
         picture("map-card")
+        // The card is over the middle of a small watch, so the map has made room for what was tapped.
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(sight(app).contains("Around you"), card(app).frame.minY > window.midY + 16, sight(app))
         card(app).tap()
         XCTAssertTrue(app.buttons["Start hike"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         picture("map-to-the-trail")
     }
 
     /// Without a place there is all of Michigan, and a tap comes closer.
-    func testTheMapWithoutALocation() {
+    func testTheMapWithoutALocation() { openWithoutALocation() }
+    func testTheMapWithoutALocationWithLargeText() { openWithoutALocation(largeText: true) }
+
+    private func openWithoutALocation(largeText: Bool = false) {
+        func picture(_ name: String) { self.picture(name + (largeText ? "-large" : "")) }
         endAnyHike(launch())
-        let app = launchWithMaps(["-withoutLocation", "YES"])
+        let app = launchWithMaps(["-withoutLocation", "YES"], largeText: largeText)
+        XCTAssertTrue(app.buttons["open-map"].waitForExistence(timeout: 20), app.debugDescription)
+        sleep(1)
+        picture("start-without-a-location")
         reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
         XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
         wait(app, for: "All of Michigan")
@@ -120,15 +130,19 @@ final class WatchMapUITests: XCTestCase {
 
     // MARK: During one
 
-    func testLookElsewhereDuringAHike() {
+    func testLookElsewhereDuringAHike() { lookElsewhere() }
+    func testLookElsewhereDuringAHikeWithLargeText() { lookElsewhere(largeText: true) }
+
+    private func lookElsewhere(largeText: Bool = false) {
+        func picture(_ name: String) { self.picture(name + (largeText ? "-large" : "")) }
         place(Self.towardsDeadEnd[0])
         endAnyHike(launch())
-        let app = launchWithMaps(["-withoutReroutes", "YES"])
+        let app = launchWithMaps(["-withoutReroutes", "YES"], largeText: largeText)
         let start = app.buttons["Start hike"].firstMatch
         XCTAssertTrue(app.staticTexts.firstMatch.waitForExistence(timeout: 20))
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         allow(in: app, standingAt: Self.towardsDeadEnd[0]) { start.exists }
-        start.tap()
+        reach(app.buttons.matching(identifier: "Start hike"), in: app).tap()
         // What is closed there is said first.
         if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Partly closed: '")).firstMatch
             .waitForExistence(timeout: 5)
