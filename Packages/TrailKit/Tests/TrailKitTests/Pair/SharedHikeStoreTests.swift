@@ -28,7 +28,7 @@ struct SharedHikeStoreTests {
         var copy = copy
         copy.recording.beginStretch(by: side, after: copy.lines.count)
         let (last, place) = (copy.lines.last?.ts ?? 0, Double(copy.lines.count))
-        for t in 1...seconds { copy.lines.append(line(last + Double(t), place + speed * Double(t))) }
+        for t in 0..<seconds { copy.lines.append(line(last + Double(t + 1), place + speed * Double(t + 1))) }
         return copy
     }
 
@@ -273,21 +273,23 @@ struct SharedHikeStoreTests {
     }
 
     /// The iPhone still shows the hike when its file comes from the watch, which had only closed it. Or it has gone on by itself
-    /// for a little, and takes the one of the watch.
-    @Test(arguments: [false, true]) func aGuessIsStillOneOnTheOtherDevice(hasGoneOn: Bool) throws {
+    /// for a little, and takes the one of the watch. Or it was about to, and only ends its own.
+    @Test(arguments: [nil, 10, 0]) func aGuessIsStillOneOnTheOtherDevice(wentOn: Int?) throws {
+        let hasGoneOn = wentOn ?? 0 > 0
         let hike = copy(300)
         let there = hasGoneOn ? went(hike, by: .watch, 100) : hike
         try watch.take(there)
         var pair = HikePair(side: .phone)
-        pair.begin(hasGoneOn ? went(hike, by: .phone, 10) : hike, papers: [], at: 310)
+        pair.begin(wentOn.map { went(hike, by: .phone, $0) } ?? hike, papers: [], at: 310)
         let steps = pair.hear(try watch.parcel(of: watch.close(there.recording)), at: 1000)
-        let (end, taken): (Double, HikeRecording) =
-            switch try #require(steps.last) {
-            case .append(_, let recording, _): (300, recording)
-            case .follow(let copy, _): (400, copy.recording)
-            default: throw CocoaError(.featureUnsupported)
-            }
-        #expect(taken.endedAt == end && taken.isEndGuessed == true)
+        var taken = hike.recording
+        switch try #require(steps.last) {
+        case .append(_, let recording, _): taken = recording
+        case .follow(let copy, _): taken = copy.recording
+        case .end(let at, let isGuess, _): taken.end(.init(at: at, distance: 300), fixes: 300, isGuess: isGuess)
+        default: Issue.record("It doesn't end")
+        }
+        #expect(taken.endedAt == (hasGoneOn ? 400 : 300) && taken.isEndGuessed == true)
         // So it is put right by what the hiker said, which comes later.
         try phone.take(HikeCopy(taken, lines: there.lines))
         var real = there
@@ -306,6 +308,26 @@ struct SharedHikeStoreTests {
         #expect(hike.outline.relation(to: guess) == .same)
         guess.over?.at = 299
         #expect(guess.relation(to: hike.outline) == .apart)
+    }
+
+    /// The hiker ended it on the watch when the iPhone thought, to the second. From then on that is no guess, so nothing replaces it.
+    @Test(arguments: [nil, UUID()]) func aGuessThatWasRightIsNoneAnyMore(workout: UUID?) throws {
+        let hike = copy(300)
+        try phone.take(hike)
+        let closed = try phone.close(hike.recording)
+        #expect(closed.isEndGuessed == true)
+        let end = HikeTracker.End(at: 300, distance: closed.distance ?? 0, movingTime: closed.movingTime ?? 0)
+        // Said by the watch, but as little sure.
+        var (there, guess) = (hike, hike)
+        there.recording.end(end, fixes: 300)
+        guess.recording.end(end, fixes: 300, isGuess: true)
+        try phone.receive(parcel(guess))
+        #expect(phone.all().map(\.isEndGuessed) == [true])
+        try phone.receive(parcel(there, workout: workout))
+        let saved = try #require(phone.all().first)
+        #expect(saved.endedAt == 300 && saved.isEndGuessed == nil && saved.healthWorkout == workout)
+        try phone.receive(parcel(ended(hike, at: 900)))
+        #expect(phone.all().map(\.endedAt) == [300])
     }
 
     /// Ended by the hiker on the iPhone, and only closed on the watch.

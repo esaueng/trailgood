@@ -26,7 +26,7 @@ protocol HikeHost: AnyObject {
     /// The hiker did this, here or on the other device.
     func perform(_ kind: HikeWord.Order.Kind)
     /// It was over at that time.
-    func end(at end: HikeTracker.End, fixes: Int)
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool)
     /// It has ended on the other device, and is saved here.
     func hasEnded()
     /// It isn't kept, or can't be shown any more.
@@ -380,9 +380,9 @@ final class HikeCompanion: HikePartner {
             host.hasChanged()
         case .act(let kind, _): host.perform(kind)
         case .lead(let way, _): session.lead(way)
-        case .end(let time, let id):
+        case .end(let time, let isGuess, let id):
             guard let mine = pair.mine, mine.recording.id == id else { return }
-            host.end(at: mine.end(at: time), fixes: mine.lines.count)
+            host.end(at: mine.end(at: time), fixes: mine.lines.count, isGuess: isGuess)
         case .drop:
             lateEnd = nil
             host.leave(isDeleted: true)

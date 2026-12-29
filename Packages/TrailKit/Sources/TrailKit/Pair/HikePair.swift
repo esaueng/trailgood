@@ -61,7 +61,7 @@ public struct HikePair: Sendable {
         case act(HikeWord.Order.Kind, UUID)
         case lead(HikeWord.Way, UUID)
         /// The hike ended there at this time, and hasn't gone on here since.
-        case end(at: Double, UUID)
+        case end(at: Double, isGuess: Bool, UUID)
         /// The hiker doesn't want to keep it.
         case drop(UUID)
         case ask(LateEnd)
@@ -79,7 +79,7 @@ public struct HikePair: Sendable {
             switch self {
             case .follow(let copy, _): copy.recording.id
             case .append(_, let recording, _), .takeOver(let recording), .resume(let recording): recording.id
-            case .act(_, let id), .lead(_, let id), .end(_, let id), .around(_, let id): id
+            case .act(_, let id), .lead(_, let id), .end(_, _, let id), .around(_, let id): id
             case .drop(let id), .askIfStillHiking(let id), .giveWay(let id), .close(let id): id
             case .ask(let end): end.hike
             }
@@ -621,12 +621,12 @@ public struct HikePair: Sendable {
         // They only ended it, as this one didn't answer. All that was recorded until then is here.
         if them.fixes == me.common(with: them).fixes {
             my.isUnsettled = true
-            return [.end(at: over.at, me.id)]
+            return [.end(at: over.at, isGuess: over.isGuess ?? false, me.id)]
         }
         guard let subject = word.hike, let walked = word.walked, walked.against == me.end else { return [] }
         if my.losesTo != them.end, wins(over: them, walked: walked.distance) {
             my.isUnsettled = true
-            return [.end(at: over.at, me.id)]
+            return [.end(at: over.at, isGuess: over.isGuess ?? false, me.id)]
         }
         my.losesTo = them.end
         return collect(subject, word, at: now)

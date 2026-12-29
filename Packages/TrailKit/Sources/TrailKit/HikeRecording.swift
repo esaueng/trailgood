@@ -70,6 +70,9 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
             })
     }
 
+    /// The other device knows that it was then.
+    mutating func confirmEnd() { isEndGuessed = nil }
+
     /// Takes over what the other device says of the hike.
     /// - Parameter time: Only the breaks up to then, and no end, as the fixes after it aren't here yet. Nil when all are.
     mutating func take(_ outline: HikeOutline, until time: Double? = nil) {
@@ -609,8 +612,12 @@ public struct HikeStore: Sendable {
             recording.keepHealth(of: here)
             return try replace(with: recording, theirs.lines(correctedBy: mine, from: .phone))
         }
+        var here = here
+        let isConfirmed = mine.isConfirmed(by: theirs)
+        if isConfirmed { here.confirmEnd() }
         let lines = mine.lines(correctedBy: theirs, from: .watch)
-        if lines != mine.lines { try replace(with: here, lines) }
+        if lines != mine.lines { return try replace(with: here, lines) }
+        if isConfirmed { _ = try rewrite(here) }
     }
 
     /// A hike that came from another device, and when it was over by then.

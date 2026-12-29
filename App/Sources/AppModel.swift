@@ -1006,8 +1006,8 @@ extension AppModel: HikeHost {
         hasChanged()
     }
 
-    func end(at end: HikeTracker.End, fixes: Int) {
-        if let session, session.end(at: end, fixes: fixes) { showSaved(session) }
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool) {
+        if let session, session.end(at: end, fixes: fixes, isGuess: isGuess) { showSaved(session) }
     }
 
     func hasEnded() { if let session { showSaved(session) } }

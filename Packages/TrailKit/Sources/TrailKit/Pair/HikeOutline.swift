@@ -172,6 +172,12 @@ public struct HikeCopy: Sendable {
         }
     }
 
+    /// It was only guessed here when it ended, and the other device knows that it was then.
+    func isConfirmed(by other: HikeCopy) -> Bool {
+        recording.isEndGuessed == true && other.recording.isEndGuessed != true
+            && outline.relation(to: other.outline) == .same
+    }
+
     /// Both have recorded parts of the same hike, and nobody knows a part better than the device that recorded it. So where the two
     /// aren't the same in what they should share, it is as that one has it.
     func lines(correctedBy other: HikeCopy, from side: HikeSide) -> [RawFormat.GPSLine] {

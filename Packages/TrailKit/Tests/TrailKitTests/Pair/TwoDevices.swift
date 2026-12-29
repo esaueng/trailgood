@@ -79,11 +79,12 @@ final class TwoDevices {
             pair.update(shown!.recording)
         }
 
-        func end(at time: Double) {
+        func end(at time: Double, isGuess: Bool = false) {
             if isFull { return }
             let distance = HikeStore.replay(shown!.lines.map(\.fix).filter { $0.t <= time }, of: shown!.recording)
                 .distance
-            shown!.recording.end(.init(at: time, distance: distance), fixes: shown!.lines.count)
+            shown!.recording.end(
+                .init(at: time, distance: distance), fixes: shown!.lines.count, isGuess: isGuess)
             saved[shown!.recording.id] = shown
             pair.update(shown!.recording)
             close()
@@ -125,7 +126,7 @@ final class TwoDevices {
                     notes.append("took over")
                 case .act(let kind, _): act(kind, at: now)
                 case .lead(let way, _): self.way = way
-                case .end(let at, _): end(at: at)
+                case .end(let at, let isGuess, _): end(at: at, isGuess: isGuess)
                 case .drop:
                     notes.append("dropped")
                     close()

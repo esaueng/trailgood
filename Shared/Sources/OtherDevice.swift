@@ -121,9 +121,9 @@
             pair.update(hike.recording)
         }
 
-        private func end(at time: Double) {
+        private func end(at time: Double, isGuess: Bool = false) {
             guard var hike else { return }
-            hike.recording.end(hike.end(at: time), fixes: hike.lines.count)
+            hike.recording.end(hike.end(at: time), fixes: hike.lines.count, isGuess: isGuess)
             saved.append(hike)
             (self.hike, isRecording) = (nil, false)
             pair.update(hike.recording)
@@ -141,7 +141,7 @@
                 case .takeOver(let recording):
                     if let hike { (self.hike, isRecording) = (HikeCopy(recording, lines: hike.lines), true) }
                 case .act(let kind, _): act(kind)
-                case .end(let time, _): end(at: time)
+                case .end(let time, let isGuess, _): end(at: time, isGuess: isGuess)
                 case .drop, .giveWay, .close: (hike, isRecording) = (nil, false)
                 case .ask(let end): question = end
                 case .lead, .askIfStillHiking, .resume, .around: break

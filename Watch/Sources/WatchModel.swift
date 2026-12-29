@@ -641,8 +641,8 @@ extension WatchModel: HikeHost {
         }
     }
 
-    func end(at end: HikeTracker.End, fixes: Int) {
-        if let session, session.end(at: end, fixes: fixes) { keep(session) }
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool) {
+        if let session, session.end(at: end, fixes: fixes, isGuess: isGuess) { keep(session) }
     }
 
     func hasEnded() { if let session { keep(session) } }

@@ -60,7 +60,9 @@ private final class TestHost: HikeHost {
             if let id { companion?.dropped(id) }
         }
     }
-    func end(at end: HikeTracker.End, fixes: Int) { if session?.end(at: end, fixes: fixes) == true { hasEnded() } }
+    func end(at end: HikeTracker.End, fixes: Int, isGuess: Bool) {
+        if session?.end(at: end, fixes: fixes, isGuess: isGuess) == true { hasEnded() }
+    }
     func hasEnded() { (session, saved) = (showsWhatWasSaved ? session : nil, saved + 1) }
     func leave(isDeleted: Bool) {
         if isDeleted { try? session?.discard() } else { session?.end() }
@@ -352,6 +354,26 @@ struct OneHikeTests {
         host.hasEnded()
         let next = try await startHere()
         #expect(next.end() && next.recording.isEndGuessed == nil)
+    }
+
+    /// The iPhone goes on by itself without a place of its own yet, and hears that the hike was only closed on the watch.
+    @Test(.enabled(if: ThisDevice.side == .phone)) func anEndThatIsOnlyAGuessStaysOne() async throws {
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        walkThere(0...120)
+        await pass(31)
+        let all = try #require(there.hike)
+        there.isReachable = false
+        await pass(90)
+        #expect(!session.isFollowing && !session.isEnded)
+        let watch = HikeStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
+        try watch.take(all)
+        _ = await companion.hear(try watch.parcel(of: watch.close(all.recording)))
+        #expect(session.isEnded && session.isSaved && host.saved == 1)
+        let copy = try saved(session.id)
+        #expect(copy.lines == all.lines && copy.recording.endedAt == all.lines.last?.ts)
+        #expect(copy.recording.isEndGuessed == true)
     }
 
     /// An end that comes much later never ends a hike somebody is still walking with.
