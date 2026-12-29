@@ -181,6 +181,15 @@ public struct OwnListStore: Sendable {
         do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
     }
 
+    #if DEBUG
+        /// As if it came from an iPhone, through the same file. For tests of the watch app.
+        public func keep(_ list: OwnList, number: Int) throws {
+            let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try OwnParcel(number: number, list).write(to: file)
+            try keep(parcel: file)
+        }
+    #endif
+
     /// The newest of what has come takes the place of the list. That stays when nothing newer is among it, or nothing that
     /// this app can read, and on a full disk, where it is tried again the next time.
     public func takeNew() {

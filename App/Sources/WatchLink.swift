@@ -4,8 +4,8 @@ import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Hands it the newest trails and
 /// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
-/// usually is, the units they read, the warnings they want, what trails the watch has, and a hike under way (`HikeCompanion`),
-/// nothing else goes either way.
+/// usually is, the units they read, the warnings they want, their routes and favorites, what of all that the watch has, and a
+/// hike under way (`HikeCompanion`), nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
@@ -15,7 +15,7 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     var onWord: (@MainActor (Data) async -> Void)?
     var onReach: (@MainActor () -> Void)?
     /// Decides when the watch gets which files.
-    private let trails: EditionSender
+    private let files: ToWatch
     /// Sent once that is possible. From here and from the system's own thread, and the watch must not end up with an older
     /// one, such as after "Forget".
     private let word = LastWord<HikeLink.Word> { word in
@@ -24,16 +24,24 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         try? WCSession.default.updateApplicationContext(word.context)
     }
 
-    @MainActor init(store: HikeStore, onHike: @escaping @MainActor () -> Void) {
+    @MainActor init(
+        store: HikeStore, ownList: @escaping @Sendable () throws -> OwnList, onHike: @escaping @MainActor () -> Void
+    ) {
         (self.store, self.onHike) = (store, onHike)
-        trails = EditionSender(link: PairedWatch())
+        files = ToWatch(list: ownList)
     }
 
     /// `edition` is in use on this iPhone now.
-    @MainActor func offer(_ edition: Edition) { Task { await trails.offer(edition) } }
+    @MainActor func offer(_ edition: Edition) { Task { await files.offer(edition) } }
+
+    /// A route or a star has changed on this iPhone.
+    @MainActor func ownListHasChanged() { Task { await files.ownListHasChanged() } }
+
+    /// Whether the watch has the routes and favorites as they are here. Nil when it hasn't said so.
+    @MainActor var hasOwnList: Bool? { files.hasOwnList }
 
     /// The watch may need something, or can be reached again.
-    private func look() { Task { [trails] in await trails.look() } }
+    private func look() { Task { [files] in await files.look() } }
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -111,29 +119,12 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {
-        let (file, hasFailed) = (transfer.file.fileURL, error != nil)
-        Task { [trails] in await trails.isDone(with: file, hasFailed: hasFailed) }
+        let (file, kind, hasFailed) = (transfer.file.fileURL, ToWatch.Kind(transfer.file.metadata), error != nil)
+        Task { [files] in await files.isDone(with: file, kind, hasFailed: hasFailed) }
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     /// Another watch is paired now.
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
-}
-
-/// The watch that is paired now, if it has the app.
-private struct PairedWatch: WatchEnd {
-    private var session: WCSession { .default }
-
-    var folder: URL? {
-        guard WCSession.isSupported(), session.activationState == .activated, session.isPaired,
-            session.isWatchAppInstalled
-        else { return nil }
-        return session.watchDirectoryURL
-    }
-    var word: EditionWord? { EditionWord(session.receivedApplicationContext) }
-
-    func send(_ parcel: URL) { session.transferFile(parcel, metadata: [HikeLink.edition: true]) }
-
-    func takeBack() { for transfer in session.outstandingFileTransfers { transfer.cancel() } }
 }

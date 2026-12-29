@@ -181,7 +181,7 @@ private struct RouteOfHike: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(saved == nil ? "Save as a route" : "Open your route")
                         .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-                    Text(saved?.route.name ?? "To hike it again later. It stays on your iPhone.")
+                    Text(saved?.route.name ?? "To hike it again later. It stays on your own devices.")
                         .font(.subheadline).foregroundStyle(.soft)
                 }
                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)

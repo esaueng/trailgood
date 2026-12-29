@@ -126,6 +126,13 @@ final class AppModel {
     private let stars = Favorites(
         folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
 
+    /// The saved routes and the favorites, for the watch.
+    let ownList: @Sendable () throws -> OwnList
+    /// One of them has changed.
+    @ObservationIgnored var onOwnList: (() -> Void)?
+    /// Whether the watch has them as they are here. Nil when it hasn't said so.
+    @ObservationIgnored var hasWatchOwnList: () -> Bool? = { nil }
+
     #if DEBUG
         @ObservationIgnored private var test: TestLibrary?
     #endif
@@ -140,6 +147,7 @@ final class AppModel {
         paces = Paces(hikes: store)
         sending = Sending(store)
         favorites = stars.all
+        ownList = { [routeStore, stars] in try OwnList(routes: routeStore, favorites: stars) }
         #if DEBUG
             companion = HikeCompanion(wire: OtherDevice.inTheApp ?? WatchWire())
         #else
@@ -770,6 +778,7 @@ final class AppModel {
             problem = "Couldn’t save the route. \(error.localizedDescription)"
             return false
         }
+        onOwnList?()
         await loadRoutes()
         return true
     }
@@ -780,6 +789,7 @@ final class AppModel {
             frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
             if favorites.contains(.route(route.id)) { star(.route(route.id), false) }
+            onOwnList?()
             readings += 1
             Task { await loadRoutes() }
         } catch {
@@ -805,6 +815,7 @@ final class AppModel {
             problem = "Couldn’t change your favorites. \(error.localizedDescription)"
         }
         favorites = stars.all
+        onOwnList?()
     }
 
     /// - Parameter id: The route that gets it, whose name now isn't in the way.
