@@ -690,6 +690,19 @@ touch and hold, swipe, tap. The choice stays until another one is made. All thre
 | Map first | The map over the whole screen, and what is left and the time to go under it. |
 | Big number | One number, and under it the climb of the walk with you on it. Where no heights are known it is a plain bar of the way. |
 
+**The picker** has the three side by side, small, alive and real. The one in the middle is large. The neighbors peek in at both
+edges, a tenth smaller and darker, so that everybody sees there is more. Over it stands "Hike screen", under it the name, and
+three dots. A swipe or the crown brings the next one, never two at once, with the light tick of the system. A tap on the
+middle one picks it: it grows to the whole screen. A tap on a neighbor only brings that one to the middle. The one used
+now has the tick. It is the same view in two places:
+
+- **At the first opening**, before anything else, with "Swipe, then tap one" and no tick, as nobody has picked yet. It
+  shows a made-up walk that goes on slowly, so it needs no location. The picked one stays for half a second. Then comes
+  "Find trails near you". It comes until one was picked, and never in front of a hike: that has the ring until then.
+- **During a hike**, after touch and hold, with the hike as it is right now. A warning comes in front of it.
+
+With Reduce Motion the walk stands still and nothing grows. With the wrist down nothing moves.
+
 What matters most is next to the clock, as a sign and two or three words. What is too long for there stands over the
 number.
 

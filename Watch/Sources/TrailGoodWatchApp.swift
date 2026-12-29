@@ -7,7 +7,16 @@ import WatchKit
 /// Opens the trails at launch and not when a screen appears: watchOS starts the app again in the background after a
 /// crash during a workout, and the hike has to go on being recorded with the wrist down.
 final class WatchDelegate: NSObject, WKApplicationDelegate {
-    let model = WatchModel()
+    let model: WatchModel
+
+    override init() {
+        #if DEBUG
+            // Before anything reads them. A UI test can't take back what another one has picked.
+            if UserDefaults.standard.bool(forKey: "asNew") { WatchModel.forgetFirstSteps() }
+        #endif
+        model = WatchModel()
+        super.init()
+    }
 
     func applicationDidFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
@@ -73,12 +82,15 @@ private struct RootView: View {
             case .ready(let edition):
                 if let session = model.session {
                     HikePages(session: session).id(session.id)
+                } else if let step = model.firstStep {
+                    FirstOpening(step: step)
                 } else {
                     StartView(edition: edition, nearby: model.nearby, own: model.own.list, word: model.own.word)
                 }
             }
         }
         .sheet(item: $model.ask) { AskView(ask: $0) }
+        .environment(\.screen, WatchScreen(size: WKInterfaceDevice.current().screenBounds.size))
         .alert(
             "Still hiking?",
             isPresented: Binding {

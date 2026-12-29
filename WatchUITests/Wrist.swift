@@ -26,17 +26,19 @@ extension XCTestCase {
     ///   - largeText: The largest text a watch has in its settings.
     ///   - edition: Other trails than those in the app. Not for a hike that has to go on after the app was killed, as watchOS
     ///     then starts it without them.
+    ///   - isFirstOpening: With what comes before the list of trails, as long as that wasn't answered.
     ///   - prepare: What else it gets to start with.
     func launch(
         _ extra: [String] = [], largeText: Bool = false, with edition: TestEdition? = nil,
-        and prepare: (XCUIApplication) -> Void = { _ in }
+        isFirstOpening: Bool = false, and prepare: (XCUIApplication) -> Void = { _ in }
     ) -> XCUIApplication {
         let app = XCUIApplication()
         edition?.use(in: app)
         prepare(app)
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
+        // Only the tests of the first opening want to see that.
         app.launchArguments =
-            extra
+            (isFirstOpening ? [] : ["-withoutFirstSteps", "YES"]) + extra
             + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
         app.launch()
         return app
@@ -237,5 +239,8 @@ extension XCTestCase {
         } else {
             tap("Done", in: app)
         }
+        // Whoever starts the app again right away would find the hike still there.
+        _ = face(app).waitForNonExistence(timeout: 10)
+        sleep(1)
     }
 }

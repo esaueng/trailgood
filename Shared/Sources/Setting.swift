@@ -37,6 +37,12 @@ final class Setting<Value: Codable & Equatable & Sendable>: Observable, Sendable
         }
     }
 
+    /// Whether the hiker has ever chosen, here or on the other device.
+    var isChosen: Bool {
+        registrar.access(self, keyPath: \.value)
+        return chosen.withLock { $0 != nil }
+    }
+
     /// For whoever has to know of every change without showing it, such as the link to the watch.
     func onChange(_ tell: @escaping @Sendable (Value) -> Void) { told.withLock { $0 = tell } }
 }

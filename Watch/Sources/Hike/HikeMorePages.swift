@@ -74,9 +74,9 @@ struct PageWarning: View {
 }
 
 /// The name of a page next to the clock. While something is wrong that is there instead.
-private struct PageTitle: View {
+struct PageTitle: View {
     let name: String
-    let warning: PageWarning?
+    var warning: PageWarning?
     @Environment(\.screen) private var screen
 
     var body: some View {
@@ -318,66 +318,5 @@ private struct ScaleBar: View {
             .accessibilityElement(children: .ignore)
             .accessibilityHidden(true)
         }
-    }
-}
-
-/// The three hike screens, as they look right now. One tap picks one.
-struct ScreenChoice: View {
-    let face: HikeFace
-    let done: () -> Void
-    @State private var shown = HikeScreen.choice.value
-    @Environment(\.screen) private var screen
-
-    var body: some View {
-        let scale = screen.between(0.54, 0.6)
-        ZStack {
-            Color.black
-            PageTitle(name: "Hike screen", warning: nil)
-            TabView(selection: $shown) {
-                ForEach(HikeScreen.allCases) { look in
-                    Button {
-                        HikeScreen.choice.value = look
-                        done()
-                    } label: {
-                        HikeLook(look: look, face: face)
-                            .frame(width: screen.width, height: screen.height)
-                            .clipShape(.rect(cornerRadius: screen.corner))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: screen.corner)
-                                    .stroke(Color(hex: 0x54666B), lineWidth: 1.5 / scale)
-                            }
-                            // Smaller by itself than any text size.
-                            .dynamicTypeSize(.large)
-                            .scaleEffect(scale)
-                            .frame(width: screen.width * scale, height: screen.height * scale)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement()
-                    .accessibilityLabel(look.name)
-                    .accessibilityAddTraits(look == HikeScreen.choice.value ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("look-\(look.rawValue)")
-                    .tag(look)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .padding(.top, screen.clock.maxY).padding(.bottom, 34)
-            VStack(spacing: 5) {
-                HStack(spacing: 5) {
-                    if shown == HikeScreen.choice.value {
-                        Sign.tick.image.frame(width: 17, height: 17).foregroundStyle(.go)
-                    }
-                    Text(shown.name).font(.own(.heavy, screen.between(17, 19))).foregroundStyle(.ink)
-                }
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                PageDots(
-                    count: HikeScreen.allCases.count, current: HikeScreen.allCases.firstIndex(of: shown) ?? 0,
-                    axis: .horizontal)
-            }
-            .accessibilityHidden(true)
-            .padding(.bottom, 9)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .frame(width: screen.width, height: screen.height)
-        .accessibilityAction(.escape, done)
     }
 }
