@@ -15,6 +15,8 @@ public final class Edition: Sendable {
     public let attribution: String
     /// The coarse map of the whole state, for MapLibre. Nil on the watch, which draws its own.
     public let overview: URL?
+    /// The exact lines of the trails around a part of the map. It reads nothing until it is asked.
+    public let upClose: TrailsUpClose
 
     let index: AppIndex
     /// Where each hike is in `hikes`.
@@ -37,6 +39,8 @@ public final class Edition: Sendable {
         places = Dictionary(hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
         attribution = String(decoding: try store.read(index.attribution), as: UTF8.self)
         (self.index, self.closures, self.store) = (index, closures, store)
+        upClose = TrailsUpClose(
+            hikes, files: Dictionary(index.regions.map { ($0.id, $0.trails) }) { first, _ in first }, in: store)
         overview = store.files(of: index).contains(index.overview) ? store.url(of: index.overview) : nil
     }
 
@@ -46,6 +50,27 @@ public final class Edition: Sendable {
     public func hikes(in region: Region.ID) async throws -> [Hike] {
         guard let region = self.region(region) else { throw LibraryProblem.noRegion }
         return try await loader.hikes(of: region.id) { try self.readHikes(of: region) }
+    }
+
+    /// The outlines of all hikes, or of only some, each path once, for a map from so far out that 10 m can't be seen. It
+    /// compares all of them with each other, so off the main thread. Only what these trails say themselves counts.
+    public func outlinesOnce(of only: Set<Hike.ID>? = nil) -> [TrailLine] {
+        TrailLine.outlines(only.map { only in hikes.filter { only.contains($0.id) } } ?? hikes)
+    }
+
+    /// Where a hike shares its path with another trail that is closed there, and the hike's own closures don't say so. For the
+    /// map, on which the hike takes the place of all lines on its path.
+    @concurrent
+    public func closedByOthers(on hike: Hike) async -> [[Coordinate]] {
+        let around = Bounds(hike.lines.lazy.joined())
+        let near = hikes.filter { other in
+            other.id != hike.id && (other.access.status == .closed || !other.lines(.closed).isEmpty)
+                && around.meets(Bounds((other.lines + other.lines(.closed)).lazy.joined()), margin: Self.outlineMargin)
+        }
+        guard !near.isEmpty else { return [] }
+        // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
+        let others = (try? await inFull(Set(near.map(\.id)))) ?? near
+        return TrailLine.closed(on: hike, by: others)
     }
 
     /// A hike as in `hikes`.

@@ -289,19 +289,82 @@ struct HikeScreenTests {
         #expect(words.closedInShort == nil && PageWarning(words, isWrong: false) == nil)
     }
 
-    /// All of the line is on the smallest watch, whatever the text size.
-    @Test func whatIsClosedFitsOnAPage() throws {
+    /// The lines at the top of a page are whole on every watch, in letters of one size that can be read.
+    @Test(arguments: Self.screens) func whatIsWrongFitsOnAPage(screen: WatchScreen) throws {
         for size in [DynamicTypeSize.large, .accessibility5] {
-            let letters = PageWarning.closedSize(on: Self.small, size)
-            let font = try #require(UIFont(name: "NationalPark-Bold", size: letters))
             for line in [
-                "Closed part nearby", "Closer part closed", "Past a closed part", "Listed as closed", "Partly closed",
+                "Closed nearby", "Closer part closed", "Past a closed part", "Listed as closed", "Partly closed",
                 "Closed in 10.7\u{00A0}mi",
             ] {
+                let letters = PageWarning.letters(for: ["Off the trail", line], on: screen, size)
+                let font = try #require(UIFont(name: "NationalPark-Bold", size: letters))
                 let width = (line as NSString).size(withAttributes: [.font: font]).width
-                // Next to the sign, and it can be a fifth smaller.
-                #expect(width * 0.8 <= Self.small.width - 20 - 18, "\(line)")
+                #expect(screen.side(ringed: false) + letters + 4 + width <= screen.width - 8, "\(line)")
+                #expect(letters >= 12.5, "\(line)")
             }
+        }
+    }
+
+    /// 40, 41, 42, 44, 45, 46 and 49 mm.
+    private nonisolated static let screens = [
+        (162.0, 197.0), (176, 215), (187, 223), (184, 224), (198, 242), (208, 248), (205, 251), (211, 257),
+    ].map { WatchScreen(size: CGSize(width: $0.0, height: $0.1)) }
+
+    /// "Way back", "Pause" and "End" are all in sight at once, with every text size and under the longest warning.
+    @Test(arguments: Self.screens) func everyButtonIsInSight(screen: WatchScreen) async throws {
+        var walk = try await MadeUp()
+        let guidance = walk.stand(250, 150)
+        let words = HikeWords(WristText(guidance, nil, facing: 90), guidance, nil)
+        let warning = try #require(PageWarning(words, isWrong: true))
+        #expect(words.closedInShort != nil && words.header != nil)
+        for size in [DynamicTypeSize.xSmall, .large, .xLarge, .xxxLarge, .accessibility1, .accessibility5] {
+            let top = screen.clock.maxY + screen.between(3, 8) + warning.height(on: screen, size)
+            let height = screen.height - top - 15
+            for name in ["Way back", "Keep hiking", nil] {
+                let main = name.map { HikeButtons.Main(name: $0, symbol: "figure.walk") {} }
+                func isInSight(_ look: HikeButtons.Look) throws -> Bool {
+                    let tiles = HikeButtons.Tiles(main: main, look: look, height: height, pause: {}, end: {})
+                        .fixedSize().dynamicTypeSize(.large).environment(\.screen, screen)
+                    let space = try #require(ImageRenderer(content: tiles).uiImage).size
+                    // A picture has whole points.
+                    return space.width < screen.width - 20 + 1 && space.height < height + 1
+                }
+                #expect(try isInSight(.least), "\(name ?? "") \(size)")
+                // And with a finger's room for each.
+                #expect(main == nil || height >= 2 * 44, "\(height)")
+                let first = try #require(try HikeButtons.Look.all(for: size).first(where: isInSight))
+                #expect(first.words >= 1, "Large text never makes a word smaller")
+            }
+        }
+    }
+
+    /// The word and the number of a warning are never smaller with large text than without it.
+    @Test func largeTextMakesNoWarningSmaller() async throws {
+        var all: [WristText] = []
+        for id in ["high-country-pathway", "cedar-run-nature-trail"] {
+            try await walk(id) { _, text, _ in
+                if text.tone.isLoud, !all.contains(where: { $0.title == text.title && $0.note == text.note }) {
+                    all.append(text)
+                }
+            }
+        }
+        #expect(all.count > 3)
+        let screen = Self.small
+        typealias Limits = FaceWords<Button<Text>>.Limits
+        for text in all {
+            func chosen(_ size: DynamicTypeSize) throws -> Limits {
+                try Limits.all.first { limits in
+                    let words = FaceWords(text: text, isDimmed: false, height: screen.height, limits: limits) {
+                        Button("Way back") {}
+                    }
+                    .frame(width: 150).environment(\.dynamicTypeSize, size).environment(\.screen, screen)
+                    let height = try #require(ImageRenderer(content: words).uiImage).size.height
+                    return height <= screen.height - screen.clock.maxY - 2 - 12
+                } ?? .least
+            }
+            let (usual, large) = (try chosen(.large), try chosen(.accessibility5))
+            #expect(min(large.large, .accessibility5) >= min(usual.large, .large), "\(text.spoken)")
+            #expect(min(large.small, .accessibility5) >= min(usual.small, .large), "\(text.spoken)")
         }
     }
 

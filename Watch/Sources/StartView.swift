@@ -477,7 +477,7 @@ struct NoticeFlag: View {
 
     var body: some View {
         if let brief = notice.brief {
-            OneLine {
+            OneLine(least: .xSmall) {
                 HStack(spacing: 5) {
                     NoticeSign(notice: notice)
                     Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
@@ -493,7 +493,7 @@ struct LandTitle: View {
     let font: Font
 
     var body: some View {
-        OneLine {
+        OneLine(least: .xSmall) {
             HStack(spacing: 5) {
                 MarkSign(mark: "?", color: .care)
                 Text(title).font(font).fontWeight(.bold).foregroundStyle(.care)

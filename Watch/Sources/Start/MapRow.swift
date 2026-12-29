@@ -23,7 +23,7 @@ struct MapRow<Words: View, Flags: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Of the same size.
-            OneLine { VStack(alignment: .leading, spacing: 2) { flags } }
+            OneLine(least: .xSmall) { VStack(alignment: .leading, spacing: 2) { flags } }
         }
         .font(.words)
         .padding(.vertical, 4)
@@ -39,7 +39,7 @@ struct RowLength: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             Text(text).lineLimit(1)
-            OneLine {
+            OneLine(least: .xSmall) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(text.components(separatedBy: " · "), id: \.self) { Text($0) }
                 }

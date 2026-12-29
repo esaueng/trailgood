@@ -50,8 +50,8 @@ struct TrailheadMap: View {
                 // Never cut off: many names only differ at the end.
                 Text(hike.name).font(.own(.heavy, screen.between(17, 21), like: .title3)).lineHeight(.tight)
                 // On one line, so that the map has room. Its page says the rest.
-                OneLine { Text(hike.lengthLine(for: model.sender.pace)) }
-                OneLine {
+                OneLine(least: .xSmall) { Text(hike.lengthLine(for: model.sender.pace)) }
+                OneLine(least: .xSmall) {
                     VStack(alignment: .leading, spacing: 1) {
                         NoticeFlag(notice: NoticeText(hike))
                         if hike.mayBePrivate != nil { LandTitle(font: .words) }

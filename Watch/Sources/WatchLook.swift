@@ -34,9 +34,11 @@ extension Font {
 }
 
 /// A few words on one line, in the largest size that has room there, up to the one the hiker has set. Only where even the
-/// smallest is too wide they take several lines, in the size that was set. Around several buttons it gives all of them the
+/// `least` is too wide they take several lines, in the size that was set. Around several buttons it gives all of them the
 /// same size.
 struct OneLine<Words: View>: View {
+    /// Two lines in a large size are read better than one in a smaller one than this.
+    var least = DynamicTypeSize.large
     @ViewBuilder var words: Words
 
     /// Most have the first or second, so few are ever measured.
@@ -46,7 +48,9 @@ struct OneLine<Words: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach(Self.sizes, id: \.self) { size in words.lineLimit(1).dynamicTypeSize(...size) }
+            ForEach(Self.sizes.filter { $0 >= least }, id: \.self) { size in
+                words.lineLimit(1).dynamicTypeSize(...size)
+            }
             words
         }
     }

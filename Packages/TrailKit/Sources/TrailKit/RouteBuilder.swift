@@ -27,6 +27,8 @@ public struct RouteBuilder: Sendable {
     private var graph: TrailGraph { network.graph }
     private var spans: [TrailGraph.Span] { steps.flatMap(\.spans) }
 
+    /// m.
+    private static let shortest = 2 * TrailNetwork.jitter
     /// More of the round than this, as a part, is on trails not walked before.
     private static let leastNew = 0.15
 
@@ -63,8 +65,8 @@ public struct RouteBuilder: Sendable {
     public var line: [Coordinate] { graph.line(along: TrailGraph.joined(spans)) }
     /// Of the line, m, so with the few feet over a junction.
     public var length: Double { Route.length(of: line) }
-    /// There is something to save.
-    public var isRoute: Bool { Self.length(spans) > 1 }
+    /// There is something to save: of a few steps there and back no trail would be found when it is opened again.
+    public var isRoute: Bool { Self.length(spans) > Self.shortest }
     public var hikes: [Hike] { network.hikes(along: spans) }
     /// The parts of the line on land that may be private.
     public var onPrivateLand: [[Coordinate]] { network.onPrivateLand(TrailGraph.joined(spans)).map(graph.line) }
@@ -77,8 +79,10 @@ public struct RouteBuilder: Sendable {
         return first.coordinate.distance(to: last.coordinate) <= 1
     }
 
-    /// How long the route would be, m, with the same way back. Nil when it already ends where it began.
-    public var lengthThereAndBack: Double? { isRoute && !isAtStart ? 2 * length : nil }
+    /// How long the route would be, m, with the same way back. Nil when it already ends where it began, or would still be none.
+    public var lengthThereAndBack: Double? {
+        2 * Self.length(spans) > Self.shortest && !isAtStart ? 2 * length : nil
+    }
     /// How long it would be, m, back to the start over other trails. Nil when there is no such way.
     public var lengthOfLoop: Double? { loop.map { length + Self.length($0) } }
 
@@ -161,7 +165,7 @@ public struct RouteBuilder: Sendable {
     /// Trails already on the route count four times as long, so that they are used only where there is no other way.
     private mutating func lookForLoop() {
         loop = nil
-        guard isRoute, !isAtStart, let first = steps.first?.stop, let last = steps.last?.stop else { return }
+        guard !isAtStart, let first = steps.first?.stop, let last = steps.last?.stop else { return }
         var used: [Int: Double] = [:]
         for span in spans { used[span.edge, default: 0] += span.length }
         let isUsed = Set(used.filter { $0.value > min(20, graph.edges[$0.key].length / 2) }.keys)

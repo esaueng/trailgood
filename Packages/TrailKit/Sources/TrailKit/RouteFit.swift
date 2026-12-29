@@ -41,7 +41,7 @@ extension TrailNetwork {
     /// Between places on the line, m. Farther apart, a trail between them could be missed.
     private static let step = 25.0
     /// Moves shorter than this back and forth are the line's own wander, m.
-    private static let jitter = 10.0
+    static let jitter = 10.0
 
     private struct Candidate {
         /// Nil is a place on no trail.

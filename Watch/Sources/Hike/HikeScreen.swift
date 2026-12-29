@@ -28,8 +28,9 @@ struct WatchScreen: Equatable {
     var startHeight: Double { between(44, 50) }
 
     /// How far inside its edge the middle of the ring is, and how wide that is.
-    var inset: Double { between(4.3, 5) }
-    var ringWidth: Double { between(5.2, 6) }
+    var inset: Double { between(3.2, 5) }
+    /// Thin on the small ones, where the time comes closest to it.
+    var ringWidth: Double { between(4.2, 6) }
     /// Its corners are a little tighter than those of the screen, which is as far out as all of it can be seen: the time is
     /// right inside one of them.
     var ring: RingShape { RingShape(width: width, height: height, corner: corner - 4, inset: inset) }
@@ -45,7 +46,7 @@ struct WatchScreen: Equatable {
     var clock: CGRect { clock() }
 
     /// From the edge to where words can begin next to the clock, on a screen with the ring and on one without.
-    func side(ringed: Bool) -> Double { between(13, 20) + (ringed ? between(6, 3) : 0) }
+    func side(ringed: Bool) -> Double { between(13, 20) + (ringed ? between(4, 3) : 0) }
 }
 
 extension EnvironmentValues {

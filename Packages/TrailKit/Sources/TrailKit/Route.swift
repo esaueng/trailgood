@@ -42,7 +42,7 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
     /// Along the line, m.
     public var length: Double { Self.length(of: line) }
 
-    static func length(of line: some Collection<Coordinate>) -> Double {
+    public static func length(of line: some Collection<Coordinate>) -> Double {
         zip(line, line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
     }
 
