@@ -736,8 +736,8 @@ number.
 - **Every page says that something is closed**, in a red line of two or three words under the clock, unless the title says it:
   "Partly closed", "Closed in 0.7 mi", "Closed part nearby", "Closer part closed", "Past a closed part" or "Listed as closed".
   Those pages have no room for the note that says it on the hike screen. The line is there when nothing else is wrong too.
-- The ring shows the way back only the way round that the map leads. Where nobody can tell which way that is, such as at the
-  far end of a loop whose two legs run beside each other, it shows none.
+- The ring shows the way back only the way round that the map leads. Where nobody can tell which way that is, such as where
+  two legs of a loop run beside each other, it shows none.
 - The hike screens have fewer words than the band, but **never say less about a closure**. When something else wins, the
   closed part is on a red line of its own: how far it is when that is known, and else "Partly closed". The ring never
   shows a walk with a closed part without it, and no number then says what is "left".
