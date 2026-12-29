@@ -100,9 +100,9 @@ public struct WalkLine: Sendable, Hashable {
         let isToStart: Bool
         if setsOff.isSure {
             isToStart = setsOff.isBackward
-        } else if abs(before - after) > limit, course.kind == .thereAndBack || setsOff.isSameGround {
+        } else if abs(before - after) > limit, course.kind == .thereAndBack || course.isWalkedTwice(back.line) {
             // On a trail that is walked twice its length tells which time it is, by more than the two ways of measuring can make up.
-            // Beside another part of the walk it can't: a shortcut later on makes one way as long as the other.
+            // Where the way back leaves that it can't: a shortcut later on makes one way as long as the other.
             isToStart = before < after
         } else if course.kind == .thereAndBack {
             // Around the far end both are the same ground, so neither is wrong.
@@ -130,8 +130,6 @@ extension RouteCourse {
         /// Where two legs of the walk run beside each other the line can be on either, also when only one fits: a way back can leave
         /// the walk after a few steps, and then the other leg is the one that is still beside it.
         var isSure = false
-        /// All the parts of the walk it can be on are the same trail, such as the one that leads to a loop and back.
-        var isSameGround = false
     }
 
     /// Which way along the course a line sets off from where the hiker is. Only its first steps count, as it can leave the course at
@@ -180,11 +178,23 @@ extension RouteCourse {
             return sides[0].distance(to: sides[1]) <= Self.beside
         }
         found.isSure = begins.count == 1 && !isTip(begins[0]) && found.isOnward != found.isBackward
-        found.isSameGround = [0, far / 2, far].allSatisfy { along in
-            let places = offsets(line.point(at: along)).map(path.point)
-            return places.count > 1 && places.allSatisfy { $0.distance(to: places[0]) <= 2 * TrailGraph.sameLine }
-        }
         return found
+    }
+
+    /// The course goes over all of a line at least twice, such as over the trail that leads to a loop and back. Two legs that only
+    /// begin as one trail are not enough.
+    func isWalkedTwice(_ line: [Coordinate]) -> Bool {
+        guard line.count >= 2 else { return false }
+        let line = TrailGraph.Edge(line)
+        let near = 2 * TrailGraph.sameLine
+        // Where it begins no other leg is close by, on which the hiker could be.
+        guard passes(near: line.point(at: 0), within: Self.beside).allSatisfy({ $0.distance <= near }) else {
+            return false
+        }
+        let steps = max(Int((line.length / (Self.looks / 2)).rounded(.up)), 2)
+        return (0...steps).allSatisfy {
+            passes(near: line.point(at: line.length * Double($0) / Double(steps)), within: near).count > 1
+        }
     }
 
     /// So far along both it looks, m, and a line this close to the course is on it.

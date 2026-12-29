@@ -175,6 +175,47 @@ struct WayBackOnRingTests {
         #expect(try way(line, .loop, at: 588, back: back, scale: scale) == nil)
     }
 
+    /// Two legs can begin as one trail and part later, and the way back stays on the one that the length doesn't tell.
+    @Test(arguments: [0.97, 1, 1.03]) func twoLegsThatPartLater(scale: Double) throws {
+        let line = [
+            at(0, 0), at(250, 0), at(250, -65), at(300, -65), at(300, 0), at(510, 0), at(510, 1), at(430, 1),
+            at(400, 21),
+            at(0, 21), at(0, 0),
+        ]
+        for back in [[at(500, 0), at(0, 0)], [at(500, 0), at(300, 0), at(250, 0), at(0, 0)]] {
+            #expect(try way(line, .loop, at: 630, back: back, scale: scale) == nil)
+        }
+    }
+
+    /// 3 km to a loop, on a walk of 16 km with a point every 5 m. It is asked again with every place of the hiker.
+    @Test func aLongTrailToALoopIsCheap() throws {
+        let stem = stride(from: 0.0, through: 3000, by: 5).map { at($0, 20 * sin($0 / 60)) }
+        let end = 20 * sin(50.0)
+        let round = stride(from: 5.0, to: 10000, by: 5).map {
+            let turn = $0 / 10000 * 2 * .pi
+            return at(3000 + 1592 * (1 - cos(turn)), end + 1592 * sin(turn))
+        }
+        let line = stem + round + stem.reversed()
+        let course = try #require(RouteCourse(line, kind: .loop))
+        let back = part(line, 2900, 0)
+        let whole = TrailGraph.Edge(line)
+        let walk = WalkLine(here: 2900 / whole.length)
+        let ahead = [whole.part(from: 2900, to: whole.length)]
+        let clock = ContinuousClock()
+        var ways: Set<WalkLine.Way?> = []
+        let time = clock.measure {
+            for _ in 0..<20 {
+                ways.insert(
+                    walk.way(back: .init(length: 2900, line: back), of: whole.length, ahead: ahead, on: course))
+            }
+        }
+        #expect(ways == [.toStart])
+        let twice = clock.measure { for _ in 0..<20 { _ = course.isWalkedTwice(back) } }
+        print("COST of the ring's way back, each time: \(time / 20), of that the whole trail: \(twice / 20)")
+        // Far more than it takes, also on a busy Mac.
+        #expect(time / 20 < .milliseconds(250))
+    }
+
     /// The trail that leads to a loop is walked twice, and there the length tells which time it is.
     @Test(arguments: [0.96, 1, 1.04], [true, false]) func theTrailToALoop(scale: Double, isForward: Bool) throws {
         let line = [
