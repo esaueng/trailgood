@@ -36,7 +36,7 @@ final class Sending {
         sent = SentHikes(folder: folder)
         sender = HikeSender(hikes: hikes, sent: sent, box: box)
         self.isOffered = isOffered
-        states = sent.states
+        look()
     }
 
     /// Whoever has sent a hike can always take it back.
@@ -71,7 +71,7 @@ final class Sending {
 
     /// The hike was deleted here, so its copy goes too. If this fails, the next round notices that it is gone.
     func forget(_ hike: HikeRecording.ID) {
-        try? sent.forget(hike)
+        sent.forget { $0 == hike }
         run()
     }
 
@@ -91,7 +91,7 @@ final class Sending {
     func stop() { sender.stop() }
 
     /// When they can't be read now, they are as they were.
-    private func look() { if let now = try? sent.readStates() { states = now } }
+    private func look() { if let now = try? sent.states { states = now } }
 }
 
 extension HikeCut.Reach: Codable {}

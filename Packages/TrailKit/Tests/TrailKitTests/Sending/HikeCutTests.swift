@@ -179,19 +179,29 @@ struct HikeCutTests {
         #expect(cut.line.pieces.count == 2)
     }
 
+    /// Of how many measured speeds one is missing: none, every other one, or all.
+    private static let missing = [0, 2, 1]
+    /// Seconds from fix to fix.
+    private static let every = [1, 5, 15, 30]
+
+    /// The same walk with fewer fixes, or fewer speeds.
+    private func thinned(_ walk: PacedWalk, every: Int, missing: Int, from first: Int = 0) -> PacedWalk {
+        var walk = walk
+        walk.fixes = walk.fixes.enumerated().filter { ($0.offset + first) % every == 0 }.map(\.element)
+        for index in walk.fixes.indices where missing > 0 && index % missing == 0 { walk.fixes[index].speed = nil }
+        return walk
+    }
+
     /// Along a forest road: too slow for `HikeTracker` to call it a drive.
     @Test(arguments: [4.0, 5, 6.5], [600.0, 3000])
     func leavesOutASlowDrive(speed: Double, length: Double) throws {
-        // Of so many fixes one has no measured speed: none, every third, or all.
-        for missing in [0, 3, 1] {
-            for every in [1, 15, 30] {
+        for missing in Self.missing {
+            for every in Self.every {
                 var walk = PacedWalk()
                 walk.go(to: (3000, 0))
                 walk.go(to: (3000, length), speed: speed)
                 walk.go(to: (6000, length))
-                walk.fixes = walk.fixes.enumerated().filter { $0.offset % every == 0 }.map(\.element)
-                for index in walk.fixes.indices where missing > 0 && index % missing == 0 { walk.fixes[index].speed = nil }
-                let cut = try cut(walk)
+                let cut = try cut(thinned(walk, every: every, missing: missing))
                 let what = "\(speed) \(length) \(missing) \(every)"
                 #expect(cut.problem == nil, "\(what)")
                 // Nothing of the drive, and both of its ends as far as chosen.
@@ -207,6 +217,40 @@ struct HikeCutTests {
         }
     }
 
+    /// 600 m of road through bends, and only 240 m further. Where the fixes are too far apart to see the bends, only the measured
+    /// speed shows it, and with one of those a minute the road has to be longer: a single one can be wrong.
+    @Test(arguments: [4.0, 5, 6.5], [50.0, 100, 150])
+    func leavesOutASlowDriveThroughBends(speed: Double, bend: Double) {
+        for missing in Self.missing {
+            for every in Self.every where missing != 1 || speed >= 5 && Double(max(every, 10)) * speed < bend * 0.8 {
+                for first in stride(from: 0, to: every, by: 4) {
+                    var walk = PacedWalk()
+                    // As fast as it is with whole seconds.
+                    let speed = bend / (bend / speed).rounded()
+                    walk.go(to: (1000, 0))
+                    let from = walk.time
+                    let bends = Int((every == 30 && missing == 2 ? 1500 : 600) / bend)
+                    for index in 1...bends {
+                        let north = index.isMultiple(of: 2) ? 0 : bend * 0.84.squareRoot()
+                        walk.go(to: (1000 + 0.4 * bend * Double(index), north), speed: speed)
+                    }
+                    let to = walk.time
+                    walk.go(to: (3000, 0))
+                    let fixes = thinned(walk, every: every, missing: missing, from: first).fixes
+                    let rides = HikeCut.rides(in: fixes)
+                    let what =
+                        "\(speed) \(bend) \(missing) \(every) \(first) \(rides.map { fixes[$0.lowerBound].t - from }) "
+                    #expect(rides.count == 1, "\(what)")
+                    // A circle hides what is close to its ends.
+                    if let ride = rides.first {
+                        #expect((fixes[ride.lowerBound].t - from) * speed < 200, "\(what)")
+                        #expect((to - fixes[ride.upperBound].t) * speed < 200, "\(what)")
+                    }
+                }
+            }
+        }
+    }
+
     /// Around a lake and back to where it began, so that both ends are the same place.
     @Test func leavesOutASlowDriveInACircle() throws {
         var walk = PacedWalk()
@@ -218,51 +262,58 @@ struct HikeCutTests {
         #expect(cut.problem == nil)
     }
 
-    /// What GPS says right after a pause is about that moment, not about the pause.
-    @Test(arguments: [12.0, 20, 31, 45, 90, 300, 500], [4.0, 6, 8])
+    /// What GPS says around a pause is about that moment, not about the pause.
+    @Test(arguments: [12.0, 20, 31, 45, 90, 180, 300, 500], [4.0, 5.7, 6, 8])
     func aPauseIsNoDrive(pause: Double, reading: Double) throws {
-        var walk = PacedWalk()
-        walk.go(to: (84, 0))
-        walk.vanish(pause)
-        walk.go(to: (88, 0), speed: 4)
-        walk.fixes[walk.fixes.count - 1].speed = reading
-        walk.go(to: (4000, 0))
-        #expect(HikeCut.rides(in: walk.fixes).isEmpty)
-        // In the middle of a hike too, where a ride would leave a hole.
-        var later = PacedWalk()
-        later.go(to: (3000, 0))
-        later.vanish(pause)
-        later.go(to: (3004, 0), speed: 4)
-        later.fixes[later.fixes.count - 1].speed = reading
-        later.go(to: (6000, 0))
-        #expect(HikeCut.rides(in: later.fixes).isEmpty)
-        #expect(try cut(later).line.pieces.count == 1)
+        for before in [84.0, 3000] {
+            for every in Self.every {
+                for missing in Self.missing.dropLast() {
+                    // Which of the fixes around the pause are wrong. The first after it is 0.
+                    for wrong in [[0], [-1], [0, 1], [-1, 0], [-2, -1]] {
+                        var walk = PacedWalk()
+                        walk.go(to: (before, 0))
+                        let from = walk.time
+                        walk.vanish(pause)
+                        walk.go(to: (6000, 0))
+                        walk = thinned(walk, every: every, missing: 0)
+                        let next = try #require(walk.fixes.firstIndex { $0.t > from })
+                        for index in walk.fixes.indices where missing > 0 && (index - next) % 2 != 0 {
+                            walk.fixes[index].speed = nil
+                        }
+                        // With every other one missing, the next one that was measured.
+                        for index in wrong.map({ next + $0 * max(missing, 1) }) where walk.fixes.indices.contains(index)
+                        {
+                            walk.fixes[index].speed = reading
+                        }
+                        let what = "\(before) \(every) \(missing) \(wrong)"
+                        #expect(HikeCut.rides(in: walk.fixes).isEmpty, "\(what)")
+                        if every == 1, before > 1000 { #expect(try cut(walk).line.pieces.count == 1, "\(what)") }
+                    }
+                }
+            }
+        }
     }
 
-    /// Hikers made up as for the pace, with hills, rests and GPS that wanders: none of them drives.
-    @Test func aWalkIsNoDrive() {
-        var (cutUp, runners) = (0, 0)
-        for seed in 0..<40 {
+    /// Hikers made up as for the pace, with hills, rests and GPS that wanders, and somebody who runs all of it: at 6 mph with all
+    /// kinds of fixes, and at 7 mph.
+    @Test(arguments: 0..<4) func aWalkIsNoDrive(part: Int) {
+        for seed in part * 10..<part * 10 + 10 {
             var dice = Dice(seed)
             let hiker = MadeUpHiker(&dice, speed: 1.35)
             let walk = MadeUpWalk(&dice, length: dice.between(4000, 14_000), hills: dice.between(0, 800))
-            let hike = MadeUpHike(hiker, on: walk, &dice, from: 0, every: 1)
-            if !HikeCut.rides(in: hike.fixes).isEmpty { cutUp += 1 }
-            // The same without the speed that GPS measures, and less often.
-            let bare = hike.fixes.enumerated().filter { $0.offset % 5 == 0 }.map { fix in
-                var fix = fix.element
-                fix.speed = nil
-                return fix
+            for running in [nil, 2.7, 3.1] {
+                var hiker = hiker
+                if let running { (hiker.speed, hiker.daily) = (running, 0) }
+                var made = PacedWalk()
+                made.fixes = MadeUpHike(hiker, on: walk, &dice, from: 0, every: 1).fixes
+                for every in Self.every {
+                    for missing in Self.missing {
+                        let rides = HikeCut.rides(in: thinned(made, every: every, missing: missing).fixes)
+                        #expect(rides.isEmpty, "\(seed) \(running ?? 0) \(every) \(missing) \(rides.count)")
+                    }
+                }
             }
-            if !HikeCut.rides(in: bare).isEmpty { cutUp += 1 }
-            // Somebody who runs all of it, at 6 mph.
-            var runner = hiker
-            (runner.speed, runner.daily) = (2.7, 0)
-            let run = MadeUpHike(runner, on: walk, &dice, from: 0, every: 1)
-            if !HikeCut.rides(in: run.fixes).isEmpty { runners += 1 }
         }
-        #expect(cutUp == 0)
-        #expect(runners < 4, "\(runners)")
     }
 
     @Test func aHikeWithoutATrailIsCutTheSame() throws {

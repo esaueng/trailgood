@@ -71,7 +71,7 @@ struct SendHikeView: View {
     /// How it stands, in a sentence or two.
     @ViewBuilder private var news: some View {
         switch state {
-        case .waiting:
+        case .waiting, .leaving:
             Standing(
                 title: sending.isBusy
                     ? "Sending" : sending.problem == .noConnection ? "Waiting for a connection" : "Not sent yet",
@@ -184,7 +184,7 @@ struct SendHikeView: View {
 
     @ViewBuilder private var buttons: some View {
         switch state {
-        case .waiting:
+        case .waiting, .leaving:
             Button(sending.isBusy ? "Sending" : "Try now") { sending.run() }
                 .buttonStyle(MainButton(isBusy: sending.isBusy)).disabled(sending.isBusy)
             Button("Don’t send it") { attempt { try sending.takeBack(recording) } }.buttonStyle(.quiet)
@@ -217,7 +217,7 @@ struct SendLine: View {
 
     private var standing: String? {
         switch model.sending.states[recording.id] {
-        case .waiting: "Waiting"
+        case .waiting, .leaving: "Waiting"
         case .sent: "Sent"
         case .takingBack: "Taking it back"
         case .takenBack: "Taken back"
@@ -231,7 +231,7 @@ extension Sending {
     /// What happens to the copies when these hikes are deleted. Nil when there are none.
     func textBeforeDeleting(_ hikes: [HikeRecording]) -> String? {
         let states = hikes.compactMap { self.states[$0.id] }
-        let there = states.count { $0 == .sent || $0 == .takingBack }
+        let there = states.count { [.leaving, .sent, .takingBack].contains($0) }
         if hikes.count == 1 {
             if there == 1 {
                 return "What you sent of it to TrailGood is deleted there too, as soon as there’s a connection."

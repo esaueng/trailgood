@@ -2,107 +2,102 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-/// Which hikes were sent to TrailGood, or are to be: one small file beside the hikes, and nothing in the hikes themselves.
+/// Which hikes were sent to TrailGood, or are to be: a small file for each line, and nothing in the hikes themselves.
 ///
-/// It has the only key to each hike that was sent. Whoever has the key can take the hike back, and the service knows nothing but
-/// its hash. The file isn't in backups, so neither the keys nor the secret ever leave this iPhone.
+/// The file is called `<key>.<hike>.<state>`, and the line is in it. It is written once, before the line goes, and then it only
+/// gets another name, in one step. The key is all it takes to take a line back, so that works whatever became of what is in this
+/// file or of any other. The service knows nothing but the hash of the key. A file goes only once the service has said that the
+/// line is gone, or if the line never left.
 ///
-/// Each hike has a line of its own in the file, so that damage takes only that one along.
+/// The folder isn't in backups, so neither the keys nor the secret ever leave this iPhone.
 public struct SentHikes: Sendable {
     /// Turns the whole thing on. It needs the service, and the privacy policy has to say what is sent. When it is off, what was
     /// sent before can be taken back all the same.
     public static let isLive = true
 
-    public enum State: String, Sendable, Codable {
+    public enum State: String, Sendable {
         /// The hiker has tapped "Send", and it hasn't left yet.
         case waiting
+        /// It may have arrived, but no answer came.
+        case leaving
         case sent
         /// The hiker has taken it back, and the service hasn't heard of that yet.
         case takingBack
+        /// It stays until the hike is deleted, as the next hike from there needs its circles.
         case takenBack
         /// The service doesn't take it. Trying the same again would not help.
         case refused
     }
 
-    struct Entry: Codable, Equatable {
-        /// Nil once the hike is deleted here. The copy still has to be taken back.
+    struct Entry: Equatable {
+        let key: Data
+        /// Nil once the hike is deleted here, or sent again. The line still has to be taken back.
         var hike: HikeRecording.ID?
         var state: State
-        /// Nil when there can be nothing at the service any more.
-        var key: Data?
-        /// What was sent, or is to be. Nil once it was taken back.
-        var line: HikeLine?
+
+        /// What the service calls it.
+        var name: String { SHA256.hash(data: key).hex }
+        var fileName: String { "\(key.hex).\(hike?.uuidString ?? "gone").\(state.rawValue)" }
+    }
+
+    /// What is in the file.
+    private struct Content: Codable {
+        var made = Date()
+        var line: HikeLine
         /// The middles of its circles.
         var circles: [Coordinate]
-        /// It may have arrived, also when no answer came.
-        var mayBeThere = false
-
-        /// The name of the hike at the service.
-        var name: String? { key.map(SentHikes.name) }
     }
 
-    private struct Saved: Equatable {
-        static let version = 2
-
-        var secret: Data?
-        /// In the order in which they were sent.
-        var hikes: [Entry] = []
-        /// Something in the file couldn't be read, is missing, or is from another version of the app.
-        var isDamaged = false
-    }
-
-    /// The file is one of these after the other, as JSON: first the version with how many lines follow, then the secret and each
-    /// hike.
-    private struct Line: Codable {
-        var version: Int?
-        var count: Int?
-        var secret: Data?
-        var hike: Entry?
-    }
-
-    /// Reading the file and writing it back changed is one step.
+    /// Looking at the files and changing one is one step.
     private static let changes = Mutex(())
-    private let file: URL
+    private let folder: URL
+    private var secretFile: URL { folder.appending(path: "secret") }
+    /// Where a file is written before it gets its name.
+    private var next: URL { folder.appending(path: "next") }
     var disk = Disk()
 
-    /// - Parameter folder: Where the file is, and copies of it from before it was damaged. Nothing else may be in it.
-    public init(folder: URL) {
-        file = folder.appending(path: "sent.json")
-        // Each time the app opens, also when nobody ever sends a hike again.
-        removeOldCopies()
-    }
-
-    /// What the service calls a hike: the SHA-256 of its key.
-    static func name(of key: Data) -> String { SHA256.hash(data: key).hex }
-
-    private static func random() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
+    /// - Parameter folder: Nothing else may be in it.
+    public init(folder: URL) { self.folder = folder }
 
     // MARK: Looking
 
-    /// None when the file can't be read now.
-    public var states: [HikeRecording.ID: State] { (try? readStates()) ?? [:] }
-
-    public func readStates() throws -> [HikeRecording.ID: State] {
-        let pairs = try load().hikes.compactMap { entry in entry.hike.map { ($0, entry.state) } }
-        return Dictionary(pairs) { $1 }
+    public var states: [HikeRecording.ID: State] {
+        get throws {
+            let pairs = try entries.compactMap { entry in entry.hike.map { ($0, entry.state) } }
+            return Dictionary(pairs) { $1 }
+        }
     }
 
-    /// What was sent of a hike, or is to be.
-    public func line(of hike: HikeRecording.ID) -> HikeLine? { entries.last { $0.hike == hike }?.line }
+    /// What was sent of a hike, or is to be. Nil when it can't be read.
+    public func line(of hike: HikeRecording.ID) -> HikeLine? {
+        Self.changes.withLock { _ in
+            (try? list())?.first { $0.hike == hike }.flatMap { try? content(of: $0) }?.line
+        }
+    }
 
     /// The middles of all circles that were used, the oldest first, for the next hike from the same place.
     /// Throws when they can't be read now, as without them the same home would get another circle.
-    public var circles: [Coordinate] { get throws { try load().hikes.flatMap(\.circles) } }
-
-    /// Made once.
-    public func secret() throws -> Data {
-        if let secret = try load().secret { return secret }
-        try change { if $0.secret == nil { $0.secret = Self.random() } }
-        guard let secret = try load().secret else { throw CocoaError(.fileReadCorruptFile) }
-        return secret
+    public var circles: [Coordinate] {
+        get throws {
+            try Self.changes.withLock { _ in
+                try list().filter { $0.hike != nil }.compactMap(content).sorted { $0.made < $1.made }.flatMap(\.circles)
+            }
+        }
     }
 
-    var entries: [Entry] { (try? load())?.hikes ?? [] }
+    /// Made once. If it is damaged, a new one is safe: each line that was sent has its circles in its own file, and those are used
+    /// again before the secret is asked for a new one. Throws when it can't be read now.
+    public func secret() throws -> Data {
+        try Self.changes.withLock { _ in
+            if let secret = try read(secretFile), secret.count == 32 { return secret }
+            let secret = Self.random()
+            try makeFolder()
+            try disk.write(secret, to: secretFile)
+            return secret
+        }
+    }
+
+    var entries: [Entry] { get throws { try Self.changes.withLock { _ in try list() } } }
 
     // MARK: Changing
 
@@ -110,210 +105,119 @@ public struct SentHikes: Sendable {
     @discardableResult
     public func send(_ cut: HikeCut, of hike: HikeRecording.ID) throws -> Bool {
         guard cut.problem == nil else { return false }
-        return try change { saved in
-            if let old = saved.hikes.firstIndex(where: { $0.hike == hike }) {
-                guard [.takenBack, .refused].contains(saved.hikes[old].state) else { return false }
-                saved.hikes.remove(at: old)
-            }
-            saved.hikes.append(
-                Entry(
-                    hike: hike, state: .waiting, key: Self.random(), line: cut.line, circles: cut.circles.map(\.middle))
-            )
+        return try Self.changes.withLock { _ in
+            let old = try list().filter { $0.hike == hike }
+            guard old.allSatisfy({ [.takenBack, .refused].contains($0.state) }) else { return false }
+            try makeFolder()
+            try disk.write(JSONEncoder().encode(Content(line: cut.line, circles: cut.circles.map(\.middle))), to: next)
+            for entry in old { try letGo(entry) }
+            try disk.rename(next, to: file(of: Entry(key: Self.random(), hike: hike, state: .waiting)))
             return true
         }
     }
 
     /// One that hasn't left yet is taken back at once, and the service never hears of it.
     public func takeBack(_ hike: HikeRecording.ID) throws {
-        try change { saved in
-            guard let index = saved.hikes.firstIndex(where: { $0.hike == hike }) else { return }
-            Self.takeBack(&saved.hikes[index])
-        }
-    }
-
-    /// The hike was deleted here. What was sent of it is taken back too.
-    public func forget(_ hike: HikeRecording.ID) throws { try forget { $0 == hike } }
-
-    /// The same for every hike that isn't there any more.
-    func forget(_ isGone: (HikeRecording.ID) -> Bool) throws {
-        try change { saved in
-            saved.hikes = saved.hikes.compactMap { entry in
-                guard let hike = entry.hike, isGone(hike) else { return entry }
-                var entry = entry
-                Self.takeBack(&entry)
-                entry.hike = nil
-                return entry.state == .takingBack ? entry : nil
+        try Self.changes.withLock { _ in
+            for entry in try list() where entry.hike == hike {
+                switch entry.state {
+                case .waiting: try move(entry, to: .takenBack)
+                case .leaving, .sent: try move(entry, to: .takingBack)
+                case .takingBack, .takenBack, .refused: break
+                }
             }
         }
     }
 
-    private static func takeBack(_ entry: inout Entry) {
-        guard [.waiting, .sent].contains(entry.state) else { return }
-        entry.line = nil
-        if entry.mayBeThere {
-            entry.state = .takingBack
-        } else {
-            (entry.state, entry.key) = (.takenBack, nil)
+    /// Hikes were deleted here. What was sent of them is taken back too. What doesn't work now, the next round does.
+    public func forget(_ isGone: (HikeRecording.ID) -> Bool) {
+        Self.changes.withLock { _ in
+            for entry in (try? list()) ?? [] where entry.hike.map(isGone) ?? false { try? letGo(entry) }
+            // The app was closed while it wrote one.
+            for file in [next, next.appendingPathExtension("new")] { try? disk.remove(file) }
         }
     }
 
     /// Right before it leaves: from now on it may be there, whatever happens. Nil when the hiker has taken it back.
     ///
     /// - Returns: What to send, and whether it may have been there before.
-    func leaves(_ name: String) throws -> (line: HikeLine, wasMaybeThere: Bool)? {
-        try change { saved in
-            guard let index = saved.hikes.firstIndex(where: { $0.name == name }), saved.hikes[index].state == .waiting,
-                let line = saved.hikes[index].line
+    func leaves(_ key: Data) throws -> (line: HikeLine, wasMaybeThere: Bool)? {
+        try Self.changes.withLock { _ in
+            guard let entry = try list().first(where: { $0.key == key }), [.waiting, .leaving].contains(entry.state)
             else { return nil }
-            defer { saved.hikes[index].mayBeThere = true }
-            return (line, saved.hikes[index].mayBeThere)
+            guard let line = try content(of: entry)?.line else {
+                // Damaged. The hiker can send it again.
+                try move(entry, to: .refused)
+                return nil
+            }
+            if entry.state == .waiting { try move(entry, to: .leaving) }
+            return (line, entry.state == .leaving)
         }
     }
 
-    /// There was no connection, so it is here as before. One that was taken back meanwhile never left.
-    func hasNotLeft(_ name: String) throws {
-        try change { saved in
-            guard let index = saved.hikes.firstIndex(where: { $0.name == name }) else { return }
-            if saved.hikes[index].state == .takingBack { return Self.isGone(index, &saved) }
-            saved.hikes[index].mayBeThere = false
-        }
-    }
-
-    /// It has arrived. One that was taken back meanwhile still has to go.
-    func arrived(_ name: String) throws {
-        try change { saved in
-            guard let index = saved.hikes.firstIndex(where: { $0.name == name }), saved.hikes[index].state == .waiting
-            else { return }
-            saved.hikes[index].state = .sent
-        }
-    }
-
-    /// One that was taken back meanwhile still has to be taken back there: an earlier try can be on its way.
-    func wasRefused(_ name: String) throws {
-        try change { saved in
-            guard let index = saved.hikes.firstIndex(where: { $0.name == name }), saved.hikes[index].state == .waiting
-            else { return }
-            (saved.hikes[index].state, saved.hikes[index].key, saved.hikes[index].line) = (.refused, nil, nil)
+    /// What became of one that was leaving. One that was taken back meanwhile still has to be taken back there.
+    func hasLeft(_ key: Data, now state: State) throws {
+        try Self.changes.withLock { _ in
+            for entry in try list() where entry.key == key && entry.state == .leaving { try move(entry, to: state) }
         }
     }
 
     /// The service has deleted it, and will not store it any more.
-    func isGone(_ name: String) throws {
-        try change { saved in
-            if let index = saved.hikes.firstIndex(where: { $0.name == name }) { Self.isGone(index, &saved) }
-        }
-    }
-
-    private static func isGone(_ index: Int, _ saved: inout Saved) {
-        guard saved.hikes[index].hike != nil else {
-            saved.hikes.remove(at: index)
-            return
-        }
-        (saved.hikes[index].state, saved.hikes[index].key, saved.hikes[index].line) = (.takenBack, nil, nil)
-    }
-
-    // MARK: The file
-
-    /// Throws when the file is there but can't be read now, such as on a locked phone: then it must not be written over, as the
-    /// keys in it are the only ones.
-    private func load() throws -> Saved {
-        let data: Data
-        do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return Saved() }
-        let texts = data.split(separator: 0x0A).map { Data($0) }
-        let lines = texts.map { try? JSONDecoder().decode(Line.self, from: $0) }
-        var saved = Saved()
-        // Only a file that is understood in full may be written over without a copy.
-        if lines.first??.version != Saved.version || lines.first??.count != lines.count - 1 { saved.isDamaged = true }
-        for (index, line) in lines.enumerated() {
-            if let secret = line?.secret {
-                saved.secret = secret
-            } else if let hike = line?.hike {
-                saved.hikes.append(hike)
-            } else if index > 0 || line == nil {
-                saved.isDamaged = true
-                if let entry = Entry(whatIsLeftOf: texts[index]) { saved.hikes.append(entry) }
+    func isGone(_ key: Data) throws {
+        try Self.changes.withLock { _ in
+            for entry in try list() where entry.key == key {
+                if entry.hike == nil { try disk.remove(file(of: entry)) } else { try move(entry, to: .takenBack) }
             }
         }
-        return saved
     }
 
-    private func write(_ saved: Saved) throws {
-        var lines = saved.secret.map { [Line(secret: $0)] } ?? []
-        lines += saved.hikes.map { Line(hike: $0) }
-        lines.insert(Line(version: Saved.version, count: lines.count), at: 0)
-        // JSON has no line breaks of its own.
-        try disk.write(Data(lines.map { try JSONEncoder().encode($0) }.joined(separator: [0x0A])), to: file)
+    // MARK: The files
+
+    private static func random() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
+
+    private func file(of entry: Entry) -> URL { folder.appending(path: entry.fileName) }
+
+    private func makeFolder() throws {
+        try disk.makeFolder(folder)
+        try disk.excludeFromBackups(folder)
     }
 
-    private static let copy = "sent-damaged-"
-    /// The service has nothing for longer than this, s, so no key in a copy is good for anything any more.
-    private static let keepsCopies = 366 * 86_400.0
-
-    /// What can't be read now, somebody may still be able to read later. In the same folder, so not in backups either.
-    private func keepCopy() throws {
-        let folder = file.deletingLastPathComponent()
-        try disk.copy(file, to: folder.appending(path: "\(Self.copy)\(UUID()).json"))
+    /// Nil when it isn't there. Throws when it can't be read now, such as on a locked phone.
+    private func read(_ file: URL) throws -> Data? {
+        do { return try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
-    private var copies: [URL] {
-        disk.contents(of: file.deletingLastPathComponent()).filter { $0.lastPathComponent.hasPrefix(Self.copy) }
+    /// Whatever else is in the folder is left alone.
+    private func list() throws -> [Entry] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted().compactMap(Entry.init)
+        } catch CocoaError.fileReadNoSuchFile { return [] }
     }
 
-    /// No hike is left on this iPhone. Once all that was sent is taken back too, nobody needs a copy any more.
-    func noHikeIsLeft() throws {
-        guard !copies.isEmpty else { return }
-        try Self.changes.withLock { _ in
-            let saved = try load()
-            guard saved.hikes.isEmpty, !saved.isDamaged else { return }
-            for copy in copies { try disk.remove(copy) }
-        }
+    /// Nil when it is damaged.
+    private func content(of entry: Entry) throws -> Content? {
+        try read(file(of: entry)).flatMap { try? JSONDecoder().decode(Content.self, from: $0) }
     }
 
-    private func removeOldCopies() {
-        for copy in copies {
-            let made = (try? copy.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            if let made, -made.timeIntervalSinceNow > Self.keepsCopies { try? disk.remove(copy) }
-        }
+    private func move(_ entry: Entry, to state: State) throws {
+        try disk.rename(file(of: entry), to: file(of: Entry(key: entry.key, hike: entry.hike, state: state)))
     }
 
-    @discardableResult
-    private func change<Result>(_ change: (inout Saved) -> Result) throws -> Result {
-        try Self.changes.withLock { _ in
-            let before = try load()
-            var after = before
-            let result = change(&after)
-            guard after != before else { return result }
-            let folder = file.deletingLastPathComponent()
-            try disk.makeFolder(folder)
-            try disk.excludeFromBackups(folder)
-            // If that fails, nothing is written.
-            if before.isDamaged { try keepCopy() }
-            try write(after)
-            return result
-        }
+    /// The hike doesn't need it any more. Only its key does, until the service has deleted the line.
+    private func letGo(_ entry: Entry) throws {
+        if [.waiting, .takenBack].contains(entry.state) { return try disk.remove(file(of: entry)) }
+        let gone = file(of: Entry(key: entry.key, hike: nil, state: .takingBack))
+        try disk.rename(file(of: entry), to: gone)
+        try? Data().write(to: gone)
     }
 }
 
 extension SentHikes.Entry {
-    /// From a line that is damaged. The key matters most: with it the hike can still be taken back. Nil without one.
-    init?(whatIsLeftOf line: Data) {
-        guard let all = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            let entry = all["hike"] as? [String: Any]
+    init?(_ fileName: String) {
+        let parts = fileName.split(separator: ".").map(String.init)
+        guard parts.count == 3, let key = Data(hex: parts[0]), key.count == 32,
+            let state = SentHikes.State(rawValue: parts[2])
         else { return nil }
-        func read<Value: Decodable>(_ value: Any?) -> Value? {
-            guard let value, let data = try? JSONSerialization.data(withJSONObject: [value]) else { return nil }
-            return (try? JSONDecoder().decode([Value].self, from: data))?.first
-        }
-        guard let key: Data = read(entry["key"]), key.count == 32 else { return nil }
-        let state: SentHikes.State? = read(entry["state"])
-        var line: HikeLine? = read(entry["line"])
-        let hike: HikeRecording.ID? = read(entry["hike"])
-        // One that can't be sent any more, or of which nobody knows whose copy it is or how it stands, is taken back: then it is
-        // nowhere.
-        let isGood = hike != nil && (state == .sent || state == .waiting && line != nil)
-        if !isGood { line = nil }
-        self.init(
-            hike: hike, state: isGood ? state! : .takingBack, key: key, line: line,
-            circles: (entry["circles"] as? [Any] ?? []).compactMap { read($0) }, mayBeThere: true)
+        self.init(key: key, hike: UUID(uuidString: parts[1]), state: state)
     }
 }
