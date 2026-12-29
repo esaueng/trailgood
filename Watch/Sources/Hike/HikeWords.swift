@@ -17,6 +17,12 @@ struct HikeWords: Equatable {
     var timeName: String?
     /// The same where that has no room next to the first one.
     var timeNameInShort: String? { timeName == nil ? nil : "about" }
+    /// The note for where the time has no room next to the number: "to the parking, about 50 min". It doesn't always have it.
+    var noteWithTime: String? {
+        guard let short, let time else { return note }
+        guard let note, note.hasPrefix(short) else { return "\(short), about \(time)" }
+        return note.hasPrefix("\(short), about ") ? note : "\(short), about \(time)\(note.dropFirst(short.count))"
+    }
     /// A line in red, over the number.
     var closed: String?
     /// The same in two or three words, for the pages that have no room for the note. Nil when the title says it.
