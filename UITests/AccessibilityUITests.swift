@@ -120,7 +120,7 @@ final class AccessibilityUITests: XCTestCase {
         try audit(app, "Saved")
         app.buttons["Done"].tap()
         // From its page, with the largest text too.
-        for (textSize, colors) in [("L", "dark"), ("AccessibilityXXXL", "light")] {
+        for (textSize, colors) in [("L", "dark"), ("XXXL", "light"), ("AccessibilityXXXL", "light")] {
             app.terminate()
             app.launchArguments = [
                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
@@ -128,13 +128,16 @@ final class AccessibilityUITests: XCTestCase {
             app.launch()
             go(to: "hikes", in: app)
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch
-            scroll(to: row, in: app)
+            // The bar floats over the list, and would take the tap.
+            let bar = app.buttons["tab-hikes"].firstMatch.frame.minY - 20
+            for _ in 0..<8 where !row.exists || row.frame.midY > bar {
+                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            }
             row.tap()
             let share = app.buttons["Share"]
             XCTAssertTrue(share.waitForExistence(timeout: 5))
             sleep(1)
             keepPicture(of: app, "Saved hike, \(colors), \(textSize)")
-            // The check makes the words larger, and halfway up they would then be behind the button at the bottom.
             raiseTheSheet(in: app)
             keepPicture(of: app, "All of a saved hike, \(colors), \(textSize)")
             try audit(app, "Saved hike, \(colors), \(textSize)")
@@ -496,9 +499,9 @@ final class AccessibilityUITests: XCTestCase {
             app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"],
         ]
         if !isSheet {
-            under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
-                app.buttons[$0].firstMatch
-            }
+            under += [
+                "Save route", "Directions to the parking", "Directions to the start", "Start hike", "Delete this hike",
+            ].map { app.buttons[$0].firstMatch }
         }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
@@ -540,6 +543,13 @@ final class AccessibilityUITests: XCTestCase {
             }
             // The filters go on beyond the side of the screen. Of one at the edge there is too little to measure.
             if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end { return true }
+            // With larger words the average moves from beside this title to below it, and the check takes both for cut. The
+            // picture with text of the size XXXL shows all of them.
+            if issue.auditType == .textClipped, !screen.contains("AccessibilityXXXL"),
+                element.label == "Pace, mile by mile" || element.label.hasSuffix(" a mile on average")
+            {
+                return true
+            }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.
