@@ -273,6 +273,8 @@ public struct OwnListStore: Sendable {
     /// the one from before it.
     private func current() throws -> (parcel: OwnParcel, list: OwnList, file: URL)? {
         for file in notes == nil ? [file] : [file, before] {
+            // Nothing to note.
+            if notes != nil, disk.size(of: file) == nil { continue }
             do {
                 let read = try read(file, [.file(.list, file, withTime: true)])
                 return (read.parcel, read.list, file)

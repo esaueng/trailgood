@@ -23,15 +23,17 @@ final class WatchOpensAnywayUITests: XCTestCase {
                 prepare($0)
             }
         }
-        var app = XCUIApplication()
-        // It can close before XCTest thinks it is open, or after.
+        // XCTest says that some time after it. Without it the test fails, and more than one is one too many.
+        var crashes = 0
         let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        XCTExpectFailure("The app is told to close", options: options) {
-            app = open()
-            for _ in 0..<60 where app.state != .notRunning { usleep(500_000) }
+        options.issueMatcher = { issue in
+            guard issue.compactDescription.contains("crashed") else { return false }
+            crashes += 1
+            return crashes == 1
         }
-        XCTAssertEqual(app.state, .notRunning, "It didn't close at \(place)")
+        XCTExpectFailure("The app is told to close", options: options)
+        var app = open()
+        for _ in 0..<40 where crashes == 0 && app.state == .runningForeground { usleep(250_000) }
         // It was in front, and knew that.
         let steps = URL(filePath: (app.launchEnvironment["TRAILS_ROOT"] ?? "") + "-steps")
         let notes = (try? FileManager.default.contentsOfDirectory(at: steps, includingPropertiesForKeys: nil)) ?? []
@@ -41,10 +43,15 @@ final class WatchOpensAnywayUITests: XCTestCase {
         print("NOTE", place, note.split(separator: "\n"))
         XCTAssertTrue(note.contains("\nfront\n"), note)
         app = open()
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20), app.debugDescription)
+        // With favorites the trails can be below the edge.
+        let list = app.staticTexts.matching(NSPredicate(format: "label IN {'Trails', 'Favorites'}")).firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 20), app.debugDescription)
         // For longer than anything new is watched.
         sleep(4)
         XCTAssertEqual(app.state, .runningForeground)
+        // Nothing is under way any more, and it still knows.
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: steps.path)) ?? []
+        XCTAssertEqual(names, ["aside"])
         return app
     }
 
@@ -63,6 +70,8 @@ final class WatchOpensAnywayUITests: XCTestCase {
         XCTAssertTrue(said.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(said.label.contains(Self.notOpened), said.label)
         XCTAssertFalse(said.label.contains("get new ones"), said.label)
+        app.swipeUp(velocity: .slow)
+        sleep(1)
         picture("opens-anyway-\(name)")
         reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Northeast Michigan'")), in: app)
     }
@@ -80,6 +89,8 @@ final class WatchOpensAnywayUITests: XCTestCase {
         let notice = app.descendants(matching: .any)["notice"].firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(notice.label.hasSuffix(Self.notOpened), notice.label)
+        app.swipeUp(velocity: .slow)
+        sleep(1)
         picture("opens-anyway-trail")
     }
 

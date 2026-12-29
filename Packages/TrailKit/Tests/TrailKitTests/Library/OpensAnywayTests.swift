@@ -387,6 +387,16 @@ struct OwnListOpensAnywayTests {
         }
     }
 
+    /// Without a list there is nothing to be stopped by.
+    @Test func whereThereIsNoListNothingIsNoted() throws {
+        let (store, notes) = open()
+        #expect(try store.held().list.isEmpty)
+        // The next note is the first.
+        _ = notes.begin(.readOwn, [.init(.own, "x")])
+        let folder = folder.appending(path: "Notes")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["1-1"])
+    }
+
     /// Reading it is what stops the app, right after it came or the next time.
     @Test func whatStopsTheAppWhileItIsReadGoes() throws {
         var store = open().store
