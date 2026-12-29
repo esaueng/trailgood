@@ -184,8 +184,8 @@ final class WatchModel {
         self.isInFront = isInFront
         guard case .ready = state, !isSettled else { return }
         Task {
-            if isInFront, self.isInFront {
-                await library.willBeShown()
+            if isInFront, self.isInFront, case .ready(let edition) = state {
+                await library.willBeShown(edition.number)
                 own.willBeShown()
             }
             settle()
@@ -202,11 +202,13 @@ final class WatchModel {
             if isInFront { try? await Task.sleep(for: .seconds(2)) }
             guard !Task.isCancelled else { return }
             let isSure = isInFront
+            // What is on the screen now. A newer one can be on its way there already.
+            let shown: Int? = if case .ready(let edition) = state { edition.number } else { nil }
             for step in showing { step.end() }
             showing = []
-            own.wasShown(isSure: isSure)
             isSettled = isSure
-            await library.wasShown(isSure: isSure)
+            await own.wasShown(isSure: isSure)
+            if let shown { await library.wasShown(shown, isSure: isSure) }
             if case .ready(let edition) = state {
                 hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
             }
@@ -270,7 +272,7 @@ final class WatchModel {
             if isHanded, let notes {
                 showing.append(notes.begin(.follow, [Self.thing(unfinished)], needsTwo: true))
             }
-            guard let hike = await hike(of: unfinished, in: edition) else {
+            guard let way = await way(of: unfinished, in: edition) else {
                 if close(unfinished), !unfinished.began(on: edition) { problem = unfinished.endedOnOtherTrails }
                 continue
             }
@@ -281,11 +283,30 @@ final class WatchModel {
                     forgotten = unfinished
                     continue
                 }
-                await resume(unfinished, on: hike)
+                await goOn(with: unfinished, as: way)
                 if session != nil { continue }
             }
             close(unfinished)
         }
+    }
+
+    private typealias Way = (recording: HikeRecording, hike: Hike)
+
+    /// What it goes on as. Nil when it can't.
+    ///
+    /// On a full watch there is no room to keep the trail beside a hike, and then the edition it began on is all there is. When that has
+    /// stopped the app, the hiker is still walking, so the watch goes on recording, as without a trail.
+    private func way(of recording: HikeRecording, in edition: Edition) async -> Way? {
+        if let hike = await hike(of: recording, in: edition) { return (recording, hike) }
+        guard recording.writer != .phone, !recording.began(on: edition), let number = recording.edition,
+            notes?.isAside(.edition(number)) == true
+        else { return nil }
+        return (recording.withoutTrail, .withoutTrail(named: recording.hikeName))
+    }
+
+    private func goOn(with unfinished: HikeRecording, as way: Way) async {
+        await resume(way.recording, on: way.hike)
+        if session != nil, way.recording.hasNoTrail, !unfinished.hasNoTrail { problem = unfinished.goesOnWithoutTrail }
     }
 
     private func hike(of recording: HikeRecording, in edition: Edition) async -> Hike? {
@@ -363,8 +384,8 @@ final class WatchModel {
         isBeginning = true
         defer { isBeginning = false }
         await releasing?.value
-        guard let hike = await hike(of: recording, in: edition) else { return }
-        await resume(recording, on: hike)
+        guard let way = await way(of: recording, in: edition) else { return }
+        await goOn(with: recording, as: way)
         guard let session else { return }
         companion.began(session)
         await library.hikeBegan(in: [])
@@ -719,6 +740,13 @@ final class WatchModel {
 
     /// The hiker has seen what was saved.
     func close() { session = nil }
+}
+
+extension HikeRecording {
+    /// Never that it will warn: it only knows the closures of an older edition now.
+    fileprivate var goesOnWithoutTrail: String {
+        "The trails for your hike on \(hikeName) couldn’t be opened. TrailGood goes on recording, and knows the way you came. It can’t lead you along the trail now, and may not warn you of closed parts. Follow posted signs."
+    }
 }
 
 // MARK: On the iPhone and the watch

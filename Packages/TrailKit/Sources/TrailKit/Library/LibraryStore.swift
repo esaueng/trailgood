@@ -169,7 +169,7 @@ struct LibraryStore: Sendable {
     /// - Parameter needsTwo: A hike is under way on it.
     func tried(_ pointer: Pointer, needsTwo: Bool = false) -> AppIndex? {
         guard let notes, disk.size(of: url(of: pointer)) != nil else { return index(pointer) }
-        let file = StepNotes.Thing.file(.parcel, url(of: pointer), withTime: true)
+        let file = StepNotes.Thing.file(.parcel, url(of: pointer))
         var found: AppIndex?
         if !notes.isAside(file) {
             let step = notes.begin(.open, [file], needsTwo: needsTwo)

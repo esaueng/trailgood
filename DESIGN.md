@@ -705,9 +705,11 @@ color of what is happening: Go, `#FFC12E` or Stop.
   and the list doesn't move under the finger for them.
 - When newer trails and closures have made the app close, it goes on with those it had and says so in one sentence, on the list,
   on the page of a trail or route, and in "About the data": "Newer trails and closures from your iPhone couldn't be opened."
-  With old closures it takes the place of "Open TrailGood on your iPhone to get new ones", as that wouldn't help. A
-  route that has made the app close stays in the list as "Can't check this route". A hike from the iPhone that did so twice
-  only goes on after "Still hiking?".
+  On the list it comes above everything that starts a hike, at a trailhead in the card right over "Start hike", and a double
+  tap doesn't start one then. With old closures it takes the place of "Open TrailGood on your iPhone to get new ones", as
+  that wouldn't help. A route that has made the app close stays in the list as "Can't check this route". A hike from the
+  iPhone that did so twice only goes on after "Still hiking?". One of the watch whose trail can't be opened any more goes on
+  as a hike without a trail, and the watch says that it can't lead along the trail and may not warn of closed parts.
 - The face has fewer words than the band, but **never says less about a closure**. When something else wins, the closed
   part is on a red line of its own, and the number gets smaller to make room.
 - The whole face is in sight without scrolling, on the smallest watch too. With large text the word and the number, which

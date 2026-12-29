@@ -165,6 +165,13 @@ public struct HikeRecording: Sendable, Hashable, Identifiable, Codable {
     /// The hiker went wherever they liked, without a trail or a route.
     public var hasNoTrail: Bool { hikeID == Hike.ownWay }
 
+    /// The same hike, that goes on as one without a trail: nobody can say any more where its trail is. Its name stays.
+    public var withoutTrail: HikeRecording {
+        var recording = self
+        (recording.hikeID, recording.route) = (Hike.ownWay, nil)
+        return recording
+    }
+
     public var isPaused: Bool { pauses?.last.map { $0.to == nil } ?? false }
 
     public mutating func pause(at now: Double) {

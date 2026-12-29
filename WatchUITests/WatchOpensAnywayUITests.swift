@@ -33,8 +33,10 @@ final class WatchOpensAnywayUITests: XCTestCase {
         print("NOTE", place, note.split(separator: "\n"))
         XCTAssertTrue(note.contains("\nfront\n"), note)
         app = open()
-        // With favorites the trails can be below the edge.
-        let list = app.staticTexts.matching(NSPredicate(format: "label IN {'Trails', 'Favorites'}")).firstMatch
+        // With favorites, or with what couldn't be opened above them, the trails can be below the edge.
+        let list = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN {'Trails', 'Favorites'} OR identifier IN {'not-opened', 'old-closures'}")
+        ).firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 20), app.debugDescription)
         // For longer than anything new is watched.
         sleep(4)
@@ -93,6 +95,45 @@ final class WatchOpensAnywayUITests: XCTestCase {
     func testTheSentenceWithLargeText() throws {
         let edition = try edition()
         hasOlderTrails(openAgain(after: "show", with: edition, largeText: true, comes), name: "large")
+    }
+
+    func testAtATrailheadItComesBeforeTheStart() throws { try standAtATrailhead() }
+    func testAtATrailheadItComesBeforeTheStartWithLargeText() throws { try standAtATrailhead(largeText: true) }
+
+    /// One tap starts a hike there, so whoever gets to the button has gone past the sentence, also with VoiceOver.
+    private func standAtATrailhead(largeText: Bool = false) throws {
+        let edition = try edition()
+        let trailhead = Self.trail[0]
+        place(trailhead)
+        var app = openAgain(after: "unpack", with: edition, comes)
+        app = launch(largeText: largeText, with: edition)
+        let sentence = app.descendants(matching: .any).matching(identifier: "not-opened")
+        XCTAssertTrue(sentence.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        // Without a place there is no trailhead. The start without a trail comes after the sentence all the same.
+        let anywhere = app.descendants(matching: .any)["start-anywhere"].firstMatch
+        let start = app.buttons["Start hike"].firstMatch
+        if !start.exists, anywhere.exists {
+            XCTAssertLessThanOrEqual(sentence.firstMatch.frame.maxY, anywhere.frame.minY + 1)
+        }
+        if !start.waitForExistence(timeout: 8), !app.buttons.matching(identifier: "Start hike").firstMatch.exists {
+            reach(app.buttons.matching(identifier: "Show the nearest first"), in: app, isFar: true).tap()
+            app.swipeDown(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
+        allow(in: app, standingAt: trailhead) { start.exists }
+        XCTAssertEqual(sentence.count, 1, app.debugDescription)
+        let said = sentence.firstMatch
+        XCTAssertTrue(said.label.contains(Self.notOpened) && said.label.contains("were read on"), said.label)
+        XCTAssertLessThanOrEqual(said.frame.maxY, start.frame.minY, "The button comes first")
+        // As VoiceOver goes over them.
+        let order = app.descendants(matching: .any).allElementsBoundByIndex
+        let (first, second) = (
+            order.firstIndex { $0.identifier == "not-opened" }, order.firstIndex { $0.label == "Start hike" }
+        )
+        XCTAssertLessThan(try XCTUnwrap(first), try XCTUnwrap(second))
+        readAll(said, in: app, picture: "opens-anyway-here\(largeText ? "-large" : "")")
+        reach(app.buttons.matching(identifier: "Start hike"), in: app)
+        picture("opens-anyway-here-start\(largeText ? "-large" : "")")
     }
 
     /// Without anything that closes it, the same file is used.

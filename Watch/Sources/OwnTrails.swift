@@ -114,11 +114,15 @@ final class OwnTrails {
     }
 
     /// - Parameter isSure: The hiker has seen it for a moment. Else the app only went to the background.
-    func wasShown(isSure: Bool) {
+    func wasShown(isSure: Bool) async {
         showing?.end()
         showing = nil
-        if isSure { store.wasShown() }
+        // The one on the screen now. A newer one can be on the disk already.
+        if isSure, let word { await Self.wasShown(word, in: store) }
     }
+
+    @concurrent
+    private static func wasShown(_ word: OwnWord, in store: OwnListStore) async { store.wasShown(word) }
 
     // MARK: On the trails of today
 

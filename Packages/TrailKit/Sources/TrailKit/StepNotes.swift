@@ -9,7 +9,7 @@ import Synchronization
 /// finds one, it was stopped in the middle, and that thing is left aside.
 ///
 /// ```
-/// aside        which build of the app this is about, and what it leaves aside
+/// aside        which build of the app this is about, the last launch whose notes were counted, and what it leaves aside
 /// 1-3          a step under way: the third since the app was opened
 /// ```
 ///
@@ -48,14 +48,22 @@ public final class StepNotes: Sendable {
 
         public static func edition(_ number: Int) -> Thing { Thing(.edition, "\(number)") }
 
-        /// A file from the iPhone, by its name and size.
-        /// - Parameter withTime: Also by when it was written, for one whose name is always the same.
-        static func file(_ kind: Kind, _ url: URL, withTime: Bool = false) -> Thing {
+        /// A file from the iPhone, by its size and how it begins. Not by its name: the system and the inbox give the same file
+        /// another one each time. The beginning of each file says which edition or list is in it, and nothing here takes it for
+        /// more than bytes.
+        static func file(_ kind: Kind, _ url: URL) -> Thing {
             var info = stat()
-            guard stat(url.path, &info) == 0 else { return Thing(kind, url.lastPathComponent) }
-            let (time, part) = (Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec))
-            return Thing(kind, "\(url.lastPathComponent)-\(info.st_size)" + (withTime ? "-\(time)-\(part)" : ""))
+            guard stat(url.path, &info) == 0, let file = try? FileHandle(forReadingFrom: url) else {
+                return Thing(kind, url.lastPathComponent)
+            }
+            defer { try? file.close() }
+            var begin = ShortHash()
+            begin.add((try? file.read(upToCount: beginning)) ?? Data())
+            return Thing(kind, "\(info.st_size)-\(begin.text)")
         }
+
+        /// How much of a file is read for that, bytes. It has to be little, as no note is there yet.
+        static let beginning = 1 << 16
 
         /// The number of an edition. Nil for anything else.
         var edition: Int? { kind == .edition ? Int(name) : nil }
@@ -105,6 +113,8 @@ public final class StepNotes: Sendable {
         var aside: [Thing] = []
         /// Stopped once. That isn't enough to leave them aside.
         var once: [Thing] = []
+        /// The last launch whose notes are in these. 0 before there was any.
+        var counted = 0
         var steps: [Int: Note] = [:]
         var last = 0
         var isInFront = true
@@ -118,6 +128,8 @@ public final class StepNotes: Sendable {
     private let launch: Int
     private let state: Mutex<State>
 
+    /// After so many they begin again at 1.
+    static let launches = 1_000_000
     /// More than anyone ever has. So the file stays small, whatever happens.
     private static let most = 40
     private var asideFile: URL { folder.appending(path: "aside") }
@@ -130,17 +142,23 @@ public final class StepNotes: Sendable {
         let build = Thing(.word, build).name
         (self.folder, self.disk, self.build) = (folder, disk, build)
         var state = State()
-        (state.aside, state.once) = Self.read(folder.appending(path: "aside"), of: build)
+        (state.aside, state.once, state.counted) = Self.read(folder.appending(path: "aside"), of: build)
+        let counted = state.counted
         // By launch and step. Usually there are none, or those of the last launch.
         let files = disk.contents(of: folder)
-        let left = files.compactMap { url -> (launch: Int, step: Int, url: URL)? in
+        let left = files.compactMap { url -> (after: Int, step: Int, url: URL)? in
             let numbers = url.lastPathComponent.split(separator: "-").compactMap { Int($0) }
-            return numbers.count == 2 ? (numbers[0], numbers[1], url) : nil
+            guard numbers.count == 2, (1...Self.launches).contains(numbers[0]) else { return nil }
+            // How many launches after the last one that was counted. Those before it are here only because they couldn't be
+            // removed, or the app was stopped before that. Counted again, one time would become two.
+            let after = counted == 0 ? numbers[0] : (numbers[0] - counted + Self.launches) % Self.launches
+            return after > 0 && (counted == 0 || after < Self.launches / 2) ? (after, numbers[1], url) : nil
         }
-        launch = (left.map(\.launch).max() ?? 0) % 1_000_000 + 1
-        for launch in Set(left.map(\.launch)).sorted() {
+        if let last = left.map(\.after).max() { state.counted = (counted + last - 1) % Self.launches + 1 }
+        launch = state.counted % Self.launches + 1
+        for after in Set(left.map(\.after)).sorted() {
             // Of several at the same time the one that began last is blamed. If it was another, that is the last the next time.
-            let notes = left.filter { $0.launch == launch }.sorted { $0.step > $1.step }
+            let notes = left.filter { $0.after == after }.sorted { $0.step > $1.step }
             guard let note = notes.lazy.compactMap({ Self.readNote($0.url, of: build) }).first else { continue }
             let isEnough = note.isInFront && !note.needsTwo
             for thing in note.things {
@@ -154,7 +172,8 @@ public final class StepNotes: Sendable {
         }
         let new = state
         self.state = Mutex(state)
-        // Where that can't be written, the notes stay and say the same the next time.
+        // What they count for and that they were counted is one change of one file. Where that can't be written, the notes stay and
+        // say the same the next time.
         if left.isEmpty || save(new) {
             for file in files where file.lastPathComponent != "aside" { try? disk.remove(file) }
         }
@@ -271,17 +290,21 @@ public final class StepNotes: Sendable {
     private func save(_ state: State) -> Bool {
         // The last ones count: what came before them is old.
         let lines =
-            [build] + state.aside.suffix(Self.most).map { "aside \($0.line)" }
+            [build, "counted \(state.counted)"] + state.aside.suffix(Self.most).map { "aside \($0.line)" }
             + state.once.suffix(Self.most).map { "once \($0.line)" }
         return write(lines, to: asideFile, quickly: state.isHiking)
     }
 
-    private static func read(_ url: URL, of build: String) -> (aside: [Thing], once: [Thing]) {
-        guard let lines = lines(url), lines.first == build[...] else { return ([], []) }
+    private static func read(_ url: URL, of build: String) -> (aside: [Thing], once: [Thing], counted: Int) {
+        guard let lines = lines(url) else { return ([], [], 0) }
+        // Whichever build wrote it, as the notes of all are beside it.
+        let counted = lines.first { $0.hasPrefix("counted ") }.flatMap { Int($0.dropFirst("counted ".count)) } ?? 0
+        let number = (1...launches).contains(counted) ? counted : 0
+        guard lines.first == build[...] else { return ([], [], number) }
         func things(_ word: String) -> [Thing] {
             lines.filter { $0.hasPrefix(word + " ") }.compactMap { Thing(line: $0.dropFirst(word.count + 1)) }
         }
-        return (things("aside"), things("once"))
+        return (things("aside"), things("once"), number)
     }
 
     private func write(_ lines: [String], to url: URL, quickly: Bool) -> Bool {

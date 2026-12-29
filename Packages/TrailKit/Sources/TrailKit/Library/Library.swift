@@ -232,8 +232,9 @@ public actor Library {
     // MARK: On the screen of the watch
 
     /// The edition in use is about to be shown. Until `wasShown` it is what stops the app, if anything does.
-    public func willBeShown() {
-        guard let current, using == nil else { return }
+    /// - Parameter edition: Which one that is on the screen. A newer one can be in use already, and is shown in a moment.
+    public func willBeShown(_ edition: Int) {
+        guard let current, current.number == edition, using == nil else { return }
         using = store.begin(.show, current.number, needsTwo: hold != nil)
     }
 
@@ -242,11 +243,14 @@ public actor Library {
         store.begin(.sort, edition.number, needsTwo: hold != nil)
     }
 
-    /// - Parameter isSure: The hiker has seen it for a moment. Else the app only went to the background.
-    public func wasShown(isSure: Bool) {
+    /// - Parameters:
+    ///   - edition: Which one was on the screen. That says nothing about a newer one that has taken its place meanwhile.
+    ///   - isSure: The hiker has seen it for a moment. Else the app only went to the background.
+    public func wasShown(_ edition: Int, isSure: Bool) {
+        guard let current, current.number == edition else { return }
         using?.end()
         using = nil
-        guard isSure, let current, let notes = store.notes else { return }
+        guard isSure, let notes = store.notes else { return }
         // Its files go the next time the app opens.
         try? store.remove(.before)
         let (isNew, number) = (isNew, current.number)

@@ -53,12 +53,13 @@ private func use(_ parcel: URL?, on watch: Watch, isHiking: Bool = false) async 
     if let parcel { try? library.keep(parcel: copy(of: parcel), of: nil) }
     _ = await library.unpackParcels()
     let edition = try #require(await library.edition)
-    await library.wasShown(isSure: true)
+    await library.wasShown(edition.number, isSure: true)
     return (edition, notes)
 }
 
+/// The system gives it another name each time.
 private func copy(of file: URL) throws -> URL {
-    let copy = try temporaryFolder().appending(path: file.lastPathComponent)
+    let copy = try temporaryFolder().appending(path: UUID().uuidString)
     try FileManager.default.copyItem(at: file, to: copy)
     return copy
 }
@@ -160,9 +161,59 @@ struct OpensAnywayTests {
             try library.keep(parcel: await parcel(made(3, closed: ["b"])), of: 3)
             _ = await library.unpackParcels()
             #expect(await library.edition?.number == 3)
-            await library.wasShown(isSure: true)
+            await library.wasShown(3, isSure: true)
             #expect(notes.aside.isEmpty && watch.files("Notes") == ["aside"])
         }
+    }
+
+    /// An older iPhone app doesn't say what is in it. Wherever it has stopped the app, the same file is known when it comes again.
+    @Test(arguments: [StepNotes.Place.keepTrails, .unpack])
+    func aFileNobodyHasNamedIsKnownWhenItComesAgain(_ place: StepNotes.Place) async throws {
+        let file = try await parcel(made(2, closed: ["a"]))
+        let start = try Watch(.make())
+        let (library, _) = start.library()
+        _ = try await library.open(isHiking: false)
+        if place == .keepTrails {
+            _ = start.notes().begin(place, [.file(.parcel, try copy(of: file))])
+        } else {
+            try library.keep(parcel: copy(of: file))
+            let store = LibraryStore(
+                root: start.folder.appending(path: "Trails"), bundle: nil, keys: [], isOnWatch: true)
+            _ = start.notes().begin(place, store.things(of: try #require(store.parcels().first)))
+        }
+        let watch = try Watch(after: start)
+        let (again, notes) = watch.library()
+        #expect(try await again.open(isHiking: false).number == 1)
+        _ = await again.unpackParcels()
+        #expect(await again.edition?.number == 1 && notes.hasAsideNewer(than: 1))
+        for _ in 0..<2 {
+            let come = try copy(of: file)
+            #expect(throws: LibraryProblem.self) { try again.keep(parcel: come) }
+        }
+        #expect(watch.files("Trails/parcels").isEmpty)
+        // Another one is another.
+        let newer = try await parcel(made(3, closed: ["b"]))
+        try again.keep(parcel: copy(of: newer))
+        _ = await again.unpackParcels()
+        #expect(await again.edition?.number == 3)
+    }
+
+    /// The moment for which the old one was on the screen is over right after a newer one has taken its place on the disk.
+    @Test func whatWasOnTheScreenSaysNothingAboutANewerOne() async throws {
+        let start = try Watch(.make())
+        try await use(parcel(made(2, closed: ["a"])), on: start)
+        let (library, _) = start.library()
+        #expect(try await library.open(isHiking: false).number == 2)
+        try library.keep(parcel: await parcel(made(3, closed: ["b"])), of: 3)
+        _ = await library.unpackParcels()
+        let notes = start.files("Notes")
+        await library.wasShown(2, isSure: true)
+        await library.willBeShown(2)
+        await library.wasShown(2, isSure: false)
+        #expect(start.files("Trails").contains("before.json") && start.files("Notes") == notes && notes.count == 1)
+        // So when the newer one stops the app, there is the one from before.
+        let (edition, all) = try await use(nil, on: Watch(after: start))
+        #expect(edition.number == 2 && all.isAside(.edition(3)))
     }
 
     /// The iPhone has said what is in it, so the watch can say what it couldn't open, however early it was stopped.
@@ -269,11 +320,11 @@ struct OpensAnywayTests {
         _ = await library.unpackParcels()
         #expect(watch.files("Trails").contains("before.json"))
         // The app went to the background too soon.
-        await library.wasShown(isSure: false)
+        await library.wasShown(3, isSure: false)
         #expect(watch.files("Trails").contains("before.json") && watch.files("Notes").isEmpty)
-        await library.willBeShown()
+        await library.willBeShown(3)
         #expect(watch.files("Notes").count == 1)
-        await library.wasShown(isSure: true)
+        await library.wasShown(3, isSure: true)
         #expect(!watch.files("Trails").contains("before.json") && watch.files("Notes").isEmpty)
         try await use(nil, on: watch)
         #expect(watch.files("Trails/files").count == 5)
@@ -361,7 +412,7 @@ struct OwnListOpensAnywayTests {
         var (store, notes) = open()
         try store.keep(named("One"), number: 1)
         store.takeNew()
-        store.wasShown()
+        store.wasShown(try store.held().word)
         try store.keep(named("Two"), number: 2)
         store.takeNew()
         let word = try store.held().word
@@ -402,6 +453,56 @@ struct OwnListOpensAnywayTests {
         }
     }
 
+    /// An older iPhone app doesn't say which list it is.
+    @Test(arguments: [StepNotes.Place.keepOwn, .readOwn])
+    func aFileNobodyHasNamedIsKnownWhenItComesAgain(_ place: StepNotes.Place) throws {
+        let parcel = try OwnParcel(number: 5, named("One"))
+        func come() throws -> URL {
+            let file = try temporaryFolder().appending(path: UUID().uuidString)
+            try parcel.write(to: file)
+            return file
+        }
+        if place == .keepOwn {
+            _ = open().notes.begin(place, [.file(.list, try come())])
+        } else {
+            try open().store.keep(parcel: come())
+            let inbox = folder.appending(path: "Own/new")
+            let files = try FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)
+            // Stopped before anything in it was read.
+            _ = open().notes.begin(place, files.map { .file(.list, $0) })
+        }
+        let (store, _) = open()
+        store.takeNew()
+        #expect(try store.held().list.isEmpty)
+        let file = try come()
+        #expect(throws: OwnParcel.Problem.self) { try store.keep(parcel: file) }
+        try OwnParcel(number: 6, named("Two")).write(to: file)
+        try store.keep(parcel: file)
+        store.takeNew()
+        #expect(try names(store) == ["Two"])
+    }
+
+    /// The old list was on the screen for its moment while a newer one took its place on the disk.
+    @Test func whatWasOnTheScreenSaysNothingAboutANewerOne() throws {
+        let (store, _) = open()
+        try store.keep(named("One"), number: 1)
+        store.takeNew()
+        let old = try store.held().word
+        store.wasShown(old)
+        try store.keep(named("Two"), number: 2)
+        store.takeNew()
+        store.wasShown(old)
+        let new = try store.held().word
+        store.wasShown(old)
+        _ = store.willBeShown(new)
+        // That stops the app. The one before it is on the screen then, for as long as it likes, and stays.
+        for _ in 0..<3 {
+            let (store, notes) = open()
+            #expect(try names(store) == ["One"] && notes.isAside(.init(.own, new.state)))
+            store.wasShown(try store.held().word)
+        }
+    }
+
     /// Without a list there is nothing to be stopped by.
     @Test func whereThereIsNoListNothingIsNoted() throws {
         let (store, notes) = open()
@@ -418,7 +519,7 @@ struct OwnListOpensAnywayTests {
         try store.keep(named("One"), number: 1)
         store.takeNew()
         let place = folder.appending(path: "Own/list")
-        _ = open().notes.begin(.readOwn, [.file(.list, place, withTime: true)])
+        _ = open().notes.begin(.readOwn, [.file(.list, place)])
         store = open().store
         #expect(try store.held().list.isEmpty)
         // Another one takes its place all the same.
@@ -426,7 +527,7 @@ struct OwnListOpensAnywayTests {
         store.takeNew()
         #expect(try names(store) == ["Two"])
         // The one that was left aside must not become the one before.
-        _ = open().notes.begin(.readOwn, [.file(.list, place, withTime: true)])
+        _ = open().notes.begin(.readOwn, [.file(.list, place)])
         #expect(try open().store.held().list.isEmpty)
     }
 }

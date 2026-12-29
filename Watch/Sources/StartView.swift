@@ -52,14 +52,12 @@ struct StartView: View {
                     }
                     .accessibilityIdentifier("your-routes")
                 }
+                // Without a trail the watch warns of closed parts too.
+                if model.hasLeftNewerAside, here == nil { notOpened }
                 startAnywhere
                 Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
-                if edition.closureAge(at: .now).isOld {
-                    OldClosures(read: edition.closuresRead, isStuck: model.hasLeftNewerAside)
-                } else if model.hasLeftNewerAside {
-                    Text("\(NoticeText.notOpened) These closures were read on \(Units.day(edition.closuresRead)).")
-                        .font(.words).foregroundStyle(.ink).listRowBackground(Color.clear)
-                        .accessibilityIdentifier("not-opened")
+                if !model.hasLeftNewerAside, edition.closureAge(at: .now).isOld {
+                    OldClosures(read: edition.closuresRead, isStuck: false).listRowBackground(OldClosures.ground)
                 }
                 if near.isEmpty { locationRow(whereabouts) }
                 if model.sender.waiting > 0 {
@@ -122,11 +120,27 @@ struct StartView: View {
                 HikeRow(hike: near.hike, whereText: near.awayText, isLarge: true)
             }
             .buttonStyle(.plain)
+            // Whoever starts right here has to have seen it.
+            if model.hasLeftNewerAside { notOpened }
             if near.hike.access.status != .closed { StartButton(hike: near.hike) }
         }
         .padding(.vertical, 6)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+    }
+
+    /// Newer ones have stopped the app. Above everything that starts a hike, with the day of the closures there are.
+    @ViewBuilder private var notOpened: some View {
+        if edition.closureAge(at: .now).isOld {
+            OldClosures(read: edition.closuresRead, isStuck: true)
+                .padding(.horizontal, 10).background(OldClosures.ground).listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        } else {
+            Text("\(NoticeText.notOpened) These closures were read on \(Units.day(edition.closuresRead)).")
+                .font(.words).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("not-opened")
+        }
     }
 
     /// Right where the hiker is, without a trail.
@@ -224,6 +238,8 @@ private struct OldClosures: View {
     /// There are newer ones, but they have stopped the app.
     let isStuck: Bool
 
+    static var ground: some View { RoundedRectangle(cornerRadius: 14).fill(.careGround) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
@@ -235,8 +251,8 @@ private struct OldClosures: View {
             )
             .font(.words).foregroundStyle(.ink)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)
-        .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(.careGround))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("old-closures")
     }
@@ -509,7 +525,8 @@ private struct StartButton: View {
         let button = Button(model.starting == hike.startID ? "Finding you" : "Start hike") { model.start(hike) }
             .disabled(model.starting != nil)
         if isMain {
-            button.buttonStyle(.main).handGestureShortcut(.primaryAction)
+            // With a double tap it would start while what has to be read first is still above the edge or below it.
+            button.buttonStyle(.main).handGestureShortcut(.primaryAction, isEnabled: !model.hasLeftNewerAside)
         } else {
             button.buttonStyle(.outline)
         }

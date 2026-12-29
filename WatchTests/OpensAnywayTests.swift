@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WaterKit
 
 @testable import TrailGoodWatch
 @testable import TrailKit
@@ -29,6 +30,8 @@ final class OpensAnywayOnTheWatchTests {
     private let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     private let link = Link()
     private let key: SigningKey
+    /// Of the app that was opened last.
+    private var library: Library?
 
     init() throws {
         published = try TestEdition(daysOld: 0, daysOldInApp: 10)
@@ -49,6 +52,7 @@ final class OpensAnywayOnTheWatchTests {
         let notes = notes()
         let library = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp, notes: notes, key: key)
+        self.library = library
         let model = WatchModel(
             root: root.appending(path: "Hikes"), library: library,
             own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link)
@@ -98,6 +102,19 @@ final class OpensAnywayOnTheWatchTests {
         model.app(isInFront: true)
         try await wait { !self.left.isEmpty }
         try await wait { self.left.isEmpty }
+    }
+
+    /// The moment on the screen is over while a newer edition is in use already and still on its way there.
+    @Test func theMomentOfTheOldOneDoesNotCountForTheNew() async throws {
+        let model = await opened()
+        let old = try edition(model).number
+        let (_, number) = try comes(to: model)
+        guard case .new = await library?.unpackParcels() else { return #expect(Bool(false)) }
+        #expect(try edition(model).number == old && left.count == 1)
+        try await Task.sleep(for: .seconds(3))
+        let note = try #require(left.first)
+        let text = try String(contentsOf: root.appending(path: "Steps/\(note)"), encoding: .utf8)
+        #expect(text.contains("edition \(number)"))
     }
 
     @Test func itSaysWhatItCouldNotOpen() async throws {
@@ -244,6 +261,80 @@ final class OpensAnywayOnTheWatchTests {
         await twice.goOn(with: recording)
         #expect(twice.session?.id == recording.id)
         twice.discard()
+    }
+
+    /// On a full watch there was no room to keep the trail beside the hike, and then the edition it began on is left aside.
+    /// - Parameter isAside: Else that edition is gone for another reason, and the rule for those holds.
+    @Test(arguments: [true, false], [60, 5 * 3600.0])
+    func aHikeWhoseTrailIsLeftAsideGoesOnWithoutIt(isAside: Bool, ago: Double) async throws {
+        var model = await opened()
+        let number = try comes(to: model).number
+        await model.takeTrails()
+        try await wait { self.left.isEmpty }
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        let store = HikeStore(root: root.appending(path: "Hikes"))
+        let start = Date.now.timeIntervalSince1970 - ago - 600
+        var recording = HikeRecording(hike: hike, startedAt: start, edition: isAside ? number : number + 1)
+        recording.beginStretch(by: .watch, after: 0)
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for (i, place) in hike.lines[0].prefix(60).enumerated() {
+            writer.append(
+                RawFormat.GPSLine(
+                    ts: start + Double(i) * 10, lat: place.latitude, lon: place.longitude, alt: 180, hacc: 5, spd: 1))
+        }
+        #expect(writer.flushAndWait())
+        let fixes = try store.fixes(of: recording)
+        #expect(fixes.count == hike.lines[0].prefix(60).count && fixes.count > 10)
+        for _ in 0..<2 { _ = notes().begin(.open, [.edition(number)], needsTwo: true) }
+
+        model = await opened()
+        #expect(try edition(model).number == number - 1)
+        guard isAside else {
+            #expect(model.session == nil && model.forgotten == nil && store.all().allSatisfy { $0.endedAt != nil })
+            return #expect(model.problem?.contains("were updated during your hike") == true)
+        }
+        if ago > 3600 {
+            #expect(model.session == nil && model.problem == nil && model.forgotten?.id == recording.id)
+            await model.goOn(with: try #require(model.forgotten))
+        }
+        var session = try #require(model.session)
+        #expect(session.id == recording.id && session.hike.hasNoTrail && !session.isEnded)
+        #expect(session.tracker.distance > 50 && session.recording.startedAt == start)
+        #expect(session.recording.hikeName == hike.name)
+        #expect(session.recording.stretches?.first == recording.stretches?.first)
+        let said = try #require(model.problem)
+        #expect(said.contains(hike.name) && said.contains("goes on recording") && said.contains("can’t lead you"))
+        #expect(said.contains("may not warn you of closed parts"))
+
+        // Closed once more, it is a hike without a trail like any other, and nothing is said again.
+        model = await opened()
+        session = try #require(model.session)
+        #expect(session.id == recording.id && session.hike.hasNoTrail && model.problem == nil)
+        model.end()
+        let saved = try #require(store.saved(recording.id))
+        #expect(saved.endedAt != nil && saved.hasNoTrail && saved.route == nil && saved.hikeName == hike.name)
+        // Replayed, it is the same hike.
+        let again = try store.tracker(of: saved, on: TrailGraph(hike: hike))
+        #expect(again.hasNoTrail && abs(again.distance - (saved.distance ?? 0)) < 0.001 && again.distance > 50)
+        // Every fix from before is still there.
+        #expect(try Array(store.fixes(of: saved).prefix(fixes.count)) == fixes)
+    }
+
+    /// One that the iPhone records is up to the iPhone.
+    @Test func aHikeOfTheIPhoneIsNotTakenFromIt() async throws {
+        let model = await opened()
+        let number = try comes(to: model).number
+        await model.takeTrails()
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        var recording = HikeRecording(
+            hike: hike, startedAt: Date.now.timeIntervalSince1970 - 100, edition: number)
+        recording.beginStretch(by: .phone, after: 0)
+        let store = HikeStore(root: root.appending(path: "Hikes"))
+        try store.save(recording)
+        for _ in 0..<2 { _ = notes().begin(.open, [.edition(number)], needsTwo: true) }
+        #expect(await opened().session == nil)
+        #expect(store.all().allSatisfy { !$0.hasNoTrail && $0.endedAt != nil })
     }
 
     /// Whatever has stopped the app, a hike that the watch records goes on.

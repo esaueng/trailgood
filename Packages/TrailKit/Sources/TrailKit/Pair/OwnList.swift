@@ -193,6 +193,10 @@ public struct OwnListStore: Sendable {
     /// Looking which is the newest and putting it in its place is one step.
     private static let changes = Mutex(())
 
+    /// Which list is in `list`, once that was read. Nil while the one before it is used.
+    private final class InPlace: Sendable { let word = Mutex<OwnWord?>(nil) }
+    private let inPlace = InPlace()
+
     public init(root: URL, notes: StepNotes? = nil) { (self.root, self.notes) = (root, notes) }
 
     private var file: URL { root.appending(path: "list") }
@@ -238,18 +242,18 @@ public struct OwnListStore: Sendable {
                 let current = try current()
                 (held, isInPlace) = (current?.parcel.word.number ?? 0, current?.file == file)
             } catch { return }
-            var best: (file: URL, number: Int64)?
+            var best: (file: URL, word: OwnWord)?
             for file in files {
                 do {
                     let state = file.pathExtension
                     let known = state.isEmpty ? [] : [Self.thing(state)]
                     let parcel = try read(file, [.file(.list, file)] + known).parcel
-                    guard parcel.word.number > max(held, best?.number ?? 0) else {
+                    guard parcel.word.number > max(held, best?.word.number ?? 0) else {
                         try? disk.remove(file)
                         continue
                     }
                     if let best { try? disk.remove(best.file) }
-                    best = (file, parcel.word.number)
+                    best = (file, parcel.word)
                 } catch is OwnParcel.Problem {
                     try? disk.remove(file)
                 } catch {
@@ -258,7 +262,8 @@ public struct OwnListStore: Sendable {
             }
             guard let best else { return }
             if notes != nil, isInPlace { try? disk.rename(file, to: before) }
-            try? disk.rename(best.file, to: file)
+            let isThere = (try? disk.rename(best.file, to: file)) != nil
+            inPlace.word.withLock { $0 = isThere ? best.word : nil }
         }
     }
 
@@ -282,13 +287,17 @@ public struct OwnListStore: Sendable {
         word.state.isEmpty ? nil : notes?.begin(.showOwn, [Self.thing(word.state)])
     }
 
-    /// The hiker has seen the list for a moment.
-    public func wasShown() { if notes != nil { try? disk.remove(before) } }
+    /// The hiker has seen this list for a moment, so the one before it isn't needed any more. Unless it is that one, or a newer one
+    /// has come meanwhile that nobody has seen yet.
+    public func wasShown(_ word: OwnWord) {
+        guard notes != nil else { return }
+        Self.changes.withLock { _ in if inPlace.word.withLock({ $0 }) == word { try? disk.remove(before) } }
+    }
 
     /// What is there now and what to say about it. Nothing and an empty list are the same. Throws when it can't be read now:
     /// then there is nothing to say.
     public func held() throws -> (list: OwnList, word: OwnWord) {
-        try current().map { ($0.list, $0.parcel.word) } ?? (OwnList(), OwnWord())
+        try Self.changes.withLock { _ in try current() }.map { ($0.list, $0.parcel.word) } ?? (OwnList(), OwnWord())
     }
 
     /// Nil when there is none, or it is damaged and the iPhone has to send it again. Where the list has stopped the app that is
@@ -298,7 +307,8 @@ public struct OwnListStore: Sendable {
             // Nothing to note.
             if notes != nil, disk.size(of: file) == nil { continue }
             do {
-                let read = try read(file, [.file(.list, file, withTime: true)])
+                let read = try read(file, [.file(.list, file)])
+                inPlace.word.withLock { $0 = file == self.file ? read.parcel.word : nil }
                 return (read.parcel, read.list, file)
             } catch CocoaError.fileReadNoSuchFile {
             } catch is OwnParcel.Problem {

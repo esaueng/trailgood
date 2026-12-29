@@ -82,6 +82,71 @@ struct StepNotesTests {
         #expect(open().isAside(trails))
     }
 
+    /// The app is stopped after the note was counted and before it is removed, or it can't be removed at all.
+    @Test func aNoteCountsOnce() throws {
+        _ = open(isInFront: false).begin(.open, [trails])
+        let note = folder.appending(path: "1-1")
+        let text = try Data(contentsOf: note)
+        for _ in 0..<3 {
+            #expect(!open(isInFront: false).isAside(trails))
+            try text.write(to: note)
+        }
+        // One that is another counts, with the old one still beside it.
+        _ = open(isInFront: false).begin(.open, [trails])
+        #expect(files == ["2-1", "aside"])
+        try text.write(to: note)
+        #expect(open(isInFront: false).isAside(trails))
+    }
+
+    /// Nothing says that it was counted then, so it counts the same again, and not twice.
+    @Test func onAFullDiskANoteCountsOnceToo() {
+        _ = open(isInFront: false).begin(.open, [trails])
+        var disk = Disk()
+        disk.willWrite = { throw POSIXError(.ENOSPC) }
+        for _ in 0..<3 { #expect(!open(isInFront: false, disk: disk).isAside(trails)) }
+        #expect(files == ["1-1"])
+    }
+
+    @Test func afterTheLastNumberItBeginsAgain() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("1\ncounted \(StepNotes.launches - 1)\n".utf8).write(to: folder.appending(path: "aside"))
+        _ = open(isInFront: false).begin(.open, [trails])
+        #expect(files == ["\(StepNotes.launches)-1", "aside"])
+        let last = folder.appending(path: files[0])
+        let text = try Data(contentsOf: last)
+        _ = open(isInFront: false).begin(.open, [trails])
+        #expect(files == ["1-1", "aside"])
+        // The one before it is old, although its number is higher.
+        try text.write(to: last)
+        let notes = open(isInFront: false)
+        #expect(notes.isAside(trails) && files == ["aside"])
+        _ = notes.begin(.open, [list])
+        #expect(files == ["2-1", "aside"])
+    }
+
+    @Test(arguments: ["-5", "0", "1000001", "99999999999999999999", "x", ""])
+    func aNumberThatCannotBeIsNone(_ number: String) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("1\ncounted \(number)\naside edition 5\n".utf8).write(to: folder.appending(path: "aside"))
+        _ = open().begin(.open, [trails])
+        #expect(open().aside == [.edition(5), trails])
+    }
+
+    @Test func aFileIsKnownByWhatIsInIt() throws {
+        let place = try temporaryFolder()
+        func file(_ name: String, _ data: Data) throws -> StepNotes.Thing {
+            let url = place.appending(path: name)
+            try data.write(to: url)
+            return .file(.parcel, url)
+        }
+        let long = Data(repeating: 7, count: 3 * StepNotes.Thing.beginning)
+        #expect(try file("a", Data("one".utf8)) == file("b", Data("one".utf8)))
+        #expect(try file("a", Data("one".utf8)) != file("b", Data("two".utf8)))
+        #expect(try file("a", long) == file("b", long) && file("a", long) != file("a", long + [7]))
+        #expect(try file("a", long) != file("a", [8] + long.dropFirst()))
+        #expect(StepNotes.Thing.file(.parcel, place.appending(path: "gone")).name == "gone")
+    }
+
     @Test func anotherBuildTriesEverythingAgain() {
         _ = open().begin(.open, [trails])
         #expect(open().isAside(trails))
