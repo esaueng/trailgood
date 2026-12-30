@@ -402,6 +402,42 @@ struct RouteBuilderTests {
         #expect(abs(builder([across, shut], [at(-x, -y), at(x, y)]).length - 600) < 1)
     }
 
+    /// Whatever can be saved can be opened again, however short it is.
+    @Test(arguments: [2.0, 5, 6, 9, 11, 15, 19, 21, 30, 60]) func aFewStepsAreNoRouteYet(steps: Double) {
+        let network = TrailNetwork(hikes: [hike("a", square)])
+        func check(_ route: RouteBuilder, _ length: Double) {
+            #expect(abs(route.length - length) < 0.1)
+            #expect(route.isRoute == (length > 20), "\(length)")
+            guard route.isRoute else { return }
+            let plan = network.plan(Route(name: "", savedAt: 0, line: route.line))
+            #expect(plan.isReady, "\(length)")
+            #expect(abs(plan.route.length - length) < 1)
+        }
+        var route = RouteBuilder(network: network)
+        for place in [at(50, 0), at(50 + steps, 0)] { #expect(route.add(place, within: 20) == nil) }
+        check(route, steps)
+        // The way back can make it long enough.
+        #expect((route.lengthThereAndBack != nil) == (steps > 10))
+        route.goBack()
+        check(route, steps > 10 ? 2 * steps : steps)
+    }
+
+    /// So can the rest of a loop.
+    @Test func aLoopCanBeginWithAFewSteps() throws {
+        // Around a shelter, with a trail to each side.
+        let trail = hike(
+            "a",
+            [
+                [at(0, 0), at(15, 0)], [at(15, 0), at(15, 15), at(0, 15), at(0, 0)], [at(0, 0), at(-90, 0)],
+                [at(15, 0), at(105, 0)],
+            ])
+        var route = builder([trail], [at(0, 0), at(15, 0)])
+        #expect(!route.isRoute)
+        #expect(abs(try #require(route.lengthOfLoop) - 60) < 1)
+        route.closeLoop()
+        #expect(route.isRoute)
+    }
+
     /// A trail across a closed one, or one that turns off it, is not that trail.
     @Test func aTrailAcrossAClosedOneStaysOpen() {
         let shut = hike("shut", [[at(0, 0), at(400, 0)]], status: .closed)

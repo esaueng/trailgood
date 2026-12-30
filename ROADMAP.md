@@ -138,15 +138,21 @@ group tries them.
 
 Wishes from using the app, sorted on December 28, 2026:
 
-1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Today the two know nothing of each other during a hike.
-   It comes first, as it changes how a hike is recorded, and the rest builds on that.
+1. **One hike on phone and watch** ([step 4](#4-apple-watch)). Done, but not tried on a real iPhone and watch yet. It
+   came first, as it changed how a hike is recorded, and the rest builds on that.
 2. **Share a trail or a route in one tap, and favorites** ([step 6](#6-find-plan-and-remember)). Done, but not tried
    between two iPhones yet.
-3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first.
-4. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
-5. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
+3. **Your own routes on the watch** ([step 4](#4-apple-watch)), favorites first. Done, but not tried on a real iPhone
+   and watch yet.
+4. **The watch app opens, whatever comes from the iPhone** ([step 4](#4-apple-watch)). Done, but the closing was only made
+   up in the simulator.
+5. **One trail file on the watch that is searched by place** ([step 4](#4-apple-watch)), before
+   [the whole US](#10-the-whole-us).
+6. **The detailed map of chosen areas on the watch** ([step 4](#4-apple-watch)). It can use what 5 makes room for.
+7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
+8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
-The server parts of 4 and 5 can be built at the same time as the others. They stay switched off until the privacy policy
+The server parts of 7 and 8 can be built at the same time as the others. They stay switched off until the privacy policy
 says what is sent, and the owner has agreed to it.
 
 ## 1. Trust the tracker
@@ -276,35 +282,48 @@ recommend most for the watch alone, and the one to beat.
       and says when they are old. Built and tested, except for Apple's part in between, which only works on real devices.
 - [x] At a trailhead it offers that hike. One tap starts it.
 - [x] Start a hike without a trail, from the same list.
-- [ ] Start from the watch face, or with the Action button on an Apple Watch Ultra.
+- [ ] Start with the Action button on an Apple Watch Ultra, which opens the way back during a hike. Built and tested, except
+      for the button itself: only a real watch has that.
+- [ ] Start from the watch face.
 
 **One hike on both**
 
-- [ ] Start on the phone, and the watch shows the same hike by itself, with its taps and its workout. Start on the
+- [x] Start on the phone, and the watch shows the same hike by itself, with its taps and its workout. Start on the
       watch, and see the hike live on the phone. Nothing is asked twice.
-- [ ] Pause, go on, turn back or end it on either one. The other follows within seconds while the two are near each
+- [x] Pause, go on, turn back or end it on either one. The other follows within seconds while the two are near each
       other.
-- [ ] One of them looks where you are and tells the other, so a hike doesn't use the GPS of both. Both show the same, as
+- [x] One of them looks where you are and tells the other, so a hike doesn't use the GPS of both. Both show the same, as
       both work it out from the same places with the same tracker.
-- [ ] When they lose contact, such as with the phone left in the car, the one with you goes on by itself. Once they are
+- [x] When they lose contact, such as with the phone left in the car, the one with you goes on by itself. Once they are
       near each other again it is still one hike, with nothing missing and nothing counted twice.
-- [ ] It is saved once, on the phone and in Apple Health, with the heart rate of the watch. Until now, two are kept when
+- [x] It is saved once, on the phone and in Apple Health, with the heart rate of the watch. Until now, two are kept when
       both record.
-- [ ] All of it goes straight from one of your devices to the other, and never over a server.
+- [x] All of it goes straight from one of your devices to the other, and never over a server.
 - [ ] Try it on a real iPhone and a real watch. A simulator can't show how quick it is, or what it takes from the
       battery.
 
 **On the trail**
 
 - [x] One screen: on the trail or off it, how far back, and which way that is.
+- [x] Three hike screens to pick from: the walk as a ring around the screen, the map, or one big number. The crown turns to
+      the climb and the numbers, and the buttons are one swipe away.
+- [x] A warning fills the screen, whichever of them is open, and then makes room for the map.
+- [x] The first opening: you swipe through the three hike screens and tap one, and then find the trails near you.
+- [x] The start and the list of trails in the same look: the map of the trail you stand at, and a small map in every row.
+- [x] The iPhone's Settings can pick the hike screen too.
+- [ ] The watch face in the same look.
 - [ ] See on a real watch that it can be read on the always-on display and in the sun.
 - [ ] Taps that feel different for "off the trail" and "closed part ahead". You know which without looking. They are
       built, but nobody has felt them yet, nor with the wrist down. The next turn gets its own tap once plans exist
       (step 6).
 - [x] A drawn map: the trail, closures, your path, the way back and you.
-- [ ] Pre-made map images under it.
-- [ ] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
+- [ ] A full map of all Michigan that needs no signal: move it with a finger, come closer with the crown, tap a trail to
+      see what it is and open it. During a hike too, to look at another area. It is built and only tried in the
+      simulator. From close up it needs the maps of the regions, which the iPhone can't send yet. Until then those views
+      are drawn from the map from farther out, with fewer roads.
+- [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
+- [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.
 - [ ] **Turn around by 4:40** to be back before dark, from your own pace and the sunset. It needs no signal.
 - [ ] Mark a spot with a tap, such as a fallen tree. Add the photo later on the phone.
 - [ ] The main action also works with the double tap gesture, for gloves or a hand on a pole. Built, but the simulator
@@ -313,7 +332,9 @@ recommend most for the watch alone, and the one to beat.
 **Record**
 
 - [x] A hike on the watch alone, as a hiking workout with its route in Apple Health. After a crash it goes on by itself.
-- [ ] See on a real watch that the workout has the heart rate, and what a hike takes from the battery.
+- [x] The heart rate right now, with the numbers on the watch and on the phone while it shows the hike. It is never saved
+      or sent anywhere else.
+- [ ] See on a real watch that the workout has the heart rate, that both show it, and what a hike takes from the battery.
 - [ ] Climb from the barometer. It needs one more permission.
 - [ ] Each device keeps its own recording through an empty battery. The other one has everything up to the moment they
       last had contact, and the app says so. With the phone in the car, the watch has the only copy until you are back.
@@ -323,6 +344,17 @@ recommend most for the watch alone, and the one to beat.
       on real devices.
 - [ ] A hike is in Apple Health once, whichever of the two saves it. Built and tested with a stand-in for Apple Health.
       Whether the phone can remove what the watch saved there has to be seen on real devices, as Apple doesn't say.
+
+**On every watch**
+
+- [x] The app opens, whatever came from the iPhone. If it ever closes while it takes in or first shows newer trails, your
+      routes or a word from the iPhone, it leaves that aside the next time, goes on with what it had, and says so where it
+      speaks of closures. A newer version of either is tried again.
+- [ ] One trail file that is searched by place, so that the memory it takes depends on what is near and not on how many
+      states there are. That comes before the whole US. In a first measurement on a Mac all 3,286 trails of Michigan took
+      13 MB, and about 360 trails within 20 miles were found in under a millisecond.
+- [ ] Every new build is opened on a real watch with 32-bit numbers (Series 6 to 8, SE 2, Ultra 1) before others get it.
+      No simulator shows what stops the app there.
 
 **Done when** a four-hour hike with the phone left in the car records fully, with at least 30% battery left, a hike
 started on either device shows on the other within ten seconds and is saved once, and five hikers can say which way
@@ -390,13 +422,12 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [x] Phone: the climb of such a route, from the heights of the trails.
 - [ ] A check of those heights against another source. The climb we list for the hikes was worked out from the same
       terrain, so that it fits proves nothing.
-- [ ] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
-      checked against the newest closures on the device when it is opened and when the hike starts. All but the watch is
-      done.
+- [x] **The closure rules from step 2 hold for every plan**, whether new, saved, imported or sent to the watch. It is
+      checked against the newest closures on the device when it is opened and when the hike starts.
 - [x] Save a route, change it, rename it and delete it. Share it as a GPX file, and open one from someone else.
 - [x] **Favorites**: one star for routes and trails. They come first in Plan. The star replaces "Keep for later" on
       trails, so there is one list and not two, and what was kept is a favorite. Only you see it.
-- [ ] Favorites first on the watch, together with your own routes there.
+- [x] Favorites first on the watch, together with your own routes there.
 - [x] **Share in one tap**, from the page of any trail, route or finished hike: AirDrop, Messages or whatever else is on
       the phone.
   - A route or a hike goes as a file, so no server is involved. Say so when it shows where a hike began.
@@ -428,7 +459,9 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [x] Phone: learn the hiker's own pace from the saved hikes, on the phone, or let them set it. Tried with made-up hikers
       only.
 - [ ] A height chart of a hike that is over.
-- [x] Phone: save hikes to Apple Health, if you turn that on. Only adding, never reading.
+- [x] Phone: save hikes to Apple Health, if you turn that on. That only adds, and reads nothing.
+- [x] Phone: the heart rate of a finished hike, if you ask for it: average, highest and a chart. Read from Apple Health each
+      time, and kept nowhere.
 
 **Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
 and tests without a connection, on the phone and the watch, show that a loop saved before a bridge closed no longer

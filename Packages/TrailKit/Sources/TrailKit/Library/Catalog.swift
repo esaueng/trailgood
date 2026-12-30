@@ -129,43 +129,72 @@ struct RegionTrails: Decodable {
         }
     }
 
-    /// Only one hike. All of a large region takes more memory for a moment than an app on a watch may have, so this looks
-    /// for the text of that hike and reads nothing else.
-    static func feature(_ id: Hike.ID, in data: Data) throws -> HikeCollection.Feature? {
-        let name = try JSONEncoder().encode(id)
-        return data.withUnsafeBytes { bytes -> HikeCollection.Feature? in
+    /// Only these hikes, still without closures. All of a large region takes more memory for a moment than an app on a watch
+    /// may have, so this looks at the `id` in the `properties` of each and reads only those that are wanted. Those that
+    /// aren't in it are left out. Of two with the same id it is the first. They come in the order of the file, as on the phone.
+    /// - Parameter withHeights: Then it goes on to the end of the file for them.
+    static func hikes(_ ids: Set<Hike.ID>, in data: Data, withHeights: Bool = false) -> [Hike] {
+        data.withUnsafeBytes { bytes in
+            var (hikes, found) = ([Hike](), Set<Hike.ID>())
+            var heights: [Hike.ID: String] = [:]
             var (depth, start) = (0, 0)
+            // The last text, with its quotes.
+            var (text, textHasEscape) = (0...0, false)
             var (isInText, isEscaped) = (false, false)
+            // What comes is the value of these, and the hike is a wanted one.
+            var (isProperties, isID, isWanted) = (false, false, false)
+            // The same for the part with the heights, and the wanted hike that those in it are of.
+            var (isHeights, heightsOf) = (false, nil as Hike.ID?)
+            func lastText() -> String? {
+                textHasEscape
+                    ? try? JSONDecoder().decode(String.self, from: Data(bytes[text]))
+                    : String(decoding: bytes[text].dropFirst().dropLast(), as: UTF8.self)
+            }
             for (i, byte) in bytes.enumerated() {
                 if isInText {
                     if isEscaped {
                         isEscaped = false
                     } else if byte == UInt8(ascii: "\\") {
-                        isEscaped = true
+                        (isEscaped, textHasEscape) = (true, true)
                     } else if byte == UInt8(ascii: "\"") {
-                        isInText = false
+                        (isInText, text) = (false, text.lowerBound...i)
+                        if depth == 4, isID, let id = lastText() { isWanted = ids.contains(id) && !found.contains(id) }
+                        if depth == 2, let id = heightsOf { (heights[id], heightsOf) = (lastText(), nil) }
                     }
                     continue
                 }
                 switch byte {
-                case UInt8(ascii: "\""): isInText = true
+                case UInt8(ascii: "\""): (isInText, text, textHasEscape) = (true, i...i, false)
+                case UInt8(ascii: ":"):
+                    if depth == 1 { isHeights = withHeights && lastText() == "heights" }
+                    if depth == 2, isHeights { heightsOf = lastText().flatMap { ids.contains($0) ? $0 : nil } }
+                    if depth == 3 { isProperties = lastText() == "properties" }
+                    if depth == 4 { isID = isProperties && lastText() == "id" }
+                case UInt8(ascii: ","):
+                    if depth == 3 { isProperties = false }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "{"), UInt8(ascii: "["):
                     depth += 1
+                    heightsOf = nil
                     // The file itself is an object, with a list of them in it.
-                    if depth == 3 { start = i }
+                    if depth == 3 { (start, isProperties, isWanted) = (i, false, false) }
+                    if depth == 4 { isID = false }
                 case UInt8(ascii: "}"), UInt8(ascii: "]"):
                     depth -= 1
-                    guard depth == 2 else { continue }
-                    let text = Data(bytes[start...i])
-                    guard text.range(of: name) != nil,
-                        let feature = try? JSONDecoder().decode(HikeCollection.Feature.self, from: text),
-                        feature.hike.id == id
-                    else { continue }
-                    return feature
+                    guard depth == 2, isWanted else { continue }
+                    let hike = autoreleasepool {
+                        try? JSONDecoder().decode(HikeCollection.Feature.self, from: Data(bytes[start...i])).hike
+                    }
+                    guard let hike, ids.contains(hike.id), found.insert(hike.id).inserted else { continue }
+                    hikes.append(hike)
+                    if found.count == ids.count, !withHeights { return hikes }
                 default: break
                 }
             }
-            return nil
+            for i in hikes.indices {
+                hikes[i].heights = heights[hikes[i].id].map { TrailHeights(lines: hikes[i].lines, text: $0) }
+            }
+            return hikes
         }
     }
 }

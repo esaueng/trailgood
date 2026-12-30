@@ -39,12 +39,8 @@ struct MapOffer: View {
         let size = Units.size(lines ?? map.bytesToGet)
         return HStack(spacing: 10) {
             Button { model.frame.open(.maps(map.id), at: model.frame.sheet.opensTall ? .tall : .low) } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title(state, lines != nil)).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline))
-                    Text(map.region.name).font(.subheadline)
-                }
-                .foregroundStyle(.ink).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                OfferWords(title: title(state, lines != nil), region: map.region.name)
+                    .foregroundStyle(.ink).frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(WordsButton())
             .accessibilityHint("Opens the maps of all regions")

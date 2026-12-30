@@ -33,10 +33,16 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
         self.line = line
     }
 
+    /// This app can read it, and its line is on the earth.
+    var isSound: Bool {
+        version <= Route.version
+            && line.allSatisfy { (-85...85).contains($0.latitude) && (-180...180).contains($0.longitude) }
+    }
+
     /// Along the line, m.
     public var length: Double { Self.length(of: line) }
 
-    static func length(of line: some Collection<Coordinate>) -> Double {
+    public static func length(of line: some Collection<Coordinate>) -> Double {
         zip(line, line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
     }
 
@@ -115,15 +121,38 @@ public struct RouteStore: Sendable {
     /// Newest first. What cannot be read, was saved by a newer app, or isn't what its name says, is left alone and out of
     /// the list: saving or deleting it would change the file of another route.
     public func all() -> [Route] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "json" }.compactMap { file in
-            guard let data = try? Data(contentsOf: file),
-                let route = try? JSONDecoder().decode(Route.self, from: data), route.version <= Route.version,
-                file.lastPathComponent == self.file(of: route.id).lastPathComponent,
-                route.line.allSatisfy({ (-85...85).contains($0.latitude) && (-180...180).contains($0.longitude) })
-            else { return nil }
-            return route
-        }.sorted { ($0.savedAt, $0.id.uuidString) > ($1.savedAt, $1.id.uuidString) }
+        let files = (try? files()) ?? []
+        return sorted(files.compactMap { file in (try? Data(contentsOf: file)).flatMap { route(in: $0, of: file) } })
+    }
+
+    /// The same, but it throws when a file is there and can't be read now, such as on a locked phone. Where the list goes
+    /// on to the watch, a route that is only out of reach must not look like one that was deleted.
+    func read() throws -> [Route] {
+        sorted(
+            try files().compactMap { file in
+                do { return route(in: try Data(contentsOf: file), of: file) } catch CocoaError.fileReadNoSuchFile {
+                    // Deleted just now.
+                    return nil
+                }
+            })
+    }
+
+    private func files() throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "json" }
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    private func route(in data: Data, of file: URL) -> Route? {
+        guard let route = try? JSONDecoder().decode(Route.self, from: data), route.isSound,
+            file.lastPathComponent == self.file(of: route.id).lastPathComponent
+        else { return nil }
+        return route
+    }
+
+    private func sorted(_ routes: [Route]) -> [Route] {
+        routes.sorted { ($0.savedAt, $0.id.uuidString) > ($1.savedAt, $1.id.uuidString) }
     }
 
     public func delete(_ route: Route) throws { try FileManager.default.removeItem(at: file(of: route.id)) }

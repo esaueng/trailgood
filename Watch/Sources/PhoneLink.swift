@@ -16,11 +16,51 @@ protocol PhoneLink {
     func takeBack(_ hike: UUID)
     /// The system keeps it until the iPhone has got it.
     func tell(_ message: [String: String])
-    /// Says which trails are on the watch. Only the last word counts, and the iPhone can read it again later.
+    /// Says which trails are on the watch, and which of the hiker's routes and favorites. Only the last word counts, and the
+    /// iPhone can read it again later.
     /// - Returns: Whether the system has taken it.
-    func say(_ word: EditionWord) -> Bool
+    func say(_ word: WatchWord) -> Bool
     /// Wakes the app in the background, not before `time`. Only the last one counts.
     func wake(at time: Date)
+    /// From now on `ear` gets whatever comes from the iPhone.
+    func open(for ear: any WCSessionDelegate)
+}
+
+/// What the watch has, for the iPhone to know what to send.
+struct WatchWord: Equatable {
+    var trails: EditionWord
+    /// Nil when nobody can say now, such as on a locked watch.
+    var own: OwnWord?
+    /// What the watch has left aside, as it has stopped the app.
+    var aside = AsideWord([])
+    /// The hike screen that was picked last, on either device. Nil when nobody ever has.
+    var screen: HikeScreenPick?
+
+    /// All of it each time, as one replaces the last. An older iPhone app only reads what it knows.
+    var context: [String: Any] {
+        var context = trails.message
+        context[HikeLink.own] = own?.message
+        context.merge(HikeLink.Word(screen: screen).context) { $1 }
+        if !aside.isEmpty { context[HikeLink.aside] = aside.message }
+        return context
+    }
+}
+
+/// The way to the iPhone, for a hike that is on both. What is sent opens the app there in the background, also from a pocket.
+@MainActor
+final class PhoneWire: HikeWire {
+    var isReady: Bool { !WCSession.isSupported() || WCSession.default.activationState == .activated }
+    var isReachable: Bool {
+        WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
+    }
+
+    /// An older iPhone app takes no notice. The system says on a queue of its own that a word was lost, and
+    /// `HikePair` sees that by itself.
+    func send(_ word: Data) {
+        WCSession.default.sendMessageData(word, replyHandler: nil) { @Sendable _ in }
+    }
+
+    func wake() {}
 }
 
 struct SystemLink: PhoneLink {
@@ -41,13 +81,19 @@ struct SystemLink: PhoneLink {
 
     func tell(_ message: [String: String]) { session.transferUserInfo(message) }
 
-    func say(_ word: EditionWord) -> Bool { (try? session.updateApplicationContext(word.message)) != nil }
+    func say(_ word: WatchWord) -> Bool { (try? session.updateApplicationContext(word.context)) != nil }
 
     func wake(at time: Date) {
         // As a string it is the name of the task for `backgroundTask(.appRefresh)`.
         WKApplication.shared().scheduleBackgroundRefresh(
             withPreferredDate: time, userInfo: HikeSender.refresh as NSString
-        ) { _ in }
+        ) { @Sendable _ in }
+    }
+
+    func open(for ear: any WCSessionDelegate) {
+        guard WCSession.isSupported() else { return }
+        session.delegate = ear
+        session.activate()
     }
 
     private static func hike(of transfer: WCSessionFileTransfer) -> UUID? {

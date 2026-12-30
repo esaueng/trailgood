@@ -40,10 +40,18 @@ final class WatchWarningUITests: XCTestCase {
         XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
         picture("closed-ahead")
         if !isDimmed {
+            // It stays until something is done about it.
+            sleep(7)
+            XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+            tap("Way back", in: app)
+            sleep(1)
+            XCTAssertFalse(shows("Way back", in: app))
+            XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
+            picture("closed-ahead-way-back")
             face(app).tap()
             sleep(2)
             picture("closed-ahead-map")
-            turnPage(app, down: false)
+            app.buttons["Close the map"].tap()
         }
 
         // Off the trail the closed part near it is still named.

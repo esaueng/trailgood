@@ -9,13 +9,13 @@ private let hikes = [("west", "C", 0.0), ("middle", "A", 5000), ("east", "B", 10
     return hike
 }
 
-private func list(from place: Coordinate?) -> NearbyList { NearbyList(hikes.sorted(from: place), from: place) }
+private func list(from place: Coordinate?) -> NearbyList { NearbyList(hikes.sorted(from: place), from: place, of: 1) }
 
 extension NearbyList {
     fileprivate var ids: [String] { hikes.map(\.id) }
 
     fileprivate mutating func go(to place: Coordinate, _ moment: Moment) {
-        offer(TrailKitTests.hikes.sorted(from: place), from: place, at: moment)
+        offer(TrailKitTests.hikes.sorted(from: place), from: place, of: 1, at: moment)
     }
 }
 
@@ -91,7 +91,7 @@ extension NearbyList {
     newer[0].access.status = .closed
     let place = at(-100, 0)
     var list = list(from: place)
-    list.renew(newer.sorted(from: place), from: place, at: .moving)
+    list.renew(newer.sorted(from: place), from: place, of: 2, at: .moving)
     #expect(list.hikes[0].hike.access.status == .unknown)
     list.settle(at: .furtherDown)
     #expect(list.ids == ["west", "middle", "east"] && list.hikes[0].hike.access.status == .closed)
@@ -104,10 +104,10 @@ extension NearbyList {
     let newer = [another] + hikes.dropLast()
     for place in [nil, at(-100, 0)] as [Coordinate?] {
         var list = list(from: place)
-        list.renew(newer.sorted(from: place), from: place, at: .furtherDown)
+        list.renew(newer.sorted(from: place), from: place, of: 2, at: .furtherDown)
         #expect(list.ids == (place == nil ? ["middle", "west"] : ["west", "middle"]))
         // The hiker is found, or has walked a few steps, meanwhile.
-        list.offer(newer.sorted(from: at(-90, 0)), from: at(-90, 0), at: .furtherDown)
+        list.offer(newer.sorted(from: at(-90, 0)), from: at(-90, 0), of: 2, at: .furtherDown)
         #expect(list.hikes.count == 2 && list.hikes.allSatisfy { ($0.away == nil) == (place == nil) })
         list.settle(at: .atTop)
         #expect(list.ids == ["west", "another", "middle"])
@@ -124,13 +124,19 @@ extension NearbyList {
     var newer = marked
     newer[0].access.status = .closed
     let place = at(-100, 0)
-    var list = NearbyList(marked.sorted(from: place), from: place)
+    var list = NearbyList(marked.sorted(from: place), from: place, of: 1)
     func pins() -> [AreaPin] { list.hikes.compactMap { AreaPin($0.hike) } }
     let before = pins()
     #expect(before.map(\.id) == ["west", "middle", "east"] && !before[0].isClosed)
-    list.renew(newer.sorted(from: place), from: place, at: .moving)
-    #expect(pins() == before)
+    #expect(!list.isWaiting)
+    list.renew(newer.sorted(from: place), from: place, of: 2, at: .moving)
+    // What is on the screen is still the older one, and is called so.
+    #expect(pins() == before && list.isWaiting && list.edition == 1)
     list.settle(at: .furtherDown)
-    #expect(pins() != before && pins()[0].isClosed)
+    // Trails that are new wait until the list is at its top.
+    #expect(list.isWaiting)
+    #expect(pins() != before && pins()[0].isClosed && list.edition == 2)
     #expect(pins().map(\.id) == before.map(\.id))
+    list.settle(at: .atTop)
+    #expect(!list.isWaiting)
 }

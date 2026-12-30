@@ -57,7 +57,7 @@ struct HelpView: View {
                 ),
                 (
                     "Can I do the same hike again?",
-                    "Yes. Open the hike in Hikes and tap “Save as a route”. The route is then in Plan and stays on your iPhone. Where you were on a trail, it follows that trail. Elsewhere it follows the way you walked. We don’t know whose land that is or if it’s closed, so posted signs come first."
+                    "Yes. Open the hike in Hikes and tap “Save as a route”. The route is then in Plan. It stays on your iPhone, and on your Apple Watch if you have one. Where you were on a trail, it follows that trail. Elsewhere it follows the way you walked. We don’t know whose land that is or if it’s closed, so posted signs come first."
                 ),
                 (
                     "How do I send a trail, a route or a hike to someone?",

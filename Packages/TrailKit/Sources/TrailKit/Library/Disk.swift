@@ -10,6 +10,8 @@ struct Disk: Sendable {
     var willChange: @Sendable () throws -> Void = {}
     /// The same for all but removing, which a full disk still allows. It doesn't allow renaming.
     var willWrite: @Sendable () throws -> Void = {}
+    /// Before a whole file is read and unpacked, by its name.
+    var willRead: @Sendable (String) -> Void = { _ in }
 
     private var files: FileManager { .default }
 
@@ -39,11 +41,28 @@ struct Disk: Sendable {
         try rename(next, to: url)
     }
 
+    /// The same without waiting until it is on the disk for good: an app that is stopped has written it, a watch without power
+    /// may not have.
+    func writeQuickly(_ data: Data, to url: URL) throws {
+        try willChange()
+        try willWrite()
+        try data.write(to: url, options: .atomic)
+    }
+
     /// In place of what is there.
     func rename(_ from: URL, to: URL) throws {
         try willChange()
         try willWrite()
         guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    }
+
+    /// Each takes the place of the other, in one step. Folders too.
+    func swap(_ one: URL, _ other: URL) throws {
+        try willChange()
+        try willWrite()
+        guard renamex_np(one.path, other.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
     }
 
     func copy(_ from: URL, to: URL) throws {
@@ -153,8 +172,10 @@ struct FreeSpace: Sendable {
     /// Nil when nobody knows.
     var bytes: @Sendable (URL) -> Int? = { url in
         #if os(watchOS)
-            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-            return values?.volumeAvailableCapacity
+            // `volumeAvailableCapacity` is an `Int`, and many watches have 32-bit ones: with more than 2 GB free that would
+            // be any number.
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).allValues
+            return (values?[.volumeAvailableCapacityKey] as? NSNumber).map { Int(clamping: $0.int64Value) }
         #else
             let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             return values?.volumeAvailableCapacityForImportantUsage.map(Int.init)

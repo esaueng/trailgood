@@ -29,9 +29,10 @@ enum MapLook {
         } else if !line.dash.isEmpty {
             // In widths of the line. The round ends make each dash a width longer.
             top.lineDashPattern = NSExpression(
-                forConstantValue: [
-                    (line.dash[0] - line.width / 2) / line.width, (line.dash[1] + line.width / 2) / line.width,
-                ])
+                forConstantValue: line.dash.enumerated().map { index, length in
+                    let change = index.isMultiple(of: 2) ? -line.width / 2 : line.width / 2
+                    return max(length + change, 0) / line.width
+                })
         }
         return line.edge > 0 ? [layer("edge", line.edgeColor, line.edge), top] : [top]
     }
@@ -191,17 +192,5 @@ extension MLNCoordinateBounds {
             ne.latitude = max(ne.latitude, next.latitude)
             ne.longitude = max(ne.longitude, next.longitude)
         }
-    }
-}
-
-extension RoutePlan {
-    /// Also when it can't be walked, to show where that is. Then nothing looks like a way to follow where a closure can't
-    /// be shown.
-    var drawn: Hike.Drawn {
-        if isReady { return hike.drawn }
-        return Hike.Drawn(
-            hike, walk: unplaced.isEmpty ? known : [], other: hike.lines + (unplaced.isEmpty ? [] : known),
-            closed: hike.lines(.closed) + (unplaced.isEmpty ? closed : []),
-            unknown: unknown + own + (unplaced.isEmpty ? [] : closed))
     }
 }

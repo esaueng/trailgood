@@ -1,8 +1,12 @@
 import AudioToolbox
+import TrailKit
 import UIKit
 import UserNotifications
 
 enum ThisDevice {
+    static let side = HikeSide.phone
+    /// The one a hike can be on as well.
+    static let other = "Apple Watch"
     static let name = "iPhone"
     /// How often to look whether GPS is lost and it has got later.
     static let tick = Duration.seconds(1)
@@ -23,12 +27,32 @@ enum ThisDevice {
 enum Announcer {
     /// When a hike begins.
     static func prepare() {
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        #if DEBUG
+            // Tests of what the app works out run without it, and iOS stops whatever asks for notifications there.
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        #endif
+        Task { await ask() }
     }
 
-    static func announce(_ warning: Warning) {
-        guard UIApplication.shared.applicationState != .active else { return buzz(warning) }
-        if let notification = warning.notification { UNUserNotificationCenter.current().add(notification) }
+    static func ask() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
+    /// - Parameter given: Called once the hiker has got it.
+    static func announce(_ warning: Warning, given: @escaping @MainActor () -> Void = {}) {
+        guard UIApplication.shared.applicationState != .active else {
+            buzz(warning)
+            return given()
+        }
+        guard let notification = warning.notification else { return }
+        let shown = UNUserNotificationCenter.current().give(notification)
+        Task {
+            let isShown = await shown.value
+            // The hiker can have opened the app in that moment, and then iOS shows none.
+            let isOpen = UIApplication.shared.applicationState == .active
+            if isOpen { buzz(warning) }
+            if isShown || isOpen { given() }
+        }
     }
 
     private static func buzz(_ warning: Warning) {

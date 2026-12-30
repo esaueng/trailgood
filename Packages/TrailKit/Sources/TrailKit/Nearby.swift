@@ -11,16 +11,18 @@ public struct Nearby: Sendable, Identifiable {
     public var id: Hike.ID { hike.id }
 }
 
-/// What the dot of a hike on the map shows. While all are the same, the map needn't be drawn again.
+/// What the name of a hike on the map shows. While all are the same, the map needn't be drawn again.
 public struct AreaPin: Sendable, Hashable {
     public let id: Hike.ID
     public let place: Coordinate
     public let isClosed: Bool
+    public let isPartlyClosed: Bool
 
     /// Nil when nothing says where to put it.
     public init?(_ hike: Hike) {
         guard let place = hike.mark else { return nil }
-        (id, self.place, isClosed) = (hike.id, place, hike.access.status == .closed)
+        (id, self.place) = (hike.id, place)
+        (isClosed, isPartlyClosed) = (hike.access.status == .closed, hike.access.status == .partlyClosed)
     }
 }
 
@@ -65,22 +67,28 @@ public struct NearbyList: Sendable {
     public private(set) var version = 0
     /// Where the hiker was for this order. Nil while it is by name.
     public private(set) var place: Coordinate?
+    /// The number of the edition that `hikes` are from, with their closures. A newer one can be in use already, as long as they wait.
+    public private(set) var edition: Int
     /// What is to be shown once it may. `isNew` when the hikes themselves are others, from newer data.
-    private var next: (hikes: [Nearby], place: Coordinate?, isNew: Bool)?
+    private var next: (hikes: [Nearby], place: Coordinate?, edition: Int, isNew: Bool)?
+    /// Something that was given to it isn't on the screen yet.
+    public var isWaiting: Bool { next != nil }
 
     /// - Parameter hikes: Sorted from `place`.
-    public init(_ hikes: [Nearby], from place: Coordinate?) { (self.hikes, self.place) = (hikes, place) }
+    public init(_ hikes: [Nearby], from place: Coordinate?, of edition: Int) {
+        (self.hikes, self.place, self.edition) = (hikes, place, edition)
+    }
 
     /// `hikes` are sorted from `place`, where the hiker is now.
-    public mutating func offer(_ hikes: [Nearby], from place: Coordinate, at moment: Moment) {
-        next = (hikes, place, next?.isNew ?? false)
+    public mutating func offer(_ hikes: [Nearby], from place: Coordinate, of edition: Int, at moment: Moment) {
+        next = (hikes, place, edition, next?.isNew ?? false)
         settle(at: moment)
     }
 
     /// The same list from newer data. What is known of each hike changes as soon as nothing moves, as a closure can't wait
     /// for the hiker to scroll up. Hikes that are new, and another order, wait for that.
-    public mutating func renew(_ hikes: [Nearby], from place: Coordinate?, at moment: Moment) {
-        next = (hikes, place, true)
+    public mutating func renew(_ hikes: [Nearby], from place: Coordinate?, of edition: Int, at moment: Moment) {
+        next = (hikes, place, edition, true)
         settle(at: moment)
     }
 
@@ -89,7 +97,7 @@ public struct NearbyList: Sendable {
         guard moment != .moving, let next else { return }
         let moved = place.flatMap { place in next.place.map { place.distance(to: $0) } }
         if moment == .atTop && (next.isNew || moved ?? .infinity > Self.step) || moved ?? 0 > Self.far {
-            (hikes, place, self.next) = (next.hikes, next.place, nil)
+            (hikes, place, edition, self.next) = (next.hikes, next.place, next.edition, nil)
         } else if moved != nil || next.isNew {
             let now = Dictionary(next.hikes.map { ($0.id, $0) }) { first, _ in first }
             hikes = hikes.compactMap { old in
@@ -97,6 +105,7 @@ public struct NearbyList: Sendable {
                 // By name none says how far away it is.
                 return place == nil ? Nearby(hike: new.hike, away: nil) : new
             }
+            edition = next.edition
             if !next.isNew, let moved, moved <= Self.step { self.next = nil }
         }
     }

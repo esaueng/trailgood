@@ -21,7 +21,6 @@ struct SavedHikeView: View {
     private struct Looked { var review: HikeReview? }
 
     var body: some View {
-        let hike = full ?? edition?.outline(recording.hikeID)
         let walked = walked ?? model.knownLines(of: recording) ?? []
         SheetPage {
             if isNew { SavedTitle(name: recording.hikeName) } else { title }
@@ -32,6 +31,7 @@ struct SavedHikeView: View {
                 RouteOfHike(recording: recording).padding(.bottom, 14)
             }
             if let review = looked?.review, let pace = review.pace, !review.parts.isEmpty { paces(review, pace) }
+            HeartBlock(recording: recording)
             if let lesson { learned(lesson) }
             if let climb = looked?.review?.climb {
                 Text(
@@ -51,8 +51,9 @@ struct SavedHikeView: View {
         }
         .onMap(
             MapScene(
-                trails: .init(without: Set([hike?.id].compactMap(\.self))),
-                walk: MapScene.Walk(hike: hike, walked: walked, isOver: true), label: "Map of where you walked"),
+                // Until all of the trail is there it is one of the others on the map.
+                trails: .init(without: Set([full?.id].compactMap(\.self))),
+                walk: MapScene.Walk(hike: full, walked: walked, isOver: true), label: "Map of where you walked"),
             MapArea(around: walked.joined()).map(MapCamera.around) ?? .free
         )
         .task { self.walked = await model.lines(of: recording) }
@@ -181,7 +182,7 @@ private struct RouteOfHike: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(saved == nil ? "Save as a route" : "Open your route")
                         .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-                    Text(saved?.route.name ?? "To hike it again later. It stays on your iPhone.")
+                    Text(saved?.route.name ?? "To hike it again later. It stays on your own devices.")
                         .font(.subheadline).foregroundStyle(.soft)
                 }
                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)

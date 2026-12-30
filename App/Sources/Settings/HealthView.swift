@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailKit
 
-/// Apple Health: the switch, what it does, and the hikes from before.
+/// Apple Health: the switch for hikes, what it does, and the hikes from before. And the one for the heart rate.
 struct HealthView: View {
     @Environment(AppModel.self) private var model
 
@@ -12,7 +12,7 @@ struct HealthView: View {
         } content: {
             SettingsList {
                 SwitchLine(
-                    "Save hikes to Apple Health", "Only adds your hikes. Never reads your health data.",
+                    "Save hikes to Apple Health", "Only adds your hikes, and reads nothing.",
                     isOn: Binding {
                         health.isOn
                     } set: { on in
@@ -38,8 +38,35 @@ struct HealthView: View {
             SmallPrint(
                 "This switch is for this iPhone. Your Apple Watch saves the hikes you record on it by itself, if you allowed that there. Your iPhone doesn’t save those a second time."
             )
+            heartRate
         }
         .onMap(MapScene())
+    }
+
+    @ViewBuilder private var heartRate: some View {
+        let hearts = model.hearts
+        GroupName("Heart rate")
+        SettingsList {
+            SwitchLine(
+                "Show heart rate", "On the page of a finished hike. Reads only your heart rate.",
+                isOn: Binding {
+                    hearts.isOn
+                } set: { on in
+                    Task { await hearts.turn(on: on) }
+                })
+        }
+        if hearts.gotNoAnswer {
+            CareNotice("Apple Health has no answer from you yet, so nothing is read. Turn it on to be asked again.")
+        }
+        SmallPrint(
+            "TrailGood reads the heart rates from the time of a hike each time it shows its page. It keeps none of them, and gives them to nobody."
+        )
+        SmallPrint(
+            "Apple doesn’t tell an app when it isn’t allowed to read. If your hikes show no heart rate, open Settings, then Privacy & Security, then Health, then TrailGood."
+        )
+        SmallPrint(
+            "During a hike your iPhone gets your heart rate straight from your Apple Watch, if you allowed it there. This switch doesn’t change that."
+        )
     }
 
     /// The hikes that aren't there yet, such as those from before it was turned on.

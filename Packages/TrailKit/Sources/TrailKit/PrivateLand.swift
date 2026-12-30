@@ -26,6 +26,16 @@ struct PrivateLand: Sendable, Hashable {
         add(others, isPrivate: false)
     }
 
+    /// Its pieces, to make the same again on another device.
+    var parts: (trails: [[Coordinate]], others: [[Coordinate]]) {
+        let all = Set(pieces.values.joined())
+        func lines(_ isPrivate: Bool) -> [[Coordinate]] {
+            all.filter { $0.isPrivate == isPrivate }.map { [$0.from, $0.to] }
+                .sorted { ($0[0].longitude, $0[0].latitude) < ($1[0].longitude, $1[0].latitude) }
+        }
+        return (lines(true), lines(false))
+    }
+
     private mutating func add(_ trails: [[Coordinate]], isPrivate: Bool) {
         for (a, b) in trails.lazy.flatMap({ zip($0, $0.dropFirst()) }) where a != b {
             let piece = Piece(from: a, to: b, isPrivate: isPrivate)

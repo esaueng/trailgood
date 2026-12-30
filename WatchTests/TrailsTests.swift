@@ -13,8 +13,8 @@ extension Library {
     ) -> Library { onWatch(root: root, bundle: bundled) }
 }
 
-func hikeInTheApp(_ id: Hike.ID) async throws -> Hike {
-    try #require(try await Library.inTheApp().open(isHiking: false).hike(id))
+func hikeInTheApp(_ id: Hike.ID, withHeights: Bool = false) async throws -> Hike {
+    try #require(try await Library.inTheApp().open(isHiking: false).hike(id, withHeights: withHeights))
 }
 
 struct TrailsTests {
@@ -38,7 +38,9 @@ final class TrailsFromTheIPhoneTests {
         var isActive = true
         let isNear = true
         let onTheWay: Set<UUID> = []
-        private(set) var word: EditionWord?
+        private var said: WatchWord?
+        var word: EditionWord? { said?.trails }
+        var aside: AsideWord { said?.aside ?? AsideWord([]) }
         var folder: URL?
         var parcels: [URL] = []
 
@@ -46,11 +48,11 @@ final class TrailsFromTheIPhoneTests {
         func takeBack(_ hike: UUID) {}
         func tell(_ message: [String: String]) {}
         func wake(at time: Date) {}
-        func say(_ word: EditionWord) -> Bool {
-            if isActive { self.word = word }
+        func say(_ word: WatchWord) -> Bool {
+            if isActive { said = word }
             return isActive
         }
-        func send(_ parcel: URL) { parcels.append(parcel) }
+        func send(_ parcel: URL, of edition: Int) { parcels.append(parcel) }
         func takeBack() { parcels = [] }
     }
 
@@ -65,7 +67,7 @@ final class TrailsFromTheIPhoneTests {
         published = try TestEdition(daysOld: 0, daysOldInApp: 10)
         let key = try #require(SigningKey(id: "test", base64: published.publicKey))
         library = .onWatch(root: root.appending(path: "Trails"), bundle: published.inApp, key: key)
-        model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link)
+        model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
         link.folder = root.appending(path: "OnTheIPhone")
         try FileManager.default.createDirectory(
             at: root.appending(path: "OnTheIPhone"), withIntermediateDirectories: true)
@@ -106,11 +108,42 @@ final class TrailsFromTheIPhoneTests {
         #expect(NoticeText(try #require(after.outline("cedar-run-nature-trail"))).title == "No closure listed")
     }
 
+    /// While the list is moved its rows are still those of before, and so are their small maps. Those of now get another key, or the
+    /// closed part would go on looking open.
+    @Test func theSmallMapOfARowHasTheClosuresOfItsOwnEdition() async throws {
+        let id = "cedar-run-nature-trail"
+        let newer = try TestEdition(daysOld: 0, daysOldInApp: 3, closedSince: [id])
+        defer { newer.remove() }
+        let key = try #require(SigningKey(id: "test", base64: newer.publicKey))
+        let library = Library.onWatch(root: root.appending(path: "Closed"), bundle: newer.inApp, key: key)
+        let model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
+        await model.open()
+        await model.sortTrails(from: Coordinate(latitude: 45.1076, longitude: -84.3819))
+        let old = model.nearby
+        var list = NearbyList(old.hikes, from: old.place, of: old.edition)
+        func row() throws -> RowMap.Subject {
+            RowMap.Subject(try #require(list.hikes.first { $0.id == id }).hike, in: list.edition)
+        }
+        let before = try row()
+        #expect(!before.isClosed)
+
+        let phone = Library.onWatch(root: root.appending(path: "Phone"), bundle: newer.folder, key: key)
+        await EditionSender(link: link).offer(try await phone.open(isHiking: false))
+        try library.keep(parcel: try #require(link.parcels.first))
+        await model.takeTrails()
+        let new = model.nearby
+        #expect(new.edition == old.edition + 1 && model.placesEdition == new.edition)
+        list.renew(new.hikes, from: new.place, of: new.edition, at: .moving)
+        #expect(try row().key == before.key && !row().isClosed)
+        list.settle(at: .furtherDown)
+        #expect(try row().key != before.key && row().isClosed)
+    }
+
     /// watchOS can hand it over before the trails are open.
     @Test func whatCameBeforeTheAppWasOpenIsUsed() async throws {
         await model.open()
         let before = try #require(edition?.number)
-        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link)
+        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
         try library.keep(parcel: await parcel())
         await again.open()
         guard case .ready(let now) = again.state else { return #expect(Bool(false)) }
@@ -126,7 +159,7 @@ final class TrailsFromTheIPhoneTests {
         let other = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp,
             key: try #require(SigningKey(id: "test", base64: published.publicKey)))
-        let model = WatchModel(root: root.appending(path: "Hikes"), library: other, link: link)
+        let model = WatchModel(root: root.appending(path: "Hikes"), library: other, link: link, wire: NoPhone())
         await model.open()
         #expect(model.session != nil && model.forgotten == nil)
         try other.keep(parcel: file)

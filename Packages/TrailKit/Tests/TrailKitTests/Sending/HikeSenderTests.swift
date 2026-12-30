@@ -223,11 +223,13 @@ struct HikeSenderTests {
         try sent.send(other, of: two.id)
         let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
         box.state.withLock { $0.isLate = true }
+        // Not by the clock, as the other tests can keep the computer busy for longer than that.
+        let isCutOff = Mutex(false)
         box.onPut.withLock { onPut in
             onPut = {
                 hasBegun.yield()
                 // A slow connection.
-                try? await Task.sleep(for: .seconds(20))
+                do { try await Task.sleep(for: .seconds(20)) } catch { isCutOff.withLock { $0 = true } }
             }
         }
         async let first = sender.run { true }
@@ -235,10 +237,9 @@ struct HikeSenderTests {
         // Another round waits behind it.
         async let second = sender.run { true }
         try await Task.sleep(for: .milliseconds(300))
-        let stopped = ContinuousClock.now
         sender.stop()
         let problems = [await first, await second]
-        #expect(ContinuousClock.now - stopped < .seconds(10))
+        #expect(isCutOff.withLock { $0 })
         #expect(problems == [nil, nil])
         #expect(box.asked == ["put"])
         #expect(try sent.states.values.sorted { $0.rawValue < $1.rawValue } == [.leaving, .waiting])

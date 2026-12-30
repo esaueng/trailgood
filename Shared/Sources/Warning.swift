@@ -56,3 +56,21 @@ struct Warning {
         isTry ? "try" : isClosure ? "closure" : caution.map { $0.kind.rawValue } ?? "hike"
     }
 }
+
+extension UNUserNotificationCenter {
+    /// The system has it when this returns, as the app can be stopped at any moment after that.
+    /// - Returns: Whether it is shown, which is only known later.
+    @MainActor func give(_ notification: UNNotificationRequest) -> Task<Bool, Never> {
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        add(notification) { @Sendable in
+            answer.yield($0 == nil)
+            answer.finish()
+        }
+        return Task {
+            for await isTaken in answers where isTaken {
+                return [.authorized, .provisional].contains(await notificationSettings().authorizationStatus)
+            }
+            return false
+        }
+    }
+}

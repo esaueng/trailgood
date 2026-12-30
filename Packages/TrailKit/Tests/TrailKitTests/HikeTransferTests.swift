@@ -136,6 +136,10 @@ struct HikeTransferTests {
         #expect(late.isWorkoutOfWatch == true && watch.unsettledInHealth.isEmpty)
         #expect(!HikeOutbox.isDone(late, saved: nil) && HikeOutbox.isDone(late, saved: workout))
         #expect(HikeOutbox.isDone(early, saved: nil))
+        // It went on after that was sent.
+        let end = try #require(early.endedAt)
+        #expect(HikeOutbox.isDone(early, saved: nil, endedAt: end))
+        #expect(!HikeOutbox.isDone(early, saved: nil, endedAt: end - 600))
         try phone.receive(try send(late))
         #expect(phone.all() == [late])
         #expect(try phone.fixes(of: late).count == 301)

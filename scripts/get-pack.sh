@@ -3,12 +3,25 @@
 # published last. The TrailGood Data project checks that its key has signed them and that every file is whole. The watch
 # app gets the same in a folder of its own, without the coarse map: it draws its maps itself.
 #
-# Usage: scripts/get-pack.sh [--maps] [folder of trailgood-data]
-#   --maps   also gets two regional maps, about 110 MB, for the UI tests. They never go into the app.
+# Usage: scripts/get-pack.sh [--maps] [--watch-map file] [folder of trailgood-data]
+#   --maps        also gets two regional maps, about 110 MB, for the UI tests. They never go into the app.
+#   --watch-map   the map of all Michigan from far away for the watch, watch-michigan.pmtiles. It isn't published with the
+#                 trails yet, so it is given here. The one from the last time stays. Without any the watch app has its trails
+#                 on plain land.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 maps=""
-if [ "${1:-}" = --maps ]; then maps=1; shift; fi
+watchmap="$root/Pack/Watch/Map/watch-michigan.pmtiles"
+while true; do
+    case "${1:-}" in
+    --maps) maps=1; shift ;;
+    --watch-map)
+        watchmap=${2:?--watch-map needs a file}
+        [ -f "$watchmap" ] || { echo "No map at $watchmap" >&2; exit 1; }
+        shift 2 ;;
+    *) break ;;
+    esac
+done
 data=${1:-$root/../trailgood-data}
 python="$data/.venv/bin/python"
 if [ ! -x "$python" ]; then
@@ -47,6 +60,13 @@ mkdir -p "$new/Watch"
 # On this Mac a copy takes no space.
 cp -Rc "$new/Trails" "$new/Watch/Trails"
 rm "$new"/Watch/Trails/overview-*
+# Always there, as the app is built with whatever is in it.
+mkdir -p "$new/Watch/Map"
+if [ -f "$watchmap" ]; then
+    cp -c "$watchmap" "$new/Watch/Map/watch-michigan.pmtiles"
+else
+    echo "The watch app gets no map of the land. See --watch-map." >&2
+fi
 rm -rf "$root/Pack/Trails" "$root/Pack/Watch"
 mv "$new/Trails" "$root/Pack/Trails"
 mv "$new/Watch" "$root/Pack/Watch"

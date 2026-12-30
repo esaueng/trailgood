@@ -28,7 +28,7 @@ struct DataView: View {
             Text(
                 hikes == 0
                     ? "There are no hikes on this iPhone yet. No account, no ads, no tracking."
-                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood sends \(hikes == 1 ? "it" : "them") to nobody unless you share or send one. No account, no ads, no tracking."
+                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood gives \(hikes == 1 ? "it" : "them") to nobody else unless you share or send one. No account, no ads, no tracking."
             )
             .foregroundStyle(.ink).padding(.top, 6)
         } content: {
@@ -38,10 +38,13 @@ struct DataView: View {
                 if model.hasReadRoutes {
                     FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
                 }
-                FactLine("Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you.")
+                FactLine(
+                    "Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you."
+                )
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails and routes are your favorites and which maps you have is only known here.")
+                    "The same for everyone. Which maps you have is only known here, and your favorites only here and on your Apple Watch."
+                )
             }
             GroupName("What leaves this iPhone")
             SettingsList {
@@ -65,16 +68,28 @@ struct DataView: View {
                 )
                 FactLine(
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
-                FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
+                FactLine(
+                    "Your Apple Watch", nil,
+                    "If you have one, your favorites, your routes and a hike under way are on both. The two send them straight to each other, and not over our server. During a hike your iPhone also shows the heart rate your watch measures, and keeps none of it."
+                )
+                FactLine(
+                    "Your hikes in Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of them.")
+                FactLine(
+                    "Your heart rate from Apple Health", model.hearts.isOn ? "On" : "Off",
+                    "Read only to show it with a hike. TrailGood keeps none of it and gives it to nobody.")
                 FactLine(
                     "Backups", nil,
-                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not.")
+                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not."
+                )
             }
             GroupName("Your location")
             SettingsList {
-                AwayLine(locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
+                AwayLine(
+                    locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
             }
-            SmallPrint("It is used on this iPhone only: for the trails near you, and to follow, warn and record during a hike.")
+            SmallPrint(
+                "It is used for the trails near you, and to follow, warn and record during a hike. Only your own Apple Watch gets it too, during a hike."
+            )
             GroupName("Take along or delete")
             SettingsList {
                 if hikes > 0 {
@@ -93,7 +108,9 @@ struct DataView: View {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 10)
                     .accessibilityIdentifier("data-result")
             }
-            SmallPrint("A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there.")
+            SmallPrint(
+                "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
+            )
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
                 .padding(.top, 14)
         }

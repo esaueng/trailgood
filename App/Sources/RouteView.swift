@@ -54,8 +54,8 @@ struct RouteView: View {
         }
         .onMap(
             MapScene(
-                trails: .init(without: Set(plan.along.map(\.id))), walk: MapScene.Walk(hike: plan.hike, plan: plan),
-                spot: spot, label: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)"),
+                walk: MapScene.Walk(hike: plan.hike, plan: plan), spot: spot,
+                label: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)"),
             MapArea(around: plan.route.line).map(MapCamera.around) ?? .free
         )
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }

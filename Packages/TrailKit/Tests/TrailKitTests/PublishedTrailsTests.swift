@@ -64,6 +64,28 @@ struct PublishedTrailsTests {
         return hikes
     }
 
+    /// On the watch the file of a region is read once for all of them, and on the iPhone it is there already.
+    @Test(arguments: [true, false]) func findsWhatBeginsAtAPlace(isOnWatch: Bool) async throws {
+        let root = try temporaryFolder().appending(path: "Library")
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let edition =
+            isOnWatch
+            ? try await Library.onWatch(root: root, bundle: folder).open(isHiking: false)
+            : try await Self.edition.value
+        func ids(_ latitude: Double, _ longitude: Double) async throws -> Set<Hike.ID> {
+            Set(
+                try await edition.hikes(beginningAt: Coordinate(latitude: latitude, longitude: longitude)).map {
+                    #expect(!$0.isOutline)
+                    return $0.id
+                })
+        }
+        #expect(try await ids(44.646303, -83.296375) == ["cedar-run-nature-trail"])
+        #expect(try await ids(44.92567, -84.31351).count > 1)
+        // In a wood, and on the same trail, but not where it begins.
+        #expect(try await ids(44, -84).isEmpty)
+        #expect(try await ids(44.647874, -83.296318).isEmpty)
+    }
+
     @Test func theAppComesWithAllOfMichigan() async throws {
         let edition = try await Self.edition.value
         #expect(edition.regions.count == 13 && edition.hikes.count > 2500)
@@ -87,15 +109,43 @@ struct PublishedTrailsTests {
         }
     }
 
-    /// The watch app has the same files, without the coarse map, and reads one hike at a time.
-    @Test func theWatchHasTheSameTrails() async throws {
+    /// The app on a watch.
+    private static func onWatch() async throws -> Edition {
         let app = try temporaryFolder().appending(path: "Trails")
         try FileManager.default.copyItem(at: folder, to: app)
         for file in try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
         where file.lastPathComponent.hasPrefix("overview") { try FileManager.default.removeItem(at: file) }
         let library = Library.onWatch(root: try temporaryFolder().appending(path: "Library"), bundle: app)
-        let watch = try await library.open(isHiking: false)
-        let phone = try await Self.edition.value
+        return try await library.open(isHiking: false)
+    }
+
+    /// The watch looks at a route just as the phone does, in every region, and also where something is closed.
+    @Test func aRouteIsTheSameOnTheWatch() async throws {
+        let (watch, phone) = (try await Self.onWatch(), try await Self.edition.value)
+        func size(_ hike: Hike) -> Int { hike.lines.joined().count }
+        // Small ones, as each takes a while.
+        var hikes = Array(try await Self.shut().sorted { size($0) < size($1) }.prefix(8))
+        for region in phone.regions {
+            let small = try #require(
+                phone.hikes.filter { $0.region == region.id && $0.lines.count == 1 }.min { size($0) < size($1) })
+            hikes.append(try #require(await phone.hike(small.id)))
+        }
+        var (ready, blocked, climbs) = (0, 0, 0)
+        for hike in hikes {
+            let route = Route(name: "Mine", savedAt: 0, line: hike.lines[0])
+            let (here, there) = (await phone.plan(route), await watch.plan(route))
+            #expect(!there.isUnread && here.isReady == there.isReady && here.route == there.route, "\(hike.id)")
+            #expect(here.hike == there.hike && here.closed == there.closed, "\(hike.id)")
+            #expect(here.climb == there.climb && here.unplaced == there.unplaced, "\(hike.id)")
+            if there.isReady { ready += 1 } else { blocked += 1 }
+            if there.climb != nil { climbs += 1 }
+        }
+        #expect(ready > 5 && blocked > 5 && climbs > 5, "\(ready) \(blocked) \(climbs)")
+    }
+
+    /// The watch app has the same files, without the coarse map, and reads only the hikes it needs.
+    @Test func theWatchHasTheSameTrails() async throws {
+        let (watch, phone) = (try await Self.onWatch(), try await Self.edition.value)
         #expect(watch.number == phone.number && watch.hikes == phone.hikes && watch.overview == nil)
         for region in phone.regions {
             let hikes = try await phone.hikes(in: region.id)

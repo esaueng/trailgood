@@ -94,7 +94,11 @@ struct SavesToHealth: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: phase, initial: true) { if phase == .active { model.health.look() } }
+            .onChange(of: phase, initial: true) {
+                guard phase == .active else { return }
+                model.health.look()
+                Task { await model.hearts.look() }
+            }
             .onChange(of: model.session?.isSaved) { model.health.saveWaiting() }
     }
 }

@@ -14,10 +14,10 @@ final class WatchTrailsUITests: XCTestCase {
         let edition = try TestEdition(daysOld: 10)
         addTeardownBlock { @MainActor in edition.remove() }
         let app = launch(["-withoutLocation", "YES"], largeText: largeText, with: edition)
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["open-map"].waitForExistence(timeout: 20), app.debugDescription)
         picture("no-location")
-        let old = app.descendants(matching: .any)["old-closures"].firstMatch
-        XCTAssertTrue(old.waitForExistence(timeout: 5), app.debugDescription)
+        // With large text the way to the map takes most of the screen.
+        let old = reach(app.descendants(matching: .any).matching(identifier: "old-closures"), in: app)
         XCTAssertTrue(old.label.contains("Open TrailGood on your iPhone to get new ones."), old.label)
         // 2,831 rows from A to Z would be no way to one of them.
         let regions = app.buttons.matching(NSPredicate(format: "label MATCHES '.*, [0-9,]+ trails?'"))
@@ -86,7 +86,7 @@ final class WatchTrailsUITests: XCTestCase {
         if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
-        turnPage(app, down: false)
+        openButtons(app)
         let old = app.staticTexts.matching(identifier: "old-closures")
         XCTAssertTrue(old.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(old.firstMatch.label.hasPrefix("Closures are old, last read on "), old.firstMatch.label)

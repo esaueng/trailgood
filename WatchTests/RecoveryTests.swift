@@ -32,7 +32,8 @@ struct RecoveryTests {
     /// watchOS says twice at the same time that the app has to go on: at launch, and because of the workout.
     @Test func theHikeGoesOnThoughTheAppIsOpenedTwice() async throws {
         let recording = try await cutOff(ago: 60)
-        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
+        let model = WatchModel(
+            root: root, library: .inTheApp(root: root.appending(path: "Trails")), link: NoPhone(), wire: NoPhone())
         async let first: Void = model.open()
         async let second: Void = model.open()
         _ = await (first, second)
@@ -46,7 +47,8 @@ struct RecoveryTests {
 
     @Test func aHikeFromLongAgoIsAskedAbout() async throws {
         let recording = try await cutOff(ago: 5 * 3600)
-        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
+        let model = WatchModel(
+            root: root, library: .inTheApp(root: root.appending(path: "Trails")), link: NoPhone(), wire: NoPhone())
         await model.open()
         #expect(model.session == nil && model.forgotten?.id == recording.id)
         await model.finish(recording)
@@ -60,7 +62,8 @@ struct RecoveryTests {
     @Test(arguments: [60, 5 * 3600], [true, false])
     func aHikeOnOtherTrailsIsSavedAndLeadsNobody(ago: Double, isNoted: Bool) async throws {
         let recording = try await cutOff(ago: ago) { isNoted ? $0 - 1 : nil }
-        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
+        let model = WatchModel(
+            root: root, library: .inTheApp(root: root.appending(path: "Trails")), link: NoPhone(), wire: NoPhone())
         await model.open()
         #expect(model.session == nil && model.forgotten == nil)
         #expect(model.problem?.contains("were updated during your hike on \(recording.hikeName)") == true)
@@ -76,7 +79,8 @@ struct RecoveryTests {
         var recording = try await cutOff(ago: 60)
         recording.hikeID = "a-trail-of-long-ago"
         try HikeStore(root: root).save(recording)
-        let model = WatchModel(root: root, library: .inTheApp(root: root.appending(path: "Trails")))
+        let model = WatchModel(
+            root: root, library: .inTheApp(root: root.appending(path: "Trails")), link: NoPhone(), wire: NoPhone())
         await model.open()
         #expect(model.session == nil && model.forgotten == nil && model.problem == nil)
         let saved = HikeStore(root: root).all()

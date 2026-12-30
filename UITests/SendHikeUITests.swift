@@ -138,6 +138,46 @@ final class SendHikeUITests: XCTestCase {
         XCTAssertEqual(try edition.sent().count, 1)
     }
 
+    /// The same for one that begins on the watch and comes to this iPhone.
+    func testAHikeOnTheWatchStopsSending() throws {
+        let edition = try editionWithAHike()
+        try edition.setSending("offline", true)
+        place(Self.onTrail)
+        let app = edition.app()
+        app.launch()
+        openTheHike(in: app)
+        openSending(in: app)
+        send(in: app)
+        XCTAssertTrue(state("Waiting for a connection", in: app).waitForExistence(timeout: 10))
+        app.terminate()
+
+        // It is on its way when the hike begins there.
+        try edition.setSending("offline", false)
+        try edition.setSending("slow", true)
+        app.launchArguments += ["-otherDevice", "begins", "-otherTrail", "norway-ridge-pathway", "-otherWaits", "6"]
+        app.launch()
+        for _ in 0..<60 where !edition.isSending("under-way") { usleep(250_000) }
+        XCTAssertTrue(edition.isSending("under-way"))
+        XCTAssertFalse(edition.isSending("stopped"))
+        let line = app.descendants(matching: .any)["other-device"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20))
+        XCTAssertEqual(line.label, "Recorded on your Apple Watch")
+        XCTAssertTrue(edition.isSending("stopped"))
+        // Nor does it begin again, also when the app is opened.
+        try edition.setSending("slow", false)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(5)
+        XCTAssertEqual(try edition.sent(), [])
+
+        // By itself after the hike.
+        if app.buttons["Not now"].firstMatch.exists { app.buttons["Not now"].firstMatch.tap() }
+        endAnyHike(in: app)
+        for _ in 0..<15 where try edition.sent().isEmpty { sleep(1) }
+        XCTAssertEqual(try edition.sent().count, 1)
+    }
+
     func testDeletingAHikeTakesItBack() throws {
         let edition = try editionWithAHike()
         let app = edition.app()

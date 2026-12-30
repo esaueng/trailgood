@@ -5,14 +5,22 @@ import TrailKit
 /// crash, and the hike has to go on being recorded with the phone still in a pocket.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     let model = AppModel()
-    private lazy var watch = WatchLink(store: model.store) { [model] in model.reload() }
+    private lazy var watch = WatchLink(store: model.store, ownList: model.ownList) { [model] in
+        model.reload()
+    }
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         // iOS also starts the app in the background to hand over a hike from the watch.
+        watch.onWord = { [model] in await model.hear($0) }
+        watch.onParcel = { [model] in await model.hear($0) }
+        watch.onReach = { [model] in model.companion.reachabilityChanged() }
+        model.onHikeOver = { [watch] in watch.settle($0) }
         watch.activate()
         model.onEdition = { [watch] in watch.offer($0) }
+        model.onOwnList = { [watch] in watch.ownListHasChanged() }
+        model.hasWatchOwnList = { [watch] in watch.hasOwnList }
         model.paces.onChange = { [watch] in watch.send($0) }
         Task { await model.open() }
         return true

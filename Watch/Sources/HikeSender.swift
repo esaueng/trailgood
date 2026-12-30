@@ -6,14 +6,16 @@ import WatchConnectivity
 /// All that goes between the watch and the iPhone.
 ///
 /// Sends finished hikes there, whenever it is near again, and deletes each one here once the iPhone has said that it is
-/// saved there. `HikeOutbox` decides when. The other way come newer trails and closures: this keeps them, and says which
-/// the watch has.
+/// saved there. `HikeOutbox` decides when. The other way come newer trails and closures, and the hiker's own routes and
+/// favorites: this keeps them, and says which the watch has. What is said about a hike under way goes on to `HikeCompanion`.
 @MainActor @Observable
 final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
     nonisolated static let refresh = "hikes"
     private static let sentKey = "sent"
     private static let paceKey = "pace"
+    private static let takenKey = "taken"
+    private static let beforeKey = "before"
 
     /// How many hikes are still only on the watch.
     private(set) var waiting = 0
@@ -36,31 +38,72 @@ final class HikeSender: NSObject {
     private var held: Set<UUID> = []
     /// Where newer trails go. It checks them.
     nonisolated private let trails: Library
-    /// The trails on the watch, until the system has taken the word.
-    private var word: EditionWord?
+    /// Where the hiker's routes and favorites go.
+    nonisolated private let own: OwnListStore
+    /// What the watch has, until the system has taken the word.
+    private var word: WatchWord?
     /// The watch asks for nothing during a hike, so what still waited to be said isn't said any more. After the hike it says
     /// what it has then.
     var isHiking = false { didSet { if isHiking { word = nil } } }
-    /// Newer trails have come from the iPhone, and are kept.
+    /// Newer trails or routes have come from the iPhone, and are kept.
     var onTrails: (() -> Void)?
+
+    /// Something about the hike under way.
+    @ObservationIgnored var onWord: ((Data) async -> Void)?
+    /// The iPhone can be reached now, or can't any more.
+    @ObservationIgnored var onReach: (() -> Void)?
 
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
+    private let screen: Setting<HikeScreenPick>
 
     init(
-        store: HikeStore, trails: Library, link: any PhoneLink = SystemLink(), defaults: UserDefaults = .standard,
-        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
+        store: HikeStore, trails: Library, own: OwnListStore, link: any PhoneLink = SystemLink(),
+        defaults: UserDefaults = .standard,
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice,
+        screen: Setting<HikeScreenPick> = HikeScreen.choice
     ) {
         (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
-        self.warnings = warnings
+        self.own = own
+        (self.warnings, self.screen) = (warnings, screen)
         super.init()
+        putBack()
     }
 
     func activate() {
-        guard WCSession.isSupported() else { return }
-        WCSession.default.delegate = self
-        WCSession.default.activate()
+        link.open(for: self)
+        #if DEBUG
+            handOver()
+        #endif
     }
+
+    #if DEBUG
+        /// The same as the system does, off the main thread too.
+        private func handOver() {
+            // Once the test has written it there.
+            if let file = ProcessInfo.processInfo.environment["SCREEN_FROM"].map({ URL(filePath: $0) }) {
+                Task {
+                    while true {
+                        if let name = try? String(contentsOf: file, encoding: .utf8),
+                            let look = HikeScreen(rawValue: name),
+                            let written = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                                .contentModificationDate
+                        {
+                            return take(HikeLink.Word(screen: HikeScreenPick(look, at: written.timeIntervalSince1970)))
+                        }
+                        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                    }
+                }
+            }
+            Task { @concurrent in if await own.keepNextOfATest() { await MainActor.run { onTrails?() } } }
+            Task { @concurrent in
+                guard let (file, metadata) = Library.sentByATest else { return }
+                let isKept = keep(file, metadata)
+                try? FileManager.default.removeItem(at: file)
+                if isKept { await MainActor.run { onTrails?() } }
+            }
+        }
+    #endif
 
     /// How fast the hiker usually is, as the iPhone last said, or else the rule.
     var pace: PersonalPace {
@@ -74,6 +117,54 @@ final class HikeSender: NSObject {
         if let pace = word.pace { take(pace: pace) }
         if let units = word.units, units != self.units.value { self.units.value = units }
         if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
+        // It can be older than what was picked here since.
+        if let screen = word.screen { self.screen.take(screen) }
+    }
+
+    // MARK: What has stopped the app
+
+    nonisolated private var notes: StepNotes? { trails.notes }
+
+    /// The same words each time are the same thing: the system keeps the last ones, and the app reads them whenever it opens.
+    nonisolated private static func thing(_ words: [String: Any]) -> StepNotes.Thing {
+        var hash = ShortHash()
+        for (key, value) in words.sorted(by: { $0.key < $1.key }) {
+            hash.add(key.utf8)
+            if let data = value as? Data { hash.add(data) } else if let text = value as? String { hash.add(text.utf8) }
+        }
+        return .init(.word, hash.text)
+    }
+
+    /// Reads what the iPhone has said, and notes that. Nil when it has stopped the app before.
+    nonisolated func hear(_ context: [String: Any]) -> (
+        word: HikeLink.Word, name: String, step: StepNotes.Step?
+    )? {
+        let thing = Self.thing(context)
+        guard notes?.isAside(thing) != true else { return nil }
+        let step = notes?.begin(.hear, [thing])
+        return (HikeLink.Word(context), thing.name, step)
+    }
+
+    /// What was before is kept, as what is taken now is read again at the next launch.
+    func take(_ heard: (word: HikeLink.Word, name: String, step: StepNotes.Step?)) {
+        if notes != nil, heard.name != defaults.string(forKey: Self.takenKey) {
+            let pace = defaults.data(forKey: Self.paceKey).map { _ in pace }
+            let before = HikeLink.Word(pace: pace, units: units.value, warnings: warnings.value)
+            defaults.set(before.context, forKey: Self.beforeKey)
+            defaults.set(heard.name, forKey: Self.takenKey)
+        }
+        take(heard.word)
+        heard.step?.end()
+    }
+
+    /// The words that were taken last have stopped the app.
+    private func putBack() {
+        guard let notes, let name = defaults.string(forKey: Self.takenKey), notes.isAside(.init(.word, name)) else {
+            return
+        }
+        defaults.removeObject(forKey: Self.takenKey)
+        defaults.removeObject(forKey: Self.paceKey)
+        take(HikeLink.Word(defaults.dictionary(forKey: Self.beforeKey) ?? [:]))
     }
 
     func hold(_ hike: UUID) { held.insert(hike) }
@@ -126,15 +217,17 @@ final class HikeSender: NSObject {
             onTheWay: link.onTheWay, sent: sent, isNear: isNear, now: now)
     }
 
-    /// - Parameter workout: The one that the hike came to the iPhone with.
-    func isSaved(_ id: UUID, with workout: UUID?) {
+    /// - Parameters:
+    ///   - workout: The one that the hike came to the iPhone with.
+    ///   - end: When it was over there.
+    func isSaved(_ id: UUID, with workout: UUID?, endedAt end: Double? = nil) {
         guard let recording = store.saved(id) else { return sent[id] = nil }
-        // Its workout may still come, or has come since: then it goes there once more.
-        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout) else {
+        // Its workout may still come, or has come since, or the hike has gone on: then it goes there once more.
+        guard heldUntil(recording) == nil, HikeOutbox.isDone(recording, saved: workout, endedAt: end) else {
             sent[id] = nil
             return send()
         }
-        try? store.delete(recording)
+        try? store.delete(recording, isElsewhere: true)
         sent[id] = nil
         waiting = finished().count
     }
@@ -155,8 +248,8 @@ final class HikeSender: NSObject {
         link.tell([HikeLink.hike: hike.uuidString, HikeLink.workout: workout.uuidString])
     }
 
-    /// Which trails the watch has, for the iPhone to know what to send. Waits until the system is ready.
-    func say(_ word: EditionWord) {
+    /// What the watch has, for the iPhone to know what to send. Waits until the system is ready.
+    func say(_ word: WatchWord) {
         // The library can have given it just before the hike began.
         guard !isHiking else { return }
         self.word = link.isActive && link.say(word) ? nil : word
@@ -176,32 +269,60 @@ extension HikeSender: WCSessionDelegate {
         _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: (any Error)?
     ) {
         // It can have come while the app was closed.
-        let word = HikeLink.Word(session.receivedApplicationContext)
+        let heard = hear(session.receivedApplicationContext)
         Task { @MainActor in
-            take(word)
+            if let heard { take(heard) }
             send()
+            onReach?()
         }
     }
 
+    nonisolated func session(_ session: WCSession, didReceiveMessageData word: Data) {
+        Task { @MainActor in await onWord?(word) }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
-        let word = HikeLink.Word(context)
-        Task { @MainActor in take(word) }
+        let heard = hear(context)
+        Task { @MainActor in if let heard { take(heard) } }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        if session.isReachable { Task { @MainActor in send() } }
+        let isNear = session.isReachable
+        Task { @MainActor in
+            if isNear { send() }
+            onReach?()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
-        guard let id = HikeLink.id(HikeLink.saved, in: info) else { return }
+        // The hike stays here then, and goes to the iPhone once more.
+        let thing = Self.thing(info)
+        guard notes?.isAside(thing) != true, let id = HikeLink.id(HikeLink.saved, in: info) else { return }
+        let step = notes?.begin(.hear, [thing])
         let workout = HikeLink.id(HikeLink.workout, in: info)
-        Task { @MainActor in isSaved(id, with: workout) }
+        let end = HikeLink.time(HikeLink.ended, in: info)
+        Task { @MainActor in
+            isSaved(id, with: workout, endedAt: end)
+            step?.end()
+        }
     }
 
     /// The file is gone when this returns, so it is kept right here.
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard file.metadata?[HikeLink.edition] != nil, (try? trails.keep(parcel: file.fileURL)) != nil else { return }
+        guard keep(file.fileURL, file.metadata) else { return }
         Task { @MainActor in onTrails?() }
+    }
+
+    /// False for what this app doesn't know or has left aside, and where there is no room for it.
+    nonisolated func keep(_ file: URL, _ metadata: [String: Any]?) -> Bool {
+        // An older iPhone app doesn't say which.
+        if let edition = metadata?[HikeLink.edition] {
+            return (try? trails.keep(parcel: file, of: (edition as? String).flatMap(Int.init))) != nil
+        }
+        if let list = metadata?[HikeLink.own] {
+            return (try? own.keep(parcel: file, state: list as? String)) != nil
+        }
+        return false
     }
 
     nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: (any Error)?) {

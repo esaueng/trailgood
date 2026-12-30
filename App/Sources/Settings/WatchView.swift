@@ -5,15 +5,23 @@ import WatchConnectivity
 /// What iOS says about the watch now.
 enum WatchNow: Equatable {
     case none, withoutApp
-    /// The edition of the trails that is on it. Nil until it has said so, and it says nothing during a hike.
-    case ready(edition: Int?)
+    /// The edition of the trails that is on it, nil until it has said so, and those that it couldn't open. It says nothing during
+    /// a hike.
+    case ready(edition: Int?, aside: Set<Int>)
 
     static func read() -> WatchNow {
+        #if DEBUG
+            // A simulator has no watch for a UI test.
+            if UserDefaults.standard.bool(forKey: "hasWatch") { return .ready(edition: nil, aside: []) }
+        #endif
         guard WCSession.isSupported() else { return .none }
         let session = WCSession.default
         guard session.activationState == .activated, session.isPaired else { return .none }
         guard session.isWatchAppInstalled else { return .withoutApp }
-        return .ready(edition: EditionWord(session.receivedApplicationContext)?.edition)
+        let said = session.receivedApplicationContext
+        return .ready(
+            edition: EditionWord(said)?.edition,
+            aside: AsideWord(message: said[HikeLink.aside] as? [String: Any]).editions)
     }
 
     var name: String {
@@ -27,6 +35,7 @@ enum WatchNow: Equatable {
 
 struct WatchView: View {
     let edition: Edition
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var watch = WatchNow.read()
 
@@ -40,23 +49,45 @@ struct WatchView: View {
                 case .withoutApp:
                     Text("TrailGood isn’t on your Apple Watch. You can install it in the Watch app on this iPhone.")
                         .foregroundStyle(.ink)
-                case .ready(let held):
+                case .ready(let held, let aside):
                     SettingsList {
                         FactLine("TrailGood on your watch", "Installed")
-                        FactLine("Trails and closures", trails(held), "For all of Michigan. This iPhone hands them over.")
+                        FactLine(
+                            "Trails and closures", trails(held),
+                            aside.contains(edition.number)
+                                ? "Your watch couldn’t open the newest ones. It goes on with those from before."
+                                : "For all of Michigan. This iPhone hands them over.")
+                        FactLine("Favorites and routes", ownList, "So you can start one there without this iPhone.")
                         FactLine("Pace, units and warnings", "As here")
                     }
+                    GroupName("Hike screen")
+                    HikeScreenChoice()
+                    SmallPrint("How your watch looks during a hike. Touch and hold it there to pick another one.")
+                    GroupName("Action button")
+                    SmallPrint(
+                        "Only on Apple Watch Ultra. In Settings on the watch, open Action Button, choose Workout, and then TrailGood. When one hike begins where you stand, a press starts it. What there is to know or to ask comes first. When there are several, you pick one. During a hike a press shows the way back, if we know one."
+                    )
                 }
             }
             .padding(.top, 12)
             SmallPrint(
-                "You can leave the iPhone in the car. The watch guides you, warns you with a tap and records the hike by itself. When both are near each other again, it copies the hike to this iPhone."
+                "Start a hike on either one, and it is on both while they are near each other. You can also leave the iPhone in the car: the watch guides you, warns you with a tap and records by itself, and the hike comes to this iPhone later."
             )
-            SmallPrint("The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures.")
+            SmallPrint(
+                "The watch app never connects to the internet. Open TrailGood on both to give it new trails and closures, and your latest routes."
+            )
         }
         .onMap(MapScene())
         .onChange(of: phase) { watch = .read() }
         .onAppear { watch = .read() }
+    }
+
+    private var ownList: String {
+        switch model.hasWatchOwnList() {
+        case true?: "As here"
+        case false?: "Older than here"
+        case nil: "Not known yet"
+        }
     }
 
     private func trails(_ held: Int?) -> String {

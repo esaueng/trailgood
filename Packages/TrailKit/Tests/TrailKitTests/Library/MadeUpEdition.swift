@@ -17,6 +17,8 @@ struct MadeUpEdition {
     var hikes = ["east": ["a", "b"], "west": ["c"]]
     /// The hikes that are closed. Of the others none is listed, but for "c", which the list leaves out.
     var closed: Set<String> = []
+    /// By hike, the parts of it that are closed.
+    var closedParts: [String: [[Coordinate]]] = [:]
     /// Changes the maps of a region.
     var maps = ["east": 1, "west": 1]
     var mapSize = 3000
@@ -94,6 +96,19 @@ struct MadeUpEdition {
                     "geometry": ["type": "MultiLineString", "coordinates": [line]],
                 ])
                 let isClosed = closed.contains(id)
+                if let parts = closedParts[id] {
+                    let lines = parts.map { $0.map { [$0.longitude, $0.latitude] } }
+                    closures[id] = [
+                        "access": [
+                            "status": "partly_closed", "closed_miles": 0.1, "notes": [],
+                            "as_of": "2026-12-27T16:39:31+00:00", "sections_placed": true, "reasons": ["Flooded"],
+                        ],
+                        "sections": [
+                            ["kind": "closed", "status": "Closed", "note": "", "on_route": true, "lines": lines]
+                        ],
+                    ]
+                    continue
+                }
                 if id != "c" || isClosed {
                     closures[id] = [
                         "access": [
