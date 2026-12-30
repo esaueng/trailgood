@@ -22,6 +22,8 @@ protocol PhoneLink {
     func say(_ word: WatchWord) -> Bool
     /// Wakes the app in the background, not before `time`. Only the last one counts.
     func wake(at time: Date)
+    /// From now on `ear` gets whatever comes from the iPhone.
+    func open(for ear: any WCSessionDelegate)
 }
 
 /// What the watch has, for the iPhone to know what to send.
@@ -86,6 +88,12 @@ struct SystemLink: PhoneLink {
         WKApplication.shared().scheduleBackgroundRefresh(
             withPreferredDate: time, userInfo: HikeSender.refresh as NSString
         ) { @Sendable _ in }
+    }
+
+    func open(for ear: any WCSessionDelegate) {
+        guard WCSession.isSupported() else { return }
+        session.delegate = ear
+        session.activate()
     }
 
     private static func hike(of transfer: WCSessionFileTransfer) -> UUID? {

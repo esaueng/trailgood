@@ -958,15 +958,20 @@ struct OneHikeTests {
 /// The link of the system, as far as one device alone can try it.
 @MainActor
 struct WireTests {
-    /// The system says so on a queue of its own. That once ended the app whenever the other device was away.
-    @Test func aLostWordDoesNoHarm() async throws {
+    private static var wire: any HikeWire {
         #if os(watchOS)
-            let wire = PhoneWire()
+            PhoneWire()
         #else
-            let wire = WatchWire()
+            WatchWire()
         #endif
-        #expect(!wire.isReachable)
-        wire.send(Data([1]))
+    }
+    private static var isOtherAway: Bool { !wire.isReachable }
+
+    /// The system says so on a queue of its own. That once ended the app whenever the other device was away. A simulator that is paired
+    /// can have the other one near, and then no word is lost.
+    @Test(.enabled("The other device is away") { await WireTests.isOtherAway })
+    func aLostWordDoesNoHarm() async throws {
+        Self.wire.send(Data([1]))
         try await Task.sleep(for: .seconds(2))
     }
 }
