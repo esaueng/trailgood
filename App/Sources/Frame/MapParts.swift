@@ -63,6 +63,8 @@ final class TrailsPart: MapPart {
     private let tiles: TrailTiles
     private var near: MLNComputedShapeSource?
     private var layers: [MLNVectorStyleLayer] = []
+    /// The dashed ones, whose place the exact lines take.
+    private var outlines: [MLNLineStyleLayer] = []
     private var scene: MapScene.Trails?
     private var drawnPins: [AreaPin] = []
     /// Whose lines are on the map: of which edition, and of which trails.
@@ -80,14 +82,26 @@ final class TrailsPart: MapPart {
         drawAgain()
     }
 
+    /// Whether the exact lines are on the screen. They are read from the disk, and that can take longer than two fingers need
+    /// to come this close: all trails were gone until then.
+    var isExact = false {
+        didSet {
+            guard isExact != oldValue else { return }
+            for line in outlines { line.lineOpacity = Self.opacity(TrailLook.dashed.steps(isWaiting: !isExact)) }
+        }
+    }
+
     private func drawAgain() {
         let now = scene
         scene = nil
         draw(MapScene(trails: now))
     }
 
+    /// Nobody may change a layer of a style that is gone.
+    func styleGoes() { (outlines, isExact) = ([], false) }
+
     func add(to style: MapLayers) {
-        (layers, rules) = ([], [:])
+        (layers, outlines, rules, isExact) = ([], [], [:], false)
         let (trails, pins) = (style.source("trails"), style.source("trail-pins"))
         let near = tiles.source("trails-near", in: style)
         (self.trails, self.pins, self.near) = (trails, pins, near)
@@ -114,22 +128,21 @@ final class TrailsPart: MapPart {
 
     /// Hair-thin and without dashes, so that they show the shape of the state and hide nothing.
     private func addFarLines(_ source: MLNSource, to style: MapLayers) {
-        func add(_ id: String, only: String = "", from: Double?, to end: Double, _ width: NSExpression) {
+        func add(_ id: String, only: String = "", _ span: TrailLook.Span, _ width: NSExpression) {
             for look in TrailLook.far {
                 // Its edge would be as wide as the gaps between the trails.
                 var line = look.line
                 (line.edge, line.dash) = (0, [])
                 let layer = MapLook.layers(id + look.part, source, line, dark: style.isDark)[0]
                 layer.lineWidth = width
-                if let from { layer.minimumZoomLevel = Float(from) }
-                layer.maximumZoomLevel = Float(end)
+                show(layer, span)
                 self.add(layer, NSPredicate(format: look.rule + only), to: style)
             }
         }
-        add("trails-far", from: nil, to: TrailLook.dashes, Self.growing([4: 0.7, 7: 1.1, 9: 1.5]))
+        add("trails-far", TrailLook.whole, Self.growing([4: 0.7, 7: 1.1, 9: 1.5]))
         // One dash and a gap can be all of a short trail. Whole it is seen, and still a line and not a dot.
         add(
-            "trails-short", only: " AND short == YES AND private == NO", from: TrailLook.dashes, to: TrailTiles.near,
+            "trails-short", only: " AND short == YES AND private == NO", TrailLook.dashed,
             Self.growing([9: 2, 12: 2.4]))
     }
 
@@ -151,7 +164,7 @@ final class TrailsPart: MapPart {
                         forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: 0.004),
                         stops: NSExpression(forConstantValue: [TrailTiles.near as NSNumber: 1]))
                 } else {
-                    (line.minimumZoomLevel, line.maximumZoomLevel) = (Float(TrailLook.dashes), Float(TrailTiles.near))
+                    show(line, TrailLook.dashed)
                 }
                 line.lineWidth =
                     line.identifier.hasSuffix("-edge")
@@ -167,6 +180,21 @@ final class TrailsPart: MapPart {
         layer.predicate = rule
         style.addUnderNames(layer)
         layers.append(layer)
+    }
+
+    private func show(_ line: MLNLineStyleLayer, _ span: TrailLook.Span) {
+        (line.minimumZoomLevel, line.maximumZoomLevel) = (
+            Float(span.inTiles.lowerBound), Float(span.inTiles.upperBound)
+        )
+        let isOutline = span.to == TrailTiles.near
+        line.lineOpacity = Self.opacity(span.steps(isWaiting: isOutline))
+        if isOutline { outlines.append(line) }
+    }
+
+    private static func opacity(_ steps: [Double: Double]) -> NSExpression {
+        NSExpression(
+            forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: steps[0]),
+            stops: NSExpression(forConstantValue: steps as [NSNumber: Double]))
     }
 
     private static func growing(_ stops: [Int: Double]) -> NSExpression {

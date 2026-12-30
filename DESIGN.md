@@ -344,7 +344,8 @@ sheet and the camera. The map itself is never a new one.
 - **Nothing on the map has a box.** Scale, credit and compass stand on the map itself, with a thin edge in the color of
   the land, as names have. A button on the map is a circle of 40 points, see-through, with a target of at least 44.
 - **Compass:** in the upper right corner, under the status bar. It shows north, and a tap turns north up. On the trail a
-  tap changes between north up and the way you walk.
+  tap changes between north up and the way you walk. Two fingers turn the map only from 20° on: whoever only wants to look
+  closer keeps north up.
 - **Scale:** in the lower left corner, just over the sheet or the bar: a line with a mark in the middle, and over it
   what it is and how long that takes: "¼ mile, about 5 min". The time is by the hiker's own pace, from ¼ mile to 2
   miles. It takes round lengths only: 100, 200 and 500 ft, ¼, ½, 1, 2, 5, 10, 25 and 50 miles.
@@ -667,6 +668,8 @@ sheet and the camera. The map itself is never a new one.
 - 0.2 to 0.4 seconds, with a soft end and no bounce. Nothing repeats, nothing waits for a movement to end, and a tap
   during one counts.
 - Nothing moves during a hike except the map, the numbers and a warning that comes.
+- **The map never jumps under a finger.** A flick that would leave Michigan runs out at the edge, also with Reduce Motion
+  on, and the trails stay on the map while it goes closer or farther out.
 - With Reduce Motion on, the map jumps, the sheet and pages fade, and lines and numbers are just there.
 
 ![The opening screen, a saved hike with the map of where you walked, and the list of hikes with a small map for each.](Design/opening-and-after.png)

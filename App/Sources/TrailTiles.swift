@@ -6,8 +6,8 @@ import TrailKit
 /// map only waits for what is on the screen, and nobody follows it as it moves.
 final class TrailTiles: NSObject, MLNComputedShapeSourceDataSource {
     static let near = MapSight.near
-    /// From here on they are fetched, so that they are there in time.
-    static let early = 11.5
+    /// From here on they are fetched, so that they mostly are there in time.
+    static let early = Double(TrailsUpClose.level)
 
     private let trails: Mutex<(lines: TrailsUpClose, only: Set<Hike.ID>?)>
 
