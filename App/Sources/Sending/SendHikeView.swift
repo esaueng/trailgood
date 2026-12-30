@@ -76,15 +76,15 @@ struct SendHikeView: View {
                 title: sending.isBusy
                     ? "Sending" : sending.problem == .noConnection ? "Waiting for a connection" : "Not sent yet",
                 text: sending.isBusy || sending.problem == .noConnection
-                    ? "TrailGood tries again when you open it, but never while it follows a hike on this iPhone."
-                    : "Our server can’t take it right now. TrailGood tries again when you open it.")
+                    ? "While it’s open, TrailGood tries again about once a minute, but never while it follows a hike on this iPhone."
+                    : "Our server can’t take it right now. While it’s open, TrailGood tries again about once a minute.")
         case .sent:
             Standing(title: "Sent. Thank you", text: "The blue line is what we got. You can take it back at any time.")
         case .takingBack:
             Standing(
                 title: "Taking it back",
                 text:
-                    "It’s deleted from our server as soon as there’s a connection. TrailGood tries again when you open it."
+                    "It may still be on our server until this has worked. While it’s open, TrailGood tries again about once a minute."
             )
         case .takenBack:
             VStack(alignment: .leading, spacing: 10) {
@@ -234,13 +234,14 @@ extension Sending {
         let there = states.count { [.leaving, .sent, .takingBack].contains($0) }
         if hikes.count == 1 {
             if there == 1 {
-                return "What you sent of it to TrailGood is deleted there too, as soon as there’s a connection."
+                return
+                    "What you sent of it to TrailGood is deleted there too. That needs a connection, and TrailGood open."
             }
             return states.first == .waiting ? "It’s still waiting to be sent to TrailGood, and won’t be then." : nil
         }
         if there > 0 {
             return
-                "You sent \(there) of them to TrailGood. What we got is deleted there too, as soon as there’s a connection."
+                "You sent \(there) of them to TrailGood. What we got is deleted there too. That needs a connection, and TrailGood open for a few minutes."
         }
         return states.contains(.waiting) ? "What still waits to be sent to TrailGood won’t be." : nil
     }

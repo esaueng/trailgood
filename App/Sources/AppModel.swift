@@ -257,6 +257,8 @@ final class AppModel {
 
     /// Looks for them on opening, and again when the last time is more than an hour ago.
     func cameToFront() async {
+        // Before anything that takes a while, as the app can be left meanwhile.
+        sending.isInFront = true
         await open()
         hasChanged()
         await library.appIsInFront(true)
@@ -269,6 +271,7 @@ final class AppModel {
 
     /// Lets iOS go on with the maps.
     func wentAway() {
+        sending.isInFront = false
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()

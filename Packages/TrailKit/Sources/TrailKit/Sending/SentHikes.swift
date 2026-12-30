@@ -11,9 +11,9 @@ import Synchronization
 ///
 /// The folder isn't in backups, so neither the keys nor the secret ever leave this iPhone.
 public struct SentHikes: Sendable {
-    /// Turns the whole thing on. Off until the service is there and the privacy policy says what is sent. What was sent before
-    /// can be taken back all the same.
-    public static let isLive = false
+    /// Turns the whole thing on. It needs the service, and the privacy policy has to say what is sent. When it is off, what was
+    /// sent before can be taken back all the same.
+    public static let isLive = true
 
     public enum State: String, Sendable {
         /// The hiker has tapped "Send", and it hasn't left yet.
@@ -42,7 +42,8 @@ public struct SentHikes: Sendable {
 
     /// What is in the file.
     private struct Content: Codable {
-        var made = Date()
+        /// When the hiker tapped "Send", so never after it left.
+        var made: Date
         var line: HikeLine
         /// The middles of its circles.
         var circles: [Coordinate]
@@ -54,7 +55,11 @@ public struct SentHikes: Sendable {
     private var secretFile: URL { folder.appending(path: "secret") }
     /// Where a file is written before it gets its name.
     private var next: URL { folder.appending(path: "next") }
+    /// The service deletes a line 365 days after it came. One that may have arrived is tried again only for as long as it would still
+    /// be there, or it would come back and stay for another year. The rest is for a clock that was wrong.
+    private static let mayComeAgain = -86_400.0...300 * 86_400.0
     var disk = Disk()
+    var now: @Sendable () -> Date = { Date() }
 
     /// - Parameter folder: Nothing else may be in it.
     public init(folder: URL) { self.folder = folder }
@@ -68,6 +73,11 @@ public struct SentHikes: Sendable {
             let order: [State] = [.takenBack, .refused, .waiting, .takingBack, .leaving, .sent]
             return Dictionary(pairs) { order.firstIndex(of: $0)! > order.firstIndex(of: $1)! ? $0 : $1 }
         }
+    }
+
+    /// Whether the service still has to hear of something, also of a hike that is deleted here.
+    public var isWaiting: Bool {
+        get throws { try entries.contains { [.waiting, .leaving, .takingBack].contains($0.state) } }
     }
 
     /// What was sent of a hike, or is to be. Nil when it can't be read.
@@ -112,7 +122,8 @@ public struct SentHikes: Sendable {
             let old = try list().filter { $0.hike == hike }
             guard old.allSatisfy({ [.takenBack, .refused].contains($0.state) }) else { return false }
             try makeFolder()
-            try disk.write(JSONEncoder().encode(Content(line: cut.line, circles: cut.circles.map(\.middle))), to: next)
+            let content = Content(made: now(), line: cut.line, circles: cut.circles.map(\.middle))
+            try disk.write(JSONEncoder().encode(content), to: next)
             for entry in old { try letGo(entry) }
             try disk.rename(next, to: file(of: Entry(key: Self.random(), hike: hike, state: .waiting)))
             return true
@@ -153,13 +164,15 @@ public struct SentHikes: Sendable {
         try Self.changes.withLock { _ in
             guard let entry = try list().first(where: { $0.key == key }), [.waiting, .leaving].contains(entry.state)
             else { return nil }
-            guard let line = try content(of: entry)?.line else {
-                // Damaged. It may be there all the same. The hiker can send it again then.
+            guard let content = try content(of: entry),
+                entry.state == .waiting || Self.mayComeAgain.contains(now().timeIntervalSince(content.made))
+            else {
+                // Damaged, or too old. It may be there all the same. The hiker can send it again then.
                 try takeBack(entry)
                 return nil
             }
             if entry.state == .waiting { try move(entry, to: .leaving) }
-            return (line, entry.state == .leaving)
+            return (content.line, entry.state == .leaving)
         }
     }
 

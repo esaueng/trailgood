@@ -3,8 +3,8 @@ import Observation
 import TrailKit
 
 /// Sends finished hikes to TrailGood to help the map, and takes them back. A hike goes only after a tap on "Send", without
-/// anything that says whose it is or when it was (`HikeCut`). What has to wait for a connection is tried again when the app is
-/// opened, and never during a hike.
+/// anything that says whose it is or when it was (`HikeCut`). What has to wait is tried again while the app is open and when it
+/// is opened, and never during a hike.
 @MainActor @Observable
 final class Sending {
     /// How much the hiker leaves out at both ends. Kept, as whoever once wanted more of it wants it the next time too.
@@ -20,22 +20,31 @@ final class Sending {
     let isOffered: Bool
     /// Not during a hike, and not before the app knows whether there is one.
     @ObservationIgnored var mayConnect: @MainActor () -> Bool = { false }
+    /// Only then it tries again by itself.
+    @ObservationIgnored var isInFront = false { didSet { if !isInFront { next?.cancel() } } }
+    /// The next try, while something waits.
+    @ObservationIgnored private var next: Task<Void, Never>?
+    /// The service takes 20 requests a minute from one address. Whoever deletes more hikes than that at once needs several rounds.
+    private let pause: Duration
 
     private let hikes: HikeStore
     private let sent: SentHikes
     private let sender: HikeSender
 
-    init(_ hikes: HikeStore) {
-        self.hikes = hikes
+    convenience init(_ hikes: HikeStore) {
         var folder = URL.applicationSupportDirectory.appending(path: "Sent", directoryHint: .isDirectory)
         var box: any HikeBox = WebHikeBox()
         var isOffered = SentHikes.isLive
+        var pause = Duration.seconds(70)
         #if DEBUG
-            if let test = TestBox() { (folder, box, isOffered) = (test.sent, test, true) }
+            if let test = TestBox() { (folder, box, isOffered, pause) = (test.sent, test, true, test.pause ?? pause) }
         #endif
-        sent = SentHikes(folder: folder)
+        self.init(hikes, sent: SentHikes(folder: folder), box: box, isOffered: isOffered, pause: pause)
+    }
+
+    init(_ hikes: HikeStore, sent: SentHikes, box: any HikeBox, isOffered: Bool, pause: Duration) {
+        (self.hikes, self.sent, self.isOffered, self.pause) = (hikes, sent, isOffered, pause)
         sender = HikeSender(hikes: hikes, sent: sent, box: box)
-        self.isOffered = isOffered
         look()
     }
 
@@ -78,12 +87,27 @@ final class Sending {
     /// Tries what waits. Without anything that waits, it connects to nothing.
     func run() {
         look()
-        guard mayConnect() else { return }
+        guard mayConnect() else { return tryLater() }
+        next?.cancel()
         rounds += 1
         Task {
             problem = await sender.run { @MainActor [mayConnect] in mayConnect() }
             rounds -= 1
             look()
+            tryLater()
+        }
+    }
+
+    /// Whatever stopped the last try, also a hike that then didn't begin.
+    private func tryLater() {
+        next?.cancel()
+        guard isInFront, (try? sent.isWaiting) ?? true else { return }
+        next = Task { [pause] in
+            repeat {
+                do { try await Task.sleep(for: pause) } catch { return }
+            } while !mayConnect()
+            // The app can have been left right after the time was up.
+            if !Task.isCancelled { run() }
         }
     }
 
@@ -104,12 +128,15 @@ extension HikeCut.Reach: Codable {}
         private let folder: URL
         /// Where the app notes what was sent.
         let sent: URL
+        /// Between two tries. Nil when the test doesn't say.
+        let pause: Duration?
 
         /// Nil when the test brings none along.
         init?() {
             guard let path = ProcessInfo.processInfo.environment["HIKES_TO"] else { return nil }
             folder = URL(filePath: path, directoryHint: .isDirectory)
             sent = folder.deletingLastPathComponent().appending(path: "Sent", directoryHint: .isDirectory)
+            pause = ProcessInfo.processInfo.environment["HIKES_PAUSE"].flatMap(Double.init).map { .seconds($0) }
         }
 
         private func isThere(_ name: String) -> Bool {

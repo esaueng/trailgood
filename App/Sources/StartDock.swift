@@ -232,7 +232,7 @@ struct PermissionSheet: View {
             title: title,
             texts: [
                 text,
-                "Your hike is saved on this iPhone, on your Apple Watch if you have one, and in their backups. TrailGood never sends it anywhere else.",
+                "Your hike is saved on this iPhone, on your Apple Watch if you have one, and in their backups. TrailGood sends nothing of it anywhere else unless you tap “Send”.",
             ]
         ) {
             Button("Allow and start", action: allow).buttonStyle(.main)

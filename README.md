@@ -93,13 +93,18 @@ route on the watch and start it there. The watch lays it on its own newest trail
 iPhone, each time it is opened or started. One that can't be walked any more stays in the list and says why. Routes are
 only made and changed on the iPhone.
 
-Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
-files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
+Location stays on the phone, the watch and in their backups, unless you send a hike. Where you are before a hike is not
+saved at all. Apart from that and files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
 trailhead to Apple Maps, and Apple Health keeps a copy of each finished hike, with "Save hikes to Apple Health" on or
 when you allow it on the watch. Your heart rate stays in Apple Health: TrailGood shows it and keeps none. Whether that is synced follows your Health and iCloud settings.
 
-The iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends nothing about
-you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
+**Helping the map** is up to you, for each finished hike. After a tap on "Send" its line goes to `share.trailgood.app`,
+without both ends, a time, a name, an account or anything about the phone (`HikeCut.swift`). The app shows it first on the
+map, and can take it back. A person looks at each line, and only a trail drawn with its help is published. The service is in
+[`share/`](share/README.md).
+
+Apart from that, the iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends
+nothing about you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
 not GitHub's, not OpenStreetMap's and not an agency's. The map
 on the screen is blocked from using the network (`NetworkBlock.swift`), so a missing file shows up at home and not on the
 trail. The watch app connects to nothing. watchOS ignores such a block, so its build fails if it contains anything that
@@ -172,7 +177,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with both apps, and maps for the tests (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
-| `share/` | The service that will take the hikes people send, share.trailgood.app. What it stores and how to turn it on is in [its README](share/README.md). It isn't live, and the app hides everything about it (`SentHikes.isLive`). |
+| `share/` | The service that takes the hikes people send, share.trailgood.app. What it stores, and how to look at a hike and deploy, is in [its README](share/README.md). |
 | `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
 ## What comes from MadeGood

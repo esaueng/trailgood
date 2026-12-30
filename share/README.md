@@ -3,8 +3,6 @@
 A small Cloudflare Worker that takes the hikes people send with the app ("Help the map with this hike"), so a person can look
 at them and use them for the trail data. It is the only thing that anybody sends to TrailGood.
 
-**It is not live.** Nothing here has been deployed, and the app keeps the feature hidden until it is ("Going live" below).
-
 ## What it takes and stores
 
 `PUT /v1/hikes/<name>` stores a line, and `DELETE /v1/hikes/<name>` takes it back. There is no way to read or list hikes here.
@@ -116,5 +114,7 @@ Each step needs the owner's go. Do them in this order:
    curl -i -X DELETE -H "TrailGood-Key: $key" "$url"                                            # 204
    curl -i -X PUT -H 'Content-Type: application/json' --data-binary @test/example.json "$url"   # 410
    ```
-5. Change the privacy answers in App Store Connect, and merge the branch that has the privacy policy, the texts and the switch
-   (`SentHikes.isLive`) in one. The policy has to be online before an app that sends anything.
+5. Put the privacy policy online, which is in `site/`, before an app that sends anything.
+6. In App Store Connect, answer under "App Privacy": the app collects **Precise Location**, for **Other Purposes**, **not linked** to
+   the user and **not** used for tracking. `App/Resources/PrivacyInfo.xcprivacy` says the same. Apple calls a place precise from
+   three decimals on.
