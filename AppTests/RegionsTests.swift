@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -14,17 +15,39 @@ struct RegionOutlineTests {
         RegionOutline.region(at: Coordinate(latitude: latitude, longitude: longitude), within: reach, of: outlines)
     }
 
-    @Test func everyRegionHasItsOutline() throws {
+    private struct Published: Decodable {
+        struct Region: Decodable { let id, name: String }
+        let regions: [Region]
+    }
+
+    private func published() throws -> [Published.Region] {
         struct Index: Decodable { let payload: Data }
-        struct Payload: Decodable {
-            struct Region: Decodable { let id: String }
-            let regions: [Region]
-        }
         let index = try Data(contentsOf: Self.root.appending(path: "Pack/Trails/index-1.json"))
-        let payload = try JSONDecoder().decode(
-            Payload.self, from: JSONDecoder().decode(Index.self, from: index).payload)
-        #expect(Set(outlines.map(\.id)) == Set(payload.regions.map(\.id)))
-        #expect(outlines.count == payload.regions.count)
+        return try JSONDecoder().decode(
+            Published.self, from: JSONDecoder().decode(Index.self, from: index).payload
+        ).regions
+    }
+
+    /// On the narrowest iPhone, 375 points, there is this much room beside "Get, 104 MB".
+    @Test(arguments: [(DynamicTypeSize.large, 176.0), (.xLarge, 162)])
+    @MainActor func theStripHasRoomForEveryName(size: DynamicTypeSize, width: Double) throws {
+        for region in try published() {
+            let words = OfferWords(title: "Rough map only", region: region.name).dynamicTypeSize(size)
+            // As high as all of its lines need.
+            let high = try #require(ImageRenderer(content: words.frame(width: width)).uiImage).size.height
+            #expect(high <= 58, "\(region.name)")
+            // And no single word is wider than a line.
+            for word in region.name.split(separator: " ") {
+                let word = Text(word).font(.caption2).dynamicTypeSize(size)
+                #expect(try #require(ImageRenderer(content: word).uiImage).size.width <= width)
+            }
+        }
+    }
+
+    @Test func everyRegionHasItsOutline() throws {
+        let regions = try published()
+        #expect(Set(outlines.map(\.id)) == Set(regions.map(\.id)))
+        #expect(outlines.count == regions.count)
         let bytes = try #require(try Self.file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         #expect(bytes < 200_000)
     }
