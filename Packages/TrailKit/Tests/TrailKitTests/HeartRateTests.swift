@@ -162,6 +162,20 @@ struct HeartReviewTests {
         #expect(HeartReview.find(in: watch + strap, of: hike(7500)) == .tooFew)
     }
 
+    /// The hike took a hair less than 6 minutes. The watch has 4 of them and the last one, so a hair less than 5 minutes, and something
+    /// else has 5 whole ones. To a page both are 5.
+    @Test func aHairDoesNotHideWhatThereIs() throws {
+        let hike = hike(359.9995)
+        let watch = from("watch", rates(stride(from: 0, through: 239, by: 5)) + [HeartRate(beats: 110, at: 10_330)])
+        let strap = from("strap", rates(stride(from: 0, through: 299, by: 1)) { _ in 140 })
+        #expect(try #require(review(strap, hike)).average == 140)
+        #expect(try #require(review(watch + strap, hike)).highest.beats == 110)
+        // Half a second is more than that, so the strap has more of the hike.
+        let shorter = self.hike(359.5)
+        #expect(HeartReview.find(in: watch, of: shorter) == .tooFew)
+        #expect(try #require(review(watch + strap, shorter)).average == 140)
+    }
+
     /// Without a watch it is always the same one.
     @Test func itDoesNotChangeFromTimeToTime() {
         let all = ["a", "b", "c"].enumerated().flatMap { i, name in

@@ -22,6 +22,7 @@ public struct HeartRecord: Sendable, Hashable {
     public var rate: HeartRate
     /// What Apple Health has it from: a device, or an app. Only to tell one from another.
     public var source: String
+    /// The watch has measured it by itself, or with what is connected to it. Not another app on the watch.
     public var isFromWatch: Bool
     /// Somebody typed it in, so nothing has measured it.
     public var isTyped: Bool
@@ -69,6 +70,8 @@ public struct HeartReview: Sendable, Hashable {
     /// from it. A quarter of all minutes is more than comes together like that, and 5 minutes keep a short walk from resting on
     /// one or two.
     static let least = (time: 300.0, share: 0.25)
+    /// Times added up in another order, or out of parts of a second, can differ by so much, s, and are the same all the same.
+    private static let same = 0.001
     /// The chart has at most about so many points, and a line doesn't go on over a gap longer than this, s.
     private static let (most, gap) = (120.0, 300.0)
 
@@ -121,8 +124,7 @@ public struct HeartReview: Sendable, Hashable {
         }
 
         func goesAfter(_ other: Source) -> Bool {
-            // Added up in another order it can differ by next to nothing.
-            if abs(measured - other.measured) > 0.001 { return measured < other.measured }
+            if abs(measured - other.measured) > same { return measured < other.measured }
             if isWatch != other.isWatch { return other.isWatch }
             // Any will do, but always the same.
             return (points.count, name) < (other.points.count, other.name)
@@ -130,7 +132,8 @@ public struct HeartReview: Sendable, Hashable {
 
         /// Nil when there is too little.
         var review: HeartReview? {
-            guard measured >= least.time, measured >= least.share * duration,
+            // As above. Else the one that goes first could be too short, and hide another that isn't.
+            guard measured + same >= least.time, measured + same >= least.share * duration,
                 let highest = points.max(by: { $0.beats < $1.beats }), let lowest = points.map(\.beats).min()
             else { return nil }
             let step = max(60, duration / most)

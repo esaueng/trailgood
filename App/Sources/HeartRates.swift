@@ -51,11 +51,17 @@ extension HeartRecord {
     /// - Parameter sample: Without one nobody knows where it is from. Then it is no worse than one from any app.
     init(_ rate: HeartRate, of sample: HKSample?) {
         let from = sample?.sourceRevision
+        // For a watch this is another one for each watch. What is connected to it, such as a strap, is part of it.
+        let source = from?.source.bundleIdentifier ?? ""
         self.init(
-            // For a watch this is another one for each watch. What is connected to it, such as a strap, is part of it.
-            rate: rate, source: from?.source.bundleIdentifier ?? "",
-            isFromWatch: from?.productType?.hasPrefix("Watch") == true,
+            rate: rate, source: source, isFromWatch: Self.isWatch(source, on: from?.productType),
             isTyped: sample?.metadata?[HKMetadataKeyWasUserEntered] as? Bool == true)
+    }
+
+    /// Whether the watch itself has measured it, as it does during the workout of a hike. Another app on the watch can save heart rates
+    /// too, under its own name. No app but Apple's can have a name like the one of the watch.
+    static func isWatch(_ source: String, on product: String?) -> Bool {
+        product?.hasPrefix("Watch") == true && source.hasPrefix("com.apple.")
     }
 }
 

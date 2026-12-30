@@ -153,6 +153,26 @@ final class HeartRatesTests {
         #expect(!HeartRecord(HeartRate(beats: 70, at: 0), of: nil).isTyped)
     }
 
+    /// Another app on the watch can have more of them, but the watch itself was worn on this hike and has its workout.
+    @Test func anAppOnTheWatchIsNotTheWatch() throws {
+        #expect(HeartRecord.isWatch("com.apple.health.0A1B2C3D", on: "Watch7,5"))
+        #expect(!HeartRecord.isWatch("com.example.pulse.watchkitapp", on: "Watch7,5"))
+        #expect(!HeartRecord.isWatch("com.apple.Health", on: "iPhone17,1"))
+        #expect(!HeartRecord.isWatch("", on: nil) && !HeartRecord.isWatch("com.apple.health.0A1B2C3D", on: nil))
+
+        let app = "com.example.pulse.watchkitapp"
+        let others = stride(from: 1_000_000.0, to: 1_003_600, by: 1).map {
+            HeartRecord(
+                rate: HeartRate(beats: 150, at: $0), source: app, isFromWatch: HeartRecord.isWatch(app, on: "Watch7,5"),
+                isTyped: false)
+        }
+        guard case .review(let review) = HeartReview.find(in: others + Self.records, of: Self.hike) else {
+            Issue.record("No review")
+            return
+        }
+        #expect(review.average == 120 && review.highest.beats == 120)
+    }
+
     // MARK: Words
 
     private func review(partial: Bool) throws -> HeartReview {
