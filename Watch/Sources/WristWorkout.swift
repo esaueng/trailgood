@@ -89,11 +89,13 @@ final class WristWorkout: NSObject {
             // In the past for a hike that goes on after an empty battery.
             let date = Date(timeIntervalSince1970: recording.startedAt)
             session.startActivity(with: date)
+            ActionButton.leadsBack(true)
             try await builder?.beginCollection(at: date)
             let breaks = Self.breaks(of: recording)
             if !breaks.isEmpty { try await builder?.addWorkoutEvents(breaks) }
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
+            if session != nil { ActionButton.leadsBack(false) }
             session?.end()
             (session, builder, hike, problem) = (nil, nil, nil, .notAllowed)
         }
@@ -122,6 +124,7 @@ final class WristWorkout: NSObject {
             session == nil
         else { return nil }
         take(found, of: nil)
+        ActionButton.leadsBack(true)
         return startedAt
     }
 
@@ -143,6 +146,8 @@ final class WristWorkout: NSObject {
     func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
         guard let session, let builder else { return nil }
         (self.session, self.builder, hike) = (nil, nil, nil)
+        // Not at the end: the next hike can begin before that.
+        ActionButton.leadsBack(false)
         // Until then the app keeps running with the wrist down.
         defer { session.end() }
         let end = Date(timeIntervalSince1970: recording.endedAt ?? Date.now.timeIntervalSince1970)
@@ -196,6 +201,7 @@ final class WristWorkout: NSObject {
 
     /// Ends it without saving anything.
     func discard() {
+        if session != nil { ActionButton.leadsBack(false) }
         session?.end()
         builder?.discardWorkout()
         (session, builder, hike) = (nil, nil, nil)
@@ -203,6 +209,7 @@ final class WristWorkout: NSObject {
 
     private func hasEnded(_ ended: HKWorkoutSession) {
         guard ended === session else { return }
+        ActionButton.leadsBack(false)
         // The hike goes on by itself, as without Health.
         (session, builder, hike, problem) = (nil, nil, nil, .stopped)
     }

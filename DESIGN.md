@@ -753,6 +753,19 @@ number.
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
 
+- **The Action button** of an Apple Watch Ultra saves a tap, and never a question. It has to be chosen in the settings of the
+  watch. The iPhone says so under "Apple Watch" in Settings, and nothing else asks for it.
+  - A press starts a hike only when exactly one begins within 330 ft, of ours and of the hiker's own routes together, with an
+    exact place. Else the list opens, from the top. So it does for a closed trail, for a route that can't be walked now, and when
+    newer closures couldn't be opened.
+  - The iPhone is asked first whether a hike is under way there. When it can be reached and doesn't answer, the list opens. When
+    it can't be reached, or there is none, the hike starts.
+  - What takes too long for watchOS doesn't start later either. The list stays.
+  - Nobody has read what the list says of that trail. So whatever is said there, such as "Closures unknown" or "May be
+    private", is a question first, with the name of the trail. Without any the hike starts right away.
+  - During a hike it is "Way back", when that button is there too, and it only ever turns that on. Else it shows the hike
+    screen. A break goes on, and a question waits for its own answer.
+  - watchOS only gets "Start a hike" and "Way back" from us, never which trail or where.
 - Routes and stars come from the iPhone without a word, and the watch changes none of them. What only the iPhone can do is said
   so: "Change the route on your iPhone to go around it."
 - "Closures are old" is said as on the phone: over the list, below the trail you stand at, and before the start. As the

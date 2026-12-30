@@ -16,6 +16,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
         #endif
         model = WatchModel()
         super.init()
+        ActionButton.model = model
     }
 
     func applicationDidFinishLaunching() {
@@ -89,6 +90,9 @@ private struct RootView: View {
                 }
             }
         }
+        #if DEBUG
+            .overlay(alignment: .leading) { if ActionButton.isOnScreen { ActionButton.InTests() } }
+        #endif
         .sheet(item: $model.ask) { AskView(ask: $0) }
         .environment(\.screen, WatchScreen(size: WKInterfaceDevice.current().screenBounds.size))
         .alert(

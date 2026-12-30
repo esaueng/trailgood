@@ -17,6 +17,7 @@
         private(set) var heard = 0
         /// An older app doesn't know any of this.
         var isOld = false
+        var isReady = true
         var isReachable = true
         /// What becomes of each word that this device says: usually it arrives once.
         var link: (Data) -> [Data] = { [$0] }

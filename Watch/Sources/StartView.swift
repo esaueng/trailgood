@@ -9,6 +9,9 @@ private enum Step: Hashable {
 
 /// The favorites, the trails near the hiker, and the way to all others by region. At a trailhead one tap starts a hike.
 struct StartView: View {
+    /// What can be the first one.
+    private enum Row { case trailhead, map }
+
     /// As many as someone looks through on a wrist. All that begin right here are always shown.
     private static let most = 12
     /// So that the rest of the list isn't far below them.
@@ -38,88 +41,96 @@ struct StartView: View {
         // Not once more what is on top already.
         let favorites = own.shown(in: edition).filter { $0 != here.map { .trail($0.id) } }
         NavigationStack(path: $path) {
-            List {
-                if let here { trailhead(here) }
-                NavigationLink(value: Step.map) { FullMapRow() }
-                    .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
-                if !favorites.isEmpty {
-                    Heading("Favorites")
-                    FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
-                    if favorites.count > Self.mostFavorites {
-                        NavigationLink(value: Step.favorites) {
-                            CountRow(name: "All favorites", count: own.shown(in: edition).count, of: nil)
-                        }
-                    }
-                }
-                // Those with a star are above.
-                if !own.otherRoutes.isEmpty {
-                    NavigationLink(value: Step.routes) {
-                        CountRow(name: own.otherRoutesName, count: own.otherRoutes.count, of: "route")
-                    }
-                    .accessibilityIdentifier("your-routes")
-                }
-                // Without a trail the watch warns of closed parts too.
-                if model.hasLeftNewerAside, here == nil { notOpened }
-                Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
-                if !model.hasLeftNewerAside, edition.closureAge(at: .now).isOld {
-                    OldClosures(read: edition.closuresRead, isStuck: false).listRowBackground(OldClosures.ground)
-                }
-                if near.isEmpty { locationRow(whereabouts) }
-                if model.sender.waiting > 0 {
-                    Text(
-                        model.sender.waiting == 1
-                            ? "1 finished hike goes to your iPhone once that is near."
-                            : "\(model.sender.waiting) finished hikes go to your iPhone once that is near."
-                    )
-                    .font(.words).foregroundStyle(.soft).listRowBackground(Color.clear)
-                }
-                ForEach(near.dropFirst(here == nil ? 0 : 1)) { near in
-                    NavigationLink(value: Step.hike(near.id)) {
-                        HikeRow(hike: near.hike, whereText: near.awayText, edition: list.edition)
-                    }
-                }
-                startAnywhere
-                if near.isEmpty {
-                    RegionRows(edition: edition)
-                } else {
-                    NavigationLink(value: Step.regions) {
-                        CountRow(name: "All of Michigan", count: edition.hikes.count)
-                    }
-                }
-                NavigationLink(value: Step.about) { OneLine { Text("About the data") } }.font(.words)
-                NavigationLink(value: Step.look) { ScreenRow() }
-            }
-            .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
-            .navigationDestination(for: Step.self) { step in
-                switch step {
-                case .hike(let id): HikeView(id: id, edition: edition)
-                case .route(let id): RouteView(id: id, edition: edition)
-                case .favorites:
-                    List {
+            ScrollViewReader { rows in
+                List {
+                    if let here { trailhead(here).id(Row.trailhead) }
+                    NavigationLink(value: Step.map) { FullMapRow() }
+                        .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
+                        .id(Row.map)
+                    if !favorites.isEmpty {
                         Heading("Favorites")
-                        FavoriteRows(
-                            favorites: model.own.list.shown(in: edition), own: model.own.list, edition: edition)
-                    }
-                case .routes:
-                    List {
-                        Heading(model.own.list.otherRoutesName)
-                        ForEach(model.own.list.otherRoutes) { route in
-                            NavigationLink(value: Step.route(route.id)) { RouteRow(route: route, edition: edition) }
+                        FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
+                        if favorites.count > Self.mostFavorites {
+                            NavigationLink(value: Step.favorites) {
+                                CountRow(name: "All favorites", count: own.shown(in: edition).count, of: nil)
+                            }
                         }
                     }
-                case .regions:
-                    List {
-                        Heading("All of Michigan")
-                        RegionRows(edition: edition)
+                    // Those with a star are above.
+                    if !own.otherRoutes.isEmpty {
+                        NavigationLink(value: Step.routes) {
+                            CountRow(name: own.otherRoutesName, count: own.otherRoutes.count, of: "route")
+                        }
+                        .accessibilityIdentifier("your-routes")
                     }
-                case .region(let id): RegionView(region: id, edition: edition)
-                case .place(let region, let id): PlaceView(region: region, place: id)
-                case .map: MapPage(edition: edition) { path.append(.hike($0)) }
-                case .about: AboutView(edition: edition)
-                case .look: ScreenSetting()
+                    // Without a trail the watch warns of closed parts too.
+                    if model.hasLeftNewerAside, here == nil { notOpened }
+                    Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
+                    if !model.hasLeftNewerAside, edition.closureAge(at: .now).isOld {
+                        OldClosures(read: edition.closuresRead, isStuck: false).listRowBackground(OldClosures.ground)
+                    }
+                    if near.isEmpty { locationRow(whereabouts) }
+                    if model.sender.waiting > 0 {
+                        Text(
+                            model.sender.waiting == 1
+                                ? "1 finished hike goes to your iPhone once that is near."
+                                : "\(model.sender.waiting) finished hikes go to your iPhone once that is near."
+                        )
+                        .font(.words).foregroundStyle(.soft).listRowBackground(Color.clear)
+                    }
+                    ForEach(near.dropFirst(here == nil ? 0 : 1)) { near in
+                        NavigationLink(value: Step.hike(near.id)) {
+                            HikeRow(hike: near.hike, whereText: near.awayText, edition: list.edition)
+                        }
+                    }
+                    startAnywhere
+                    if near.isEmpty {
+                        RegionRows(edition: edition)
+                    } else {
+                        NavigationLink(value: Step.regions) {
+                            CountRow(name: "All of Michigan", count: edition.hikes.count)
+                        }
+                    }
+                    NavigationLink(value: Step.about) { OneLine { Text("About the data") } }.font(.words)
+                    NavigationLink(value: Step.look) { ScreenRow() }
+                }
+                .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
+                .navigationDestination(for: Step.self) { step in
+                    switch step {
+                    case .hike(let id): HikeView(id: id, edition: edition)
+                    case .route(let id): RouteView(id: id, edition: edition)
+                    case .favorites:
+                        List {
+                            Heading("Favorites")
+                            FavoriteRows(
+                                favorites: model.own.list.shown(in: edition), own: model.own.list, edition: edition)
+                        }
+                    case .routes:
+                        List {
+                            Heading(model.own.list.otherRoutesName)
+                            ForEach(model.own.list.otherRoutes) { route in
+                                NavigationLink(value: Step.route(route.id)) { RouteRow(route: route, edition: edition) }
+                            }
+                        }
+                    case .regions:
+                        List {
+                            Heading("All of Michigan")
+                            RegionRows(edition: edition)
+                        }
+                    case .region(let id): RegionView(region: id, edition: edition)
+                    case .place(let region, let id): PlaceView(region: region, place: id)
+                    case .map: MapPage(edition: edition) { path.append(.hike($0)) }
+                    case .about: AboutView(edition: edition)
+                    case .look: ScreenSetting()
+                    }
+                }
+                .onChange(of: model.listCalls) {
+                    rows.scrollTo(here == nil ? Row.map : .trailhead, anchor: .top)
                 }
             }
         }
+        // Not in the list: under another page that hears of nothing.
+        .onChange(of: model.listCalls) { path = [] }
         .task(id: phase) { if phase == .active { await whereabouts.keepLooking() } }
         .task(id: whereabouts.place) { await model.sortTrails() }
     }
@@ -618,7 +629,7 @@ private struct RouteView: View {
             }
         }
         // Nothing starts once the hiker has gone back.
-        .onDisappear { if model.session == nil, model.ask == nil { model.cancelStart() } }
+        .onDisappear { model.hasLeftPage() }
     }
 
     /// "Your route, 3 mi away".
@@ -757,7 +768,7 @@ private struct HikePage: View {
             .padding(.horizontal, 4)
         }
         // Nothing starts once the hiker has gone back.
-        .onDisappear { if model.session == nil, model.ask == nil { model.cancelStart() } }
+        .onDisappear { model.hasLeftPage() }
     }
 
     @ViewBuilder private func buttons(_ near: Nearby) -> some View {
@@ -805,15 +816,8 @@ struct AskView: View {
                     Button("Not now") { model.ask = nil }.buttonStyle(.main)
                 }
             }
-        case .warned(_, let notice):
-            QuestionView(question: .warned(notice)) {
-                Button("Start hike") {
-                    model.ask = nil
-                    model.start(hike, isWarned: true)
-                }
-                .buttonStyle(.main)
-                notNow
-            }
+        case .warned(_, let notice): startOrNot(.warned(notice))
+        case .unseen(_, let notice, let doubts): startOrNot(.unseen(hike, notice, doubts))
         case .permission:
             PermissionQuestion(hike: hike) {
                 model.ask = nil
@@ -834,6 +838,13 @@ struct AskView: View {
                 .buttonStyle(.main)
                 notNow
             }
+        }
+    }
+
+    private func startOrNot(_ question: StartQuestion) -> some View {
+        QuestionView(question: question) {
+            Button("Start hike") { model.startAsAsked(ask) }.buttonStyle(.main)
+            notNow
         }
     }
 

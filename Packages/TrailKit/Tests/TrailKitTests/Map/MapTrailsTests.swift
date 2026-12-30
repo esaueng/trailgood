@@ -342,7 +342,8 @@ struct MapTrailsTests {
                 })
             else { return }
             reached.signal()
-            _ = goOn.wait(timeout: .now() + 20)
+            // With all tests at once it can take a minute until the stop below has its turn.
+            _ = goOn.wait(timeout: .now() + 300)
         }
         let trails = TrailsOnMap(try Edition(edition.index, in: store))
         let squares = try ["a", "c"].map { id in
@@ -353,7 +354,7 @@ struct MapTrailsTests {
         let asked = Task { await trails.exact(squares) }
         await withCheckedContinuation { done in
             DispatchQueue.global().async {
-                _ = reached.wait(timeout: .now() + 20)
+                _ = reached.wait(timeout: .now() + 300)
                 done.resume()
             }
         }

@@ -10,6 +10,7 @@ import WatchConnectivity
 final class WatchWire: HikeWire {
     private let health = HKHealthStore()
 
+    var isReady: Bool { !WCSession.isSupported() || WCSession.default.activationState == .activated }
     var isReachable: Bool {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }

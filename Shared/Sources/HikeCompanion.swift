@@ -6,6 +6,8 @@ import WaterKit
 /// The way to the other device: WatchConnectivity, or a stand-in for tests.
 @MainActor
 protocol HikeWire: AnyObject {
+    /// The system has the link ready. Before that nobody knows if the other device can be reached.
+    var isReady: Bool { get }
     /// Something that is sent now arrives, as far as anyone knows.
     var isReachable: Bool { get }
     func send(_ word: Data)
@@ -270,6 +272,51 @@ final class HikeCompanion: HikePartner {
 
     /// Asks the other device what it has, as when the app was opened for that.
     func hello() { talk(isAsking: true) }
+
+    /// How long the Action button waits for each of these. An app that has just been opened there needs a few seconds.
+    private static let waits = (link: 8.0, reach: 1.0, answer: 8.0, hike: 8.0)
+
+    /// Asks the other device whether a hike is under way there, and waits until that is here.
+    /// - Returns: Whether one can start here: the other device has just said that it has none, or it can't be reached. False when it
+    ///   doesn't answer, as one with an older app.
+    func isFreeToStart(until end: ContinuousClock.Instant) async -> Bool {
+        // The app can have been opened a moment ago. Until the link is there nobody knows if the other device can be reached. On a
+        // watch without an iPhone it never comes, and the system doesn't say so.
+        await wait(Self.waits.link, until: end) { wire.isReady }
+        // The system says that a little later.
+        if wire.isReady { await wait(Self.waits.reach, until: end) { wire.isReachable } }
+        guard wire.isReachable else { return !isComing }
+
+        let question = pair.ask()
+        var asked = -Double.infinity
+        let start = ContinuousClock.now
+        await wait(Self.waits.answer, until: end) {
+            if pair.isAnswered(question) { return true }
+            // An app that was still opening there has missed it.
+            let passed = (ContinuousClock.now - start) / .seconds(1)
+            if passed - asked >= 1 {
+                asked = passed
+                talk(isAsking: true)
+            }
+            return false
+        }
+        guard pair.isAnswered(question) else { return !wire.isReachable && !isComing }
+        await wait(Self.waits.hike, until: end) { !isComing }
+        return !isComing && !pair.hasHikeThere
+    }
+
+    private var isComing: Bool { pair.isUnderWay || work != nil }
+
+    /// Whether a hike is under way on the other device, or on its way from there, by what is known here now.
+    var knowsOfOneThere: Bool { isComing || wire.isReachable && pair.hasHikeThere }
+
+    private func wait(_ seconds: Double, until end: ContinuousClock.Instant, _ isDone: () -> Bool) async {
+        let end = min(end, .now + .seconds(seconds))
+        while !isDone(), .now < end {
+            // Once it is cancelled it doesn't wait any more.
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+    }
 
     /// Returns once all that follows from it is done.
     func hear(_ data: Data) async {
