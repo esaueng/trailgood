@@ -59,7 +59,7 @@ struct HealthView: View {
             CareNotice("Apple Health has no answer from you yet, so nothing is read. Turn it on to be asked again.")
         }
         SmallPrint(
-            "TrailGood reads what was measured during a hike each time you open its page. It keeps none of it, and gives it to nobody."
+            "TrailGood reads the heart rates from the time of a hike each time it shows its page. It keeps none of them, and gives them to nobody."
         )
         SmallPrint(
             "Apple doesn’t tell an app when it isn’t allowed to read. If your hikes show no heart rate, open Settings, then Privacy & Security, then Health, then TrailGood."

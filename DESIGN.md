@@ -511,7 +511,8 @@ sheet and the camera. The map itself is never a new one.
   long still, with how sure that is, "40 min to go, 35 to 45 min", how long you have been walking and your average; and
   what is ahead: rain, sunset, the end.
 - While the watch measures the hike, the pulled-up sheet also has "Heart rate" between the time and what is ahead: "128",
-  "beats a minute", "From your Apple Watch". It comes and goes by the same rules as on the watch.
+  "beats a minute", "From your Apple Watch". It comes and goes by the same rules as on the watch. Without the hike in front
+  the iPhone forgets it, and has a dash until the next one comes.
 - Your pace is that of the last few minutes of walking. During a break and right after one there is a dash.
 - What is ahead comes in the order of time: "Rain, about 3 PM", "Sunset, 5:40 PM", "End of the walk, about 12:15 PM". Rain
   is there when it is likely to begin within 6 hours, by the last forecast on the phone. What has begun isn't ahead.
@@ -560,8 +561,12 @@ sheet and the camera. The map itself is never a new one.
   - It is the average, the highest, and a chart drawn like the elevation, with a gap where nothing was measured. It is blue,
     like everything the hiker has behind them. Never red or amber: those are closures and warnings, and this is neither.
   - Only numbers. No zones, no calories, nothing about what is high, low, good or bad, and no advice.
-  - An average needs measurements in at least 5 different minutes and in a quarter of the hike. Below that it says there are
-    too few. When a tenth or more is missing, it says how much was measured.
+  - An average needs measurements for at least 5 minutes and in a quarter of the hike. Below that it says there aren't enough.
+    When a tenth or more is missing, it says how much of the hike it is from. The last minute counts by its length.
+  - It is from one device or app, never mixed: whichever has the most minutes of the hike, and the watch when it has as many.
+    What somebody typed in doesn't count.
+  - While another app is in front the page has the room for the numbers and the chart, but not them. So they aren't in the app
+    switcher.
   - Apple doesn't tell an app that it may not read. So never say it was refused, but what it can be: "Maybe none was
     measured, or it hasn't arrived from your Apple Watch yet. Or TrailGood isn't allowed to read it", and where to look.
   - VoiceOver reads each number with "beats a minute", and the chart in one sentence.

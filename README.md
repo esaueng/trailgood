@@ -61,7 +61,8 @@ the [roadmap](ROADMAP.md).
 - Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
   and route. For that it asks only to add, and it adds no calories: without a watch they would be a guess.
 - Shows your heart rate during a finished hike, if you ask for it on its page or in Settings: the average, the highest and
-  a chart. It reads that from Apple Health each time, asks for nothing else there, and keeps none of it. During a hike that
+  a chart. It reads that from Apple Health each time, asks for nothing else there, and keeps none of it. It is from one
+  device, the one with the most of the hike, and without what was typed in. During a hike that
   your watch measures, the pulled-up sheet has the heart rate right now.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings. Also there: miles or kilometers,
   pace as minutes or speed, °F or °C, which warnings you want, and your pace, learned or set by hand.

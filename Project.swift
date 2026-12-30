@@ -28,7 +28,7 @@ let project = Project(
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
                 // Only asked for once the hiker wants to see it.
                 "NSHealthShareUsageDescription":
-                    "TrailGood shows your heart rate on the page of a finished hike. It reads only what was measured during that hike, each time it shows the page. It keeps none of it and gives it to nobody.",
+                    "TrailGood shows your heart rate on the page of a finished hike. It reads only the heart rates from the time of that hike, each time it shows the page. It keeps none of them and gives them to nobody.",
                 "UIBackgroundModes": ["location"],
                 // The color of the opening screen, so that nothing flashes before it.
                 "UILaunchScreen": ["UIColorName": "Opening"],
