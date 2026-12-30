@@ -6,13 +6,14 @@ import TrailKit
 struct HeartText: Hashable {
     static let name = "heart rate"
 
-    /// "128", or a dash when the last measurement is too old to be the heart rate now.
+    /// "128", or a dash when there is none, or none new enough to be the heart rate now.
     let number: String
     /// "Heart rate, 128 beats a minute".
     let spoken: String
 
-    init(_ heart: HeartRate, at now: Double) {
-        let beats = heart.isCurrent(at: now) ? Self.whole(heart.beats) : nil
+    /// - Parameter heart: Nil when it isn't known here any more.
+    init(_ heart: HeartRate?, at now: Double) {
+        let beats = heart.flatMap { $0.isCurrent(at: now) ? Self.whole($0.beats) : nil }
         number = beats ?? "–"
         spoken = beats.map { "Heart rate, \($0) beats a minute" } ?? "Heart rate not known now"
     }

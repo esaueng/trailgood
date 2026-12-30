@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 /// The heart rate: of a finished hike out of Apple Health, and during a hike from the watch, which is a stand-in here.
@@ -103,6 +104,95 @@ final class HeartUITests: XCTestCase {
         XCTAssertEqual(app.switches["Save hikes to Apple Health"].value as? String, "0")
         XCTAssertFalse(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'isn’t allowed to save'")).firstMatch.exists)
+    }
+
+    // MARK: In the app switcher
+
+    /// Leaves the app and opens the app switcher, where iOS shows the picture that it has kept of the app.
+    /// - Returns: All that can be read there.
+    private func readTheSwitcher(_ name: String) throws -> [String] {
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.995)).press(
+            forDuration: 0.05, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
+            withVelocity: .slow, thenHoldForDuration: 1.5)
+        sleep(2)
+        let screen = XCUIScreen.main.screenshot()
+        let picture = XCTAttachment(screenshot: screen)
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: try XCTUnwrap(screen.image.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+
+    /// Neither the numbers nor the chart are in the picture, and nothing has moved when the app is back.
+    func testAFinishedHikeKeepsItsNumbersOutOfTheAppSwitcher() throws {
+        let app = try editionWithAHike().app([
+            "-hasWatch", "YES", "-heartRates", "all", "-showsHeartRate", setting("true"),
+        ])
+        app.launch()
+        openTheHike(in: app)
+        raiseTheSheet(in: app)
+        XCTAssertTrue(chart(app).waitForExistence(timeout: 10))
+        for _ in 0..<6 where chart(app).frame.maxY > app.frame.height * 0.85 {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        sleep(1)
+        let average = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Average '")).firstMatch
+        let highest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Highest '")).firstMatch
+        let numbers = [average, highest].compactMap {
+            $0.label.split(separator: " ").dropFirst().first.map(String.init)
+        }
+        XCTAssertEqual(numbers.count, 2)
+        let (before, place) = (average.label, chart(app).frame)
+
+        let texts = try readTheSwitcher("App switcher, a finished hike")
+        XCTAssertTrue(texts.contains { $0.contains("Heart rate") }, "\(texts)")
+        for text in texts {
+            for word in numbers + ["highest"] { XCTAssertFalse(text.contains(word), "\(texts)") }
+        }
+        app.activate()
+        XCTAssertTrue(chart(app).waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertEqual(chart(app).frame, place)
+        XCTAssertEqual(average.label, before)
+    }
+
+    func testAHikeUnderWayKeepsItsNumberOutOfTheAppSwitcher() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        allowWhatIsAsked()
+        launchToHike(app)
+        endAnyHike(in: app)
+        app.terminate()
+        app.launchArguments = [
+            "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail", "-otherHeart", "188",
+        ]
+        launchToHike(app)
+        XCTAssertTrue(app.staticTexts["status"].waitForTheTrails())
+        if app.buttons["Allow"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Allow"].firstMatch.tap()
+            allowWhatIsAsked()
+        }
+        raiseTheSheet(in: app)
+        let heart = app.staticTexts["heart-now"].firstMatch
+        XCTAssertTrue(heart.waitForExistence(timeout: 30), app.debugDescription)
+        scroll(to: heart, in: app)
+        let known = "Heart rate, 188 beats a minute"
+        XCTAssertTrue(heart.wait(for: \.label, toEqual: known, timeout: 20), heart.label)
+        let place = heart.frame
+
+        let texts = try readTheSwitcher("App switcher, a hike under way")
+        XCTAssertTrue(texts.contains { $0.contains("Heart rate") }, "\(texts)")
+        XCTAssertFalse(texts.contains { $0.contains("188") }, "\(texts)")
+        app.activate()
+        XCTAssertTrue(heart.wait(for: \.label, toEqual: known, timeout: 20), heart.label)
+        XCTAssertEqual(heart.frame.minY, place.minY, accuracy: 1)
+        XCTAssertEqual(heart.frame.height, place.height, accuracy: 1)
+        endAnyHike(in: app)
     }
 
     /// The number of the watch, and nothing once that is old.

@@ -1,9 +1,12 @@
 import SwiftUI
 import TrailKit
 
-/// The heart rate during a hike, as the watch measures it right now. It is only shown, and kept nowhere.
+/// The heart rate during a hike, as the watch measures it right now. It is only shown, and kept nowhere. While the app isn't in front
+/// there is a dash, as iOS keeps a picture of the app for switching between them.
 struct HeartNow: View {
-    let heart: HeartRate
+    /// Nil until the next one, when this page was away.
+    let heart: HeartRate?
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         PageBlock(title: "Heart rate") {
@@ -11,7 +14,7 @@ struct HeartNow: View {
         } content: {
             // An old one goes away, also when nothing new comes any more.
             TimelineView(.periodic(from: .now, by: 10)) { _ in
-                let text = HeartText(heart, at: Date.now.timeIntervalSince1970)
+                let text = HeartText(phase == .active ? heart : nil, at: Date.now.timeIntervalSince1970)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(text.number).font(.smallFigure).monospacedDigit().foregroundStyle(.ink)
                     Text(HeartWords.unit).font(.subheadline).foregroundStyle(.soft)
@@ -26,7 +29,7 @@ struct HeartNow: View {
 }
 
 /// The heart rate of a finished hike, read from Apple Health each time the page is shown. Until the hiker wants that it is only a
-/// line that offers it, and once they have turned it off it is nothing.
+/// line that offers it, and once they have turned it off it is nothing. While the app isn't in front there is only the room for it.
 struct HeartBlock: View {
     let recording: HikeRecording
     @Environment(AppModel.self) private var model
@@ -94,6 +97,7 @@ struct HeartBlock: View {
                     HeartChart(review: review, words: words)
                     if let part = words.part { Text(part).font(.subheadline).foregroundStyle(.soft) }
                 }
+                .opacity(phase == .active ? 1 : 0).accessibilityHidden(phase != .active)
             }
         } else {
             let texts = HeartWords.instead(of: found)

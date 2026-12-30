@@ -12,6 +12,7 @@ struct HeartTextTests {
     @Test func anOldOneIsNotShown() {
         let heart = HeartRate(beats: 128, at: 1000)
         #expect(HeartText(heart, at: 1060).number == "128")
+        #expect(HeartText(nil, at: 1000).number == "–" && HeartText(nil, at: 1000).spoken == "Heart rate not known now")
         // Nor one from after the clock was set back.
         for now in [1061.0, 939, 5000] {
             let text = HeartText(heart, at: now)
