@@ -510,6 +510,8 @@ sheet and the camera. The map itself is never a new one.
 - **Pulled up,** the sheet has elevation, with where you are on it and how much there is still to go up; the time: how
   long still, with how sure that is, "40 min to go, 35 to 45 min", how long you have been walking and your average; and
   what is ahead: rain, sunset, the end.
+- While the watch measures the hike, the pulled-up sheet also has "Heart rate" between the time and what is ahead: "128",
+  "beats a minute", "From your Apple Watch". It comes and goes by the same rules as on the watch.
 - Your pace is that of the last few minutes of walking. During a break and right after one there is a dash.
 - What is ahead comes in the order of time: "Rain, about 3 PM", "Sunset, 5:40 PM", "End of the walk, about 12:15 PM". Rain
   is there when it is likely to begin within 6 hours, by the last forecast on the phone. What has begun isn't ahead.
@@ -553,6 +555,16 @@ sheet and the camera. The map itself is never a new one.
   own from a tenth of a mile on. The climb comes from the heights of the trails, or from GPS where that was good all along.
   Otherwise it is "Not known". "Your pace is now 2.5 mph, from this hike and 8 others." When the hike taught nothing, say
   why. A year has the number of its hikes and their distance, and their climb only when it is known for every one.
+- **The heart rate of a finished hike** comes after the pace, once the hiker wants it. Until then one quiet line offers it,
+  "Show heart rate", and only to those with a watch. Whoever has turned it off in Settings isn't offered it again.
+  - It is the average, the highest, and a chart drawn like the elevation, with a gap where nothing was measured. It is blue,
+    like everything the hiker has behind them. Never red or amber: those are closures and warnings, and this is neither.
+  - Only numbers. No zones, no calories, nothing about what is high, low, good or bad, and no advice.
+  - An average needs measurements in at least 5 different minutes and in a quarter of the hike. Below that it says there are
+    too few. When a tenth or more is missing, it says how much was measured.
+  - Apple doesn't tell an app that it may not read. So never say it was refused, but what it can be: "Maybe none was
+    measured, or it hasn't arrived from your Apple Watch yet. Or TrailGood isn't allowed to read it", and where to look.
+  - VoiceOver reads each number with "beats a minute", and the chart in one sentence.
 - **"Start a hike" is on top of Hikes,** in Lake as "Draw a route" is on Plan, with "No trail needed. It saves where you
   walk and leads you back." under it. It asks only what isn't clear yet: for the map of where you are, and for the
   location. Find has the same as "Start a hike without a trail" where it found no trail. It isn't on the map, which stays
@@ -598,6 +610,8 @@ sheet and the camera. The map itself is never a new one.
   "Save hikes to Apple Health" is off at first. It is never shown as on while Apple Health doesn't allow it. Then a
   notice on Care ground says so, and where to allow it. Always write "Apple Health", as Apple asks, and don't use its
   icon.
+- **"Show heart rate"** is a switch of its own on that page, off at first. Apple's question comes only with it or with the line on
+  a hike's page, and is for the heart rate alone. The number during a hike comes from the watch and isn't changed by it.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
   "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
   TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the
@@ -728,7 +742,7 @@ number.
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
 | During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
-| Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
+| Numbers | How far you hiked, for how long, your pace, your heart rate, and the sunset. The heart rate is there from its first measurement on, "128 heart rate", and is a dash once the last one is a minute old. Without a workout or a measurement the row isn't there, and nothing is said about it. |
 | Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking" over "Pause" and "End", which fill the screen whatever the text size. Without a way back to ask for, "Pause" is over "End". Below the edge of the screen, with a small arrow that there is more: that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
 | Large map | The full map with your hike on it. North is up. The crown goes from close around you to all of Michigan. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |

@@ -59,7 +59,10 @@ the [roadmap](ROADMAP.md).
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
 - Saves finished hikes to Apple Health if you turn that on in Settings, as hiking workouts with distance, time, breaks
-  and route. It asks only to add there, never to read, and adds no calories: without a watch they would be a guess.
+  and route. For that it asks only to add, and it adds no calories: without a watch they would be a guess.
+- Shows your heart rate during a finished hike, if you ask for it on its page or in Settings: the average, the highest and
+  a chart. It reads that from Apple Health each time, asks for nothing else there, and keeps none of it. During a hike that
+  your watch measures, the pulled-up sheet has the heart rate right now.
 - Is light or dark like the iPhone, or always one of them if you pick that in Settings. Also there: miles or kilometers,
   pace as minutes or speed, °F or °C, which warnings you want, and your pace, learned or set by hand.
 - Says in **Your data** what is on the phone, what leaves it and who sees that. Saves all hikes as GPX files, or deletes
@@ -76,8 +79,9 @@ the warning over the whole screen. You pick what a hike looks like, on the watch
 on the iPhone: the walk as a ring around the screen with a map in it, the map alone, or one big number. The crown turns
 to the climb and to your numbers. The hike is recorded on the watch, saved in Apple Health as a hiking workout if you
 allow that, and goes to Hikes on the iPhone by itself. Health only puts the heart rate and distance into a workout that
-the app may read, so on the watch TrailGood asks for those two. It never reads them itself. Its list has a small map in
-every row, your favorites first, then the nearest trails, and all others by region and park or county. Newer trails and
+the app may read, so on the watch TrailGood asks for those two. The numbers show your heart rate, once there is one. It is
+in no saved hike and no file, and only goes straight to your own iPhone while you look at the hike there. The list has a
+small map in every row, your favorites first, then the nearest trails, and all others by region and park or county. Newer trails and
 closures come from the iPhone, only the files that the watch doesn't have, once the watch app was opened for the first
 time. The watch checks their signature itself, and never uses them in the middle of a hike. Should something from the
 iPhone ever make the app close, it leaves that aside the next time it opens and goes on with what it had before. Where
@@ -91,7 +95,7 @@ only made and changed on the iPhone.
 Location stays on the phone, the watch and in their backups. Where you are before a hike is not saved at all. Apart from
 files you share yourself, two things hand something on, and only if you want them: a tap on "Directions" gives the
 trailhead to Apple Maps, and Apple Health keeps a copy of each finished hike, with "Save hikes to Apple Health" on or
-when you allow it on the watch. Whether that is synced follows your Health and iCloud settings.
+when you allow it on the watch. Your heart rate stays in Apple Health: TrailGood shows it and keeps none. Whether that is synced follows your Health and iCloud settings.
 
 The iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends nothing about
 you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
@@ -219,6 +223,8 @@ warn once) are the model for the off-trail warning.
   hike on the watch it waits until that is over.
 - A hike on both devices has only been tried in tests and on paired simulators. How fast one follows the other, what it
   takes from the battery, and whether the iPhone can open the watch app without Apple Health have to be seen on real ones.
+- The heart rate has only been tried with what the simulator of a watch makes up, and with made-up numbers on the iPhone. How
+  soon it is there, and how long Apple Health takes to have that of a finished hike on the iPhone, has to be seen on real ones.
 - After losing the watch, the iPhone can only go on by itself in the background if the hike was open on it before. iOS
   lets no app begin with GPS there. Otherwise it tells you that the watch is gone, and goes on once you open it.
 - When both went on apart, one of the two ways is kept as a whole: the one that walked further. The other isn't added.
