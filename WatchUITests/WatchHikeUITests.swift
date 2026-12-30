@@ -221,7 +221,7 @@ final class WatchHikeUITests: XCTestCase {
 
         reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         tap("End hike", in: app)
-        XCTAssertTrue(app.buttons["Stop without saving"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["You’ve hardly left"].waitForExistence(timeout: 5))
         picture("hardly-left")
         tap("Keep hiking", in: app)
         stand(at: Self.trail[2], untilFaceSays: "On the trail", in: app)

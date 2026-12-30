@@ -241,14 +241,16 @@ extension XCTestCase {
             _ = trails.firstMatch.waitForExistence(timeout: 20)
         }
         guard face(app).exists else { return }
+        let hardly = app.staticTexts["You’ve hardly left"]
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
-        if !face(app).label.hasPrefix("Paused") {
+        if !hardly.exists, !face(app).label.hasPrefix("Paused") {
             openButtons(app)
             tap("Pause", in: app)
         }
-        tap("End hike", in: app)
-        if app.buttons["Stop without saving"].waitForExistence(timeout: 3) {
-            tap("Stop without saving", in: app)
+        if !hardly.exists { tap("End hike", in: app) }
+        if hardly.waitForExistence(timeout: 3) {
+            // The one of the question, which lies over the one before.
+            tap("End hike", in: app)
         } else {
             tap("Done", in: app)
         }

@@ -8,7 +8,8 @@ struct MapRow<Words: View, Flags: View>: View {
     /// Under both, where they have room on one line.
     @ViewBuilder var flags: Flags
     @Environment(\.dynamicTypeSize) private var textSize
-    @ScaledMetric private var side = 36
+    @Environment(\.screen) private var screen
+    @ScaledMetric private var larger = 1
 
     var body: some View {
         // Next to a map the largest words would have no room.
@@ -18,7 +19,7 @@ struct MapRow<Words: View, Flags: View>: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         VStack(alignment: .leading, spacing: 3) {
             layout {
-                RowMap(subject: subject, side: min(side.rounded(), 56)).padding(.top, 2)
+                RowMap(subject: subject, side: min((screen.between(30, 36) * larger).rounded(), 56)).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) { words }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -33,14 +34,47 @@ struct MapRow<Words: View, Flags: View>: View {
 }
 
 /// Of a trail, a route or a place. Two or three words stay on one line, a little smaller where they have to. More rather
-/// take two lines than letters smaller than usual.
+/// take two lines than letters smaller than usual, unless a word has no room on a line: none is broken in two.
 struct Name: View {
     private let text: String
+    /// So many stay on one line.
+    private let isShort: Bool
+    private let longest: Substring
 
-    init(_ text: String) { self.text = text }
+    init(_ text: String) {
+        let words = text.split(separator: " ")
+        (self.text, isShort) = (text, words.count <= 3)
+        longest = words.max { $0.count < $1.count } ?? ""
+    }
+
+    private struct Look: Hashable {
+        let size: DynamicTypeSize
+        let isOneLine: Bool
+    }
+    private static let sizes: [DynamicTypeSize] = [
+        .accessibility5, .accessibility3, .accessibility1, .xxxLarge, .xLarge, .large, .small, .xSmall,
+    ]
+    private var looks: [Look] {
+        Self.sizes.filter { $0 >= (isShort ? .xSmall : .large) }.map { Look(size: $0, isOneLine: true) }
+            + Self.sizes.map { Look(size: $0, isOneLine: false) }
+    }
 
     var body: some View {
-        OneLine(least: text.split(separator: " ").count <= 3 ? .xSmall : .large) { Text(text) }
+        ViewThatFits(in: .horizontal) {
+            ForEach(looks, id: \.self) { look in
+                VStack(alignment: .leading, spacing: 0) {
+                    if look.isOneLine {
+                        Text(text).lineLimit(1)
+                    } else {
+                        // It alone says how wide this has to be.
+                        Text(longest).lineLimit(1).fixedSize().frame(height: 0).hidden()
+                        Text(text).fixedSize(horizontal: false, vertical: true)
+                            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .dynamicTypeSize(...look.size)
+            }
+        }
     }
 }
 
@@ -66,7 +100,7 @@ struct RowLength: View {
 struct ScreenRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            OneLine { Text("Hike screen") }.font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+            OneLine { Text("Hike screen") }.font(.heading).tightLines().foregroundStyle(.ink)
             Text(HikeScreen.choice.value.screen.name).font(.words).foregroundStyle(.soft)
         }
         .padding(.vertical, 4)

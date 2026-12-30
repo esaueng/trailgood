@@ -557,7 +557,8 @@ private struct HikeUnderWay: View {
                     model.goOn()
                 }
                 .buttonStyle(.main)
-                Button("Stop without saving") {
+                // That nothing is saved is said above. "Stop without saving" has no room on one line.
+                Button("End hike") {
                     self.question = nil
                     model.discard()
                 }

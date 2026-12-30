@@ -4,7 +4,6 @@ import TrailKit
 /// All that the full map says. Nothing in here moves or draws anything.
 enum MapWords {
     static let title = "Map"
-    static let entry = "Look around"
     static let close = "Close the map"
     static let toMe = "Show where you are"
     static let findMe = "Find you on the map"
