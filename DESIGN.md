@@ -737,7 +737,11 @@ number.
 - **The Action button** of an Apple Watch Ultra saves a tap, and never a question. It has to be chosen in the settings of the
   watch. The iPhone says so under "Apple Watch" in Settings, and nothing else asks for it.
   - A press starts a hike only when exactly one begins within 330 ft, of ours and of the hiker's own routes together, with an
-    exact place. Else the list opens, from the top. So it does for a closed trail, and when newer closures couldn't be opened.
+    exact place. Else the list opens, from the top. So it does for a closed trail, for a route that can't be walked now, and when
+    newer closures couldn't be opened.
+  - The iPhone is asked first whether a hike is under way there. When it can be reached and doesn't answer, the list opens. When
+    it can't be reached, or there is none, the hike starts.
+  - What takes too long for watchOS doesn't start later either. The list stays.
   - Nobody has read what the list says of that trail. So whatever is said there, such as "Closures unknown" or "May be
     private", is a question first, with the name of the trail. Without any the hike starts right away.
   - During a hike it is "Way back", when that button is there too, and it only ever turns that on. Else it shows the hike

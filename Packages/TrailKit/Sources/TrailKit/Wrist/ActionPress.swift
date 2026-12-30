@@ -20,11 +20,13 @@ public enum ActionPress: Sendable, Hashable {
         public var hikes: [Hike]
         /// How many of the hiker's own routes begin there.
         public var routes: Int
+        /// The only one of them, on the closures of now. Nil when nobody can be led along it.
+        public var route: Hike?
         /// There is something to read in the list before any hike starts.
         public var isListFirst: Bool
 
-        public init(hikes: [Hike] = [], routes: Int = 0, isListFirst: Bool = false) {
-            (self.hikes, self.routes, self.isListFirst) = (hikes, routes, isListFirst)
+        public init(hikes: [Hike] = [], routes: Int = 0, route: Hike? = nil, isListFirst: Bool = false) {
+            (self.hikes, self.routes, self.route, self.isListFirst) = (hikes, routes, route, isListFirst)
         }
     }
 
@@ -66,9 +68,9 @@ public enum ActionPress: Sendable, Hashable {
         // Whoever wanted the way back doesn't want another hike.
         if isBusy || self == .wayBack { return .stay }
         guard let here else { return .look }
-        // Never a guess.
-        guard here.hikes.count == 1, let hike = here.hikes.first, here.routes == 0, !here.isListFirst,
-            hike.access.status != .closed
+        // Never a guess. A trail of ours and a route of the hiker's own count alike.
+        guard here.hikes.count + here.routes == 1, !here.isListFirst, let hike = here.hikes.first ?? here.route,
+            here.route != nil || hike.access.status != .closed
         else { return .choose }
         return .start(hike)
     }

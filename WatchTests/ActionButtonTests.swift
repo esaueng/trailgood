@@ -8,6 +8,8 @@ import WaterKit
 /// The Action button in the app as it is. `ActionPressTests` of TrailKit has every case of what it decides.
 @MainActor @Suite(.serialized)
 final class ActionButtonTests {
+    private typealias Route = TrailKit.Route
+
     private final class Link: PhoneLink {
         let (isActive, isNear) = (true, true)
         let onTheWay: Set<UUID> = []
@@ -29,6 +31,8 @@ final class ActionButtonTests {
     init() {
         let clock = clock
         phone = OtherDevice { clock.now }
+        // The watch is alone, unless a test says something else.
+        phone.isReachable = false
         // The simulator can be anywhere.
         UserDefaults.standard.set(true, forKey: "withoutLocation")
         UserDefaults.standard.set(true, forKey: "withoutFirstSteps")
@@ -113,15 +117,17 @@ final class ActionButtonTests {
     @Test func saysWhatIsKnownOfTheTrailFirst() async throws {
         let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
         await model.press(.startHike, at: Self.start)
-        guard case .unseen(let hike, let notice) = model.ask else { return #expect(Bool(false), "Didn’t ask") }
-        let question = StartQuestion.unseen(hike, notice)
+        guard case .unseen(let hike, let notice, let doubts) = model.ask else {
+            return #expect(Bool(false), "Didn’t ask")
+        }
+        let question = StartQuestion.unseen(hike, notice, doubts)
         #expect(question.title == "May be private" && question.texts.first == hike.name)
         #expect(!question.texts.contains(notice.text) && model.session == nil)
 
         let old = try app(TestEdition(daysOld: 10))
         await old.press(.startHike, at: Self.start)
-        guard case .unseen(let hike, let notice) = old.ask else { return #expect(Bool(false), "Didn’t ask") }
-        #expect(StartQuestion.unseen(hike, notice).title == "Closures are old" && old.session == nil)
+        guard case .unseen(let hike, let notice, let none) = old.ask else { return #expect(Bool(false), "Didn’t ask") }
+        #expect(StartQuestion.unseen(hike, notice, none).title == "Closures are old" && old.session == nil)
     }
 
     @Test func aClosedTrailIsNotStarted() async throws {
@@ -195,10 +201,19 @@ final class ActionButtonTests {
 
     /// The iPhone has one under way, and says so once the press has opened the app.
     @Test func startsNoneBesideTheOneOnTheIPhone() async throws {
+        phone.isReachable = true
         try phone.start(try await hikeInTheApp(Self.cedarRun), edition: 3)
-        let id = phone.hike?.recording.id
         let model = try app()
-        let talk = Task {
+        let talk = talk(with: model)
+        await model.press(.startHike, at: Self.start)
+        talk.cancel()
+        showsTheOneOfTheIPhone(model)
+    }
+
+    /// Both say what they have to say, from `delay` seconds on.
+    private func talk(with model: WatchModel, after delay: Double = 0) -> Task<Void, Never> {
+        Task {
+            try? await Task.sleep(for: .seconds(delay))
             while !Task.isCancelled {
                 clock.pass(1)
                 model.companion.tick()
@@ -206,9 +221,213 @@ final class ActionButtonTests {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
-        await model.press(.startHike, at: Self.start)
-        talk.cancel()
+    }
+
+    private func showsTheOneOfTheIPhone(_ model: WatchModel) {
+        let id = phone.hike?.recording.id
         #expect(id != nil && model.session?.id == id && hikes.count == 1)
         #expect(model.ask == nil || model.ask?.id == "follow")
+    }
+
+    /// Whether the hike has started, but for what watchOS has to ask itself.
+    private func isStarted(_ model: WatchModel, _ id: String = cedarRun) -> Bool {
+        (model.session?.recording.hikeID ?? model.ask?.hike.id) == id
+            && (model.ask == nil || model.ask?.id == "permission")
+    }
+
+    private func isAtTheList(_ model: WatchModel) -> Bool {
+        model.listCalls > 0 && model.session == nil && model.ask == nil && model.problem == nil && hikes.isEmpty
+    }
+
+    /// The press has opened the app, and the system isn't ready with the link yet.
+    @Test func waitsForTheLinkToTheIPhone() async throws {
+        (phone.isReady, phone.isReachable) = (false, false)
+        try phone.start(try await hikeInTheApp(Self.cedarRun), edition: 3)
+        let model = try app()
+        await model.open()
+        let phone = phone
+        let link = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            (phone.isReady, phone.isReachable) = (true, true)
+        }
+        let talk = talk(with: model)
+        await model.press(.startHike, at: Self.start)
+        await link.value
+        talk.cancel()
+        showsTheOneOfTheIPhone(model)
+    }
+
+    /// The iPhone has said that it had none, and has begun one since.
+    @Test func anOldWordOfTheIPhoneIsNoAnswer() async throws {
+        phone.isReachable = true
+        let model = try app()
+        await model.open()
+        for _ in 0..<3 {
+            clock.pass(1)
+            model.companion.tick()
+            await phone.tick()
+        }
+        #expect(phone.heard > 0)
+        try phone.start(try await hikeInTheApp(Self.cedarRun), edition: 3)
+        let talk = talk(with: model, after: 2)
+        await model.press(.startHike, at: Self.start)
+        talk.cancel()
+        showsTheOneOfTheIPhone(model)
+    }
+
+    @Test func startsOnceTheIPhoneHasSaidThatItHasNone() async throws {
+        phone.isReachable = true
+        let model = try app()
+        let talk = talk(with: model)
+        await model.press(.startHike, at: Self.start)
+        talk.cancel()
+        #expect(isStarted(model))
+        if model.session != nil { model.discard() }
+    }
+
+    /// The system never says that there is none.
+    @Test func startsOnAWatchWithoutAnIPhone() async throws {
+        phone.isReady = false
+        let model = try app()
+        await model.press(.startHike, at: Self.start)
+        #expect(isStarted(model))
+        if model.session != nil { model.discard() }
+    }
+
+    /// Such as one with an older app.
+    @Test func opensTheListWhenTheIPhoneDoesNotAnswer() async throws {
+        (phone.isReachable, phone.isOld) = (true, true)
+        let model = try app()
+        await model.press(.startHike, at: Self.start)
+        #expect(isAtTheList(model))
+    }
+
+    // MARK: What begins here
+
+    private func keep(_ routes: [Route], _ number: Int64) throws {
+        try OwnListStore(root: root.appending(path: "Own")).keep(OwnList(routes: routes), number: number)
+    }
+
+    /// Along the trail, from a place where nothing of ours begins.
+    private func routeFromTheMiddle() async throws -> Route {
+        let edition = try await Library.inTheApp().open(isHiking: false)
+        let line = try #require(try await edition.hike(Self.cedarRun)?.lines.max { $0.count < $1.count })
+        for i in line.indices.dropLast(20) where try await edition.hikes(beginningAt: line[i]).isEmpty {
+            return Route(name: "Mine", savedAt: 1, line: Array(line[i...]))
+        }
+        throw CancellationError()
+    }
+
+    @Test func startsTheOnlyRouteThatBeginsHere() async throws {
+        let route = try await routeFromTheMiddle()
+        try keep([route], 1)
+        let model = try app()
+        await model.press(.startHike, at: route.line[0])
+        #expect((model.session?.hike ?? model.ask?.hike)?.route?.id == route.id)
+        #expect(model.ask == nil || model.ask?.id == "permission")
+        if model.session != nil { model.discard() }
+    }
+
+    @Test func saysWhatIsKnownOfTheRouteFirst() async throws {
+        let route = try await routeFromTheMiddle()
+        try keep([route], 1)
+        let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
+        await model.press(.startHike, at: route.line[0])
+        guard case .unseen(let hike, let notice, let doubts) = model.ask else {
+            return #expect(Bool(false), "Didn’t ask")
+        }
+        let question = StartQuestion.unseen(hike, notice, doubts)
+        #expect(question.title == "May be private" && question.texts.first == "Mine" && hike.route?.id == route.id)
+        #expect(model.session == nil)
+    }
+
+    @Test func aRouteThatCanNotBeWalkedIsNotStarted() async throws {
+        let route = try await routeFromTheMiddle()
+        try keep([route], 1)
+        let closed = try app(TestEdition(closedSince: [Self.cedarRun]))
+        await closed.press(.startHike, at: route.line[0])
+        #expect(closed.own.list.routes.count == 1 && isAtTheList(closed))
+
+        // Nowhere near a trail.
+        let far = Route(
+            name: "Far", savedAt: 2,
+            line: (0..<9).map { Coordinate(latitude: 43.5, longitude: -84.9 + Double($0) * 0.0004) })
+        try keep([route, far], 2)
+        let model = try app()
+        await model.press(.startHike, at: far.line[0])
+        #expect(model.own.list.routes.count == 2 && isAtTheList(model))
+    }
+
+    /// Taken away in the settings of the watch, a moment after the app has found it.
+    @Test func aPlaceTheAppMayNotKnowAnyMoreDoesNotCount() async throws {
+        let model = try app()
+        await model.open()
+        model.whereabouts.take(Self.start, at: .now, accuracy: 5)
+        #expect(await model.whereabouts.lookExactly() == nil)
+        await model.press(.startHike)
+        #expect(isAtTheList(model))
+    }
+
+    // MARK: What changes meanwhile
+
+    private func routeFromTheStart() async throws -> Route {
+        let line = try await hikeInTheApp(Self.cedarRun).lines.max { $0.count < $1.count } ?? []
+        return Route(name: "Mine", savedAt: 1, line: [Self.start] + line)
+    }
+
+    @Test func takesWhatIsWaitingBeforeItCounts() async throws {
+        let model = try app()
+        await model.open()
+        try keep([try await routeFromTheStart()], 1)
+        await model.press(.startHike, at: Self.start)
+        #expect(model.own.list.routes.count == 1 && isAtTheList(model))
+    }
+
+    @Test func countsAgainWhenARouteCameMeanwhile() async throws {
+        let model = try app()
+        await model.open()
+        let hike = try await hikeInTheApp(Self.cedarRun, withHeights: true)
+        let counted = try #require(await model.count(at: Self.start))
+        #expect(counted.here.hikes.map(\.id) == [Self.cedarRun] && counted.here.routes == 0)
+        try keep([try await routeFromTheStart()], 1)
+        await model.begin(hike, as: counted)
+        #expect(isAtTheList(model))
+        // Whoever has seen the hike and tapped its button starts it all the same.
+        await model.begin(hike)
+        #expect(model.session?.recording.hikeID == Self.cedarRun)
+        model.discard()
+    }
+
+    @Test func startsWhenItIsStillTheOnlyOne() async throws {
+        let model = try app()
+        await model.open()
+        let hike = try await hikeInTheApp(Self.cedarRun, withHeights: true)
+        let counted = try #require(await model.count(at: Self.start))
+        // One that begins somewhere else.
+        try keep([try await routeFromTheMiddle()], 1)
+        await model.begin(hike, as: counted)
+        #expect(model.own.list.routes.count == 1 && model.session?.recording.hikeID == Self.cedarRun)
+        #expect(model.listCalls == 0)
+        model.discard()
+    }
+
+    // MARK: What takes too long
+
+    /// watchOS has given up, or the press was taken back.
+    @Test(arguments: [true, false]) func nothingStartsLaterThanTheButtonAnswers(isCancelled: Bool) async throws {
+        let model = try app()
+        await model.open()
+        let press = Task { await model.press(.startHike, at: Self.start) }
+        while model.starting == nil, model.ask == nil, model.session == nil { await Task.yield() }
+        #expect(model.starting != nil)
+        if isCancelled { press.cancel() } else { model.answers = .zero }
+        await press.value
+        for _ in 0..<200 where model.starting != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.starting == nil && isAtTheList(model))
+        // The next press isn't kept from anything by that.
+        model.answers = .seconds(25)
+        await model.press(.startHike, at: Self.start)
+        #expect(isStarted(model))
+        if model.session != nil { model.discard() }
     }
 }

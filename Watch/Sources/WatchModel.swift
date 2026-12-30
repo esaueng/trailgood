@@ -21,14 +21,14 @@ final class WatchModel {
         /// With what there is to know of it: for a route that isn't what its hike alone says.
         case warned(Hike, NoticeText)
         /// The same for a hike that nobody has looked at, as the Action button has picked it.
-        case unseen(Hike, NoticeText)
+        case unseen(Hike, NoticeText, [Doubt])
         case tooFar(Hike), permission(Hike)
         /// It was started on the iPhone, and nobody has said yet what this watch may.
         case permissionToFollow(Hike)
 
         var hike: Hike {
             switch self {
-            case .tooFar(let hike), .warned(let hike, _), .unseen(let hike, _), .permission(let hike),
+            case .tooFar(let hike), .warned(let hike, _), .unseen(let hike, _, _), .permission(let hike),
                 .permissionToFollow(let hike):
                 hike
             }
@@ -572,13 +572,13 @@ final class WatchModel {
 
     /// What is here already can have a closure on the way of this hike, and after its beginning it would wait until the end.
     /// Nobody is kept from a hike for long by that: then it begins with what is in use, as if the rest had not come yet.
-    private func takeTrailsBeforeAHike() async {
+    private func takeTrailsBeforeAHike(until limit: ContinuousClock.Instant? = nil) async {
         var isDone = false
         Task {
             await takeTrails()
             isDone = true
         }
-        let end = ContinuousClock.now + .seconds(20)
+        let end = min(limit ?? .now + .seconds(20), .now + .seconds(20))
         while !isDone, !Task.isCancelled, .now < end { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
@@ -664,23 +664,28 @@ final class WatchModel {
     /// - Parameters:
     ///   - hike: As the hiker has seen it, which can be in outline.
     ///   - isWarned: The hiker knows that something is closed.
-    ///   - isUnseen: Neither the hike nor what a list says of it was on the screen. So that is said first.
-    func start(_ hike: Hike, isWarned: Bool = false, isUnseen: Bool = false) {
+    ///   - counted: The Action button has picked the hike, so neither that nor what a list says of it was on the screen. That is said
+    ///     first.
+    func start(_ hike: Hike, isWarned: Bool = false, as counted: Counted? = nil) {
+        guard starting == nil else { return }
+        self.counted = counted
         run(hike) { [self] in
             // Only all of it knows the parking, where a hike can begin too.
-            guard case .ready(let edition) = state, let (hike, notice) = await full(hike, in: edition) else { return }
+            guard case .ready(let edition) = state, let known = await full(hike, in: edition) else { return }
+            let (hike, notice) = (known.hike, known.notice)
             await whereabouts.look(for: hike)
             if Task.isCancelled { return }
             if whereabouts.isTooFar(from: hike) == true {
                 ask = .tooFar(hike)
-            } else if isUnseen, notice.asksFirst || notice.brief != nil || hike.mayBePrivate != nil {
-                ask = .unseen(hike, notice)
+            } else if counted != nil, known.isDoubted {
+                ask = .unseen(hike, notice, known.doubts)
             } else if !isWarned, notice.asksFirst {
                 ask = .warned(hike, notice)
-            } else if await !unanswered().isEmpty {
-                ask = .permission(hike)
             } else {
-                await begin(hike)
+                let hasToAsk = await !unanswered().isEmpty
+                // Nothing comes up any more once the button has given up.
+                if counted != nil, Task.isCancelled { return }
+                if hasToAsk { ask = .permission(hike) } else { await begin(hike, as: counted) }
             }
         }
     }
@@ -688,6 +693,8 @@ final class WatchModel {
     /// A hike without a trail, right where the hiker is.
     func startWithoutTrail() {
         let hike = Hike.withoutTrail(named: HikeSession.noName)
+        guard starting == nil else { return }
+        counted = nil
         run(hike) { [self] in if await !unanswered().isEmpty { ask = .permission(hike) } else { await begin(hike) } }
     }
 
@@ -705,7 +712,7 @@ final class WatchModel {
             if !hike.hasNoTrail, whereabouts.isTooFar(from: hike) == true { return ask = .tooFar(hike) }
             await Announcer.ask()
             await workout.ask()
-            await begin(hike)
+            await begin(hike, as: counted)
         }
     }
 
@@ -723,8 +730,10 @@ final class WatchModel {
         }
     }
 
-    /// - Parameter hike: As the hiker has seen it.
-    func begin(_ hike: Hike) async {
+    /// - Parameters:
+    ///   - hike: As the hiker has seen it.
+    ///   - counted: Then it only begins when it is still the only one.
+    func begin(_ hike: Hike, as counted: Counted? = nil) async {
         await takeTrailsBeforeAHike()
         // One from the iPhone can be coming right now. That is shown in a moment.
         guard session == nil, !isBeginning, !Task.isCancelled else { return }
@@ -734,14 +743,25 @@ final class WatchModel {
         // From here on nothing changes under the hike.
         sender.isHiking = true
         await library.hikeBegan(in: [])
-        await record(hike)
+        await record(hike, as: counted)
         guard let session else { return await release() }
         companion.began(session)
     }
 
+    private struct Known {
+        let hike: Hike
+        let notice: NoticeText
+        let doubts: [Doubt]
+        /// A list says something about it.
+        var isDoubted: Bool { notice.asksFirst || notice.brief != nil || !doubts.isEmpty }
+
+        init(_ hike: Hike) { (self.hike, notice, doubts) = (hike, NoticeText(hike), Doubt.all(hike)) }
+        init(_ plan: RoutePlan) { (hike, notice, doubts) = (plan.hike, NoticeText(plan), Doubt.all(plan)) }
+    }
+
     /// All of a hike from the edition in use, if its closures are still those the hiker has seen.
-    private func full(_ seen: Hike, in edition: Edition) async -> (hike: Hike, notice: NoticeText)? {
-        if seen.hasNoTrail { return (seen, NoticeText(seen)) }
+    private func full(_ seen: Hike, in edition: Edition) async -> Known? {
+        if seen.hasNoTrail { return Known(seen) }
         if let route = seen.route { return await full(route, seen, in: edition) }
         do {
             // Only the one that is walked has its heights: reading them takes longer.
@@ -753,7 +773,7 @@ final class WatchModel {
                 problem = "The closures on this trail have just changed. Look at them before you start."
                 return nil
             }
-            return (hike, NoticeText(hike))
+            return Known(hike)
         } catch {
             problem = "Couldn’t start recording. \(error.localizedDescription)"
             return nil
@@ -761,7 +781,7 @@ final class WatchModel {
     }
 
     /// The same for a route, from its line as it was saved: a trail can have moved as well.
-    private func full(_ route: Route, _ seen: Hike, in edition: Edition) async -> (hike: Hike, notice: NoticeText)? {
+    private func full(_ route: Route, _ seen: Hike, in edition: Edition) async -> Known? {
         guard let saved = own.list.route(route.id) else {
             problem = "This route isn’t on your iPhone any more."
             return nil
@@ -775,14 +795,22 @@ final class WatchModel {
             problem = "This route or the closures on it have just changed. Look at it before you start."
             return nil
         }
-        return (plan.hike, NoticeText(plan))
+        return Known(plan)
     }
 
-    private func record(_ hike: Hike) async {
+    private func record(_ hike: Hike, as counted: Counted?) async {
         guard let edition = await library.edition else { return }
         await use(edition)
+        if let counted {
+            // A list that is just being read is there after this, and during a hike no other one comes.
+            await own.read(isHiking: true)
+            let isStillIt = await isStillTheOne(hike, as: counted)
+            // The button has given up, or the hiker has.
+            if Task.isCancelled { return }
+            if !isStillIt { return goToList() }
+        }
         // Once more against the closures, right before anyone is led along it.
-        guard let (hike, _) = await full(hike, in: edition) else { return }
+        guard let hike = await full(hike, in: edition)?.hike else { return }
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
             let started = try await HikeSession.start(
@@ -812,8 +840,18 @@ final class WatchModel {
     private(set) var hikeCalls = 0
     @ObservationIgnored private var isStartedByButton = false
     @ObservationIgnored private var isLookingForButton = false
-    /// watchOS wants an answer after 30 s.
-    private static let answers = Duration.seconds(25)
+    /// watchOS wants an answer after 30 s. Tests don't wait that long.
+    @ObservationIgnored var answers = Duration.seconds(25)
+
+    /// What begins where the hiker stands, and with which trails and routes that was counted.
+    struct Counted {
+        let place: Coordinate
+        let edition: Int
+        let own: OwnList
+        let here: ActionPress.Here
+    }
+    /// For the hike that the button has picked, until another one is started. A question of watchOS can come before its beginning.
+    @ObservationIgnored private var counted: Counted?
 
     private var hiking: ActionPress.Hiking {
         guard let session else { return .none }
@@ -828,10 +866,12 @@ final class WatchModel {
     /// Returns once it is done, or once the hiker has to say something.
     /// - Parameter found: Only in tests, which have no GPS.
     func press(_ press: ActionPress, at found: Coordinate? = nil) async {
-        let end = ContinuousClock.now + Self.answers
+        let begun = ContinuousClock.now
+        func isOver() -> Bool { Task.isCancelled || .now >= begun + answers }
         // A hike that was cut off goes on first, so that none begins beside it.
         await open()
         var here: ActionPress.Here?
+        var counted: Counted?
         while true {
             var isBusy = isAsking || firstStep != nil || starting != nil || isBeginning || isLookingForButton
             if case .ready = state {} else { isBusy = true }
@@ -840,15 +880,19 @@ final class WatchModel {
             switch answer {
             case .look:
                 isLookingForButton = true
-                here = await whatBegins(at: found)
+                counted = await look(at: found, until: begun + answers)
                 isLookingForButton = false
+                // Nothing when nobody can tell, such as while the watch may not know where the hiker is, or can't tell in time.
+                here = isOver() ? .init() : counted?.here ?? .init()
                 // Meanwhile a hike can have come from the iPhone.
                 continue
             case .start(let hike):
                 goToList()
                 isStartedByButton = true
-                start(hike, isUnseen: true)
-                while starting != nil, .now < end { try? await Task.sleep(for: .milliseconds(50)) }
+                start(hike, as: counted)
+                while starting != nil, !isOver() { try? await Task.sleep(for: .milliseconds(20)) }
+                // After that watchOS has said that it didn't work, so nothing begins any more. What is asked or recorded by now stays.
+                if starting != nil, session == nil, ask == nil { cancelStart() }
             case .choose: goToList()
             case .leadBack:
                 session?.lead(back: true)
@@ -865,16 +909,46 @@ final class WatchModel {
         listCalls += 1
     }
 
-    /// Nothing when nobody can tell, such as while the watch may not know where the hiker is.
-    private func whatBegins(at found: Coordinate?) async -> ActionPress.Here {
+    /// Nil when nobody can tell.
+    private func look(at found: Coordinate?, until end: ContinuousClock.Instant) async -> Counted? {
         // A press can open the app, and the iPhone hasn't said yet whether a hike is under way there.
-        if await !companion.isFreeToStart(until: .now + Self.answers) { return .init() }
-        var place = found
-        if place == nil { place = await whereabouts.lookExactly() }
-        guard let place, case .ready(let edition) = state, let hikes = try? await edition.hikes(beginningAt: place)
-        else { return .init() }
-        let routes = own.list.routes.count { $0.line.first.map { $0.distance(to: place) <= Hike.atStart } ?? false }
-        return .init(hikes: hikes, routes: routes, isListFirst: hasLeftNewerAside)
+        async let isFree = companion.isFreeToStart(until: end)
+        // With all that is here already. It can bring another route that begins here.
+        async let taken: Void = takeTrailsBeforeAHike(until: end)
+        async let exact = found == nil ? whereabouts.lookExactly() : nil
+        let (mayStart, _, place) = await (isFree, taken, exact)
+        guard mayStart, let place = found ?? place else { return nil }
+        return await count(at: place)
+    }
+
+    func count(at place: Coordinate) async -> Counted? {
+        guard case .ready(let edition) = state else { return nil }
+        let list = own.list
+        guard let hikes = try? await edition.hikes(beginningAt: place) else { return nil }
+        let routes = list.routes.filter { $0.line.first.map { $0.distance(to: place) <= Hike.atStart } ?? false }
+        var route: Hike?
+        // Only the only one can start, and right after the app has opened nobody has looked at its closures yet.
+        if hikes.isEmpty, routes.count == 1 {
+            let plan = await own.plan(routes[0], in: edition)
+            if plan.isReady { route = plan.hike }
+        }
+        return Counted(
+            place: place, edition: edition.number, own: list,
+            here: .init(hikes: hikes, routes: routes.count, route: route, isListFirst: hasLeftNewerAside))
+    }
+
+    /// Whether `hike` is the only one that begins there with what is in use now, and there is still nothing to say of it.
+    private func isStillTheOne(_ hike: Hike, as counted: Counted) async -> Bool {
+        guard case .ready(let edition) = state else { return false }
+        if edition.number == counted.edition, own.list == counted.own, hasLeftNewerAside == counted.here.isListFirst {
+            return true
+        }
+        guard let here = await count(at: counted.place)?.here,
+            case .start(let only) = ActionPress.startHike.answer(.none, isBusy: false, here: here),
+            only.startID == hike.startID, only.route?.line == hike.route?.line, only.hasSameClosures(as: hike),
+            let known = await full(only, in: edition)
+        else { return false }
+        return !known.isDoubted
     }
 
     // MARK: On the trail

@@ -33,9 +33,21 @@ struct ActionPressTests {
         #expect(answer(.startHike, .none, .init(hikes: [one, hike(.closed, id: "other")])) == .choose)
         // Their own route begins here too.
         #expect(answer(.startHike, .none, .init(hikes: [one], routes: 1)) == .choose)
+        // Nobody can be led along that one.
         #expect(answer(.startHike, .none, .init(routes: 1)) == .choose)
         #expect(answer(.startHike, .none, .init(hikes: [hike(.closed)])) == .choose)
         #expect(answer(.startHike, .none, .init(hikes: [one], isListFirst: true)) == .choose)
+    }
+
+    /// It counts as much as a trail of ours.
+    @Test func startsTheOnlyRouteThatBeginsHere() {
+        var route = hike(.closed, id: "along")
+        route.route = Route(name: "Mine", savedAt: 1, line: [])
+        // Whether it can be walked is up to its plan, and not to the trails it uses.
+        #expect(answer(.startHike, .none, .init(routes: 1, route: route)) == .start(route))
+        #expect(answer(.startHike, .none, .init(routes: 1, route: route, isListFirst: true)) == .choose)
+        #expect(answer(.startHike, .none, .init(routes: 2, route: route)) == .choose)
+        #expect(answer(.startHike, .none, .init(hikes: [hike()], routes: 1, route: route)) == .choose)
     }
 
     @Test func answersNoQuestion() {

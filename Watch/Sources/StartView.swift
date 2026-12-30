@@ -817,7 +817,7 @@ struct AskView: View {
                 }
             }
         case .warned(_, let notice): startOrNot(.warned(notice))
-        case .unseen(_, let notice): startOrNot(.unseen(hike, notice))
+        case .unseen(_, let notice, let doubts): startOrNot(.unseen(hike, notice, doubts))
         case .permission:
             PermissionQuestion(hike: hike) {
                 model.ask = nil
