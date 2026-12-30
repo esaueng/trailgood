@@ -106,7 +106,8 @@ final class Sending {
             repeat {
                 do { try await Task.sleep(for: pause) } catch { return }
             } while !mayConnect()
-            run()
+            // The app can have been left right after the time was up.
+            if !Task.isCancelled { run() }
         }
     }
 

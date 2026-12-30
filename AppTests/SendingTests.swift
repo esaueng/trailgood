@@ -70,8 +70,21 @@ struct SendingTests {
         #expect(asked == last + 1)
     }
 
+    /// The time for the next try is up, and the app is left before that try could begin.
+    @Test func doesNotBeginAnotherTryOnceTheAppIsAway() async throws {
+        sending.isInFront = true
+        sending.run()
+        try await until { asked >= 1 && !sending.isBusy }
+        let last = asked
+        // Everything else waits for this.
+        usleep(300_000)
+        sending.isInFront = false
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(asked == last)
+    }
+
     /// Going on with a hike can fail. Nothing else tells that it may connect again then.
-    @Test func triesAgainAfterAHikeThatDidNotBegin() async throws {
+    @Test(arguments: [false, true]) func triesAgainAfterAHikeThatDidNotBegin(isOpenedMeanwhile: Bool) async throws {
         sending.isInFront = true
         sending.run()
         try await until { asked >= 1 && !sending.isBusy }
@@ -79,7 +92,7 @@ struct SendingTests {
         sending.stop()
         let last = asked
         // Nothing during it, also when the app is opened.
-        sending.run()
+        if isOpenedMeanwhile { sending.run() }
         try await Task.sleep(for: .milliseconds(500))
         #expect(asked == last)
         box.isFull.withLock { $0 = false }
