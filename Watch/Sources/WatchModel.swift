@@ -696,10 +696,13 @@ final class WatchModel {
         }
     }
 
-    /// The hiker has read what there is to know of the hike that the Action button has picked.
-    func startUnseen(_ hike: Hike) {
+    /// The hiker has read what there is to know of the hike, and has said "Start hike" to it.
+    func startAsAsked(_ asked: Ask) {
+        ask = nil
+        // The one that the Action button has picked still has to be the only one. The hiker may take their time.
+        guard case .unseen = asked else { return start(asked.hike, isWarned: true) }
         counted?.until = nil
-        start(hike, isWarned: true, as: counted)
+        start(asked.hike, isWarned: true, as: counted)
     }
 
     /// A hike without a trail, right where the hiker is.

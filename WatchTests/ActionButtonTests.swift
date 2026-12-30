@@ -417,11 +417,10 @@ final class ActionButtonTests {
         #expect(model.starting == nil)
     }
 
-    private func asked(_ model: WatchModel) async throws -> Hike {
+    private func asked(_ model: WatchModel) async throws -> WatchModel.Ask {
         await model.press(.startHike, at: Self.start)
-        guard case .unseen(let hike, _, _) = model.ask else { throw CancellationError() }
-        model.ask = nil
-        return hike
+        guard let ask = model.ask, case .unseen = ask else { throw CancellationError() }
+        return ask
     }
 
     /// As the iPhone sends them.
@@ -448,8 +447,8 @@ final class ActionButtonTests {
 
     @Test func asksOnlyOnceAboutTheSame() async throws {
         let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
-        let hike = try await asked(model)
-        model.startUnseen(hike)
+        let ask = try await asked(model)
+        model.startAsAsked(ask)
         try await settled(model)
         // However long the hiker has read.
         #expect(isStarted(model) && model.counted?.until == nil && model.listCalls == 1)
@@ -458,10 +457,10 @@ final class ActionButtonTests {
 
     @Test func countsARouteThatCameDuringTheQuestion() async throws {
         let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
-        let hike = try await asked(model)
+        let ask = try await asked(model)
         try keep([try await routeFromTheStart()], 1)
         await model.takeTrails()
-        model.startUnseen(hike)
+        model.startAsAsked(ask)
         try await settled(model)
         #expect(model.own.list.routes.count == 1 && isAtTheList(model) && model.listCalls == 2)
     }
@@ -471,11 +470,11 @@ final class ActionButtonTests {
         let edition = try TestEdition(
             daysOld: 0, daysOldInApp: 10, doubted: [Self.cedarRun: "No record shows all of this land as public"])
         let model = try app(edition)
-        let hike = try await asked(model)
+        let ask = try await asked(model)
         try await newerTrails(of: edition, to: model)
         guard case .ready(let now) = model.state else { return #expect(Bool(false)) }
         #expect(now.outline(Self.cedarRun)?.mayBePrivate != nil)
-        model.startUnseen(hike)
+        model.startAsAsked(ask)
         try await settled(model)
         #expect(isAtTheList(model) && model.listCalls == 2)
     }
