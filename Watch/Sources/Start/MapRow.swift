@@ -32,6 +32,18 @@ struct MapRow<Words: View, Flags: View>: View {
     }
 }
 
+/// Of a trail, a route or a place. Two or three words stay on one line, a little smaller where they have to. More rather
+/// take two lines than letters smaller than usual.
+struct Name: View {
+    private let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        OneLine(least: text.split(separator: " ").count <= 3 ? .xSmall : .large) { Text(text) }
+    }
+}
+
 /// "About 50 min · 1.7 mi". Next to the map that can be too long for one line, and then each half has its own.
 struct RowLength: View {
     let text: String

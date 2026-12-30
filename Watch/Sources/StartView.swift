@@ -257,7 +257,7 @@ private struct Heading: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        OneLine { Text(text) }.font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+        Name(text).font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
             .listRowBackground(Color.clear)
     }
 }
@@ -272,9 +272,11 @@ private struct OldClosures: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                MarkSign(mark: "!", color: .care)
-                Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
+            OneLine(least: .xSmall) {
+                HStack(spacing: 5) {
+                    MarkSign(mark: "!", color: .care)
+                    Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
+                }
             }
             Text(
                 "Last read on \(Units.day(read)). Trails may have closed since. \(isStuck ? NoticeText.notOpened : NoticeText.getNew)"
@@ -299,7 +301,7 @@ private struct CountRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            OneLine { Text(name) }.font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+            Name(name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(of.map { "\(count.formatted()) \($0)\(count == 1 ? "" : "s")" } ?? count.formatted())
                 .font(.words).foregroundStyle(.soft)
@@ -374,7 +376,7 @@ private struct HikeRow: View {
     var body: some View {
         MapRow(subject: .init(hike, in: edition)) {
             // Never cut off: many names only differ at the end.
-            Text(hike.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+            Name(hike.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 3)
             RowLength(text: hike.lengthLine(for: model.sender.pace))
@@ -446,7 +448,7 @@ private struct RouteRow: View {
     var body: some View {
         let glance = model.own.glance(at: route, in: edition)
         MapRow(subject: .init(route, isReady: glance?.starts.isEmpty == false, in: edition.number)) {
-            Text(route.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+            Name(route.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 3)
             RowLength(text: glance?.lengthLine(for: model.sender.pace) ?? Units.long(route.length))
