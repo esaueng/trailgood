@@ -366,12 +366,15 @@ struct MapTrailsTests {
 
     // MARK: Closures around a hike
 
+    /// About as on the smallest watch, m.
+    private static let reach = ClosuresAround.Reach(near: 600, fromAfar: 20_000)
+
     private func looks(_ map: MapTrails?) -> [MapTrails.Look] {
         Set(map?.lines.map(\.look) ?? []).sorted { "\($0)" < "\($1)" }
     }
 
     private func around(_ hike: Hike, from number: Int?, in edition: Edition) async throws -> ClosuresAround {
-        try await edition.exactly(edition.answer(edition.closures(around: hike, from: number)))
+        try await edition.exactly(edition.answer(edition.closures(around: hike, from: number, reach: Self.reach)))
     }
 
     /// Its own trail is closed, and one that crosses it, and one far away.
@@ -408,13 +411,34 @@ struct MapTrailsTests {
     /// Two hikes on the same path from different trails are two questions, so the answer to one is never taken for the other.
     @Test func theQuestionHasAllThatTheAnswerDependsOn() async throws {
         let (edition, hike) = try await closedAround()
-        let question = edition.closures(around: hike, from: 4)
-        #expect(question != edition.closures(around: hike, from: 6))
-        #expect(question == edition.closures(around: hike, from: nil))
+        let question = edition.closures(around: hike, from: 4, reach: Self.reach)
+        #expect(question != edition.closures(around: hike, from: 6, reach: Self.reach))
+        #expect(question == edition.closures(around: hike, from: nil, reach: Self.reach))
         var other = hike
         other.lines = [[at(0, 0), at(3000, 40)]]
-        #expect(question != edition.closures(around: other, from: 4))
+        #expect(question != edition.closures(around: other, from: 4, reach: Self.reach))
+        #expect(question != edition.closures(around: hike, from: 4, reach: .init(near: 600, fromAfar: 600)))
         #expect(edition.answer(question).question == question)
+    }
+
+    /// From farther out the line of the hike covers more of the map. What is only under it then is red too, but it isn't read,
+    /// and nobody speaks of it.
+    @Test func theLineOfTheHikeCoversMoreFromFartherOut() async throws {
+        let (edition, read) = try await edition {
+            $0.hikes = ["east": ["a", "b", "d", "e", "f"], "west": ["c"]]
+            $0.lines = [
+                "a": [at(0, 0), at(9000, 0)], "b": [at(0, 150), at(9000, 150)], "d": [at(0, 5000), at(9000, 5000)],
+                "e": [at(0, 30_000), at(9000, 30_000)], "f": [at(0, -300), at(9000, -300)],
+                "c": [at(0, 90_000), at(9000, 90_000)],
+            ]
+            $0.closed = ["b", "d", "e"]
+        }
+        let around = try await around(try #require(edition.hikes.first { $0.id == "a" }), from: nil, in: edition)
+        func trails(_ map: MapTrails?) -> Set<Hike.ID> {
+            Set(map?.pieces.flatMap { map?.trails(of: $0) ?? [] }.map { edition.hikes[Int($0)].id } ?? [])
+        }
+        #expect(trails(around.near) == ["b"] && trails(around.fromAfar) == ["b", "d"])
+        #expect(!around.isSomethingClose && around.exact?.lines.isEmpty == true && read().isEmpty)
     }
 
     /// Nobody knows which part it is, so all of the trail is as on the map without the hike.
@@ -450,7 +474,7 @@ struct MapTrailsTests {
         for region in edition.index.regions {
             try FileManager.default.removeItem(at: #require(edition.store.url(of: region.trails)))
         }
-        let around = edition.answer(edition.closures(around: hike, from: nil))
+        let around = edition.answer(edition.closures(around: hike, from: nil, reach: Self.reach))
         #expect(looks(around.near) == [.closed] && around.exact == nil)
         await #expect(throws: (any Error).self) { _ = try await edition.exactly(around) }
     }
@@ -458,7 +482,7 @@ struct MapTrailsTests {
     @Test func nothingIsReadWhereNothingIsClosed() async throws {
         let (edition, read) = try await edition { $0.closed = ["c"] }
         let around = try await around(try #require(edition.hikes.first { $0.id == "a" }), from: nil, in: edition)
-        #expect(around.isEmpty && around.near.lines.isEmpty && around.exact?.lines.isEmpty == true)
+        #expect(!around.isSomethingClose && around.near.lines.isEmpty && around.exact?.lines.isEmpty == true)
         #expect(read().isEmpty)
     }
 

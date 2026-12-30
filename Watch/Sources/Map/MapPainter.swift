@@ -213,6 +213,27 @@ struct MapPainter: Sendable {
     /// How wide a line of the trails is, of what it is from close up.
     static func width(at zoom: Double) -> Double { mix(zoom, (10, 0.6), (12, 0.8), (14, 1)) }
 
+    /// The dark edge of these trails alone, so wide that nothing of another line on their path is left beside them.
+    func cover(_ trails: MapTrails, _ zoom: Double, width: Double, _ frame: CGRect, in context: CGContext) {
+        let size = MapCamera.world(at: zoom) * scale / MapTrails.world
+        let screen = frame.insetBy(dx: -width * scale, dy: -width * scale)
+        var edges = Strokes()
+        for piece in trails.pieces {
+            let box = CGRect(
+                x: Double(piece.least.x) * size, y: Double(piece.least.y) * size,
+                width: Double(piece.most.x - piece.least.x) * size, height: Double(piece.most.y - piece.least.y) * size)
+            // One that is straight has a box without a width or height.
+            guard box.insetBy(dx: -1, dy: -1).intersects(screen) else { continue }
+            let points = trails.points[Int(piece.points.lowerBound)..<Int(piece.points.upperBound)].map {
+                CGPoint(x: Double($0.x) * size - frame.minX, y: Double($0.y) * size - frame.minY)
+            }
+            let path = edges.path(for: points.count)
+            path.move(to: points[0])
+            path.addLines(points)
+        }
+        for path in edges.paths { line(path, MapLine.other.edgeColor.dark, width, cap: .round, in: context) }
+    }
+
     /// - Parameter frame: What of the map at this zoom is on the picture, in pixels.
     func draw(_ trails: MapTrails, _ zoom: Double, _ frame: CGRect, in context: CGContext) {
         let size = MapCamera.world(at: zoom) * scale / MapTrails.world

@@ -11,12 +11,21 @@ public struct ClosuresAround: Sendable {
         fileprivate let south, north, west, east: Double
         /// The trail that the hike itself knows better.
         fileprivate let without: Hike.ID?
+        fileprivate let reach: Reach
         fileprivate var box: Bounds {
             Bounds([Coordinate(latitude: south, longitude: west), Coordinate(latitude: north, longitude: east)])
         }
     }
 
+    /// How far from the hike its lines can cover a closure on the map, m. From farther out that is more.
+    public struct Reach: Sendable, Hashable {
+        public var near, fromAfar: Double
+
+        public init(near: Double, fromAfar: Double) { (self.near, self.fromAfar) = (near, fromAfar) }
+    }
+
     public let question: Question
+    /// Those by the hike, and not all that its lines can cover on the map. Only these are read in full.
     let trails: Set<Hike.ID>
     /// For a map on which no parts of a trail can be told. One with something closed is that as a whole.
     public let fromAfar: MapTrails
@@ -25,7 +34,8 @@ public struct ClosuresAround: Sendable {
     /// Nil as long as that isn't read.
     public fileprivate(set) var exact: MapTrails?
 
-    public var isEmpty: Bool { trails.isEmpty }
+    /// Close enough to speak of it.
+    public var isSomethingClose: Bool { !trails.isEmpty }
 }
 
 extension Edition {
@@ -34,34 +44,37 @@ extension Edition {
 
     /// - Parameter number: The edition the hike began on, such as that of the other device. Nil when nobody knows. In a newer one
     ///   what is closed here can be open again, so of its own trail the hike's word counts. Of all others it is this edition's.
-    public func closures(around hike: Hike, from number: Int?) -> ClosuresAround.Question {
+    public func closures(around hike: Hike, from number: Int?, reach: ClosuresAround.Reach) -> ClosuresAround.Question {
         let box = Bounds((hike.lines + [hike.route?.line].compactMap(\.self)).lazy.joined())
         return .init(
             edition: self.number, south: box.south, north: box.north, west: box.west, east: box.east,
-            without: isOlder(than: number) ? hike.id : nil)
+            without: isOlder(than: number) ? hike.id : nil, reach: reach)
     }
 
     /// From what is in memory, so at once: of the trails of December 2026 it takes 0.05 ms on a Mac, and 4 ms at most.
     public func answer(_ question: ClosuresAround.Question) -> ClosuresAround {
-        let hikes = hikes.filter { hike in
-            hike.id != question.without && (hike.access.status == .closed || hike.hasClosedPart)
-                && question.box.meets(
-                    Bounds((hike.lines + hike.lines(.closed)).lazy.joined()), margin: Self.outlineMargin)
+        let closed = hikes.filter {
+            $0.id != question.without && ($0.access.status == .closed || $0.hasClosedPart)
+        }.map { (hike: $0, box: Bounds(($0.lines + $0.lines(.closed)).lazy.joined())) }
+        func within(_ margin: Double) -> [Hike] {
+            closed.filter { question.box.meets($0.box, margin: margin) }.map(\.hike)
         }
         return ClosuresAround(
-            question: question, trails: Set(hikes.map(\.id)),
-            fromAfar: closed(TrailLine.outlinesFromAfar(hikes), step: 130), near: closed(TrailLine.outlines(hikes)))
+            question: question, trails: Set(within(Self.outlineMargin).map(\.id)),
+            fromAfar: drawn(TrailLine.outlinesFromAfar(within(question.reach.fromAfar)), step: 130),
+            near: drawn(TrailLine.outlines(within(question.reach.near))))
     }
 
     /// The same with the exact lines. It fails where they can't be read.
     @concurrent
     public func exactly(_ closures: ClosuresAround) async throws -> ClosuresAround {
         var closures = closures
-        closures.exact = closures.isEmpty ? MapTrails() : closed(TrailLine.once(try await inFull(closures.trails)))
+        closures.exact =
+            closures.isSomethingClose ? drawn(TrailLine.once(try await inFull(closures.trails))) : MapTrails()
         return closures
     }
 
-    private func closed(_ lines: [TrailLine], step: Double = 0) -> MapTrails {
+    private func drawn(_ lines: [TrailLine], step: Double = 0) -> MapTrails {
         MapTrails(lines.filter { $0.closure != .noneListed }, places: places, step: step)
     }
 }

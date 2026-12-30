@@ -97,7 +97,7 @@ struct MapScreen: View {
     /// Without a trail to follow nothing covers the map.
     private var question: ClosuresAround.Question? {
         guard let hiking, let hike = hiking.map.ground.hike, !hike.hasNoTrail else { return nil }
-        return edition.closures(around: hike, from: hiking.edition)
+        return edition.closures(around: hike, from: hiking.edition, reach: DrawnMap.reach)
     }
 
     private var closures: ClosuresAround? {
@@ -363,7 +363,7 @@ struct MapScreen: View {
     private func label(_ hiking: FullMap.Hiking) -> String {
         guard let hike = hiking.map.ground.hike else { return MapWords.title }
         let known = edition.isOlder(than: hiking.edition) ? nil : edition.outline(hike.id)
-        return MapWords.hike(hike, known: known, isSomethingClosed: closures?.isEmpty == false)
+        return MapWords.hike(hike, known: known, isSomethingClosed: closures?.isSomethingClose == true)
     }
 
     private var sightText: String {
