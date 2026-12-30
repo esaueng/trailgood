@@ -1091,16 +1091,22 @@ struct OneHikeTests {
         #expect(host.closed == ["Closed part nearby"])
     }
 
-    /// Not all closures fitted in a word. So nobody is led along the hiker's own route, and nothing says that one is on it.
-    @Test func aClosureThatMayNotBeOnTheRouteIsNotSaidToBe() async throws {
+    /// Not all closures fitted in a word. So nobody is led along the hiker's own route, and nothing says that one is on it. They are
+    /// told so, also when a trail around it had a part like that before the hike.
+    @Test(arguments: [false, true])
+    func aClosureThatMayNotBeOnTheRouteIsNotSaidToBe(hadOneAround: Bool) async throws {
         var hike = Self.hike
         hike.route = Route(name: "Mine", savedAt: 0, line: Self.line)
+        if hadOneAround { (hike.access.status, hike.access.isPlaced) = (.partlyClosed, false) }
+        #expect(hike.hasUnplacedClosure == hadOneAround)
         let session = try await startHere(hike)
         await pass(3)
-        #expect(session.ahead != nil && session.routeProblem == nil)
+        #expect(session.ahead != nil && session.routeProblem == nil && session.closureProblem == nil)
+        #expect(host.closed.isEmpty)
         there.know(LaterClosures(edition: 5, isUnplaced: true))
         await pass(3)
-        try await until { session.closures != nil }
+        try await until { !host.closed.isEmpty }
+        #expect(host.closed == ["Partly closed"])
         #expect(session.hike.route == nil && session.ahead == nil)
         #expect(session.closureProblem == Warning.unplaced && session.routeProblem == nil)
         // This one is.

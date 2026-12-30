@@ -139,9 +139,11 @@ final class HikeSession: Identifiable {
         return recording.route != nil && hike.route == nil
             ? "Your route can’t be followed any more: a part of it is closed, or its trail is gone." : nil
     }
-    /// A part of the trail turned out to be closed during the hike, and nobody can say which.
+    /// A part of the trail turned out to be closed during the hike, and nobody can say which. When there was one around from the
+    /// start, this one can be on the hiker's own route, which that one wasn't.
     var closureProblem: String? {
-        hike.hasUnplacedClosure && !begun.hasUnplacedClosure ? Warning.unplaced : nil
+        let losesRoute = begun.route != nil && hike.route == nil && closures?.isUnplaced == true
+        return hike.hasUnplacedClosure && (!begun.hasUnplacedClosure || losesRoute) ? Warning.unplaced : nil
     }
 
     nonisolated var id: UUID { sessionID }
@@ -502,7 +504,7 @@ final class HikeSession: Identifiable {
         learned.append(LearnedClosures(new, at: Date.now.timeIntervalSince1970, by: tracker))
         // On a full device it counts all the same, until the app is closed. Then it is looked up again.
         try? store.save(learned, of: id)
-        let (wasShut, wasClosed) = (hike.isShut, hike.access.status == .closed)
+        let (wasShut, wasClosed, hadRoute) = (hike.isShut, hike.access.status == .closed, hike.route != nil)
         (hike, closures, course, heights) = (way.hike, new, way.course, way.heights)
         var next = walk
         next?.goOn(from: tracker, or: closedWalk)
@@ -517,7 +519,8 @@ final class HikeSession: Identifiable {
         tell(events)
         // Wherever the hiker is on it. All of it is more than the part they were told of.
         let isClosed = hike.access.status == .closed
-        if hike.isShut, !wasShut || isClosed && !wasClosed {
+        let losesRoute = hadRoute && hike.route == nil && new.isUnplaced
+        if hike.isShut, !wasShut || isClosed && !wasClosed || losesRoute {
             toldAt = Date.now.timeIntervalSince1970
             announce(
                 Warning(shut: hike, guidance(facing: nil), estimate), what: isClosed ? "closed" : "shut",

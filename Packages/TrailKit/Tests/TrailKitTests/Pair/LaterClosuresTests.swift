@@ -248,6 +248,30 @@ struct LaterClosuresTests {
         #expect(found.isUnplaced == !found.blocksRoute)
     }
 
+    /// Around the route a trail had a part closed that nobody can place, before the hike too. One on the route is still news.
+    @Test(arguments: Lost.allCases) func onePartSomewhereHidesNoOther(lost: Lost) async throws {
+        func trails(_ edition: inout MadeUpEdition) {
+            edition.hikes = ["east": ["a", "b"], "west": ["c"]]
+            edition.lines = [
+                "a": [at(0, 0), at(1800, 0)], "b": [at(1800, 0), at(3000, 0)], "c": [at(0, 800), at(3000, 800)],
+            ]
+            edition.closedParts = ["c": []]
+        }
+        let route = Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2900, 0)])
+        let hike = await (try await edition(4, trails)).plan(route).hike
+        #expect(hike.route != nil && hike.hasUnplacedClosure)
+        let regions = [Lost.nothing: [], .another: ["west"], .itsOwn: ["east"]]
+        let lost = try #require(regions[lost])
+        #expect(await (try await edition(5, lost: lost, trails)).laterClosures(on: hike, from: 4) == nil)
+        let newer = try await edition(5, lost: lost) {
+            trails(&$0)
+            $0.closedParts["b"] = []
+        }
+        let later = try #require(await newer.laterClosures(on: hike, from: 4))
+        #expect(later.isUnplaced && !later.blocksRoute)
+        #expect(hike.with(later).route == nil && hike.with(later).course == nil)
+    }
+
     @Test func aRouteIsNotFollowedOverAClosedPart() async throws {
         let older = try await edition(4) { _ in }
         let plan = await older.plan(Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2000, 0)]))

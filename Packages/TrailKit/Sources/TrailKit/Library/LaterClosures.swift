@@ -13,7 +13,7 @@ public struct LaterClosures: Sendable, Hashable, Codable {
     /// The trail is closed from end to end.
     var isAll = false
     /// A part of it is closed, and nobody can say where on these lines.
-    var isUnplaced = false
+    public internal(set) var isUnplaced = false
     /// The hiker's own route goes there for sure. Nobody is led along it where that is only possible either: see `isUnplaced`.
     public internal(set) var blocksRoute = false
     /// This isn't all that the edition lists: a file couldn't be read, or it was too much for a word. So all of it counts for more.
@@ -131,8 +131,10 @@ extension Edition {
         } else {
             later = await closures(on: hike)
         }
-        guard later.blocksRoute || !hike.with(later).hasSameClosures(as: hike) else { return nil }
-        return later
+        let after = hike.with(later)
+        // That a part is closed somewhere around can be known already, but not that it can be on the route.
+        let losesRoute = hike.route != nil && after.route == nil
+        return losesRoute || !after.hasSameClosures(as: hike) ? later : nil
     }
 
     private func closures(on hike: Hike) async -> LaterClosures {
