@@ -251,6 +251,18 @@ final class HikeCompanion: HikePartner {
     /// Asks the other device what it has, as when the app was opened for that.
     func hello() { talk(isAsking: true) }
 
+    /// Waits until the other device, when it can be reached, has said whether a hike is under way there, and until that is here. Not for
+    /// long: one with an older app says nothing.
+    /// - Returns: Whether a hike is still on its way here.
+    func isHikeComing() async -> Bool {
+        let start = ContinuousClock.now
+        func isComing() -> Bool { pair.isUnderWay || work != nil }
+        while wire.isReachable, isComing() || !pair.hasHeard && .now < start + .seconds(3), .now < start + .seconds(8) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return isComing()
+    }
+
     /// Returns once all that follows from it is done.
     func hear(_ data: Data) async {
         // One from a newer app that can't be read, like one from an older one that says nothing, changes nothing here.

@@ -63,6 +63,10 @@ struct WatchView: View {
                     GroupName("Hike screen")
                     HikeScreenChoice()
                     SmallPrint("How your watch looks during a hike. Touch and hold it there to pick another one.")
+                    GroupName("Action button")
+                    SmallPrint(
+                        "Only on Apple Watch Ultra. In Settings on the watch, open Action Button, choose Workout, and then TrailGood. When one hike begins where you stand, a press starts it. What there is to know or to ask comes first. When there are several, you pick one. During a hike a press shows the way back, if we know one."
+                    )
                 }
             }
             .padding(.top, 12)

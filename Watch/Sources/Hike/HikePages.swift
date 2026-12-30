@@ -163,6 +163,10 @@ private struct HikeUnderWay: View {
         }
         .onChange(of: isDimmed) { note() }
         .onChange(of: isCovered) { note() }
+        .onChange(of: model.hikeCalls) {
+            question = nil
+            goToTheHike()
+        }
         // Whoever asks for the way back has dealt with it.
         .onChange(of: session.wantsWayBack) { if session.wantsWayBack, wrong?.stays == true { loud.settle() } }
         .onChange(of: phase, initial: true) {

@@ -192,8 +192,8 @@ public struct HikePair: Sendable {
     /// By the last word, Apple Health gets this hike from the other device.
     public func otherHasWorkout(of id: UUID) -> Bool { theirs?.hasWorkout == true && theirs?.hike?.outline.id == id }
 
-    /// Something is still being fetched, or written.
-    private var isUnderWay: Bool { my.incoming != nil || my.reading != nil || my.taking != nil }
+    /// Something is still being fetched, or written, such as a hike that has begun on the other one.
+    public var isUnderWay: Bool { my.incoming != nil || my.reading != nil || my.taking != nil }
 
     /// There may be something to say or to do later, also when nothing happens.
     public var isBusy: Bool {

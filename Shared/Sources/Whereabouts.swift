@@ -60,6 +60,13 @@ final class Whereabouts {
         await look(asking: asking, for: 16) { self.isTooFar(from: hike) != nil }
     }
 
+    /// Where the hiker stands right now, to within a few steps. Nil when that can't be found soon.
+    func lookExactly() async -> Coordinate? {
+        func isNow() -> Bool { exactPlace != nil && found.at.timeIntervalSinceNow > -60 }
+        await look(asking: false, for: 16, until: isNow)
+        return isNow() ? place : nil
+    }
+
     /// Waits a moment for any place at all. A hike without a trail starts without one too.
     func lookBriefly(asking: Bool = false) async { await look(asking: asking, for: 6) { self.place != nil } }
 

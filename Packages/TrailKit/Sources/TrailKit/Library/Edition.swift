@@ -108,6 +108,25 @@ public final class Edition: Sendable {
         return hikes.map { full($0, in: region) }
     }
 
+    /// The hikes that begin at `place`, in full: only all of a hike knows its parking. The file of a region is read once for all of
+    /// them.
+    @concurrent
+    public func hikes(beginningAt place: Coordinate) async throws -> [Hike] {
+        let near = hikes.filter {
+            $0.mark?.distance(to: place) ?? .infinity < 40_000 && $0.distance(from: place) < 1000
+        }
+        var found: [Hike] = []
+        for (region, outlines) in Dictionary(grouping: near, by: \.region) {
+            guard let region else { continue }
+            let ids = Set(outlines.map(\.id))
+            let all =
+                store.isOnWatch
+                ? try await readHikes(ids, of: region) : try await hikes(in: region).filter { ids.contains($0.id) }
+            found += all.filter { $0.begins(near: place, within: Hike.atStart) }
+        }
+        return found
+    }
+
     /// The trails around a hike as one network, for a route that begins there. A trail that goes on in the next region goes
     /// on here too, with its closures: the trails of all regions are on the phone, and only the map of one may not be.
     /// `RoutePlan.regions` says which maps a route needs.

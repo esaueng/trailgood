@@ -73,6 +73,12 @@ final class SettingsUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot())
         (shot.name, shot.lifetime) = ("hike-screen", .keepAlways)
         add(shot)
+        // It says what only one kind of watch has.
+        let button = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only on Apple Watch Ultra.'"))
+        scroll(to: button.firstMatch, in: app)
+        let words = XCTAttachment(screenshot: app.screenshot())
+        (words.name, words.lifetime) = ("action-button", .keepAlways)
+        add(words)
         app.terminate()
         app.launch()
         openSettings("Apple Watch", in: app)

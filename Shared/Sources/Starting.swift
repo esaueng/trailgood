@@ -19,6 +19,20 @@ struct StartQuestion {
             title: notice.title, texts: [notice.text, "Posted signs come first, even off the trail on the map."])
     }
 
+    /// The Action button has picked the hike, so nobody has read what a list says of it.
+    static func unseen(_ hike: Hike, _ notice: NoticeText) -> StartQuestion {
+        let land = LandText(hike)
+        // What is quiet isn't what is asked about.
+        let isQuiet = notice.brief == nil && !notice.asksFirst
+        return StartQuestion(
+            title: isQuiet && land != nil ? LandText.title : notice.title,
+            texts: [
+                hike.name, isQuiet && land != nil ? nil : notice.text,
+                land.map { isQuiet ? $0.text : "\(LandText.title). \($0.text)" },
+                "Posted signs come first, even off the trail on the map.",
+            ].compactMap(\.self))
+    }
+
     /// Nobody was there when the hike started.
     static func startedTooFar(_ away: Double?) -> StartQuestion {
         StartQuestion(
