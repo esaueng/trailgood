@@ -31,15 +31,29 @@ struct RegionOutlineTests {
     /// On the narrowest iPhone, 375 points, there is this much room beside "Get, 104 MB".
     @Test(arguments: [(DynamicTypeSize.large, 176.0), (.xLarge, 162)])
     @MainActor func theStripHasRoomForEveryName(size: DynamicTypeSize, width: Double) throws {
-        for region in try published() {
-            let words = OfferWords(title: "Rough map only", region: region.name).dynamicTypeSize(size)
+        // The app's own font, which these tests don't come with. Another one is higher or lower.
+        let file = Self.root.appending(path: "Shared/Resources/Fonts/NationalPark-Bold.ttf")
+        CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        try #require(UIFont(name: "NationalPark-Bold", size: 17) != nil)
+
+        func measure(_ view: some View) throws -> CGSize {
+            try #require(ImageRenderer(content: view.dynamicTypeSize(size)).uiImage).size
+        }
+        let title = "Rough map only"
+        let top = try measure(Text(title).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline))).height
+        let twoLines = try measure(Text("One\nTwo").font(.caption2)).height
+
+        let long = "A region with a name for two lines, not one"
+        #expect(try measure(Text(long).font(.caption2)).width > width)
+        for name in try published().map(\.name) + [long] {
             // As high as all of its lines need.
-            let high = try #require(ImageRenderer(content: words.frame(width: width)).uiImage).size.height
-            #expect(high <= 58, "\(region.name)")
+            let high = try measure(OfferWords(title: title, region: name).frame(width: width)).height
+            #expect(high <= 58, "\(name)")
+            // A name that is cut has only one line, even where the smallest letters need two.
+            if try measure(Text(name).font(.caption2)).width > width { #expect(high >= top + twoLines - 3, "\(name)") }
             // And no single word is wider than a line.
-            for word in region.name.split(separator: " ") {
-                let word = Text(word).font(.caption2).dynamicTypeSize(size)
-                #expect(try #require(ImageRenderer(content: word).uiImage).size.width <= width)
+            for word in name.split(separator: " ") {
+                #expect(try measure(Text(word).font(.caption2)).width <= width, "\(name)")
             }
         }
     }

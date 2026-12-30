@@ -12,7 +12,8 @@ struct OfferWords: View {
             ViewThatFits(in: .horizontal) {
                 Text(region).font(.subheadline).lineLimit(1)
                 Text(region).font(.caption).lineLimit(1)
-                Text(region).font(.caption2).multilineTextAlignment(.leading)
+                // Into the empty space under the title, so that two lines stay clear of the strip's edges.
+                Text(region).font(.caption2).multilineTextAlignment(.leading).padding(.top, -2)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
