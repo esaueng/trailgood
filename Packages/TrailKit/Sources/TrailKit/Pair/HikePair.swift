@@ -192,8 +192,8 @@ public struct HikePair: Sendable {
     /// By the last word, Apple Health gets this hike from the other device.
     public func otherHasWorkout(of id: UUID) -> Bool { theirs?.hasWorkout == true && theirs?.hike?.outline.id == id }
 
-    /// Something is still being fetched, or written.
-    private var isUnderWay: Bool { my.incoming != nil || my.reading != nil || my.taking != nil }
+    /// Something is still being fetched, or written, such as a hike that has begun on the other one.
+    public var isUnderWay: Bool { my.incoming != nil || my.reading != nil || my.taking != nil }
 
     /// There may be something to say or to do later, also when nothing happens.
     public var isBusy: Bool {
@@ -204,6 +204,21 @@ public struct HikePair: Sendable {
     /// Somebody waits for an answer, or for the hike to appear.
     public var isInAHurry: Bool { my.order != nil || isUnderWay || theirs?.isWatched ?? false }
     private var isUnheard: Bool { theirs?.heard != .init(run: run, state: state) }
+
+    /// Something the other one has to answer, whatever it has said before.
+    /// - Returns: For `isAnswered`.
+    public mutating func ask() -> Int {
+        changed()
+        return state
+    }
+
+    /// The last word of the other one was said after it had heard that question. One that was on its way before doesn't count.
+    public func isAnswered(_ question: Int) -> Bool {
+        theirs?.heard.map { $0.run == run && $0.state >= question } ?? false
+    }
+
+    /// By its last word, the other one has a hike that isn't over.
+    public var hasHikeThere: Bool { theirs?.hike.map { !$0.outline.isOver } ?? false }
 
     /// What there is can't wait.
     public mutating func hurry() { isDue = true }

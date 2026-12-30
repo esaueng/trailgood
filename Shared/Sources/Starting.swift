@@ -19,6 +19,19 @@ struct StartQuestion {
             title: notice.title, texts: [notice.text, "Posted signs come first, even off the trail on the map."])
     }
 
+    /// The Action button has picked the hike, so nobody has read what a list says of it.
+    static func unseen(_ hike: Hike, _ notice: NoticeText, _ doubts: [Doubt]) -> StartQuestion {
+        // What is quiet isn't what is asked about.
+        let isQuiet = notice.brief == nil && !notice.asksFirst
+        let first = isQuiet ? doubts.first : nil
+        let others = doubts.dropFirst(first == nil ? 0 : 1).map { "\($0.title). \($0.text)" }
+        return StartQuestion(
+            title: first?.title ?? notice.title,
+            texts: [hike.name, first?.text ?? notice.text] + others + [
+                "Posted signs come first, even off the trail on the map."
+            ])
+    }
+
     /// Nobody was there when the hike started.
     static func startedTooFar(_ away: Double?) -> StartQuestion {
         StartQuestion(
@@ -39,6 +52,22 @@ struct StartQuestion {
     /// Most likely started by accident.
     static func hardlyLeft(_ distance: Double) -> StartQuestion {
         StartQuestion(title: "You’ve hardly left", texts: ["\(Units.short(distance)) so far. Too little to save."])
+    }
+}
+
+/// What nobody knows of the land a hike is on. Its page says it apart from the closures.
+struct Doubt {
+    let title: String
+    let text: String
+
+    static func all(_ hike: Hike) -> [Doubt] { land(LandText(hike)) }
+
+    static func all(_ plan: RoutePlan) -> [Doubt] {
+        (OwnWayText(plan).map { [Doubt(title: OwnWayText.title, text: $0.text)] } ?? []) + land(LandText(plan))
+    }
+
+    private static func land(_ land: LandText?) -> [Doubt] {
+        land.map { [Doubt(title: LandText.title, text: $0.text)] } ?? []
     }
 }
 

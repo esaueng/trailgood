@@ -280,7 +280,9 @@ recommend most for the watch alone, and the one to beat.
       and says when they are old. Built and tested, except for Apple's part in between, which only works on real devices.
 - [x] At a trailhead it offers that hike. One tap starts it.
 - [x] Start a hike without a trail, from the same list.
-- [ ] Start from the watch face, or with the Action button on an Apple Watch Ultra.
+- [ ] Start with the Action button on an Apple Watch Ultra, which opens the way back during a hike. Built and tested, except
+      for the button itself: only a real watch has that.
+- [ ] Start from the watch face.
 
 **One hike on both**
 

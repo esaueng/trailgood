@@ -64,6 +64,28 @@ struct PublishedTrailsTests {
         return hikes
     }
 
+    /// On the watch the file of a region is read once for all of them, and on the iPhone it is there already.
+    @Test(arguments: [true, false]) func findsWhatBeginsAtAPlace(isOnWatch: Bool) async throws {
+        let root = try temporaryFolder().appending(path: "Library")
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let edition =
+            isOnWatch
+            ? try await Library.onWatch(root: root, bundle: folder).open(isHiking: false)
+            : try await Self.edition.value
+        func ids(_ latitude: Double, _ longitude: Double) async throws -> Set<Hike.ID> {
+            Set(
+                try await edition.hikes(beginningAt: Coordinate(latitude: latitude, longitude: longitude)).map {
+                    #expect(!$0.isOutline)
+                    return $0.id
+                })
+        }
+        #expect(try await ids(44.646303, -83.296375) == ["cedar-run-nature-trail"])
+        #expect(try await ids(44.92567, -84.31351).count > 1)
+        // In a wood, and on the same trail, but not where it begins.
+        #expect(try await ids(44, -84).isEmpty)
+        #expect(try await ids(44.647874, -83.296318).isEmpty)
+    }
+
     @Test func theAppComesWithAllOfMichigan() async throws {
         let edition = try await Self.edition.value
         #expect(edition.regions.count == 13 && edition.hikes.count > 2500)
