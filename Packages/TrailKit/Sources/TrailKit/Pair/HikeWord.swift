@@ -125,6 +125,9 @@ public struct HikeWord: Sendable, Codable {
     var hasWorkout = false
     var live: Live?
     var told: [Told] = []
+    /// What the watch has just measured. Only while somebody looks at the hike on the iPhone, which shows it and keeps it nowhere. An
+    /// older app takes no notice, and one that says nothing of it is one without any.
+    var heart: HeartRate?
 
     public func encoded() throws -> Data {
         let encoder = PropertyListEncoder()

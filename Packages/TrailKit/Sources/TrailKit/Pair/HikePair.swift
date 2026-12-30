@@ -16,6 +16,12 @@ public struct HikePair: Sendable {
         /// How often fixes are sent while somebody looks at the other device, and while nobody does.
         static let whenWatched = 3.0
         static let whenNot = 30.0
+        /// The heart rate goes along with those. When there are none, it is sent this often, and only while somebody looks.
+        static let heart = 5.0
+        /// While somebody looks at the hike on the iPhone, it says so again after this long without another word.
+        static let looks = 20.0
+        /// The watch takes such a word for true no longer than this. So one of them can get lost.
+        static let looked = 45.0
         /// Without a word for this long the other one is asked for one.
         static let askAfter = 40.0
         /// The contact is lost after this long without a word, and this long after asking for one.
@@ -132,6 +138,10 @@ public struct HikePair: Sendable {
         var way: HikeWord.Way?
         /// The last warnings that the hiker has got here.
         var told: [HikeWord.Told] = []
+        /// The last measurement of the watch. Only in here, and gone with the hike.
+        var heart: HeartRate?
+        /// There was one during this hike, also when it is forgotten by now.
+        var hasHeart = false
     }
     private var my = OneHike()
 
@@ -152,14 +162,26 @@ public struct HikePair: Sendable {
     private var state = 1
     private var isDue = false
     private var said = (at: -Double.infinity, fixes: 0, times: 0)
+    private var saidHeart: HeartRate?
+    /// When the other device last said that somebody looks at the hike there. Nil when nobody does, or when the contact was lost since.
+    private var lookedAt: Double?
     /// Papers that can't be read here, such as those of a newer app.
     private var unreadable: Set<String> = []
 
     /// The other device has a hike under way that isn't this one.
     public private(set) var elsewhere: String?
 
+    /// Somebody looks at the hike on the other device, by its last word.
+    public var isWatchedThere: Bool { theirs?.isWatched ?? false }
     /// Somebody looks at the hike here.
-    public var isWatched = false { didSet { if isWatched != oldValue { changed() } } }
+    public var isWatched = false {
+        didSet {
+            guard isWatched != oldValue else { return }
+            // The iPhone only has it to show it.
+            if side == .phone, !isWatched { my.heart = nil }
+            changed()
+        }
+    }
     /// Apple Health gets the hike from here.
     public var hasWorkout = false { didSet { if hasWorkout != oldValue { changed() } } }
     public var live: HikeWord.Live? {
@@ -202,7 +224,7 @@ public struct HikePair: Sendable {
         return (mine != nil || dropped != nil) && hasHeard && isUnheard && said.times < 20
     }
     /// Somebody waits for an answer, or for the hike to appear.
-    public var isInAHurry: Bool { my.order != nil || isUnderWay || theirs?.isWatched ?? false }
+    public var isInAHurry: Bool { my.order != nil || isUnderWay || isWatchedThere }
     private var isUnheard: Bool { theirs?.heard != .init(run: run, state: state) }
 
     /// Something the other one has to answer, whatever it has said before.
@@ -257,6 +279,7 @@ public struct HikePair: Sendable {
         if old.pauses != recording.pauses { my.actedAt = recording.pauses?.last.map { $0.to ?? $0.from } ?? my.actedAt }
         if recording.endedAt != nil {
             (my.isOpen, my.order, my.asksAboutEnd, my.isUnsettled) = (false, nil, false, false)
+            (my.heart, my.hasHeart) = (nil, false)
         }
         if old != recording { changed() }
     }
@@ -298,6 +321,21 @@ public struct HikePair: Sendable {
         my.told = (my.told + [.init(what: what, at: time)]).suffix(8)
         changed()
     }
+
+    /// The heart rate during the hike under way, as the watch has last measured it. It can be an old one: see `isCurrent`. Nil until the
+    /// first of this hike, and on the iPhone while nobody looks at the hike.
+    public var heart: HeartRate? { my.heart }
+    /// There was one during this hike, so there is a place for it on the screen.
+    public var hasHeart: Bool { my.hasHeart }
+
+    /// The watch has measured it.
+    /// - Parameter hike: The one that was measured. For any other, and for one that is over, it doesn't count.
+    public mutating func measure(_ heart: HeartRate, of hike: UUID) {
+        if side == .watch, isMine(hike), mine?.isOver == false { (my.heart, my.hasHeart) = (heart, true) }
+    }
+
+    /// The other device can't be reached any more, or can be again. What was going on there may have changed meanwhile.
+    public mutating func contactChanged() { lookedAt = nil }
 
     /// The hiker goes on, whatever was said on the other device.
     public mutating func keep(_ hike: UUID) {
@@ -352,7 +390,7 @@ public struct HikePair: Sendable {
         (my.copy, my.taking, my.incoming) = (copy, nil, nil)
         (my.beats, my.losesTo, my.isKept, my.asksAboutEnd) = (nil, nil, false, false)
         (my.isOpen, my.openedAt, my.hasAskedIfStillHiking, my.isUnsettled) = (!copy.isOver, now, false, false)
-        if copy.isOver { my.order = nil }
+        if copy.isOver { (my.order, my.heart, my.hasHeart) = (nil, nil, false) }
         if dropped?.id == hike { dropped = nil }
         // Whatever was said meanwhile has to be said again.
         (isLost, askedAt) = (false, copy.isOver ? nil : now)
@@ -371,8 +409,13 @@ public struct HikePair: Sendable {
 
     // MARK: Hearing
 
-    /// - Parameter known: What is saved here of a hike that isn't open.
-    public mutating func hear(_ word: HikeWord, at now: Double, known: (UUID) -> Known? = { _ in nil }) -> [Step] {
+    /// - Parameters:
+    ///   - isLate: It came before the contact was lost or came back, and was only read now. Whoever looked at the hike there can have put
+    ///     it away since.
+    ///   - known: What is saved here of a hike that isn't open.
+    public mutating func hear(
+        _ word: HikeWord, at now: Double, isLate: Bool = false, known: (UUID) -> Known? = { _ in nil }
+    ) -> [Step] {
         guard word.from == side.other else { return [] }
         if let theirs {
             // An old one, or one that came twice.
@@ -382,6 +425,14 @@ public struct HikePair: Sendable {
         theirs = word
         theirs?.fixes = nil
         theirs?.piece = nil
+        theirs?.heart = nil
+        lookedAt = word.isWatched && !isLate ? now : nil
+        // It can have been on its way when the hike was put away here.
+        if side == .phone, isWatched, let heart = word.heart, let mine, !mine.isOver,
+            word.hike?.outline.id == mine.recording.id
+        {
+            (my.heart, my.hasHeart) = (heart, true)
+        }
         // Somebody who doesn't know this hike isn't recording it.
         if !isFollowing || word.hike?.outline.id == mine?.recording.id {
             (heardAt, askedAt, isLost, my.hasAskedIfStillHiking) = (now, nil, false, false)
@@ -736,6 +787,7 @@ public struct HikePair: Sendable {
                 isTiny: !mine.isOver && mine.isTiny(at: now))
             if isRecording { word.live = live }
             word.offers = my.papers.map(\.tag)
+            if let heart = heartToSay(at: now) { (word.heart, saidHeart) = (heart, heart) }
         }
         speakOfTheirs(&word)
         if isRecording, word.piece == nil, theirs?.wants == nil, theirs?.hike?.outline.id != mine?.recording.id,
@@ -778,6 +830,15 @@ public struct HikePair: Sendable {
         }
     }
 
+    /// Never sent for nothing: only from the watch, to an iPhone that shows this hike right now, and no old one. That it shows it has to
+    /// be from a word since the last contact, and not long ago.
+    private func heartToSay(at now: Double) -> HeartRate? {
+        guard side == .watch, let heart = my.heart, heart.isCurrent(at: now), let mine, !mine.isOver,
+            let lookedAt, abs(now - lookedAt) <= Times.looked, theirs?.hike?.outline.id == mine.recording.id
+        else { return nil }
+        return heart
+    }
+
     private func hasToSay(at now: Double) -> Bool {
         let since = now - said.at
         // Nobody is there yet to hear of nothing.
@@ -789,6 +850,13 @@ public struct HikePair: Sendable {
             return true
         }
         if askedAt != nil, since >= Times.answerIn { return true }
+        if since >= Times.heart, let heart = heartToSay(at: now), heart != saidHeart { return true }
+        // Else the watch would stop sending the heart rate.
+        if side == .phone, isWatched, since >= Times.looks, let mine, !mine.isOver,
+            theirs?.hike?.outline.id == mine.recording.id
+        {
+            return true
+        }
         guard isRecording else { return false }
         let isEager = theirs?.isWatched ?? false && (mine?.lines.count ?? 0) > said.fixes
         return since >= (isEager ? Times.whenWatched : Times.whenNot)

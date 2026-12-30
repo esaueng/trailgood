@@ -31,6 +31,7 @@ struct SavedHikeView: View {
                 RouteOfHike(recording: recording).padding(.bottom, 14)
             }
             if let review = looked?.review, let pace = review.pace, !review.parts.isEmpty { paces(review, pace) }
+            HeartBlock(recording: recording)
             if let lesson { learned(lesson) }
             if let climb = looked?.review?.climb {
                 Text(

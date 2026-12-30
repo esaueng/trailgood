@@ -330,7 +330,9 @@ recommend most for the watch alone, and the one to beat.
 **Record**
 
 - [x] A hike on the watch alone, as a hiking workout with its route in Apple Health. After a crash it goes on by itself.
-- [ ] See on a real watch that the workout has the heart rate, and what a hike takes from the battery.
+- [x] The heart rate right now, with the numbers on the watch and on the phone while it shows the hike. It is never saved
+      or sent anywhere else.
+- [ ] See on a real watch that the workout has the heart rate, that both show it, and what a hike takes from the battery.
 - [ ] Climb from the barometer. It needs one more permission.
 - [ ] Each device keeps its own recording through an empty battery. The other one has everything up to the moment they
       last had contact, and the app says so. With the phone in the car, the watch has the only copy until you are back.
@@ -455,7 +457,9 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [x] Phone: learn the hiker's own pace from the saved hikes, on the phone, or let them set it. Tried with made-up hikers
       only.
 - [ ] A height chart of a hike that is over.
-- [x] Phone: save hikes to Apple Health, if you turn that on. Only adding, never reading.
+- [x] Phone: save hikes to Apple Health, if you turn that on. That only adds, and reads nothing.
+- [x] Phone: the heart rate of a finished hike, if you ask for it: average, highest and a chart. Read from Apple Health each
+      time, and kept nowhere.
 
 **Done when** someone who has never used it finds a hike nearby, plans a loop and starts it in two minutes without help,
 and tests without a connection, on the phone and the watch, show that a loop saved before a bridge closed no longer

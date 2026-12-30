@@ -38,19 +38,25 @@ extension HikeRecording {
         guard let endedAt, endedAt > startedAt else { return false }
         return !Self.isTiny(distance: distance ?? 0, duration: duration(at: endedAt))
     }
+
+    /// The breaks of a finished hike, in order, inside the hike and apart from each other, also when the clock was set back.
+    var breaksInside: [HikeWorkout.Break] {
+        guard let end = endedAt else { return [] }
+        var breaks: [HikeWorkout.Break] = []
+        for pause in pauses ?? [] {
+            let from = max(pause.from, breaks.last?.to ?? startedAt)
+            let to = min(pause.to ?? end, end)
+            if to > from { breaks.append(.init(from: from, to: to)) }
+        }
+        return breaks
+    }
 }
 
 extension HikeStore {
     /// Reads and replays the whole recording, so not for the main thread. Nil when it isn't for Apple Health.
     public func workout(of recording: HikeRecording) throws -> HikeWorkout? {
         guard recording.isForHealth, let end = recording.endedAt else { return nil }
-        let start = recording.startedAt
-        var breaks: [HikeWorkout.Break] = []
-        for pause in recording.pauses ?? [] {
-            let from = max(pause.from, breaks.last?.to ?? start)
-            let to = min(pause.to ?? end, end)
-            if to > from { breaks.append(.init(from: from, to: to)) }
-        }
+        let (start, breaks) = (recording.startedAt, recording.breaksInside)
         return HikeWorkout(
             id: recording.id, start: start, end: end, breaks: breaks,
             stretches: try stretches(of: recording, from: start, to: end, around: breaks),

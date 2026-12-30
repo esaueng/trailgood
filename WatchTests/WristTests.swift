@@ -179,6 +179,23 @@ struct WristTests {
         #expect(none == 1 && first > none && WristWorkout.version(of: hike) > first)
     }
 
+    /// The next hike can begin while Health still has the workout of the last one. What that measures isn't of the next.
+    @Test func aWorkoutStaysOfTheHikeThatBeganIt() async {
+        let hikes = [0.0, 60].map {
+            HikeRecording(hike: .withoutTrail(named: ""), startedAt: Date.now.timeIntervalSince1970 - 120 + $0)
+        }
+        let workout = WristWorkout()
+        // Not on a watch where Health isn't allowed.
+        await workout.begin(hikes[0])
+        #expect(workout.hike == (workout.isRunning ? hikes[0].id : nil))
+        if workout.isRunning {
+            await workout.begin(hikes[1])
+            #expect(workout.hike == hikes[0].id)
+        }
+        workout.discard()
+        #expect(workout.hike == nil && !workout.isRunning)
+    }
+
     @Test func theTapsCanBeToldApart() {
         let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
         let patterns = all.map { $0.pattern.map(\.tap) }

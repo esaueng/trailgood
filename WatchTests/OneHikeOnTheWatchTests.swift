@@ -167,6 +167,48 @@ struct OneHikeOnTheWatchTests {
         #expect(again.session?.isEnded == true && HikeStore(root: root).all().count == 1)
     }
 
+    /// The iPhone says that somebody looks at the hike there, and that opens the watch app. Until it is open the contact is lost and
+    /// back, and nobody knows whether they still look.
+    @Test(arguments: [true, false]) func aLookThatWaitedForTheAppToOpenIsOld(isLost: Bool) async throws {
+        let hike = try await hikeInTheApp("cedar-run-nature-trail")
+        let model = await opened()
+        try phone.start(hike, edition: 3)
+        await pass(2, model)
+        let id = try #require(model.session?.id)
+        model.session?.keepAll()
+        phone.look(true)
+        var words: [Data] = []
+        phone.link = {
+            words.append($0)
+            return []
+        }
+        await pass(3, model)
+        let word = try #require(words.last)
+        phone.app = nil
+
+        let (clock, places) = (clock, places)
+        let again = WatchModel(
+            root: root, library: .inTheApp(root: root.appending(path: "Trails")), link: link, wire: phone,
+            places: { places }, now: { clock.now })
+        let hears = try #require(again.sender.onWord)
+        var hasBegun = false
+        let reads = Task {
+            hasBegun = true
+            await hears(word)
+        }
+        while !hasBegun { await Task.yield() }
+        #expect(again.session == nil)
+        if isLost {
+            again.companion.reachabilityChanged()
+            again.companion.reachabilityChanged()
+        }
+        await reads.value
+        #expect(again.session?.id == id)
+        again.companion.measured(.init(beats: 120, at: clock.now), of: id)
+        await pass(10, again)
+        #expect(phone.pair.heart?.beats == (isLost ? nil : 120))
+    }
+
     /// The iPhone's battery is empty. The watch goes on, and the hike is one.
     @Test func recordsOnceTheIPhoneIsGone() async throws {
         let hike = try await hikeInTheApp("cedar-run-nature-trail")

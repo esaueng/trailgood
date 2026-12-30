@@ -64,6 +64,8 @@ final class HikeCompanion: HikePartner {
     private var hasTakenOver = false
     /// How it is with the device that records, by its last word.
     private var live: HikeWord.Live?
+    /// Goes up each time the contact is lost or back.
+    @ObservationIgnored private(set) var contact = 0
 
     /// The hike was ended on the other device, but the hiker has walked on. Until they say.
     var lateEnd: HikePair.LateEnd?
@@ -117,6 +119,20 @@ final class HikeCompanion: HikePartner {
         talk()
     }
 
+    /// The heart rate during this hike as the watch has last measured it, for the iPhone. Nil until the first,
+    /// and on the iPhone while nobody looks at the hike.
+    var heart: HeartRate? { pair.heart }
+    /// There was one during this hike.
+    var hasHeart: Bool { pair.hasHeart }
+
+    /// The watch has measured the heart rate. It goes to the iPhone only while somebody looks at the hike there.
+    /// - Parameter hike: The one whose workout has measured it. That can still be the last one, when the next has begun.
+    func measured(_ heart: HeartRate, of hike: HikeRecording.ID) {
+        guard let session = host?.session, session.id == hike, !session.isEnded else { return }
+        pair.measure(heart, of: hike)
+        talk()
+    }
+
     // MARK: What the app says
 
     /// A hike has started or gone on here.
@@ -132,6 +148,9 @@ final class HikeCompanion: HikePartner {
         (hasTakenOver, live, lateEnd) = (false, nil, nil)
         pair.begin(session.takeOpened(), papers: [session.paper].compactMap(\.self), at: now())
         pair.live = session.live
+        // It can be on the screen since before, and the one until now isn't any more.
+        isSeen = session.isWatched && !session.isEnded
+        pair.isWatched = isSeen
         keepTime()
     }
 
@@ -182,7 +201,9 @@ final class HikeCompanion: HikePartner {
         talk()
     }
 
-    func isWatched(_ isWatched: Bool) {
+    func isWatched(_ isWatched: Bool, _ hike: UUID) {
+        // The page of an old hike can go away after that of the new one has come.
+        if let open = host?.session?.id, open != hike { return }
         isSeen = isWatched
         pair.isWatched = isWatched
         // Nothing on the screen may be from before.
@@ -236,6 +257,8 @@ final class HikeCompanion: HikePartner {
 
     /// The other device can be reached, or can't any more.
     func reachabilityChanged() {
+        contact += 1
+        pair.contactChanged()
         guard wire.isReachable, let host else { return }
         talk(isAsking: host.session != nil || !pair.hasHeard)
         keepTime()
@@ -299,11 +322,12 @@ final class HikeCompanion: HikePartner {
     }
 
     /// Returns once all that follows from it is done.
-    func hear(_ data: Data) async {
+    /// - Parameter arrived: `contact` when it came, if it had to wait since, as while the app was opening.
+    func hear(_ data: Data, arrived: Int? = nil) async {
         // One from a newer app that can't be read, like one from an older one that says nothing, changes nothing here.
         guard let host, let word = try? HikeWord(encoded: data) else { return }
         let store = host.store
-        run(pair.hear(word, at: now(), known: store.known))
+        run(pair.hear(word, at: now(), isLate: arrived.map { $0 != contact } ?? false, known: store.known))
         host.heard(from: host.session)
         talk()
         keepTime()
@@ -311,7 +335,8 @@ final class HikeCompanion: HikePartner {
     }
 
     private func talk(isAsking: Bool = false) {
-        guard host != nil, wire.isReachable else { return }
+        guard host != nil else { return }
+        guard wire.isReachable else { return pair.contactChanged() }
         if let session = host?.session, !session.isFollowing { pair.live = session.live }
         guard let word = pair.speak(at: now(), isAsking: isAsking) else { return }
         if let session = host?.session, !session.isFollowing { session.keepAll() }

@@ -9,6 +9,8 @@ struct FollowView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
+    /// This page, among those of the hike that are on the screen.
+    @State private var viewer = UUID()
     @State private var asksIfTiny = false
     /// What iOS asks is only asked for once in a hike.
     @State private var asksToAllow = false
@@ -99,6 +101,7 @@ struct FollowView: View {
                     HikeElevation(profile: profile, here: here, total: total, climbLeft: more.climbLeft)
                 }
                 time(more.times)
+                if model.companion.hasHeart { HeartNow(heart: model.companion.heart) }
                 if !more.upcoming.isEmpty { ahead(more) }
             }
             .padding(.top, 6)
@@ -118,10 +121,10 @@ struct FollowView: View {
             }
         }
         .onChange(of: phase, initial: true) {
-            session.watch(phase == .active)
+            session.watch(phase == .active, by: viewer)
             if phase != .active { session.flush() }
         }
-        .onDisappear { session.watch(false) }
+        .onDisappear { session.watch(false, by: viewer) }
         // That it isn't being saved has to be seen.
         .onChange(of: session.saveProblem) { if session.saveProblem != nil { model.frame.isPutAway = false } }
         .sheet(

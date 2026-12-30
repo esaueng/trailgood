@@ -179,6 +179,170 @@ struct OneHikeTests {
         #expect(store.all().count == 1)
     }
 
+    /// Only the watch has one, and it is shown on the iPhone whichever of them records.
+    @Test(arguments: [true, false]) func theHeartRateGoesFromTheWatchToTheIPhone(startsHere: Bool) async throws {
+        if startsHere { _ = try await startHere() } else { try there.start(Self.hike) }
+        await pass(3)
+        let id = try #require(host.session?.id)
+        #expect(companion.heart == nil && !companion.hasHeart)
+        #if os(watchOS)
+            companion.measured(.init(beats: 120, at: clock.now), of: id)
+            #expect(companion.heart?.beats == 120)
+            await pass(10)
+            #expect(there.pair.heart == nil)
+            there.look(true)
+            await pass(10)
+            companion.measured(.init(beats: 128, at: clock.now), of: id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 128)
+        #else
+            // What an iPhone would say of itself is nothing.
+            companion.measured(.init(beats: 90, at: clock.now), of: id)
+            #expect(companion.heart == nil)
+            companion.isWatched(true, id)
+            await pass(10)
+            there.measure(.init(beats: 128, at: clock.now))
+            await pass(6)
+            #expect(companion.heart?.beats == 128)
+            // Put away, it is forgotten, and none comes any more.
+            companion.isWatched(false, id)
+            #expect(companion.heart == nil && companion.hasHeart)
+            there.measure(.init(beats: 129, at: clock.now))
+            await pass(10)
+            #expect(companion.heart == nil)
+        #endif
+        companion.ask(for: .end)
+        if host.session?.isFollowing == false { host.perform(.end) }
+        await pass(4)
+        #expect(host.session == nil && companion.heart == nil && there.pair.heart == nil)
+    }
+
+    #if os(watchOS)
+        /// Health still has the workout of the last hike when the next one has begun. What that measures is of the last one, and of a
+        /// hike that has ended nothing counts any more.
+        @Test func aMeasurementIsOfTheHikeOfItsWorkout() async throws {
+            let first = try await startHere()
+            companion.measured(.init(beats: 120, at: clock.now), of: first.id)
+            #expect(companion.heart?.beats == 120)
+            first.end()
+            companion.measured(.init(beats: 121, at: clock.now), of: first.id)
+            #expect(companion.heart == nil)
+            host.hasEnded()
+            let next = try await startHere()
+            companion.measured(.init(beats: 122, at: clock.now), of: first.id)
+            #expect(companion.heart == nil && !companion.hasHeart)
+            companion.measured(.init(beats: 90, at: clock.now), of: next.id)
+            #expect(companion.heart?.beats == 90)
+        }
+
+        /// The iPhone was put away while there was no contact, and the watch speaks first when it is back.
+        @Test func afterLostContactItIsNotSentUnheard() async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            await pass(2)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+            there.isReachable = false
+            companion.measured(.init(beats: 121, at: clock.now), of: session.id)
+            await pass(5)
+            // The watch is heard again, but hears nothing yet.
+            there.isReachable = true
+            there.link = { _ in [] }
+            companion.reachabilityChanged()
+            companion.measured(.init(beats: 122, at: clock.now), of: session.id)
+            await pass(10)
+            #expect(there.pair.heart?.beats == 120)
+            there.link = { [$0] }
+            await pass(10)
+            companion.measured(.init(beats: 123, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 123)
+        }
+
+        /// A word came while the app was opening, and is only read once the contact was lost and is back.
+        @Test(arguments: [true, false]) func aLookFromBeforeTheContactWasLostDoesNotCount(isLost: Bool) async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            await pass(3)
+            let (word, arrived) = (try #require(words.last), companion.contact)
+            if isLost {
+                companion.reachabilityChanged()
+                companion.reachabilityChanged()
+            }
+            await companion.hear(word, arrived: arrived)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(10)
+            #expect(there.pair.heart?.beats == (isLost ? nil : 120))
+            // A new word that somebody looks counts.
+            there.link = { [$0] }
+            await pass(25)
+            companion.measured(.init(beats: 123, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 123)
+        }
+
+        /// The same, and what the word asks for makes this device speak at once.
+        @Test(arguments: [true, false]) func norDoesOneThatBringsABreak(isLost: Bool) async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            await pass(2)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            there.press(.pause)
+            await there.talk()
+            let (word, arrived) = (try #require(words.last), companion.contact)
+            companion.measured(.init(beats: 121, at: clock.now), of: session.id)
+            if isLost {
+                companion.reachabilityChanged()
+                companion.reachabilityChanged()
+            }
+            await there.talk()
+            clock.pass(6)
+            companion.measured(.init(beats: 122, at: clock.now), of: session.id)
+            let before = there.pair.heart
+            await companion.hear(word, arrived: arrived)
+            #expect(session.recording.isPaused)
+            await there.talk()
+            #expect(isLost ? there.pair.heart == before : there.pair.heart?.beats == 122)
+        }
+
+        /// A newer word was read before one that had to wait. Then the older one says nothing at all.
+        @Test func anOlderWordTakesNothingBack() async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            await pass(3)
+            let (old, arrived) = (try #require(words.last), companion.contact)
+            companion.reachabilityChanged()
+            there.link = { [$0] }
+            await pass(25)
+            await companion.hear(old, arrived: arrived)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+        }
+    #endif
+
     @Test func whatIsStartedThereIsSeenHere() async throws {
         try there.start(Self.hike, edition: 7)
         await pass(2)
@@ -222,12 +386,88 @@ struct OneHikeTests {
         try there.start(Self.hike)
         await pass(2)
         let session = try #require(host.session)
-        session.watch(true)
+        // Its page has gone and come again, and the first one goes away slowly.
+        let pages = [UUID(), UUID()]
+        for page in pages { session.watch(true, by: page) }
+        session.watch(false, by: pages[0])
         await pass(1)
         walkThere(0...30)
         await pass(4)
         #expect(abs(session.tracker.distance - 42) < 5)
-        session.watch(false)
+        // Nobody looks any more.
+        session.watch(false, by: pages[1])
+        await pass(1)
+        walkThere(31...60)
+        await pass(4)
+        #expect(abs(session.tracker.distance - 42) < 5)
+    }
+
+    /// The page of a hike goes away slowly, when the next one is on the screen already. That one is still looked at.
+    @Test func thePageOfAnOldHikeSaysNothingOfTheNewOne() async throws {
+        host.showsWhatWasSaved = true
+        try there.start(Self.hike)
+        await pass(2)
+        let old = try #require(host.session)
+        let pages = [UUID(), UUID()]
+        old.watch(true, by: pages[0])
+        there.press(.end)
+        await pass(3)
+        #expect(old.isEnded && host.session?.id == old.id)
+
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        #expect(session.id != old.id)
+        session.watch(true, by: pages[1])
+        old.watch(false, by: pages[0])
+        await pass(1)
+        // It has started later than the first one.
+        walkThere(60...90)
+        await pass(4)
+        #expect(abs(session.tracker.distance - 42) < 5)
+        #if !os(watchOS)
+            there.measure(.init(beats: 128, at: clock.now))
+            await pass(6)
+            #expect(companion.heart?.beats == 128)
+        #endif
+        session.watch(false, by: pages[1])
+    }
+
+    /// The hike goes on when the app is opened again, and its page is there before the other device can be talked to.
+    @Test func isLookedAtFromBeforeTheLink() async throws {
+        _ = try await startHere()
+        await pass(2)
+        let clock = clock
+        let host = TestHost(store: store)
+        await host.goOn(with: try #require(store.all().first))
+        let (session, page) = (try #require(host.session), UUID())
+        session.watch(true, by: page)
+        let companion = HikeCompanion(wire: there) { clock.now }
+        companion.begin(for: host)
+        await pass(3, companion)
+        #expect(there.pair.isWatchedThere)
+        session.watch(false, by: page)
+        await pass(3, companion)
+        #expect(!there.pair.isWatchedThere)
+    }
+
+    /// A new hike comes in place of one that is over, and nobody has it on the screen.
+    @Test func aNewHikeIsNotLookedAtBecauseOfTheOldOne() async throws {
+        host.showsWhatWasSaved = true
+        try there.start(Self.hike)
+        await pass(2)
+        let (old, page) = (try #require(host.session), UUID())
+        old.watch(true, by: page)
+        await pass(2)
+        #expect(there.pair.isWatchedThere)
+        there.press(.end)
+        await pass(3)
+        try there.start(Self.hike)
+        await pass(2)
+        #expect(try #require(host.session).id != old.id)
+        old.watch(false, by: page)
+        await pass(2)
+        #expect(!there.pair.isWatchedThere)
     }
 
     @Test func whatIsNotKeptIsNotKeptThere() async throws {
