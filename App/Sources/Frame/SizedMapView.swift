@@ -25,17 +25,38 @@ final class SizedMapView: MLNMapView {
             // Else the map would catch up with them in one go.
             fingers.rotation = 0
         }
-        let name = #selector(turn(with:))
-        guard twist.isMeant, let turn = class_getInstanceMethod(MLNMapView.self, name) else { return }
-        typealias Turn = @convention(c) (MLNMapView, Selector, UIRotationGestureRecognizer) -> Void
+        guard twist.isMeant else { return }
         // Without going on by itself at the end. MapLibre would ask whether it may, and after a no it waits for the end of
         // this gesture for good, and never says again that the map has come to rest.
         let rate = decelerationRate
         if fingers.state != .began, fingers.state != .changed {
             decelerationRate = MLNMapViewDecelerationRate.immediate.rawValue
         }
-        unsafeBitCast(method_getImplementation(turn), to: Turn.self)(self, name, fingers)
+        letMapLibre(#selector(turn(with:)), fingers)
         decelerationRate = rate
+    }
+
+    /// How far two fingers have gone together since the last time, points, while MapLibre asks whether it may zoom with them. It
+    /// moves the map along with them after a yes, and says nothing of it. Nil while it asks for anything else.
+    private(set) var slide: CGPoint?
+    private var between: (place: CGPoint, fingers: Int)?
+
+    @objc(handlePinchGesture:) private func pinch(with fingers: UIPinchGestureRecognizer) {
+        let (place, count) = (fingers.location(in: self), fingers.numberOfTouches)
+        slide = .zero
+        // With another finger, or one less, the place between them is another one. And a map that is with the hiker stays there.
+        if fingers.state == .changed, userTrackingMode == .none, let between, between.fingers == count {
+            slide = CGPoint(x: place.x - between.place.x, y: place.y - between.place.y)
+        }
+        letMapLibre(#selector(pinch(with:)), fingers)
+        (slide, between) = (nil, (place, count))
+    }
+
+    /// What it does itself with fingers.
+    private func letMapLibre(_ name: Selector, _ fingers: UIGestureRecognizer) {
+        guard let own = class_getInstanceMethod(MLNMapView.self, name) else { return }
+        typealias Own = @convention(c) (MLNMapView, Selector, UIGestureRecognizer) -> Void
+        unsafeBitCast(method_getImplementation(own), to: Own.self)(self, name, fingers)
     }
 }
 
@@ -47,11 +68,19 @@ extension MLNMapView {
         }
     }
 
-    /// What stays in its place while two fingers turn the map, points from its middle.
+    /// What stays in its place while fingers zoom or turn the map, points from its middle: the hiker, or the place between them.
+    /// One finger alone does it around the middle.
     var pivot: CGPoint {
-        let turn = gestureRecognizers?.first { $0 is UIRotationGestureRecognizer }
-        guard var place = turn?.location(in: self) else { return .zero }
-        if userTrackingMode != .none, let me = userLocation { place = convert(me.coordinate, toPointTo: self) }
+        var place = CGPoint(x: bounds.midX, y: bounds.midY)
+        if userTrackingMode != .none, let me = userLocation {
+            place = convert(me.coordinate, toPointTo: self)
+        } else if let fingers = gestureRecognizers?.first(where: { fingers in
+            (fingers is UIPinchGestureRecognizer || fingers is UIRotationGestureRecognizer
+                || fingers is UITapGestureRecognizer)
+                && [.began, .changed, .ended].contains(fingers.state)
+        }) {
+            place = fingers.location(in: self)
+        }
         return CGPoint(x: place.x - bounds.midX, y: place.y - bounds.midY)
     }
 

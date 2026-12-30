@@ -126,38 +126,51 @@ struct Twist {
 
 /// What fingers want of the map in one go. They push, zoom and turn it together, and MapLibre asks for each by itself, as a
 /// change of the look that is on the screen. While it does all of it by itself that is the same.
+///
+/// Every `pivot` stays where it is on the screen, points from the middle of the map.
 struct Wishes {
     /// Since the last time, in the flat units of the map.
-    private var push = CGPoint.zero
+    private var pushed = CGPoint.zero
+    /// How far two fingers have gone together since the last time, points.
+    private var slid = CGPoint.zero
     /// How far apart they are is said since they came down, so the last one counts.
-    private var zoomed: MapPose?
-    /// The same for how far they have turned. `pivot` stays where it is, points from the middle of the map.
+    private var zoomed: (zoom: Double, pivot: CGPoint)?
+    /// The same for how far they have turned.
     private var turned: (direction: Double, pivot: CGPoint)?
 
-    /// - Parameters:
-    ///   - wish: Of a turn, without what that does to the middle: MapLibre doesn't say it.
-    ///   - now: The look on the screen.
-    mutating func add(_ wish: MapPose, from now: MapPose, around pivot: CGPoint) {
-        // A full turn is none.
-        if abs(remainder(wish.direction - now.direction, 360)) > 1e-6 {
-            turned = (wish.direction, pivot)
-        } else if wish.zoom != now.zoom {
-            zoomed = wish
-        } else {
-            push.x += wish.x - now.x
-            push.y += wish.y - now.y
-        }
+    /// By one finger.
+    mutating func push(to wish: MapPose, from now: MapPose) {
+        pushed.x += wish.x - now.x
+        pushed.y += wish.y - now.y
     }
 
+    mutating func slide(by way: CGPoint) { slid = CGPoint(x: slid.x + way.x, y: slid.y + way.y) }
+
+    mutating func zoom(to zoom: Double, around pivot: CGPoint) { zoomed = (zoom, pivot) }
+
+    mutating func turn(to direction: Double, around pivot: CGPoint) { turned = (direction, pivot) }
+
     /// The look that all of it leads to.
-    func look(from now: MapPose) -> MapPose {
-        var pose = zoomed ?? now
-        pose.x += push.x
-        pose.y += push.y
+    /// - Parameter least: The farthest zoom, unless the map is farther out already.
+    func look(from now: MapPose, least: Double = -.infinity) -> MapPose {
+        var pose = now
+        if let zoomed {
+            pose = pose.changed(around: zoomed.pivot) { $0.zoom = max(zoomed.zoom, min(least, now.zoom)) }
+        }
+        pose.x += pushed.x
+        pose.y += pushed.y
+        pose = pose.moved(by: CGPoint(x: -slid.x, y: -slid.y))
         guard let turned else { return pose }
-        pose = pose.moved(by: turned.pivot)
-        pose.direction = turned.direction
-        return pose.moved(by: CGPoint(x: -turned.pivot.x, y: -turned.pivot.y))
+        return pose.changed(around: turned.pivot) { $0.direction = turned.direction }
+    }
+}
+
+extension MapPose {
+    /// What is `pivot` away from the middle stays there.
+    fileprivate func changed(around pivot: CGPoint, _ change: (inout MapPose) -> Void) -> MapPose {
+        var pose = moved(by: pivot)
+        change(&pose)
+        return pose.moved(by: CGPoint(x: -pivot.x, y: -pivot.y))
     }
 }
 

@@ -91,6 +91,34 @@ final class MapFingersUITests: XCTestCase {
         endAnyHike(in: app)
     }
 
+    /// Where the map couldn't go as far as two fingers wanted, it stayed behind when they went along together.
+    func testAtTheEdgeOfTheStateTheMapGoesAlongWithTwoFingers() throws {
+        // The middle of the map can go no farther east than about here.
+        place((45, -82.14))
+        let app = try appWithTrails()
+        app.launchArguments = ["-colors", "light"]
+        app.launch()
+        endAnyHike(in: app)
+        app.buttons["Go to where you are"].firstMatch.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+            .firstMatch
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        sleep(3)
+        if sheet(in: app).exists { sheet(in: app).swipeDown() }
+        sleep(1)
+        let before = try you(in: app)
+        // From farther out it could go less far.
+        Fingers.move(
+            Fingers.pinch(
+                at: before, toward: CGPoint(x: before.x, y: before.y - 120), from: 260, to: 200, takes: 0.6, rests: 0.4),
+            for: self)
+        sleep(1)
+        let after = try you(in: app)
+        keepPicture(of: app, "The edge of the state between two fingers")
+        XCTAssertEqual(after.y - before.y, -120, accuracy: 15)
+        XCTAssertGreaterThan(after.x, before.x + 5, "The map went on beyond the edge")
+    }
+
     /// The middle of all that is blue: the hiker, and the parking where they were.
     private func you(in app: XCUIApplication) throws -> CGPoint {
         let part = CGRect(x: 0, y: 100, width: app.frame.width, height: app.frame.height * 0.5)

@@ -431,30 +431,41 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// What the fingers want that the map may not do by itself, as it would go too far.
     private var held: Wishes?
 
-    /// With Michigan in sight, and no farther out than a little more than all of it.
-    private func kept(_ wish: MapPose) -> MapPose {
+    /// As near to it as the map may go: with Michigan in sight, and no farther out than a little more than all of it.
+    private func best(of wishes: Wishes, from now: MapPose) -> MapPose {
         let all = pose(around: MapArea(MLNCoordinateBounds(sw: Michigan.sw.location, ne: Michigan.ne.location)))
-        return wish.kept(
-            from: pose ?? wish, seeing: seen.size, shift: shift, least: max(all.zoom - 0.15, Self.farthest))
+        let least = max(all.zoom - 0.15, Self.farthest)
+        return wishes.look(from: now, least: least).kept(from: now, seeing: seen.size, shift: shift, least: least)
+    }
+
+    /// How close the fingers want it. Of a zoom MapLibre says a middle that is none: as if the fingers were always around the
+    /// middle of the screen.
+    private func zoom(of new: MLNMapCamera, from old: MLNMapCamera) -> Double {
+        guard let view, new.altitude != old.altitude else { return view?.zoomLevel ?? 0 }
+        return MLNZoomLevelForAltitude(new.altitude, 0, new.centerCoordinate.latitude, view.bounds.size)
+            + MapPose.closerThanTold(view.bounds.size, turned: new.heading)
     }
 
     func mapView(
         _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
     ) -> Bool {
         guard !reason.isDisjoint(with: Self.gestures), let now = pose else { return true }
-        let middle = Coordinate(latitude: new.centerCoordinate.latitude, longitude: new.centerCoordinate.longitude)
-        // A push keeps the height of the camera, which stands for another zoom at another latitude, and a turn does too.
-        // `reason` doesn't tell: it has all that the fingers have done since they came down.
-        let zoom =
-            new.altitude == old.altitude
-            ? now.zoom
-            : MLNZoomLevelForAltitude(new.altitude, 0, middle.latitude, view.bounds.size)
-                + MapPose.closerThanTold(view.bounds.size, turned: new.heading)
+        // `reason` doesn't tell what is asked now: it has all that the fingers have done since they came down.
         var wishes = held ?? Wishes()
-        wishes.add(MapPose(middle: middle, zoom: zoom, direction: new.heading), from: now, around: view.pivot)
-        let wish = wishes.look(from: now)
+        if abs(remainder(new.heading - now.direction, 360)) > 1e-6 {
+            wishes.turn(to: new.heading, around: view.pivot)
+        } else if let slide = self.view?.slide {
+            wishes.slide(by: slide)
+            wishes.zoom(to: zoom(of: new, from: old), around: view.pivot)
+        } else if new.altitude != old.altitude {
+            wishes.zoom(to: zoom(of: new, from: old), around: view.pivot)
+        } else {
+            let middle = Coordinate(
+                latitude: new.centerCoordinate.latitude, longitude: new.centerCoordinate.longitude)
+            wishes.push(to: MapPose(middle: middle, zoom: now.zoom, direction: now.direction), from: now)
+        }
         // Once it has kept one of them from the map, all go the same way.
-        guard kept(wish) != wish || held != nil else { return true }
+        guard best(of: wishes, from: now) != wishes.look(from: now) || held != nil else { return true }
         // As far as it can go in the direction of the finger, and not stopped dead.
         for case let pan as UIPanGestureRecognizer in view.gestureRecognizers ?? [] where pan.state == .changed {
             // Else what it has moved so far would count again.
@@ -470,7 +481,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private func goAsFarAsItCan() {
         guard let view, let pose, let wishes = held else { return }
         held = nil
-        let best = kept(wishes.look(from: pose))
+        let best = best(of: wishes, from: pose)
         // Under a finger it goes as far as the finger does. A flick would go a long way beyond, and the map runs out at the
         // edge as it does anywhere else. That is no motion of its own, so it does with Reduce Motion too.
         let isAtOnce = view.isTouched || pose.isNext(to: best)
