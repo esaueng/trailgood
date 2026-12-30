@@ -63,8 +63,11 @@ final class WristWorkout: NSObject {
     /// Whether the hiker still has to be asked.
     func hasToAsk() async -> Bool {
         guard Self.isAvailable else { return false }
-        let status = try? await store.statusForAuthorizationRequest(toShare: Self.saved, read: Self.kept)
-        return status == .shouldRequest
+        // Nobody stands at the trailhead until Health says something. If it doesn't, it is asked before the next hike.
+        let status = await soon(.seconds(5)) { [store] in
+            try? await store.statusForAuthorizationRequest(toShare: Self.saved, read: Self.kept)
+        }
+        return (status ?? nil) == .shouldRequest
     }
 
     func ask() async {
@@ -255,4 +258,20 @@ extension CLLocation {
             courseAccuracy: fix.courseAccuracy ?? -1, speed: fix.speed ?? -1, speedAccuracy: fix.speedAccuracy ?? -1,
             timestamp: Date(timeIntervalSince1970: fix.t))
     }
+}
+
+/// What `work` finds, if it does so in time. It can go on after that, as not everything can be called off.
+func soon<Found: Sendable>(_ most: Duration, _ work: @escaping @Sendable () async -> Found) async -> Found? {
+    let (answers, answer) = AsyncStream.makeStream(of: Found?.self)
+    let search = Task { answer.yield(await work()) }
+    let clock = Task {
+        try? await Task.sleep(for: most)
+        answer.yield(nil)
+    }
+    defer {
+        search.cancel()
+        clock.cancel()
+    }
+    for await first in answers { return first }
+    return nil
 }

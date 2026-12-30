@@ -683,11 +683,17 @@ final class MapWithANewerEditionTests {
                 engine.camera, step: MapPictureID.step(engine.camera.zoom), size: Self.size, margin: 24
             ).first)
         let studio = keeper.studio(for: new, scale: 2)
-        // The first new picture is on its way, and nobody wants it once it is there.
+        let gate = Gate()
+        let hold = Task { await studio.wait(at: gate) }
+        try await wait { gate.isReached }
+        // The first new picture is asked for, and nobody wants it once it is there.
         engine.use(studio)
+        for _ in 0..<20 { await Task.yield() }
         engine.turn(to: 14)
+        gate.open()
+        await hold.value
         _ = await studio.picture(first)
-        for _ in 0..<5 { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
         #expect(engine.pictures.contains { $0.id == first && $0.edition == old.number })
         engine.turn(to: 12.5)
         try await wait {

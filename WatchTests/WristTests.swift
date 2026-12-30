@@ -301,3 +301,22 @@ struct WristTests {
         #expect(taps == played + 1 && given.count + shown.count == 5)
     }
 }
+
+/// Health is asked before a hike, and it doesn't always answer.
+struct SoonTests {
+    @Test func anAnswerIsTaken() async {
+        #expect(await soon(.seconds(60)) { 4 } == 4)
+    }
+
+    /// Work that can't be called off either.
+    @Test func nobodyWaitsForOneThatNeverComes() async {
+        let (never, end) = AsyncStream.makeStream(of: Void.self)
+        let start = ContinuousClock.now
+        let answer = await soon(.milliseconds(200)) {
+            await Task.detached { for await _ in never {} }.value
+            return 4
+        }
+        #expect(answer == nil && ContinuousClock.now - start < .seconds(20))
+        end.finish()
+    }
+}
