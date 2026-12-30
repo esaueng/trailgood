@@ -47,12 +47,16 @@ final class Whereabouts {
                 guard let location = update.location, location.horizontalAccuracy >= 0 else { continue }
                 let found = Coordinate(
                     latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
-                // Someone who hasn't moved changes nothing on screen.
-                if found != place { place = found }
-                self.found = (location.timestamp, location.horizontalAccuracy)
+                take(found, at: location.timestamp, accuracy: location.horizontalAccuracy)
                 return
             }
         } catch {}
+    }
+
+    func take(_ found: Coordinate, at time: Date, accuracy: Double) {
+        // Someone who hasn't moved changes nothing on screen.
+        if found != place { place = found }
+        self.found = (time, accuracy)
     }
 
     /// Waits until it is clear how far away `hike` is, but not for long: under trees it can take minutes.
@@ -60,11 +64,13 @@ final class Whereabouts {
         await look(asking: asking, for: 16) { self.isTooFar(from: hike) != nil }
     }
 
-    /// Where the hiker stands right now, to within a few steps. Nil when that can't be found soon.
+    /// Where the hiker stands right now, to within a few steps. Nil when that can't be found soon, and when the app may not know it any
+    /// more: then a place from a moment ago doesn't count either.
     func lookExactly() async -> Coordinate? {
+        guard Self.isAllowed else { return nil }
         func isNow() -> Bool { exactPlace != nil && found.at.timeIntervalSinceNow > -60 }
         await look(asking: false, for: 16, until: isNow)
-        return isNow() ? place : nil
+        return Self.isAllowed && isNow() ? place : nil
     }
 
     /// Waits a moment for any place at all. A hike without a trail starts without one too.
