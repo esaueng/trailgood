@@ -20,8 +20,8 @@ public enum HikeBoxProblem: Error, Sendable {
     case refused
 }
 
-/// Sends what waits, and takes back what the hiker wants back. It tries only when it is asked to: after a tap, and when the
-/// app is opened.
+/// Sends what waits, and takes back what the hiker wants back. It tries only when it is asked to: after a tap, when the app is
+/// opened, and about once a minute while it is open and something still waits.
 public actor HikeSender {
     private let hikes: HikeStore
     private let sent: SentHikes

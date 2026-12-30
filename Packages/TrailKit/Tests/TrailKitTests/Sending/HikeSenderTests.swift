@@ -130,6 +130,36 @@ struct HikeSenderTests {
         #expect(box.hikes.count == 1)
     }
 
+    /// The service deletes a line after 365 days. If the answer was lost, sending it again then would keep it for another year.
+    @Test func whatMayHaveArrivedLongAgoIsNotSentAgain() async throws {
+        let (hike, cut) = try hike()
+        try sent.send(cut, of: hike.id)
+        box.state.withLock { $0.losesAnswers = true }
+        #expect(await run() == .broken)
+        #expect(try sent.states == [hike.id: .leaving])
+        box.state.withLock { $0.losesAnswers = false }
+        func open(afterDays days: Double) async -> HikeBoxProblem? {
+            var later = SentHikes(folder: place)
+            later.now = { Date(timeIntervalSinceNow: days * 86_400) }
+            return await HikeSender(hikes: hikes, sent: later, box: box).run { true }
+        }
+        // Deleted there meanwhile.
+        box.state.withLock { $0.hikes = [:] }
+        #expect(await open(afterDays: 366) == nil)
+        #expect(box.hikes.isEmpty)
+        #expect(box.asked == ["put", "remove"])
+        #expect(try sent.states == [hike.id: .takenBack])
+
+        // The hiker can send it again, and while it would still be there, it is tried again.
+        #expect(try sent.send(cut, of: hike.id))
+        box.state.withLock { $0.losesAnswers = true }
+        #expect(await run() == .broken)
+        box.state.withLock { $0.losesAnswers = false }
+        #expect(await open(afterDays: 200) == nil)
+        #expect(box.hikes.count == 1)
+        #expect(try sent.states == [hike.id: .sent])
+    }
+
     @Test func whatHasNotLeftIsTakenBackWithoutAWord() async throws {
         let (hike, cut) = try hike()
         try sent.send(cut, of: hike.id)

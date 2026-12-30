@@ -262,13 +262,14 @@ final class AppModel {
         await library.appIsInFront(true)
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
-        sending.run()
+        sending.appIsInFront(true)
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
     /// Lets iOS go on with the maps.
     func wentAway() {
+        sending.appIsInFront(false)
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()

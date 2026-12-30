@@ -103,6 +103,34 @@ final class SendHikeUITests: XCTestCase {
         XCTAssertTrue(state("Sent. Thank you", in: app).waitForExistence(timeout: 10))
     }
 
+    /// The service takes only so much in a minute, so whoever deletes many hikes at once needs several rounds. Nobody has to tap or
+    /// open the app again for that.
+    func testTriesAgainByItself() throws {
+        let edition = try editionWithAHike()
+        try edition.setSending("full", true)
+        let app = edition.app()
+        app.launchEnvironment["HIKES_PAUSE"] = "3"
+        app.launch()
+        openTheHike(in: app)
+        openSending(in: app)
+        send(in: app)
+        XCTAssertTrue(state("Not sent yet", in: app).waitForExistence(timeout: 10))
+        // More than one try fails.
+        sleep(7)
+        XCTAssertEqual(try edition.sent(), [])
+        try edition.setSending("full", false)
+        XCTAssertTrue(state("Sent. Thank you", in: app).waitForExistence(timeout: 15))
+
+        try edition.setSending("full", true)
+        app.buttons["Take it back"].tap()
+        XCTAssertTrue(state("Taking it back", in: app).waitForExistence(timeout: 5))
+        sleep(4)
+        XCTAssertEqual(try edition.sent().count, 1)
+        try edition.setSending("full", false)
+        XCTAssertTrue(state("Taken back", in: app).waitForExistence(timeout: 15))
+        XCTAssertEqual(try edition.sent(), [])
+    }
+
     /// Not even what is on its way goes on during a hike.
     func testAHikeThatBeginsStopsSending() throws {
         let edition = try editionWithAHike()
