@@ -13,6 +13,20 @@ struct TrailLook {
     /// From here on a line has dashes. Farther out they would run into each other.
     static let dashes = 9.0
 
+    /// The unbroken lines, and the outlines with dashes that take their place.
+    static let (whole, dashed) = (Span(from: 0, to: dashes), Span(from: dashes, to: MapSight.near))
+
+    /// From which zoom to which lines are to be seen.
+    ///
+    /// Until the tiles of a new level are made, MapLibre shows those of the level before, and a tile has only the lines that
+    /// belong on its own level. Where one kind of line takes over from another, all trails were gone for that moment. So
+    /// the tiles have each kind for one level more on either side, where it is not to be seen.
+    struct Span {
+        let from, to: Double
+
+        var inTiles: ClosedRange<Double> { max(from - 1, 0)...to + 1 }
+    }
+
     /// From far out, unbroken. Where no piece can be told from the next, a trail that is closed somewhere has the color of a
     /// closed one: nobody may take it for one with no closure listed.
     static let far = [

@@ -51,6 +51,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     private static let far = 20.0
     /// How long the map glides, s.
     private static let glide = 0.4
+    /// And after a flick to the edge of what there is, s.
+    private static let slide = 0.6
 
     private let map: MapModel
     private let sheet: SheetModel
@@ -234,22 +236,28 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     private func move(to pose: MapPose, animated: Bool = true, then: (() -> Void)? = nil) {
         guard let view else { return }
-        moves += 1
-        let (move, center) = (moves, pose.middle.location)
         guard animated, !isCalm, view.style != nil else {
+            moves += 1
             target = nil
-            view.setCenter(center, zoomLevel: pose.zoom, direction: pose.direction, animated: false)
+            view.setCenter(pose.middle.location, zoomLevel: pose.zoom, direction: pose.direction, animated: false)
             then?()
             return
         }
+        glide(to: pose, for: Self.glide, CAMediaTimingFunction(name: .easeInEaseOut), then: then)
+    }
+
+    private func glide(
+        to pose: MapPose, for time: Double, _ curve: CAMediaTimingFunction, then: (() -> Void)? = nil
+    ) {
+        guard let view else { return }
+        moves += 1
+        let (move, center) = (moves, pose.middle.location)
         target = pose
         let camera = MLNMapCamera(
             lookingAtCenter: center,
             altitude: MLNAltitudeForZoomLevel(pose.zoom, 0, center.latitude, view.bounds.size), pitch: 0,
             heading: pose.direction)
-        view.setCamera(
-            camera, withDuration: Self.glide, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut)
-        ) { [weak self] in
+        view.setCamera(camera, withDuration: time, animationTimingFunction: curve) { [weak self] in
             if self?.moves == move { self?.target = nil }
             then?()
         }
@@ -417,7 +425,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// With Michigan in sight, and no farther out than a little more than all of it.
     private func kept(_ wish: MapPose) -> MapPose {
         let all = pose(around: MapArea(MLNCoordinateBounds(sw: Michigan.sw.location, ne: Michigan.ne.location)))
-        return wish.kept(seeing: seen.size, shift: shift, least: all.zoom - 0.15)
+        // It is farther out already when the sheet has gone down since. A finger that only moves it changes nothing about that.
+        return wish.kept(seeing: seen.size, shift: shift, least: min(all.zoom - 0.15, view?.zoomLevel ?? .infinity))
     }
 
     func mapView(
@@ -441,8 +450,13 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         // without its new tiles and names: only another move ends it, so there is always one, of nothing to be seen.
         if held == nil {
             Task { [weak self] in
-                guard let self, let best = held else { return }
+                guard let self, let best = held, let pose else { return }
                 held = nil
+                // A flick would go a long way beyond, and the map runs out at the edge as it does anywhere else. That is
+                // no motion of its own, so it does with Reduce Motion too.
+                guard pose.isNext(to: best) else {
+                    return glide(to: best, for: Self.slide, CAMediaTimingFunction(controlPoints: 0, 0, 0.25, 1))
+                }
                 let nudge = abs(best.zoom - view.zoomLevel) < 1e-5 ? 1e-4 : 0
                 view.setCenter(
                     best.middle.location, zoomLevel: best.zoom + nudge, direction: best.direction, animated: false)

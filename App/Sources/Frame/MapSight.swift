@@ -76,8 +76,30 @@ struct MapPose: Equatable {
         return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
     }
 
+    /// So near that the map can go there at once, as it does with a finger. Farther away that would be a jump.
+    func isNext(to other: MapPose) -> Bool {
+        let way = offset(to: other.middle)
+        return hypot(way.x, way.y) < 40 && abs(zoom - other.zoom) < 0.2
+    }
+
     /// Metres for each point in the middle.
     var metres: Double { 40_075_016.686 * cos(middle.latitude * .pi / 180) / scale }
+}
+
+/// Two fingers that move apart always turn a little too, and the map would lie askew after every closer look. It turns with
+/// them only once they clearly mean it, and from there on.
+struct Twist {
+    /// Degrees.
+    static let least = 20.0
+
+    private(set) var isMeant = false
+    private var sum = 0.0
+
+    /// - Parameter degrees: Since the last time.
+    mutating func add(_ degrees: Double) {
+        sum += degrees
+        if abs(sum) >= Self.least { isMeant = true }
+    }
 }
 
 /// What a finger on the map can mean, in points.

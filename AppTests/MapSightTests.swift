@@ -132,4 +132,41 @@ struct MapSightTests {
         #expect(Self.kept(44.5, -85, 2).zoom == 5)
         #expect(Self.kept(44.5, -85, 4.9995).zoom == 4.9995)
     }
+
+    /// A flick that would leave Michigan put the map somewhere else from one picture to the next.
+    @Test(arguments: [6.0, 11], [0.0, 30])
+    func itGoesOnlyAStepAtOnce(zoom: Double, turned: Double) {
+        let pose = MapPose(middle: Coordinate(latitude: 44.5, longitude: -85), zoom: zoom, direction: turned)
+        #expect(pose.isNext(to: pose))
+        #expect(pose.isNext(to: pose.moved(by: CGPoint(x: 20, y: -20))))
+        #expect(!pose.isNext(to: pose.moved(by: CGPoint(x: 30, y: 30))))
+        #expect(!pose.isNext(to: pose.moved(by: CGPoint(x: 0, y: -400))))
+        var closer = pose
+        closer.zoom += 0.1
+        #expect(pose.isNext(to: closer))
+        closer.zoom += 0.4
+        #expect(!pose.isNext(to: closer) && !closer.isNext(to: pose))
+    }
+
+    // MARK: Two fingers
+
+    /// They tremble, and MapLibre adds that up.
+    @Test func theMapDoesNotTurnByAccident() {
+        var twist = Twist()
+        for _ in 0..<200 {
+            twist.add(1.5)
+            twist.add(-1.5)
+        }
+        for _ in 0..<15 { twist.add(1) }
+        #expect(!twist.isMeant)
+    }
+
+    @Test(arguments: [1.0, -1]) func itTurnsOnceTheFingersMeanIt(way: Double) {
+        var twist = Twist()
+        for _ in 0..<25 { twist.add(way) }
+        #expect(twist.isMeant)
+        // And back again, until they are lifted.
+        for _ in 0..<25 { twist.add(-way) }
+        #expect(twist.isMeant)
+    }
 }

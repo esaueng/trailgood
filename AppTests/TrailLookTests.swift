@@ -37,6 +37,21 @@ struct TrailLookTests {
         #expect(TrailLine.alike([none, somewhere, closed, none]).count == 3)
     }
 
+    /// All trails were gone for a moment each time the map went over the zoom where the lines get their dashes: until the new
+    /// tiles are made it shows those of the level before, and they had only the other kind of lines.
+    @Test func whereTheLinesChangeTheTilesOfBothSidesHaveBoth() {
+        /// As MapLibre decides which lines a tile has.
+        func isIn(_ level: Int, _ span: TrailLook.Span) -> Bool {
+            Double(level) >= span.inTiles.lowerBound.rounded(.down)
+                && Double(level) < span.inTiles.upperBound.rounded(.up)
+        }
+        for level in [8, 9] { #expect(isIn(level, TrailLook.whole) && isIn(level, TrailLook.dashed)) }
+        // From closer up the exact lines are there. On the way out the outlines have to be there again.
+        #expect(isIn(11, TrailLook.dashed) && isIn(12, TrailLook.dashed))
+        #expect(!isIn(7, TrailLook.dashed) && !isIn(10, TrailLook.whole))
+        #expect(TrailLook.whole.to == TrailLook.dashed.from)
+    }
+
     /// Red, green and red, in dashes of another length than the others have. As quiet as they are.
     @Test func itsPiecesFitAndAreNoHeavier() throws {
         let line = try Self.line(.partlyClosed)
