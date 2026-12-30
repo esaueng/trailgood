@@ -470,20 +470,42 @@ final class AccessibilityUITests: XCTestCase {
             XCTAssertTrue(shown.waitForExistence(timeout: 10), app.debugDescription)
             let screen = wish.isEmpty ? "Heart rate offered" : "Heart rate, \(kind)"
             // Its heading at the top, and the rest of the block below.
-            for _ in 0..<20 where !shown.isHittable || shown.frame.minY > app.frame.height * 0.3 {
-                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-            }
-            sleep(1)
+            bringUp(shown, in: app)
+            XCTAssertTrue(shown.isHittable, "\(screen) isn't on the screen: \(shown.frame)")
             keepPicture(of: app, "\(screen), \(colors), \(textSize)")
             try audit(app, "\(screen), \(colors), \(textSize)")
             if textSize != "L", !wish.isEmpty {
-                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-                sleep(1)
-                keepPicture(of: app, "\(screen), its end, \(colors), \(textSize)")
-                try audit(app, "\(screen), its end, \(colors), \(textSize)")
+                for (pulls, part) in [(1, "its middle"), (2, "its end")] {
+                    // The audit leaves the page somewhere else.
+                    bringUp(shown, in: app)
+                    XCTAssertTrue(shown.isHittable, "\(screen) isn't on the screen: \(shown.frame)")
+                    for _ in 0..<pulls { pull(app, by: 0.45) }
+                    keepPicture(of: app, "\(screen), \(part), \(colors), \(textSize)")
+                    try audit(app, "\(screen), \(part), \(colors), \(textSize)")
+                }
             }
             app.terminate()
         }
+    }
+
+    /// Pulls the page until this is near its top, or the page is at its end. A swipe goes past it when the text is large.
+    private func bringUp(_ shown: XCUIElement, in app: XCUIApplication) {
+        var before = Double.infinity
+        for _ in 0..<40 {
+            let top = shown.frame.minY / app.frame.height
+            if (0.12...0.3).contains(top) || abs(top - before) < 0.005 { return }
+            before = top
+            pull(app, by: min(max(top - 0.2, -0.45), 0.45))
+        }
+    }
+
+    /// Up by this share of the screen, without going on by itself.
+    private func pull(_ app: XCUIApplication, by share: Double) {
+        let from = share > 0 ? 0.7 : 0.25
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from - share)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
     }
 
     /// The heart rate that a watch sends during a hike.
