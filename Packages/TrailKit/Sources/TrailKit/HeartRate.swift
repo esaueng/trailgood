@@ -81,7 +81,9 @@ public struct HeartReview: Sendable, Hashable {
         let step = max(60, duration / most)
         var line = step > 60 ? mean(of: points, every: step) : minutes
         // It belongs on the line, as it is one of the two numbers over it.
-        if !line.contains(highest) { line.insert(highest, at: line.firstIndex { $0.time > highest.time } ?? line.count) }
+        if !line.contains(highest) {
+            line.insert(highest, at: line.firstIndex { $0.time > highest.time } ?? line.count)
+        }
         var lines: [[Point]] = []
         for point in line {
             if let last = lines.last?.last, point.time - last.time <= max(gap, 2 * step) {

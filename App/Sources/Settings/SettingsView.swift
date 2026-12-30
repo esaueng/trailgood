@@ -67,11 +67,21 @@ struct SettingsView: View {
                 PageLine("Kind of map", MapKind.choice.value.name, sign: "square.3.layers.3d", page: .kinds, at: .half)
                 PageLine("Maps on this iPhone", mapsText, sign: "map", page: .maps(nil), at: .low)
                 SwitchLine(
-                    "Turn the map with me", "During a hike the way you walk is at the top. The compass on the map switches it too.", sign: "location.north.line",
-                    isOn: Binding { MapModel.turnsWithMe.value } set: { MapModel.turnsWithMe.value = $0 })
+                    "Turn the map with me",
+                    "During a hike the way you walk is at the top. The compass on the map switches it too.",
+                    sign: "location.north.line",
+                    isOn: Binding {
+                        MapModel.turnsWithMe.value
+                    } set: {
+                        MapModel.turnsWithMe.value = $0
+                    })
                 SwitchLine(
                     "Keep the screen on", "During a hike. Uses more battery.", sign: "sun.max",
-                    isOn: Binding { ScreenStaysOn.choice.value } set: { ScreenStaysOn.choice.value = $0 })
+                    isOn: Binding {
+                        ScreenStaysOn.choice.value
+                    } set: {
+                        ScreenStaysOn.choice.value = $0
+                    })
             }
             GroupName("Health and watch")
             SettingsList {

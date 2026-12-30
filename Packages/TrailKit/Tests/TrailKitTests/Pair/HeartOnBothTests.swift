@@ -137,7 +137,8 @@ struct HeartOnBothTests {
     }
 
     private func files(in folder: URL) throws -> [URL] {
-        let all = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]))
+        let all = try #require(
+            FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]))
         return try all.compactMap { $0 as? URL }.filter {
             try $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
         }

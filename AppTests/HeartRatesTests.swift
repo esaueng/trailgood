@@ -152,18 +152,23 @@ final class HeartRatesTests {
         #expect(words.average == "120" && words.averageSpoken == "Average 120 beats a minute")
         #expect(words.highestSpoken == "Highest 120 beats a minute" && words.part == nil)
         #expect(words.chart.hasPrefix("Heart rate over the hike. Between 120 and 120 beats a minute, highest after "))
-        #expect(try HeartWords(review(partial: true)).part?.hasPrefix("Measured for about 20\u{00A0}min of 50\u{00A0}min") == true)
+        #expect(
+            try HeartWords(review(partial: true)).part?.hasPrefix("Measured for about 20\u{00A0}min of 50\u{00A0}min")
+                == true)
     }
 
     /// Nobody may read it as a verdict, or that the hiker has refused something.
     @Test func saysNothingAboutHealthAndClaimsNoRefusal() throws {
         let all =
             HeartWords.instead(of: .finding(.nothing)) + HeartWords.instead(of: .finding(.tooFew))
-            + HeartWords.instead(of: .unreadable) + [try review(partial: true)].flatMap {
+            + HeartWords.instead(of: .unreadable)
+            + [try review(partial: true)].flatMap {
                 [HeartWords($0).chart, HeartWords($0).part ?? ""]
             }
         for text in all {
-            for word in ["zone", "calor", "too high", "too low", "healthy", "normal", "danger", "refused", "you didn’t"] {
+            for word in [
+                "zone", "calor", "too high", "too low", "healthy", "normal", "danger", "refused", "you didn’t",
+            ] {
                 #expect(!text.lowercased().contains(word), "\(text)")
             }
         }

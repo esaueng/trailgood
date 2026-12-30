@@ -62,7 +62,8 @@ struct HeartReviewTests {
 
     /// A part that was measured more often doesn't count more.
     @Test func everyMinuteCountsTheSame() throws {
-        let all = rates(stride(from: 0, through: 599, by: 1)) { _ in 100 }
+        let all =
+            rates(stride(from: 0, through: 599, by: 1)) { _ in 100 }
             + rates(stride(from: 600, through: 1199, by: 60)) { _ in 140 }
         #expect(try abs(#require(review(all, hike(1200))).average - 120) < 0.001)
     }
