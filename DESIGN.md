@@ -815,9 +815,10 @@ number.
   says "You're here". Where several trails share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's
   page. During a hike the card only tells, as no second hike can begin.
 - The line of a trail that was tapped covers the red of others on its path, so it comes once the watch knows all that is
-  closed there. Where that can't be read the trail has only its card. The hike under way is there at once, with what its own
-  record says is closed. A hike from the iPhone can have begun on older trails, so what the watch knows is closed on its trail
-  is on it at once too, unless the hike is known to be from newer ones. What others say is added when it is read.
+  closed there. Where that can't be read the trail has only its card. The hike under way is there at once, and what the
+  map has in red around it lies over its line, as red as without the hike, since a hike from the iPhone can have begun on
+  other trails. At worst a red line is beside the one of the hike. Only of its own trail does a hike that is known to be
+  from newer trails know more itself.
 - Newer closures from the iPhone come onto the open map, which stays where it is. The card stays with its trail.
 - The card's words grow with the text size as long as some of the map is in sight above it.
 - A warning comes to the front over the full map too, whatever it shows.

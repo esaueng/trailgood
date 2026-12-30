@@ -23,7 +23,7 @@ struct DrawnMap: View {
     /// With the wrist down only the lines are left, thin and dark.
     enum Mood { case bright, faded, dimmed }
 
-    var ground: MapGround
+    let ground: MapGround
     var walked: [[Coordinate]] = []
     /// The way back, when it is to be seen.
     var back: [Coordinate] = []
@@ -31,6 +31,8 @@ struct DrawnMap: View {
     var ahead: [[Coordinate]]?
     /// Closed too, but only another trail on the same path says so.
     var closedByOthers: [[Coordinate]] = []
+    /// What the full map has in red around the hike. It is drawn as there, over the lines of the hike.
+    var closures: ClosuresAround?
     var me: Me?
     /// The nearest place on the trail, for a hiker who is off it and may go straight there.
     var toTrail: Coordinate?
@@ -101,6 +103,7 @@ struct DrawnMap: View {
         if let ahead { stroke(ground.lines(ahead), .walk) }
         stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
         stroke(ground.lines([back]), .back)
+        drawClosures(in: context, size)
         stroke(ground.closed, .closed)
         stroke(ground.lines(closedByOthers), .closed)
         drawSigns(in: context, view, size)
@@ -112,6 +115,19 @@ struct DrawnMap: View {
         }
         drawWayToTrail(in: context, view)
         drawMe(in: context, view)
+    }
+
+    private func drawClosures(in context: GraphicsContext, _ size: CGSize) {
+        guard case .over(let camera) = sight, let closures, !closures.isEmpty else { return }
+        let trails =
+            camera.zoom < MapPainter.dashes
+            ? closures.fromAfar : camera.zoom < MapStudio.exact ? closures.near : closures.exact ?? closures.near
+        let corner = CGPoint(
+            x: camera.middle.x * camera.world - size.width / 2, y: camera.middle.y * camera.world - size.height / 2)
+        context.withCGContext {
+            // In points, as the view has its own pixels.
+            MapPainter(scale: 1).draw(trails, camera.zoom, CGRect(origin: corner, size: size), in: $0)
+        }
     }
 
     /// From meters east and south to points on the screen.

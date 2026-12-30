@@ -191,16 +191,16 @@ public struct TrailLine: Sendable, Hashable {
         guard hike.access.status != .closed, !hike.isOutline else { return [] }
         var bare = hike
         (bare.access.status, bare.sections) = (.noClosureListed, [])
-        // A route has the id of one of its trails, which can be among the others.
-        bare.id = "the hike itself"
         // A closed part can lie just outside, beside a trail along the edge. This is more than 10 m.
         var around = Bounds(hike.lines.lazy.joined())
         let margin = 0.0002
         (around.south, around.north) = (around.south - margin, around.north + margin)
         (around.west, around.east) = (around.west - margin, around.east + margin)
         let lines = once([bare] + others, in: around)
+        var own = NearLines()
+        for line in hike.lines(.closed) { own.add(line) }
         var parts: [[Coordinate]] = []
-        for line in lines where line.isClosed && line.trails.contains(bare.id) {
+        for line in lines where line.isClosed && line.trails.contains(hike.id) {
             // It is one part, whoever else uses some of it.
             if let last = parts.last?.last, last == line.points[0] {
                 parts[parts.count - 1] += line.points.dropFirst()
@@ -208,17 +208,10 @@ public struct TrailLine: Sendable, Hashable {
                 parts.append(line.points)
             }
         }
-        return rest(of: parts, beside: hike.lines(.closed))
+        return parts.flatMap { own.rest(of: $0, beside: 3, along: 12, step: 6) }.filter { $0.count >= 2 }
     }
 
-    /// What of these closed parts isn't among the others, which can have other points on the same path.
-    static func rest(of parts: [[Coordinate]], beside others: [[Coordinate]]) -> [[Coordinate]] {
-        var near = NearLines()
-        for line in others { near.add(line) }
-        return parts.flatMap { near.rest(of: $0, beside: 3, along: 12, step: 6) }.filter { $0.count >= 2 }
-    }
-
-    /// Lines of which nobody asks whose they are, each path once.
+    /// The same for lines of which nobody asks whose they are.
     static func once(_ lines: [[Coordinate]]) -> [[Coordinate]] {
         var drawn = Set<Piece>()
         return lines.flatMap { line in
@@ -316,7 +309,7 @@ public struct TrailLine: Sendable, Hashable {
 
 extension Hike {
     /// Its record says that a part of it is closed, wherever that is.
-    fileprivate var hasClosedPart: Bool {
+    var hasClosedPart: Bool {
         access.status == .partlyClosed || hasUnplacedClosure || !lines(.closed).isEmpty
     }
 }

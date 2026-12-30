@@ -74,10 +74,8 @@ final class MapTrailsKeeper {
     private let maps: MapsOnWatch
     private let make: @Sendable (Edition, Task<Void, Never>?) -> TrailsOnMap
     @ObservationIgnored private var trails: TrailsOnMap?
-    /// The hike under way with what this watch knows is closed on its trail, and what that was made of.
-    @ObservationIgnored private var hike: (of: MapGround, from: Int?, edition: Int, ground: MapGround)?
-    /// Where other trails on the path of a hike are closed.
-    private var onHike: (hike: Hike.ID, lines: [[Coordinate]], edition: Int, closed: [[Coordinate]], isAll: Bool)?
+    /// What is closed around the last hike.
+    @ObservationIgnored private var closures: ClosuresAround?
 
     /// - Parameter make: Other trails only in tests. They wait for the end of those before.
     init(
@@ -96,42 +94,25 @@ final class MapTrailsKeeper {
         return MapStudio(maps: maps, trails: new, scale: scale)
     }
 
-    /// The hike under way as it lies over the full map. One from the iPhone can have begun on older trails, and its line covers
-    /// what this watch knows is closed there. So that is on it too, from the first picture on.
-    /// - Parameter number: The edition it began on. Nil when nobody knows.
-    func ground(_ ground: MapGround, from number: Int?, in edition: Edition) -> MapGround {
-        if let hike, hike.of === ground, hike.from == number, hike.edition == edition.number { return hike.ground }
-        let new = ground.hike.flatMap { edition.withClosures($0, from: number) }.map { MapGround($0) } ?? ground
-        hike = (ground, number, edition.number, new)
+    /// What the map has in red around the hike under way: with the exact lines once they are read, and until then from what is
+    /// in memory, so it is there from the first picture on.
+    func closures(_ question: ClosuresAround.Question, in edition: Edition) -> ClosuresAround {
+        if let closures, closures.question == question { return closures }
+        let new = edition.answer(question)
+        closures = new
         return new
     }
 
-    /// Where other trails on the path of the hike under way are closed, as far as that is known by now.
-    func closedByOthers(on hike: Hike, in edition: Edition) -> [[Coordinate]] {
-        known(on: hike, in: edition)?.closed ?? []
-    }
-
-    /// Reads that, once for a hike. Where it can't be read it is asked for again the next time.
-    /// - Parameter number: The edition the hike began on. Nil when nobody knows.
-    func readClosedByOthers(on hike: Hike, from number: Int?, in edition: Edition) async {
-        if known(on: hike, in: edition)?.isAll == true { return }
-        let all = try? await edition.everythingClosedByOthers(on: hike, from: number)
-        let closed: [[Coordinate]]
-        if let all { closed = all } else { closed = await edition.closedByOthers(on: hike, from: number) }
-        guard !Task.isCancelled else { return }
-        onHike = (hike.id, hike.lines, edition.number, closed, all != nil)
-    }
-
-    /// Two routes can have the same id. The same lines are compared at once.
-    private func known(on hike: Hike, in edition: Edition) -> (closed: [[Coordinate]], isAll: Bool)? {
-        guard let onHike, onHike.hike == hike.id, onHike.edition == edition.number, onHike.lines == hike.lines
-        else { return nil }
-        return (onHike.closed, onHike.isAll)
+    /// Reads the exact lines, once for a hike. Nil where they can't be read, and then they are asked for again the next time.
+    func exactClosures(_ question: ClosuresAround.Question, in edition: Edition) async -> ClosuresAround? {
+        let known = closures(question, in: edition)
+        if known.exact != nil { return known }
+        guard let exact = try? await edition.exactly(known) else { return nil }
+        // Another hike can have come meanwhile.
+        if closures?.question == question { closures = exact }
+        return exact
     }
 
     /// Nobody looks at the map any more.
-    func forget() {
-        maps.forget()
-        hike = nil
-    }
+    func forget() { maps.forget() }
 }

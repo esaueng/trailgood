@@ -409,7 +409,9 @@ public actor TrailsOnMap {
                 }.map(\.0.id))
         }
         let all = near.reduce(into: Set()) { $0.formUnion($1) }
-        guard !areas.isEmpty, let full = try? await edition.inFull(all), !isStopped else { return found }
+        guard !areas.isEmpty, let full = try? await edition.inFull(all), !isStopped else {
+            return isStopped ? [:] : found
+        }
         for ((id, area), near) in zip(areas, near) {
             let trails = MapTrails(TrailLine.once(full.filter { near.contains($0.id) }, in: area), places: places)
             found[id] = trails

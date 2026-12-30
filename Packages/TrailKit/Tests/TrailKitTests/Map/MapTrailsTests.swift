@@ -329,6 +329,139 @@ struct MapTrailsTests {
         #expect(await trails.known(squares).isEmpty)
     }
 
+    /// Its trails are read for another square when it is stopped. Whoever waits gets nothing, not even what was there before.
+    @Test func nothingComesFromSquaresThatWereStopped() async throws {
+        let (edition, _) = try await edition { $0.lines = ["c": [at(0, 90_000), at(300, 90_000)]] }
+        let log = Counter()
+        let (reached, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        var store = edition.store
+        store.disk.willRead = { name in
+            guard name.hasPrefix("trails-"),
+                log.names.withLock({
+                    $0.append(name); return $0.count == 2
+                })
+            else { return }
+            reached.signal()
+            _ = goOn.wait(timeout: .now() + 20)
+        }
+        let trails = TrailsOnMap(try Edition(edition.index, in: store))
+        let squares = try ["a", "c"].map { id in
+            let hike = try #require(edition.hikes.first { $0.id == id })
+            return MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(try #require(hike.lines[0].first)))
+        }
+        #expect(await trails.exact([squares[0]]).count == 1)
+        let asked = Task { await trails.exact(squares) }
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                _ = reached.wait(timeout: .now() + 20)
+                done.resume()
+            }
+        }
+        await trails.stop()
+        goOn.signal()
+        #expect(await asked.value.isEmpty)
+        #expect(await trails.bytes == 0)
+        #expect(log.names.withLock(\.count) == 2)
+    }
+
+    // MARK: Closures around a hike
+
+    private func looks(_ map: MapTrails?) -> [MapTrails.Look] {
+        Set(map?.lines.map(\.look) ?? []).sorted { "\($0)" < "\($1)" }
+    }
+
+    private func around(_ hike: Hike, from number: Int?, in edition: Edition) async throws -> ClosuresAround {
+        try await edition.exactly(edition.answer(edition.closures(around: hike, from: number)))
+    }
+
+    /// Its own trail is closed, and one that crosses it, and one far away.
+    private func closedAround() async throws -> (edition: Edition, hike: Hike) {
+        let edition = try await edition {
+            $0.number = 5
+            $0.hikes = ["east": ["a", "b", "d"], "west": ["c"]]
+            $0.lines = [
+                "a": [at(0, 0), at(3000, 0)], "b": [at(1500, -500), at(1500, 500)], "d": [at(0, 300), at(3000, 300)],
+                "c": [at(0, 90_000), at(9000, 90_000)],
+            ]
+            $0.closed = ["a", "b", "c"]
+        }.edition
+        // As it was in an older one, where nothing was closed.
+        var hike = try #require(edition.hikes.first { $0.id == "a" })
+        (hike.access.status, hike.sections) = (.noClosureListed, [])
+        return (edition, hike)
+    }
+
+    /// What is closed here can be open again there. What is closed on others counts anyway.
+    @Test func onlyAHikeFromNewerTrailsKnowsItsOwnBetter() async throws {
+        let (edition, hike) = try await closedAround()
+        for number in [4, 5, nil] {
+            #expect(try await self.around(hike, from: number, in: edition).trails == ["a", "b"])
+        }
+        let around = try await around(hike, from: 6, in: edition)
+        #expect(around.trails == ["b"] && looks(around.exact) == [.closed])
+        // One without a trail has none of its own.
+        var free = Hike.withoutTrail(named: "")
+        free.lines = hike.lines
+        #expect(try await self.around(free, from: 6, in: edition).trails == ["a", "b"])
+    }
+
+    /// Two hikes on the same path from different trails are two questions, so the answer to one is never taken for the other.
+    @Test func theQuestionHasAllThatTheAnswerDependsOn() async throws {
+        let (edition, hike) = try await closedAround()
+        let question = edition.closures(around: hike, from: 4)
+        #expect(question != edition.closures(around: hike, from: 6))
+        #expect(question == edition.closures(around: hike, from: nil))
+        var other = hike
+        other.lines = [[at(0, 0), at(3000, 40)]]
+        #expect(question != edition.closures(around: other, from: 4))
+        #expect(edition.answer(question).question == question)
+    }
+
+    /// Nobody knows which part it is, so all of the trail is as on the map without the hike.
+    @Test func aClosureWithoutAPlaceIsAround() async throws {
+        let edition = try await edition {
+            $0.lines = ["a": [at(0, 0), at(3000, 0)]]
+            $0.closedParts = ["a": []]
+        }.edition
+        let hike = try #require(edition.hikes.first { $0.id == "a" })
+        #expect(hike.hasUnplacedClosure)
+        let around = try await around(hike, from: nil, in: edition)
+        for map in [around.fromAfar, around.near, around.exact] { #expect(looks(map) == [.somewhereClosed]) }
+    }
+
+    /// From close up only the closed part is drawn, from far away all of the trail, as on the map.
+    @Test func aClosedPartIsAroundAsTheMapHasIt() async throws {
+        let edition = try await edition {
+            $0.lines = ["a": [at(0, 0), at(3000, 0)]]
+            $0.closedParts = ["a": [[at(1000, 0), at(1400, 0)]]]
+        }.edition
+        let around = try await around(try #require(edition.hikes.first { $0.id == "a" }), from: nil, in: edition)
+        func length(_ map: MapTrails?) -> Double {
+            map.map { map in map.lines.reduce(0) { $0 + Self.length(map, $1) } } ?? 0
+        }
+        #expect(looks(around.near) == [.closed] && abs(length(around.near) - 400) < 15)
+        #expect(looks(around.exact) == [.closed] && abs(length(around.exact) - 400) < 15)
+        #expect(looks(around.fromAfar) == [.somewhereClosed] && length(around.fromAfar) > 2800)
+    }
+
+    /// What is in memory is there anyway, and that the rest couldn't be read is said, so that it is asked for again.
+    @Test func closuresThatCantBeReadAreThereByTheirOutlines() async throws {
+        let (edition, hike) = try await closedAround()
+        for region in edition.index.regions {
+            try FileManager.default.removeItem(at: #require(edition.store.url(of: region.trails)))
+        }
+        let around = edition.answer(edition.closures(around: hike, from: nil))
+        #expect(looks(around.near) == [.closed] && around.exact == nil)
+        await #expect(throws: (any Error).self) { _ = try await edition.exactly(around) }
+    }
+
+    @Test func nothingIsReadWhereNothingIsClosed() async throws {
+        let (edition, read) = try await edition { $0.closed = ["c"] }
+        let around = try await around(try #require(edition.hikes.first { $0.id == "a" }), from: nil, in: edition)
+        #expect(around.isEmpty && around.near.lines.isEmpty && around.exact?.lines.isEmpty == true)
+        #expect(read().isEmpty)
+    }
+
     /// The outlines are up to 10 m beside the trail, and better than nothing.
     @Test func whatCantBeReadIsLeftOut() async throws {
         let (edition, _) = try await edition { $0.lines = ["a": [at(0, 0), at(300, 0)]] }

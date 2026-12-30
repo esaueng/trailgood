@@ -302,7 +302,7 @@ struct MapEngineTests {
 
 extension Edition {
     /// Places all over the state where two trails with nothing closed use the same path, and which two.
-    fileprivate func sharedPlaces() -> [(place: Coordinate, trails: [Hike.ID])] {
+    func sharedPlaces() -> [(place: Coordinate, trails: [Hike.ID])] {
         var owners: [Coordinate: [Hike.ID]] = [:]
         for hike in hikes where hike.access.status == .noClosureListed {
             // Next to each other on both, so that it is no crossing.
@@ -611,100 +611,6 @@ struct PickedTrailTests {
         #expect(try red(ground, [line]) > 50)
     }
 
-    /// The way ahead is what a hiker opens the map for, so it waits for nothing. What others say is closed on it is added when
-    /// it is read, and is there from the first picture on the next time.
-    @Test func theHikeIsThereAtOnce() async throws {
-        let shared = try #require(try await Library.inTheApp().open(isHiking: false).sharedPlaces().first)
-        let published = try TestEdition(closedSince: [shared.trails[1]])
-        defer { published.remove() }
-        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
-        let edition = try await Library.onWatch(root: root, bundle: published.folder, key: key).open(isHiking: false)
-        var hike = try #require(try await edition.hike(shared.trails[0]))
-        let camera = MapCamera(middle: WorldPoint(shared.place), zoom: 14)
-        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
-        func dots(ahead: [[Coordinate]]?) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
-            let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: ahead), start: nil, label: "")
-            let map = MapScreen.drawn(hiking, .over(camera), closed: keeper, in: edition)
-            return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
-        }
-        func green(_ dots: [(red: UInt8, green: UInt8, blue: UInt8)]) -> Int {
-            dots.count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue }
-        }
-        func red(_ dots: [(red: UInt8, green: UInt8, blue: UInt8)]) -> Int {
-            dots.count { $0.red > 150 && $0.green < 170 && $0.blue < 170 }
-        }
-        let before = try dots(ahead: hike.lines)
-        #expect(try green(before) > 50 && red(before) == 0 && green(dots(ahead: nil)) > 50)
-        // The dots of land that may be private are on it from the start too.
-        let sure = hike
-        hike.mayBePrivate = "no_public_owner_found"
-        #expect(try green(dots(ahead: hike.lines)) < green(before))
-        hike = sure
-        await keeper.readClosedByOthers(on: hike, from: nil, in: edition)
-        #expect(try red(dots(ahead: hike.lines)) > 50)
-
-        // Now without the files, as nothing is read again.
-        try removeTrails(of: published, root)
-        await keeper.readClosedByOthers(on: hike, from: nil, in: edition)
-        #expect(try red(dots(ahead: hike.lines)) > 50)
-        // Another way with the same id has nothing of that.
-        var other = hike
-        other.lines = [Array(hike.lines[0].reversed())]
-        #expect(keeper.closedByOthers(on: other, in: edition).isEmpty)
-    }
-
-    /// A hike from the iPhone can have begun on older trails than those of the watch. Its line covers the red one of the map, so
-    /// the closure has to be on the hike.
-    @Test func aClosureThatOnlyTheWatchKnowsIsOnAHikeFromTheIPhone() async throws {
-        let trail = "norway-ridge-pathway"
-        let published = try TestEdition(daysOldInApp: 10, closedSince: [trail])
-        defer { published.remove() }
-        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
-        func edition(_ folder: URL) async throws -> Edition {
-            try await Library.onWatch(root: root.appending(path: UUID().uuidString), bundle: folder, key: key)
-                .open(isHiking: false)
-        }
-        let (old, edition) = (try await edition(published.inApp), try await edition(published.folder))
-        #expect(edition.number > old.number && edition.outline(trail)?.access.status == .closed)
-        let begun = try #require(try await old.hike(trail, withHeights: true))
-        // As it comes from the iPhone.
-        let paper = try HikePaper(
-            .hike, HandedHike(begun, HikeRecording(hike: begun, startedAt: 0, edition: old.number)))
-        let handed: HandedHike = try paper.value()
-        let hike = handed.hike
-        let line = try #require(hike.lines.max { $0.count < $1.count })
-        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 14)
-        let ground = MapGround(hike)
-        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
-        func colors(from number: Int?) throws -> (red: Int, green: Int) {
-            let hiking = FullMap.Hiking(
-                map: HikeMap(ground: ground, ahead: hike.lines), edition: number, start: nil, label: "")
-            let map = MapScreen.drawn(hiking, .over(camera), closed: keeper, in: edition)
-            let dots = try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
-            return (
-                dots.count { $0.red > 150 && $0.green < 170 && $0.blue < 170 },
-                dots.count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue }
-            )
-        }
-        for number in [handed.recording.edition, nil] {
-            // From the first picture on, and still once everything is read.
-            var seen = try colors(from: number)
-            #expect(seen.red > 50 && seen.green == 0)
-            let known = try #require(keeper.ground(ground, from: number, in: edition).hike)
-            #expect(known.access.status == .closed)
-            await keeper.readClosedByOthers(on: known, from: number, in: edition)
-            seen = try colors(from: number)
-            #expect(seen.red > 50 && seen.green == 0)
-        }
-        // On newer trails than those of the watch it can be open again, and that is what the hike says.
-        let newer = try colors(from: edition.number + 1)
-        #expect(newer.red == 0 && newer.green > 50)
-    }
-
     private func removeTrails(of published: TestEdition, _ root: URL) throws {
         for folder in [published.folder, root] {
             for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
@@ -745,7 +651,7 @@ private func wait(at line: SourceLocation = #_sourceLocation, _ done: () -> Bool
     Issue.record("Never happened", sourceLocation: line)
 }
 
-fileprivate func pixels(_ image: CGImage) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
+func pixels(_ image: CGImage) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
     let (width, height) = (image.width, image.height)
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     try bytes.withUnsafeMutableBytes {

@@ -213,7 +213,8 @@ struct MapPainter: Sendable {
     /// How wide a line of the trails is, of what it is from close up.
     static func width(at zoom: Double) -> Double { mix(zoom, (10, 0.6), (12, 0.8), (14, 1)) }
 
-    private func draw(_ trails: MapTrails, _ zoom: Double, _ frame: CGRect, in context: CGContext) {
+    /// - Parameter frame: What of the map at this zoom is on the picture, in pixels.
+    func draw(_ trails: MapTrails, _ zoom: Double, _ frame: CGRect, in context: CGContext) {
         let size = MapCamera.world(at: zoom) * scale / MapTrails.world
         var unbroken: [MapTrails.Look: Strokes] = [:]
         var dashed: [(look: MapTrails.Look, path: CGPath, start: Double)] = []
