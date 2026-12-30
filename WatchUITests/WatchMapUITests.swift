@@ -173,7 +173,9 @@ final class WatchMapUITests: XCTestCase {
                 XCTAssertTrue(toMe(app).waitForExistence(timeout: 15), app.debugDescription)
                 wait(app, for: "Around you")
                 sleep(3)
-                // Above the card, not under it.
+                // Above the card, which lies over the middle of a small watch, and not under it.
+                let window = app.windows.firstMatch.frame
+                if window.height < 230 { XCTAssertLessThan(card(app).frame.minY - 16, window.midY) }
                 checkTheWayBack(app, isThere: true)
                 XCTAssertTrue(card(app).exists)
                 picture("map-first-place-with-card")

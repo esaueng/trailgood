@@ -233,10 +233,10 @@ final class MapEngine {
         glide(to: around(me, at: max(zoom, camera.zoom)))
     }
 
-    /// Nothing is at the bottom of the map any more.
-    func lower() {
-        guard lift != 0 else { return }
-        lift = 0
+    /// More or less of the bottom of the map is covered now. As long as the map follows the hiker they stay in sight.
+    func keep(lift: Double) {
+        guard lift != self.lift else { return }
+        self.lift = lift
         if isFollowing, held == nil, let me { glide(to: around(me, at: zoom)) }
     }
 

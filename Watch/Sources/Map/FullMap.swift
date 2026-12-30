@@ -168,7 +168,7 @@ struct MapScreen: View {
         .onChange(of: picked?.trail) {
             // The card has its name already.
             engine.unnamed = picked.map { [$0.trail] } ?? []
-            if picked == nil { engine.lower() }
+            if picked == nil { engine.keep(lift: 0) }
         }
     }
 
@@ -345,7 +345,8 @@ struct MapScreen: View {
                 $0.size.height
             } action: {
                 cardHeight = $0
-                makeRoom()
+                // It grows by a line once it is known how far away the trail is.
+                if self.picked?.tapped == nil { engine.keep(lift: lift) } else { makeRoom() }
             }
             .padding(margin)
             .frame(maxHeight: .infinity, alignment: .bottom)
@@ -371,11 +372,12 @@ struct MapScreen: View {
         picked != nil && size(ofCard: true).minY - room < screen.height / 2 - lift
     }
 
-    /// The hiker comes to the middle of what a card leaves of the map.
-    private func follow() {
-        engine.follow(
-            zoom: closeEnough, lift: isUnderTheCard(lift: 0, by: 16) ? screen.height / 2 - middleAboveCard : 0)
+    /// Into the middle of what a card leaves of the map, when it would lie over the hiker otherwise.
+    private var lift: Double {
+        isUnderTheCard(lift: 0, by: 16) ? screen.height / 2 - middleAboveCard : 0
     }
+
+    private func follow() { engine.follow(zoom: closeEnough, lift: lift) }
 
     private func goToMe() {
         // What was tapped has had its turn.

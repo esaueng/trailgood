@@ -189,8 +189,14 @@ struct MapEngineTests {
             run(engine)
             #expect(isRaised(by: 40))
         }
+        // The card grows while the map is still on its way.
+        engine.follow(zoom: 14.5, lift: 0)
+        engine.step()
+        engine.keep(lift: 55)
+        run(engine)
+        #expect(isRaised(by: 55) && engine.isFollowing && engine.camera.zoom == 14.5)
         // And back in the middle without it.
-        engine.lower()
+        engine.keep(lift: 0)
         run(engine)
         #expect(isRaised(by: 0) && engine.isFollowing)
         // It doesn't take the hiker back who has moved the map.
@@ -199,7 +205,7 @@ struct MapEngineTests {
         engine.drag(by: CGSize(width: 0, height: 30))
         engine.endDrag(speed: .zero)
         let there = engine.camera
-        engine.lower()
+        engine.keep(lift: 0)
         #expect(!engine.isGliding && engine.camera == there)
     }
 
