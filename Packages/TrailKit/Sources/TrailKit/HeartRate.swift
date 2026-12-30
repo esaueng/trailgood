@@ -17,6 +17,20 @@ public struct HeartRate: Sendable, Hashable, Codable {
     public func isCurrent(at now: Double) -> Bool { abs(now - at) <= Self.lasts }
 }
 
+/// One heart rate out of Apple Health, with what it takes to know whether and with which others it counts.
+public struct HeartRecord: Sendable, Hashable {
+    public var rate: HeartRate
+    /// What Apple Health has it from: a device, or an app. Only to tell one from another.
+    public var source: String
+    public var isFromWatch: Bool
+    /// Somebody typed it in, so nothing has measured it.
+    public var isTyped: Bool
+
+    public init(rate: HeartRate, source: String, isFromWatch: Bool, isTyped: Bool) {
+        (self.rate, self.source, self.isFromWatch, self.isTyped) = (rate, source, isFromWatch, isTyped)
+    }
+}
+
 /// The heart rate during a finished hike, without its breaks. It is made anew each time it is shown, and never saved.
 public struct HeartReview: Sendable, Hashable {
     public struct Point: Sendable, Hashable {
@@ -28,12 +42,12 @@ public struct HeartReview: Sendable, Hashable {
     /// What there is for a hike.
     public enum Finding: Sendable, Hashable {
         case nothing
-        /// Something, but not enough to say anything about the hike.
+        /// Something, but from no source enough to say anything about the hike.
         case tooFew
         case review(HeartReview)
     }
 
-    /// Of all minutes with a measurement, each of which counts the same.
+    /// Of all minutes with a measurement. Each counts the same, and the last one by how much of a minute it is.
     public var average: Double
     /// The highest measurement, and the lowest.
     public var highest: Point
@@ -42,68 +56,119 @@ public struct HeartReview: Sendable, Hashable {
     public var lines: [[Point]]
     /// How long the hike was, s, without the breaks.
     public var duration: Double
-    /// How much of that has a measurement, s, to the minute.
+    /// How much of that has a measurement of the source that all of this is from, s, to the minute.
     public var measured: Double
 
-    /// Nothing was measured for a good part of the hike, so the average isn't one of all of it.
+    /// It has nothing for a good part of the hike, so the average isn't one of all of it.
     public var isPartial: Bool { measured < 0.9 * duration }
 
-    /// An average needs measurements in at least so many different minutes, and in this share of the hike.
+    /// An average needs measurements in at least so much of the hike, s, and in this share of it.
     ///
     /// During a workout the watch measures every few seconds. Without one it does so every few minutes at most, and mostly while the arm
     /// is still, so while the hiker rests. A handful of those would give a number that looks as good as a real one and can be far
     /// from it. A quarter of all minutes is more than comes together like that, and 5 minutes keep a short walk from resting on
     /// one or two.
-    static let least = (minutes: 5, share: 0.25)
+    static let least = (time: 300.0, share: 0.25)
     /// The chart has at most about so many points, and a line doesn't go on over a gap longer than this, s.
     private static let (most, gap) = (120.0, 300.0)
 
-    /// - Parameter rates: In any order. Those from before, after and in the breaks of the hike don't count.
-    public static func find(in rates: [HeartRate], of recording: HikeRecording) -> Finding {
+    /// It is from one source only, whichever has the most minutes of the hike. With as many, the watch goes first: it was worn on this
+    /// hike. Apple Health can add up several by itself, but doesn't say how one that measures every second counts beside one that does so
+    /// every five. And a chart that changes from one to the other would show steps that no heart has made.
+    ///
+    /// - Parameter records: In any order. Those from before, after and in the breaks of the hike don't count, nor what was typed in.
+    public static func find(in records: [HeartRecord], of recording: HikeRecording) -> Finding {
         guard let end = recording.endedAt, end > recording.startedAt else { return .nothing }
-        let (start, breaks) = (recording.startedAt, recording.breaksInside)
-        let points: [Point] = rates.compactMap { rate in
-            guard rate.beats.isFinite, rate.beats > 0, (start...end).contains(rate.at),
-                !breaks.contains(where: { $0.from <= rate.at && rate.at < $0.to })
+        let (start, breaks, duration) = (recording.startedAt, recording.breaksInside, recording.duration(at: end))
+        /// How long the hiker had been hiking by then. Nil when they weren't. A break up to the end has the end in it.
+        func time(at: Double) -> Double? {
+            guard (start...end).contains(at),
+                !breaks.contains(where: { $0.from <= at && (at < $0.to || $0.to == end) })
             else { return nil }
-            let rest = breaks.reduce(0) { $1.to <= rate.at ? $0 + $1.to - $1.from : $0 }
-            return Point(time: rate.at - start - rest, beats: rate.beats)
-        }.sorted { $0.time < $1.time }
-        guard let highest = points.max(by: { $0.beats < $1.beats }), let lowest = points.map(\.beats).min() else {
-            return .nothing
+            let rest = breaks.reduce(0) { $1.to <= at ? $0 + $1.to - $1.from : $0 }
+            return min(at - start - rest, duration)
         }
-        let duration = recording.duration(at: end)
-        // Else a part with many measurements would count more than one with a few.
-        let minutes = mean(of: points, every: 60)
-        let measured = min(Double(minutes.count) * 60, duration)
-        guard minutes.count >= least.minutes, measured >= least.share * duration else { return .tooFew }
-
-        let step = max(60, duration / most)
-        var line = step > 60 ? mean(of: points, every: step) : minutes
-        // It belongs on the line, as it is one of the two numbers over it.
-        if !line.contains(highest) {
-            line.insert(highest, at: line.firstIndex { $0.time > highest.time } ?? line.count)
+        let during = records.compactMap { record in
+            record.rate.beats.isFinite && record.rate.beats > 0
+                ? time(at: record.rate.at).map { (record, Point(time: $0, beats: record.rate.beats)) } : nil
         }
-        var lines: [[Point]] = []
-        for point in line {
-            if let last = lines.last?.last, point.time - last.time <= max(gap, 2 * step) {
-                lines[lines.count - 1].append(point)
-            } else {
-                lines.append([point])
-            }
+        guard duration > 0, !during.isEmpty else { return .nothing }
+        let sources = Dictionary(grouping: during.filter { !$0.0.isTyped }, by: \.0.source).map { name, all in
+            Source(
+                name: name, isWatch: all.contains { $0.0.isFromWatch },
+                points: all.map(\.1).sorted { $0.time < $1.time },
+                duration: duration)
         }
-        return .review(
-            HeartReview(
-                average: minutes.reduce(0) { $0 + $1.beats } / Double(minutes.count), highest: highest, lowest: lowest,
-                lines: lines, duration: duration, measured: measured))
+        guard let best = sources.max(by: { $0.goesAfter($1) }), let review = best.review else { return .tooFew }
+        return .review(review)
     }
 
-    /// One for each `step` seconds in which there is any.
-    private static func mean(of points: [Point], every step: Double) -> [Point] {
-        Dictionary(grouping: points) { Int($0.time / step) }.sorted { $0.key < $1.key }.map { _, points in
-            let count = Double(points.count)
-            return Point(
-                time: points.reduce(0) { $0 + $1.time } / count, beats: points.reduce(0) { $0 + $1.beats } / count)
+    /// All that one device or app has of a hike.
+    private struct Source {
+        let name: String
+        let isWatch: Bool
+        /// In order, and at least one.
+        let points: [Point]
+        let duration: Double
+        let minutes: [Part]
+        /// How much of the hike has a measurement, s.
+        let measured: Double
+
+        init(name: String, isWatch: Bool, points: [Point], duration: Double) {
+            (self.name, self.isWatch, self.points, self.duration) = (name, isWatch, points, duration)
+            minutes = HeartReview.parts(of: points, every: 60, in: duration)
+            measured = minutes.reduce(0) { $0 + $1.length }
         }
+
+        func goesAfter(_ other: Source) -> Bool {
+            // Added up in another order it can differ by next to nothing.
+            if abs(measured - other.measured) > 0.001 { return measured < other.measured }
+            if isWatch != other.isWatch { return other.isWatch }
+            // Any will do, but always the same.
+            return (points.count, name) < (other.points.count, other.name)
+        }
+
+        /// Nil when there is too little.
+        var review: HeartReview? {
+            guard measured >= least.time, measured >= least.share * duration,
+                let highest = points.max(by: { $0.beats < $1.beats }), let lowest = points.map(\.beats).min()
+            else { return nil }
+            let step = max(60, duration / most)
+            var line = (step > 60 ? HeartReview.parts(of: points, every: step, in: duration) : minutes).map(\.point)
+            // It belongs on the line, as it is one of the two numbers over it.
+            if !line.contains(highest) {
+                line.insert(highest, at: line.firstIndex { $0.time > highest.time } ?? line.count)
+            }
+            var lines: [[Point]] = []
+            for point in line {
+                if let last = lines.last?.last, point.time - last.time <= max(gap, 2 * step) {
+                    lines[lines.count - 1].append(point)
+                } else {
+                    lines.append([point])
+                }
+            }
+            // Else a part with many measurements would count more than one with a few.
+            return HeartReview(
+                average: minutes.reduce(0) { $0 + $1.point.beats * $1.length } / measured, highest: highest,
+                lowest: lowest, lines: lines, duration: duration, measured: measured)
+        }
+    }
+
+    /// The mean of some time of the hike, and how long that is, s.
+    private typealias Part = (point: Point, length: Double)
+
+    /// One for each `step` seconds of hiking in which there is any. The breaks are out of it, so one can begin before a break and end after
+    /// it. The last one is as long as what is left, and what was measured right at the end belongs to it.
+    private static func parts(of points: [Point], every step: Double, in duration: Double) -> [Part] {
+        let last = max(0, (duration / step).rounded(.up) - 1)
+        return Dictionary(grouping: points) { min(($0.time / step).rounded(.down), last) }.sorted { $0.key < $1.key }
+            .map { part, points in
+                let count = Double(points.count)
+                return (
+                    Point(
+                        time: points.reduce(0) { $0 + $1.time } / count,
+                        beats: points.reduce(0) { $0 + $1.beats } / count), min(step, duration - part * step)
+                )
+            }
     }
 }

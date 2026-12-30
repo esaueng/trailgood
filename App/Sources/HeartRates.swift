@@ -9,8 +9,8 @@ protocol HeartLibrary: Sendable {
     /// Whether Apple's own question still has to come. What was answered to it Apple doesn't tell an app.
     func hasToAsk() async -> Bool
     func ask() async throws
-    /// All that was measured between two times, Unix seconds. Empty as well when TrailGood isn't allowed to read them.
-    func rates(from start: Double, to end: Double) async throws -> [HeartRate]
+    /// All there are between two times, Unix seconds. Empty as well when TrailGood isn't allowed to read them.
+    func records(from start: Double, to end: Double) async throws -> [HeartRecord]
 }
 
 /// Asks to read the heart rate and nothing else. Nothing that comes from here is saved or logged.
@@ -27,21 +27,35 @@ struct HealthHearts: HeartLibrary {
 
     func ask() async throws { try await health.requestAuthorization(toShare: [], read: [Self.type]) }
 
-    func rates(from start: Double, to end: Double) async throws -> [HeartRate] {
+    func records(from start: Double, to end: Double) async throws -> [HeartRecord] {
         let time = HKQuery.predicateForSamples(
             withStart: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: end))
         // The watch puts many measurements of a workout into one sample. This gives each of them.
         let all = HKQuantitySeriesSampleQueryDescriptor(
-            predicate: .quantitySample(type: Self.type, predicate: time)
+            predicate: .quantitySample(type: Self.type, predicate: time), options: .includeSample
         ).results(for: health)
         let unit = HKUnit.count().unitDivided(by: .minute())
-        var rates: [HeartRate] = []
+        var records: [HeartRecord] = []
         for try await one in all {
-            rates.append(
-                HeartRate(
-                    beats: one.quantity.doubleValue(for: unit), at: one.dateInterval.start.timeIntervalSince1970))
+            records.append(
+                HeartRecord(
+                    HeartRate(
+                        beats: one.quantity.doubleValue(for: unit), at: one.dateInterval.start.timeIntervalSince1970),
+                    of: one.sample))
         }
-        return rates
+        return records
+    }
+}
+
+extension HeartRecord {
+    /// - Parameter sample: Without one nobody knows where it is from. Then it is no worse than one from any app.
+    init(_ rate: HeartRate, of sample: HKSample?) {
+        let from = sample?.sourceRevision
+        self.init(
+            // For a watch this is another one for each watch. What is connected to it, such as a strap, is part of it.
+            rate: rate, source: from?.source.bundleIdentifier ?? "",
+            isFromWatch: from?.productType?.hasPrefix("Watch") == true,
+            isTyped: sample?.metadata?[HKMetadataKeyWasUserEntered] as? Bool == true)
     }
 }
 
@@ -100,7 +114,7 @@ final class HeartRates {
     ) async -> Found {
         do {
             return .finding(
-                HeartReview.find(in: try await library.rates(from: recording.startedAt, to: end), of: recording))
+                HeartReview.find(in: try await library.records(from: recording.startedAt, to: end), of: recording))
         } catch {
             return .unreadable
         }
@@ -122,7 +136,7 @@ final class HeartRates {
         func hasToAsk() async -> Bool { false }
         func ask() async throws {}
 
-        func rates(from start: Double, to end: Double) async throws -> [HeartRate] {
+        func records(from start: Double, to end: Double) async throws -> [HeartRecord] {
             let every: Double
             switch kind {
             case "all", "gap": every = 5
@@ -135,7 +149,8 @@ final class HeartRates {
                 if kind == "gap", (0.35..<0.6).contains(share) { return nil }
                 // Up at first, and then as the way goes.
                 let beats = 84 + 40 * min(share * 8, 1) + 16 * sin(share * 19) + 5 * sin(share * 97)
-                return HeartRate(beats: beats, at: at)
+                return HeartRecord(
+                    rate: HeartRate(beats: beats, at: at), source: "watch", isFromWatch: true, isTyped: false)
             }
         }
     }

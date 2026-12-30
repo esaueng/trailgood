@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 import Synchronization
 import Testing
 
@@ -13,7 +14,7 @@ final class HeartRatesTests {
             var mustAsk = true
             /// What the hiker does when Apple's question comes up.
             var answers = true
-            var rates: [HeartRate]? = []
+            var records: [HeartRecord]? = []
             var (asked, read) = (0, [ClosedRange<Double>]())
         }
         let state = Mutex(State())
@@ -27,11 +28,11 @@ final class HeartRatesTests {
                 if $0.answers { $0.mustAsk = false }
             }
         }
-        func rates(from start: Double, to end: Double) async throws -> [HeartRate] {
+        func records(from start: Double, to end: Double) async throws -> [HeartRecord] {
             try state.withLock {
                 $0.read.append(start...end)
-                guard let rates = $0.rates else { throw HealthObstacle.locked }
-                return rates
+                guard let records = $0.records else { throw HealthObstacle.locked }
+                return records
             }
         }
     }
@@ -57,8 +58,10 @@ final class HeartRatesTests {
         return hike
     }()
     /// Every 5 s, and much higher in the break.
-    private static let rates = stride(from: 1_000_000.0, to: 1_003_600, by: 5).map {
-        HeartRate(beats: (1_001_200..<1_001_800).contains($0) ? 190 : 120, at: $0)
+    private static let records = stride(from: 1_000_000.0, to: 1_003_600, by: 5).map {
+        HeartRecord(
+            rate: HeartRate(beats: (1_001_200..<1_001_800).contains($0) ? 190 : 120, at: $0), source: "watch",
+            isFromWatch: true, isTyped: false)
     }
 
     @Test func nothingIsAskedOrReadUntilTheHikerWantsIt() async {
@@ -119,7 +122,7 @@ final class HeartRatesTests {
     }
 
     @Test func readsOnlyTheTimeOfTheHikeAndEachTimeAnew() async throws {
-        library.state.withLock { $0.rates = Self.rates }
+        library.state.withLock { $0.records = Self.records }
         let hearts = await opened()
         await hearts.turn(on: true)
         guard case .finding(.review(let review)) = await hearts.find(for: Self.hike) else {
@@ -127,9 +130,9 @@ final class HeartRatesTests {
             return
         }
         #expect(review.average == 120 && review.highest.beats == 120 && review.duration == 3000)
-        library.state.withLock { $0.rates = [] }
+        library.state.withLock { $0.records = [] }
         #expect(await hearts.find(for: Self.hike) == .finding(.nothing))
-        library.state.withLock { $0.rates = nil }
+        library.state.withLock { $0.records = nil }
         #expect(await hearts.find(for: Self.hike) == .unreadable)
         #expect(library.state.withLock { $0.read } == Array(repeating: 1_000_000...1_003_600, count: 3))
         // All that is left of it is the wish.
@@ -137,11 +140,24 @@ final class HeartRatesTests {
         #expect(kept.keys.sorted() == ["showsHeartRate"] && kept["showsHeartRate"] as? Data == Data("true".utf8))
     }
 
+    /// Apple Health says so of each.
+    @Test func knowsWhatWasTypedIn() {
+        func record(_ metadata: [String: Any]?) -> HeartRecord {
+            let quantity = HKQuantity(unit: .count().unitDivided(by: .minute()), doubleValue: 70)
+            let sample = HKQuantitySample(
+                type: HKQuantityType(.heartRate), quantity: quantity, start: .now, end: .now, metadata: metadata)
+            return HeartRecord(HeartRate(beats: 70, at: 0), of: sample)
+        }
+        #expect(record([HKMetadataKeyWasUserEntered: true]).isTyped)
+        #expect(!record([HKMetadataKeyWasUserEntered: false]).isTyped && !record(nil).isTyped)
+        #expect(!HeartRecord(HeartRate(beats: 70, at: 0), of: nil).isTyped)
+    }
+
     // MARK: Words
 
     private func review(partial: Bool) throws -> HeartReview {
-        let rates = partial ? Self.rates.filter { $0.at < 1_001_200 } : Self.rates
-        guard case .review(let review) = HeartReview.find(in: rates, of: Self.hike) else {
+        let records = partial ? Self.records.filter { $0.rate.at < 1_001_200 } : Self.records
+        guard case .review(let review) = HeartReview.find(in: records, of: Self.hike) else {
             throw CancellationError()
         }
         return review
@@ -153,7 +169,7 @@ final class HeartRatesTests {
         #expect(words.highestSpoken == "Highest 120 beats a minute" && words.part == nil)
         #expect(words.chart.hasPrefix("Heart rate over the hike. Between 120 and 120 beats a minute, highest after "))
         #expect(
-            try HeartWords(review(partial: true)).part?.hasPrefix("Measured for about 20\u{00A0}min of 50\u{00A0}min")
+            try HeartWords(review(partial: true)).part?.hasPrefix("From about 20\u{00A0}min of 50\u{00A0}min")
                 == true)
     }
 

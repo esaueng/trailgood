@@ -8,7 +8,7 @@ struct HeartWords: Hashable {
     /// For VoiceOver.
     let averageSpoken: String
     let highestSpoken: String
-    /// Nil when it was measured nearly all along.
+    /// Nil when it is from nearly all of the hike.
     let part: String?
     /// The chart, for VoiceOver.
     let chart: String
@@ -21,7 +21,7 @@ struct HeartWords: Hashable {
         highestSpoken = "Highest \(highest) \(Self.unit)"
         part =
             review.isPartial
-            ? "Measured for about \(Units.span(review.measured)) of \(Units.span(review.duration)), so the average isn’t one of the whole hike."
+            ? "From about \(Units.span(review.measured)) of \(Units.span(review.duration)), so the average isn’t one of the whole hike."
             : nil
         let line = "Heart rate over the hike. Between \(HeartText.whole(review.lowest)) and \(highest) \(Self.unit), "
         chart = line + "highest after \(Units.spoken(Units.span(review.highest.time)))."
@@ -39,8 +39,8 @@ struct HeartWords: Hashable {
             ]
         case .finding(.tooFew):
             [
-                "There are too few measurements of this hike in Apple Health for an average or a chart.",
-                "You can see them in the Health app, under Heart Rate.",
+                "No device has enough measurements of this hike in Apple Health for an average or a chart.",
+                "What there is of them is in the Health app, under Heart Rate.",
             ]
         case .unreadable: ["Apple Health can’t be read right now. Open this page again later."]
         }
