@@ -70,6 +70,8 @@ final class MapEngine {
     @ObservationIgnored private let scale: Double
     /// Where the hiker is.
     @ObservationIgnored private var me: WorldPoint?
+    /// How far above the middle of the screen the map keeps them, points: over a card at the bottom.
+    @ObservationIgnored private var lift = 0.0
     /// The zoom that pictures are made for now.
     @ObservationIgnored private var drawn: Int32
     @ObservationIgnored private var wanted: [MapPictureID] = []
@@ -82,7 +84,7 @@ final class MapEngine {
     @ObservationIgnored private var hasLand = false
     /// Pictures from before the trails were there as they are now.
     @ObservationIgnored private var outdated: Set<MapPictureID> = []
-    /// Not all pictures of another edition have been replaced yet.
+    /// Another edition has come, and not all of the map is from it yet, with its trails.
     @ObservationIgnored private var isRenewing = false
     @ObservationIgnored private var naming: Task<Void, Never>?
     /// Something changed while names were set.
@@ -144,7 +146,8 @@ final class MapEngine {
         (names, named, inSight) = ([], nil, [])
         pictures.removeAll { !wanted.contains($0.id) }
         outdated = Set(wanted)
-        isRenewing = isRenewing || !pictures.isEmpty
+        // Also when none is left: those that were on their way have been given up.
+        isRenewing = true
         moved()
         if !isSeen { renewUnseen() }
     }
@@ -178,11 +181,17 @@ final class MapEngine {
         let zoom = min(max(zoom, zooms.lowerBound), zooms.upperBound)
         guard abs(zoom - self.zoom) > 0.0001 else { return }
         if aim == nil { aim = camera.middle }
-        if isCalm { set(MapCamera(middle: center, zoom: zoom)) } else { begin(.zoom(to: zoom)) }
+        if isCalm { set(MapCamera(middle: middle(at: zoom), zoom: zoom)) } else { begin(.zoom(to: zoom)) }
     }
 
-    /// While the map follows the hiker they are the middle.
-    private var center: WorldPoint { isFollowing ? me ?? camera.middle : aim ?? camera.middle }
+    /// While the map follows the hiker it is around them.
+    private func middle(at zoom: Double) -> WorldPoint {
+        if isFollowing, let me { around(me, at: zoom).middle } else { aim ?? camera.middle }
+    }
+
+    private func around(_ me: WorldPoint, at zoom: Double) -> MapCamera {
+        MapCamera(middle: WorldPoint(x: me.x, y: me.y + lift / MapCamera.world(at: zoom)), zoom: zoom)
+    }
 
     /// Twice as close, around a place on the screen that stays where it is.
     func comeCloser(around point: CGPoint, by steps: Double = 1) {
@@ -207,18 +216,28 @@ final class MapEngine {
     func hiker(at place: WorldPoint?) {
         me = place
         if isFollowing, held == nil, let place, motion == nil || isZooming {
-            set(MapCamera(middle: place, zoom: camera.zoom))
+            set(around(place, at: camera.zoom))
         }
     }
 
     private var isZooming: Bool { if case .zoom = motion { true } else { false } }
 
     /// Back to the hiker, and along with them from then on.
-    /// - Parameter zoom: As close as this at least. From closer up it stays.
-    func follow(zoom: Double) {
+    /// - Parameters:
+    ///   - zoom: As close as this at least. From closer up it stays.
+    ///   - lift: How far above the middle of the screen they are, points.
+    func follow(zoom: Double, lift: Double = 0) {
         isFollowing = true
+        self.lift = lift
         guard let me else { return }
-        glide(to: MapCamera(middle: me, zoom: max(zoom, camera.zoom)))
+        glide(to: around(me, at: max(zoom, camera.zoom)))
+    }
+
+    /// Nothing is at the bottom of the map any more.
+    func lower() {
+        guard lift != 0 else { return }
+        lift = 0
+        if isFollowing, held == nil, let me { glide(to: around(me, at: zoom)) }
     }
 
     // MARK: Motion
@@ -260,7 +279,8 @@ final class MapEngine {
         case .zoom(let target):
             let left = (target - camera.zoom) * exp(-passed * 16)
             motion = abs(left) > 0.002 ? .zoom(to: target) : nil
-            set(MapCamera(middle: center, zoom: abs(left) > 0.002 ? target - left : target))
+            let zoom = abs(left) > 0.002 ? target - left : target
+            set(MapCamera(middle: middle(at: zoom), zoom: zoom))
         case .glide(let from, let to, let point, let start, let time0):
             let share = min(max((time - start) / time0, 0), 1)
             let eased = share * share * (3 - 2 * share)
@@ -409,9 +429,14 @@ final class MapEngine {
             // Otherwise there may be a new one already.
             guard let self, !Task.isCancelled else { return }
             work = nil
-            isRenewing = false
+            lookWhatIsRenewed()
             improve()
         }
+    }
+
+    /// The first pictures of a new edition can be without its trails, and so without what it has closed.
+    private func lookWhatIsRenewed() {
+        if hasOutlines, work == nil, missing == nil { isRenewing = false }
     }
 
     /// With the wrist down the map stays on the screen, and nothing is drawn but this: once another edition has come, each
@@ -459,6 +484,7 @@ final class MapEngine {
                 guard let self, !Task.isCancelled else { return }
                 (reading, hasOutlines) = (nil, true)
                 drawAgain()
+                lookWhatIsRenewed()
                 improve()
             }
             return

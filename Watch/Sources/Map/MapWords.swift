@@ -7,6 +7,8 @@ enum MapWords {
     static let close = "Close the map"
     static let toMe = "Show where you are"
     static let findMe = "Find you on the map"
+    /// What VoiceOver says of that button while the map goes along with the hiker.
+    static let isWithMe = "In the middle"
     static let closeCard = "Close"
     static let next = "Next trail"
 

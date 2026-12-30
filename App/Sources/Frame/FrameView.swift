@@ -159,7 +159,7 @@ struct FrameView: View {
                     locate: { frame.map.frameAgain() },
                     locateFades: FadesUnder(
                         sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
-                    isWithMe: !frame.map.isMoved,
+                    isWithMe: !frame.map.isMoved && frame.map.place != nil,
                     whole: frame.map.isMoved
                         ? MapArea(
                             around: (session.hike.hasNoTrail ? session.tracker.path : session.hike.lines).joined()

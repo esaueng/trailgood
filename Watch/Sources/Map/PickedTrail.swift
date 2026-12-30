@@ -19,7 +19,7 @@ struct PickedTrail {
     /// path is on the map as before, with what is closed there in red.
     private(set) var lines: Lines?
     /// Where the finger was.
-    private(set) var tapped: WorldPoint?
+    var tapped: WorldPoint?
 
     var trail: Hike.ID { trails[index] }
 

@@ -173,7 +173,8 @@ final class SheetUITests: XCTestCase {
         for y in [0.3, 0.4, 0.5, 0.6] where compass.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: y)).tap()
             sleep(2)
-            closePages(in: app)
+            // A trail was there.
+            if compass.exists, !app.buttons["tab-find"].firstMatch.exists { closePages(in: app) }
         }
         XCTAssertFalse(compass.exists)
         keepPicture(of: app, "Only the map, and the way back to you")

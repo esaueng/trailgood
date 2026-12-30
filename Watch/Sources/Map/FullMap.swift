@@ -165,8 +165,11 @@ struct MapScreen: View {
         .task(id: question) {
             if let question { exact = await model.mapTrails.exactClosures(question, in: edition) }
         }
-        // The card has its name already.
-        .onChange(of: picked?.trail) { engine.unnamed = picked.map { [$0.trail] } ?? [] }
+        .onChange(of: picked?.trail) {
+            // The card has its name already.
+            engine.unnamed = picked.map { [$0.trail] } ?? []
+            if picked == nil { engine.lower() }
+        }
     }
 
     private func readPicked() async {
@@ -249,10 +252,13 @@ struct MapScreen: View {
     private func makeRoom() {
         guard let tapped = picked?.tapped else { return }
         let point = engine.camera.point(tapped, in: screen.size)
-        let card = size(ofCard: true).minY
-        guard point.y > card - 16 else { return }
-        engine.move(by: CGSize(width: 0, height: point.y - (screen.clock.maxY + card) / 2))
+        guard point.y > size(ofCard: true).minY - 16 || room(for: toMeButton).contains(point) else { return }
+        // Next to the button that lies there too.
+        let left = min(point.x, room(for: toMeButton).minX - 8)
+        engine.move(by: CGSize(width: point.x - left, height: point.y - middleAboveCard))
     }
+
+    private var middleAboveCard: Double { (screen.clock.maxY + size(ofCard: true).minY) / 2 }
 
     // MARK: Around the map
 
@@ -268,26 +274,26 @@ struct MapScreen: View {
             x: margin, y: screen.height - margin - height, width: screen.width - 2 * margin, height: height)
     }
 
+    /// What a button takes of the map.
+    private func room(for middle: CGPoint) -> CGRect {
+        let wide = across + 8
+        return CGRect(x: middle.x - wide / 2, y: middle.y - wide / 2, width: wide, height: wide)
+    }
+
     /// What names have to stay clear of.
     private var taken: [CGRect] {
-        let button = across + 8
-        let middle = closeButton
         var taken = [
             // And the sign before it, such as the red one when the iPhone is away.
             CGRect(
                 x: screen.clock.minX - 24, y: 0, width: screen.width - screen.clock.minX + 24,
                 height: screen.clock.maxY + 4),
-            CGRect(x: middle.x - button / 2, y: middle.y - button / 2, width: button, height: button),
+            room(for: closeButton), room(for: toMeButton),
         ]
         taken += roundCorners
         if picked != nil {
             taken.append(size(ofCard: true).insetBy(dx: 0, dy: -3))
         } else {
             taken.append(CGRect(x: 0, y: screen.height - 48, width: screen.between(88, 98), height: 48))
-            if offersWayBack {
-                taken.append(
-                    CGRect(x: backButton.x - button / 2, y: backButton.y - button / 2, width: button, height: button))
-            }
         }
         return taken
     }
@@ -308,8 +314,11 @@ struct MapScreen: View {
     private var closeButton: CGPoint {
         CGPoint(x: screen.side(ringed: false) + 14, y: max(screen.clock.midY, across / 2 + 4))
     }
-    private var backButton: CGPoint {
-        CGPoint(x: screen.width - screen.between(24, 28), y: screen.height - screen.between(24, 28))
+    /// At the bottom right, or above the card.
+    private var toMeButton: CGPoint {
+        CGPoint(
+            x: screen.width - screen.between(24, 28),
+            y: picked == nil ? screen.height - screen.between(24, 28) : size(ofCard: true).minY - 5 - across / 2)
     }
 
     @ViewBuilder private var furniture: some View {
@@ -317,6 +326,14 @@ struct MapScreen: View {
             .allowsHitTesting(false)
         if let edge = hiking?.edge { RingView(shown: .warning(edge)).equatable() }
         MapButton(sign: "xmark", name: MapWords.close, across: across, action: close).position(closeButton)
+        // Always there, so that a tap brings the hiker back from anywhere.
+        MapButton(
+            sign: isWithMe ? "location.fill" : "location", name: me == nil ? MapWords.findMe : MapWords.toMe,
+            across: across
+        ) { goToMe() }
+        .accessibilityValue(isWithMe ? MapWords.isWithMe : "")
+        .disabled(model.whereabouts.isLooking && me == nil)
+        .position(toMeButton)
         if let picked, let hike = edition.outline(picked.trail) {
             MapCard(
                 hike: hike, away: (me?.place).map(hike.distance), index: picked.index, count: picked.trails.count,
@@ -336,13 +353,6 @@ struct MapScreen: View {
             MapScale(engine: engine)
                 .padding(.leading, screen.between(24, 30)).padding(.bottom, screen.between(14, 18))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            if offersWayBack {
-                MapButton(
-                    sign: "location.fill", name: me == nil ? MapWords.findMe : MapWords.toMe, across: across
-                ) { goToMe() }
-                .disabled(model.whereabouts.isLooking && me == nil)
-                .position(backButton)
-            }
             if hiking == nil, me == nil, let issue = model.whereabouts.issue {
                 Text(MapWords.location(issue)).font(.words).foregroundStyle(.care).multilineTextAlignment(.center)
                     .padding(8).background(.careGround, in: .rect(cornerRadius: 12))
@@ -351,11 +361,15 @@ struct MapScreen: View {
         }
     }
 
-    /// Also from so far out that nobody could tell where they are.
-    private var offersWayBack: Bool { !engine.isFollowing || me == nil || engine.isFarOut }
+    /// Not from so far out that nobody could tell where they are.
+    private var isWithMe: Bool { engine.isFollowing && me != nil && !engine.isFarOut }
 
     private func goToMe() {
-        engine.follow(zoom: closeEnough)
+        // What was tapped has had its turn.
+        picked?.tapped = nil
+        // A card that lies over the middle of the screen doesn't hide them.
+        let isCovered = picked != nil && size(ofCard: true).minY - 16 < screen.height / 2
+        engine.follow(zoom: closeEnough, lift: isCovered ? screen.height / 2 - middleAboveCard : 0)
         guard hiking == nil else { return }
         // The question only comes now, after a tap that asks for it. Without a hike the place can be a minute old.
         Task { await model.whereabouts.look(asking: true) }

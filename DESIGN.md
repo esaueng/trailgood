@@ -854,8 +854,9 @@ long for there stands over the number.
 - **The full map is for looking around**, before a hike from "Map" at the top of the list, and during one with a tap on the
   hike's map. North is up. A finger moves it, the crown and two taps bring it closer, from all of Michigan to 0.5 m a point.
   It opens around you and stays with you until you move it. Then a button takes you back.
-- Two buttons lie over it, see-through circles of 30 to 32 that can be touched on 48 or more: "Close the map" next to
-  the clock, and the way back to you at the bottom right, only when it has something to do. The scale is at the bottom
+- Two buttons always lie over it, see-through circles of 30 to 32 that can be touched on 48 or more: "Close the map" next
+  to the clock, and the way back to you at the bottom right. Its arrow is filled while the map stays with you. With a card
+  at the bottom it is above it, and then brings you to the middle of what is left of the map. The scale is at the bottom
   left.
 - A tap on a trail draws it as the walk with a white edge, its closed parts still red, also where only another trail on the
   same path says so. A card at the bottom has its name, length, what is closed and how far away it is. Nearer than 30 m it

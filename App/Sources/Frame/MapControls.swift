@@ -33,23 +33,29 @@ struct MapCorner: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Group {
-                compass
-                if let list {
+            canBePutAway(compass)
+            if let list {
+                canBePutAway(
                     Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
-                        .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")
-                }
-                if let kindsRoom { kinds(kindsRoom) }
+                        .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List"))
             }
-            .modifier(PutAway(isAway: isPutAway))
-            // Over what is below, for the card with the kinds.
-            .zIndex(1)
+            // Over what is below, for its card.
+            if let kindsRoom { canBePutAway(kinds(kindsRoom)).zIndex(1) }
             if let locateFades { toMe.modifier(locateFades) } else { toMe }
-            if let whole {
+            if let whole, !isPutAway {
                 Button(action: whole) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(OnMapCircle()).accessibilityLabel("Show all of it")
-                    .transition(.opacity).modifier(PutAway(isAway: isPutAway))
+                    .transition(.opacity)
             }
+        }
+    }
+
+    /// Its place stays free, so that the button below doesn't move.
+    @ViewBuilder private func canBePutAway(_ thing: some View) -> some View {
+        if isPutAway {
+            Color.clear.frame(width: OnMapCircle.touch, height: OnMapCircle.touch).allowsHitTesting(false)
+        } else {
+            thing.transition(.opacity)
         }
     }
 
@@ -78,15 +84,6 @@ struct MapCorner: View {
         .disabled(isLooking)
     }
 
-    /// Keeps its place, so that what stays doesn't move.
-    private struct PutAway: ViewModifier {
-        let isAway: Bool
-
-        func body(content: Content) -> some View {
-            content.opacity(isAway ? 0 : 1).allowsHitTesting(!isAway).accessibilityHidden(isAway)
-        }
-    }
-
     /// Opens the kinds of map next to it.
     @ViewBuilder private func kinds(_ room: CGSize) -> some View {
         let button = Button {
@@ -111,14 +108,14 @@ struct MapCorner: View {
             .frame(width: min(room.width, 292), alignment: .topTrailing)
             .offset(x: -52)
         }
-        // Over the buttons below it.
-        .zIndex(1)
         if let kindsFade { button.modifier(kindsFade) } else { button }
     }
 }
 
 /// A see-through circle of 40 points on a target of 48.
 struct OnMapCircle: ButtonStyle {
+    /// How much of it can be touched, more than is seen.
+    static let touch = 48.0
     var hasGround = true
     /// What it opens is there.
     var isOn = false
@@ -135,7 +132,7 @@ struct OnMapCircle: ButtonStyle {
                         .overlay { Circle().strokeBorder(.black.opacity(0.18), lineWidth: 0.5) }
                 }
             }
-            .frame(width: 48, height: 48)
+            .frame(width: Self.touch, height: Self.touch)
             .contentShape(.rect)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
