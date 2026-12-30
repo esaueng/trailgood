@@ -680,11 +680,14 @@ shape or a drawing of its outline. That hides the trail, and says nothing about 
 - The walk is green. Where you walked is blue.
 - There are no names, height lines or parking on it. Under 90 points wide there are also no roads and no other trails.
 - Under 200 points wide its lines are 0.8 times as wide as on a large map, and under 90 points 0.6 times.
+- On the watch it is drawn once, from the rough line of the list, and is a picture from then on. A route whose closures weren't
+  looked at yet is drawn as other trails, not as a way to follow.
 - A closed hike shows its trails as other trails, under one large `closed` sign. When only a part is closed, that part
   keeps its red dashes, and the sign is next to the word.
 
 **The watch** says one thing at a glance. A hike has three screens, and the hiker picks one of them like a watch face:
-touch and hold, swipe, tap. The choice stays until another one is made. All three say the same, in the same words:
+touch and hold, swipe, tap. The choice stays until another one is made, on the watch or in the iPhone's Settings: the newest
+one counts on both. All three say the same, in the same words:
 
 | Hike screen | |
 |---|---|
@@ -692,13 +695,30 @@ touch and hold, swipe, tap. The choice stays until another one is made. All thre
 | Map first | The map over the whole screen, and what is left and the time to go under it. |
 | Big number | One number, and under it the climb of the walk with you on it. Where no heights are known it is a plain bar of the way. |
 
+**The picker** has the three side by side, small, alive and real. The one in the middle is large. The neighbors peek in at both
+edges, a tenth smaller and darker, so that everybody sees there is more. Over it stands "Hike screen", under it the name, and
+three dots. A swipe or the crown brings the next one, never two at once, with the light tick of the system. A tap on the
+middle one picks it: it grows to the whole screen. A tap on a neighbor only brings that one to the middle. The one used
+now has the tick. It is the same view in three places:
+
+- **At the first opening**, before anything else, with "Swipe, then tap one" and no tick, as nobody has picked yet. It
+  shows a made-up walk that goes on slowly, so it needs no location. The picked one stays for half a second. Then comes
+  "Find trails near you". It comes until one was picked, and never in front of a hike: that has the ring until then.
+- **During a hike**, after touch and hold, with the hike as it is right now. A warning comes in front of it.
+- **At the end of the list of trails**, as "Hike screen" with the name of the chosen one.
+
+With Reduce Motion the walk stands still and nothing grows. With the wrist down nothing moves.
+
 What matters most is next to the clock, as a sign and two or three words. What is too long for there stands over the
 number.
 
 | On the watch | |
 |---|---|
-| Trails | The nearest twelve, and every trail that begins where you are. Then "All of Michigan". At a trailhead that trail is on top with "Start hike" under it. Before the list comes "Start a hike, no trail needed". Until the watch may know where you are, the list has "Show the nearest first" and the regions. |
-| Favorites | On top of all that, only below a trailhead: the trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
+| Find trails near you | Once, after the first picker: "Your place stays on your watch and iPhone.", "Show the nearest" and "All of Michigan". Only the first leads to Apple's question. It isn't there when watchOS was asked before. |
+| At a trailhead | That trail is on top of the list and fills the first screen: its map with you on it, under the walk its name, its length and what is closed, and "Start hike" at the bottom. A tap on the map opens its page. |
+| Trails | Favorites, the nearest twelve and every trail that begins where you are, "Start a hike, no trail needed", "All of Michigan", "About the data", and "Hike screen". Until the watch may know where you are, it has "Show the nearest first" and the regions. |
+| A row | Its own small map, next to it the name, how long it is and how far away, and under both what is closed. With the largest text sizes the map is over the words. |
+| Favorites | The trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
 | A route | Like a trail, with "Your route, 3 mi away" under its name. Until it was laid on the closures on the watch it says "Checking closures", and has no button. One that can't be walked has "Find another trail" and says why, and its map shows where. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
 | A trail | Its name, how far away it is, the notice, its length, the buttons by the rules of the phone, and its map. |
@@ -749,7 +769,8 @@ number.
   - Larger text never makes anything smaller than it is in the usual size. When there is no room a sign gives way first,
     then the number, which is large anyway, and then the lines around it.
   - What can be done is in sight before scrolling, and the edge of the screen cuts no line in two there. What there is to
-    read begins below it.
+    read begins below it. One exception: under "Show the nearest" there is no room for "All of Michigan", so the top 12 points
+    of that button are in sight, without its words, and say that there is more.
   - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring, and no round
     corner cuts into the lowest line. No words
     lie over the arrow of the hiker: with much to say the hiker is higher on the map.
@@ -771,11 +792,16 @@ number.
   number counts.
 - Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap
   gesture does what the main button does, but never the tap that ends a hike.
-- Before the first hike one question says what TrailGood needs and why. Then watchOS asks: location, notifications, and
-  last Apple Health, which has several pages. Nothing is asked for on the trail. A hike that came from the other device is
+- Before the first hike one question says why: "We tap your wrist when you leave the trail", "With the screen off too.
+  That needs a workout in Apple Health." It has one button, "Allow and start", and is closed like every sheet. Then watchOS
+  asks: location if that is still open, notifications, and last Apple Health, which has several pages. Whatever is refused, the hike
+  starts, and the page of the buttons says what is missing. Nothing is asked for on the trail. A hike that came from the other device is
   there first, and then one sentence says what this one still needs, with "Allow" and "Not now".
 - When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
-- Buttons are at least 50 points high, with corners of 25. The ground of every screen but a warning and a map is black.
+- Buttons are at least 50 points high, with corners of 25. Those at the bottom of a first view ("Start hike" under the map,
+  "Show the nearest", "Allow and start") are 44 on the smallest watches, so that they are in sight. The words over them get
+  as large as there is room for. On watches with rounder corners these buttons are a little narrower, so that none is cut.
+- The ground of every screen but a warning and a map is black.
   There are no woods and no water on the watch yet, so the trail lies on Land alone.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
   in the dark-mode color. Nothing moves, and it is drawn again only when it says something else or you are 30 m on.

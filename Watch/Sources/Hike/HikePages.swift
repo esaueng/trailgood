@@ -6,10 +6,7 @@ struct HikePages: View {
     let session: HikeSession
 
     var body: some View {
-        GeometryReader { space in
-            let size = CGSize(
-                width: space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing,
-                height: space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom)
+        WholeScreen {
             Dimmable { isDimmed in
                 if session.isSaved {
                     SavedView(session: session)
@@ -17,9 +14,23 @@ struct HikePages: View {
                     HikeUnderWay(session: session, isDimmed: isDimmed)
                 }
             }
-            .frame(width: size.width, height: size.height)
-            .ignoresSafeArea()
-            .environment(\.screen, WatchScreen(size: size))
+        }
+    }
+}
+
+/// Its content has all of the screen, and knows how large that is.
+struct WholeScreen<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { space in
+            let size = CGSize(
+                width: space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing,
+                height: space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom)
+            content
+                .frame(width: size.width, height: size.height)
+                .ignoresSafeArea()
+                .environment(\.screen, WatchScreen(size: size))
         }
         .background(.black)
     }
@@ -128,7 +139,8 @@ private struct HikeUnderWay: View {
             } else {
                 switch over {
                 case .map: bigMap(text, look)
-                case .choice: ScreenChoice(face: face(text, look)) { over = nil }
+                case .choice:
+                    HikeScreenPicker(face: face(text, look), chosen: HikeScreen.choice.value.screen) { over = nil }
                 case nil: pages(text, look)
                 }
             }
@@ -272,7 +284,7 @@ private struct HikeUnderWay: View {
         .ignoresSafeArea()
         .overlay {
             if look != .whole || page != .hike {
-                let isRinged = page == .hike && (HikeScreen.choice.value == .ring || look == .edge)
+                let isRinged = page == .hike && (HikeScreen.choice.value.screen == .ring || look == .edge)
                 PageDots(
                     count: pageList.count, current: pageList.firstIndex(of: page ?? .hike) ?? 0,
                     side: isRinged ? screen.between(13, 15) : 5
@@ -291,7 +303,7 @@ private struct HikeUnderWay: View {
         } else if asksToEnd {
             TrailFace(text: text, problems: model.problems, ring: ring(text)) {}
         } else {
-            HikeLook(look: HikeScreen.choice.value, face: face(text, look))
+            HikeLook(look: HikeScreen.choice.value.screen, face: face(text, look))
         }
     }
 
@@ -356,7 +368,7 @@ private struct HikeUnderWay: View {
                 Button("See the map") {
                     loud.settle()
                     // The other two have it on them.
-                    if HikeScreen.choice.value == .number { over = .map }
+                    if HikeScreen.choice.value.screen == .number { over = .map }
                 }
             }
         }
@@ -571,7 +583,7 @@ private struct HikeUnderWay: View {
 }
 
 /// Tells its content whether the display is dimmed.
-private struct Dimmable<Content: View>: View {
+struct Dimmable<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
     @Environment(\.isLuminanceReduced) private var isDimmed
 

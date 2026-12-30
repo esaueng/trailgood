@@ -60,15 +60,17 @@ struct OneLine<Words: View>: View {
 struct MainButton: ButtonStyle {
     var color = Color.lake
     var words = Color.onLake
+    /// How high it is at least.
+    var height = 50.0
     @Environment(\.isEnabled) private var isEnabled
     /// As round as the screen.
-    fileprivate static let corner = 25.0
+    nonisolated static let corner = 25.0
 
     func makeBody(configuration: Configuration) -> some View {
         OneLine { configuration.label }
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(words)
             .background(color, in: .rect(cornerRadius: Self.corner))
             .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.5)
@@ -77,12 +79,14 @@ struct MainButton: ButtonStyle {
 
 struct OutlineButton: ButtonStyle {
     var color = Color.ink
+    /// The same as of the main button next to it.
+    var height = 50.0
 
     func makeBody(configuration: Configuration) -> some View {
         OneLine { configuration.label }
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: height)
             .foregroundStyle(color)
             .overlay { RoundedRectangle(cornerRadius: MainButton.corner).strokeBorder(color, lineWidth: 2) }
             .contentShape(.rect(cornerRadius: MainButton.corner))

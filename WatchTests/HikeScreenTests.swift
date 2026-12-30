@@ -44,6 +44,13 @@ struct HikeScreenTests {
         }
     }
 
+    /// At the first opening it can come while the picker is there.
+    @Test func aChoiceFromTheIPhoneMovesOnlyWhatNobodyHasMoved() {
+        #expect(HikeScreenPicker.goes(to: .map, isMoved: false) == .map)
+        #expect(HikeScreenPicker.goes(to: .map, isMoved: true) == nil)
+        #expect(HikeScreenPicker.goes(to: nil, isMoved: false) == nil)
+    }
+
     /// Along a hike in the app, and now and then beside it.
     private func walk(_ id: Hike.ID, _ look: (Guidance, WristText, ClosedWalk?) -> Void) async throws {
         let hike = try await hikeInTheApp(id, withHeights: true)

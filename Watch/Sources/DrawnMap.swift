@@ -39,8 +39,11 @@ struct DrawnMap: View {
     /// Free of the walk at the edges of a whole map.
     var margin = EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)
 
+    /// Smaller lines and dot, for a map that isn't on the whole screen.
+    var share = 1.0
+
     /// How much wider the lines are than on the phone.
-    private var wide: Double { mood == .dimmed ? 0.75 : 1.3 }
+    private var wide: Double { (mood == .dimmed ? 0.75 : 1.3) * share }
 
     var body: some View {
         Canvas { context, size in
@@ -175,8 +178,9 @@ struct DrawnMap: View {
             return context.stroke(dot, with: .color(.soft), lineWidth: 3)
         }
         guard let facing = me.facing else {
-            let dot = Path(ellipseIn: CGRect(x: place.x - 9, y: place.y - 9, width: 18, height: 18))
-            context.stroke(dot, with: .color(.white), lineWidth: 6)
+            let half = 9 * share
+            let dot = Path(ellipseIn: CGRect(x: place.x - half, y: place.y - half, width: 2 * half, height: 2 * half))
+            context.stroke(dot, with: .color(.white), lineWidth: 6 * share)
             return context.fill(dot, with: .color(Color(hex: Shade.you.light)))
         }
         var here = context

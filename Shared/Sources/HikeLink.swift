@@ -34,15 +34,23 @@ enum HikeLink {
     /// Which warnings the hiker wants, `WarningChoices` as JSON. The same for an older app.
     static let warnings = "warnings"
 
+    /// Which hike screen the watch shows, a `HikeScreenPick` as JSON. In the context of either app, once somebody has picked one: the
+    /// newest counts on both. An older app on either side takes no notice.
+    static let hikeScreen = "hikeScreen"
+
     /// All that the context of the iPhone app can have in it. Whoever sends one has to send all of it, as each replaces the last.
     /// What isn't in it stays on the watch as it was.
     struct Word: Sendable, Equatable {
         var pace: PersonalPace?
         var units: UnitChoice?
         var warnings: WarningChoices?
+        var screen: HikeScreenPick?
 
-        init(pace: PersonalPace? = nil, units: UnitChoice? = nil, warnings: WarningChoices? = nil) {
-            (self.pace, self.units, self.warnings) = (pace, units, warnings)
+        init(
+            pace: PersonalPace? = nil, units: UnitChoice? = nil, warnings: WarningChoices? = nil,
+            screen: HikeScreenPick? = nil
+        ) {
+            (self.pace, self.units, self.warnings, self.screen) = (pace, units, warnings, screen)
         }
 
         init(_ context: [String: Any]) {
@@ -50,6 +58,7 @@ enum HikeLink {
                 (context[key] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
             }
             (pace, units, warnings) = (read(HikeLink.pace), read(HikeLink.units), read(HikeLink.warnings))
+            screen = read(HikeLink.hikeScreen)
         }
 
         /// The same words always give the same bytes: the watch knows those by them that have stopped its app.
@@ -60,6 +69,7 @@ enum HikeLink {
                 HikeLink.pace: pace.flatMap { try? encoder.encode($0) },
                 HikeLink.units: units.flatMap { try? encoder.encode($0) },
                 HikeLink.warnings: warnings.flatMap { try? encoder.encode($0) },
+                HikeLink.hikeScreen: screen.flatMap { try? encoder.encode($0) },
             ].compactMapValues(\.self)
         }
     }
