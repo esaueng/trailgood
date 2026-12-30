@@ -209,6 +209,68 @@ struct TrailLineTests {
         #expect(try await edition.everythingClosedByOthers(on: away).isEmpty)
     }
 
+    /// A hike from the iPhone can have begun on older trails than those of the watch. What the watch knows is closed on its trail
+    /// is closed on it too, unless the hike is known to be from newer ones.
+    @Test func aHikeFromAnOlderEditionGetsTheClosuresOfItsTrail() async throws {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        func made(_ change: (inout MadeUpEdition) -> Void) async throws -> Edition {
+            try await Self.edition {
+                ($0.lines, $0.number) = (["a": path, "b": [at(0, 5000), at(900, 5000)]], 5)
+                change(&$0)
+            }.edition
+        }
+        let hike = try #require(try await made { _ in }.hike("a"))
+        let partly = try await made { $0.closedParts = ["a": [Array(path[3...7])]] }
+        for older in [4, nil] {
+            let new = try #require(partly.withClosures(hike, from: older))
+            #expect(new.lines(.closed) == [Array(path[3...7])])
+            #expect(new.lines == hike.lines && new.access.status == .partlyClosed && !new.isShut)
+            // It has it now, so nothing is said twice.
+            #expect(partly.withClosures(new, from: older) == nil)
+            #expect(await partly.closedByOthers(on: new, from: older).isEmpty)
+        }
+        for same in [5, 6] { #expect(partly.withClosures(hike, from: same) == nil) }
+
+        let closed = try await made { $0.closed = ["a"] }
+        #expect(closed.withClosures(hike, from: 4)?.access.status == .closed)
+        #expect(closed.withClosures(hike, from: 6) == nil)
+        // A part, and nobody can say which.
+        let somewhere = try #require(try await made { $0.closedParts = ["a": []] }.withClosures(hike, from: 4))
+        #expect(somewhere.hasUnplacedClosure && somewhere.lines(.closed).isEmpty)
+
+        // What was closed when it began stays closed, also where this edition has nothing of it.
+        var began = hike
+        (began.access.status, began.access.isPlaced) = (.partlyClosed, true)
+        began.sections = [Hike.Section(kind: .closed, lines: [Array(path[12...14])])]
+        #expect(try await made { _ in }.withClosures(began, from: 4) == nil)
+        let both = try #require(partly.withClosures(began, from: 4))
+        #expect(both.lines(.closed) == [Array(path[12...14]), Array(path[3...7])] && !both.isShut)
+        // Nor does a place that is known make up for one that isn't.
+        began.access.isPlaced = false
+        #expect(partly.withClosures(began, from: 4)?.hasUnplacedClosure == true)
+        #expect(partly.withClosures(.withoutTrail(named: ""), from: nil) == nil)
+    }
+
+    /// A route has the id of the trail it is mostly on. That one can be closed since it began, as any other.
+    @Test func aRouteFromAnOlderEditionGetsTheClosuresOfItsMainTrail() async throws {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        func made(_ closed: Set<String>, _ number: Int) async throws -> Edition {
+            try await Self.edition {
+                ($0.lines, $0.closed, $0.number) = (["a": path, "b": [at(0, 5000), at(900, 5000)]], closed, number)
+            }.edition
+        }
+        let plan = try await made([], 4).network(along: path).plan(
+            Route(name: "", savedAt: 0, line: Array(path[2...9])))
+        #expect(plan.isReady && plan.hike.id == "a" && plan.hike.route != nil)
+        let edition = try await made(["a"], 5)
+        for older in [4, nil] {
+            let closed = await edition.closedByOthers(on: plan.hike, from: older)
+            let length = closed.reduce(0) { $0 + Route.length(of: $1) }
+            #expect(length > 690, "\(length)")
+        }
+        #expect(await edition.closedByOthers(on: plan.hike, from: 6).isEmpty)
+    }
+
     /// What the hike says itself isn't said twice.
     @Test func itsOwnClosedPartIsntAmongThoseOfOthers() {
         let path = (0...20).map { at(Double($0) * 100, 0) }

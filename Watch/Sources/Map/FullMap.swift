@@ -7,6 +7,8 @@ struct FullMap: View {
     /// What is drawn over the map of a hike, and what is said of it.
     struct Hiking {
         var map: HikeMap
+        /// The edition the hike began on, which can be that of the iPhone. Nil when nobody knows.
+        var edition: Int?
         var start: Coordinate?
         var label: String
         /// In the color of what is wrong, if anything.
@@ -151,8 +153,10 @@ struct MapScreen: View {
     }
 
     private func readHike() async {
-        guard let hike = hiking?.map.ground.hike, !hike.hasNoTrail else { return }
-        await model.mapTrails.readClosedByOthers(on: hike, in: edition)
+        guard let hiking, !hiking.map.ground.hasNoTrail,
+            let hike = model.mapTrails.ground(hiking.map.ground, from: hiking.edition, in: edition).hike
+        else { return }
+        await model.mapTrails.readClosedByOthers(on: hike, from: hiking.edition, in: edition)
     }
 
     private var closeEnough: Double { hiking == nil ? Self.around : Self.onTheTrail }
@@ -175,14 +179,17 @@ struct MapScreen: View {
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    /// The way ahead is there from the first picture, as it is what the hiker opens the map for. What others say is closed on it
-    /// comes as soon as that is known.
+    /// The way ahead is there from the first picture, as it is what the hiker opens the map for, with all that the watch knows is
+    /// closed on its trail. What others say is closed on it comes as soon as that is known.
     static func drawn(
         _ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight, closed: MapTrailsKeeper, in edition: Edition
     ) -> DrawnMap {
         var drawn = hiking.map.drawn(sight)
         drawn.start = hiking.start
-        if let hike = hiking.map.ground.hike, !hike.hasNoTrail {
+        drawn.ground = closed.ground(hiking.map.ground, from: hiking.edition, in: edition)
+        if let hike = drawn.ground.hike, !hike.hasNoTrail {
+            // Where nobody can say which part is closed, nothing looks like a way to follow, as on every map.
+            if hike.route == nil, hike.isShut { drawn.ahead = nil }
             drawn.closedByOthers = closed.closedByOthers(on: hike, in: edition)
         }
         return drawn

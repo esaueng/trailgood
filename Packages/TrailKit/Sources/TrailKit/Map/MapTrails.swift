@@ -340,16 +340,19 @@ public actor TrailsOnMap {
         self.working = working
         let new = await working.value
         self.working = nil
-        guard let new else { return Outlines() }
+        // It can have been done already when it was stopped.
+        guard let new, !isStopped else { return Outlines() }
         ready = new
         return new
     }
 
-    /// Nobody needs its outlines any more. Comes back when nothing is worked out for them.
+    /// Nobody needs its lines any more. Comes back when nothing is worked out for them, and nothing of them is in memory.
     public func stop() async {
         isStopped = true
+        (ready, squares) = (nil, [])
         working?.cancel()
         _ = await working?.value
+        working = nil
         await before?.value
     }
 
@@ -406,7 +409,7 @@ public actor TrailsOnMap {
                 }.map(\.0.id))
         }
         let all = near.reduce(into: Set()) { $0.formUnion($1) }
-        guard !areas.isEmpty, let full = try? await edition.inFull(all) else { return found }
+        guard !areas.isEmpty, let full = try? await edition.inFull(all), !isStopped else { return found }
         for ((id, area), near) in zip(areas, near) {
             let trails = MapTrails(TrailLine.once(full.filter { near.contains($0.id) }, in: area), places: places)
             found[id] = trails

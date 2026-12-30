@@ -60,25 +60,65 @@ public final class Edition: Sendable {
 
     /// Where a hike shares its path with another trail that is closed there, and the hike's own closures don't say so. For the
     /// map, on which the hike takes the place of all lines on its path.
-    @concurrent
-    public func closedByOthers(on hike: Hike) async -> [[Coordinate]] {
-        if let closed = try? await everythingClosedByOthers(on: hike) { return closed }
-        // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
-        return TrailLine.closed(on: hike, by: closedOnes(near: hike))
-    }
+    public func closedByOthers(on hike: Hike) async -> [[Coordinate]] { await closedByOthers(on: hike, from: number) }
 
     /// The same, for a map that shows nothing of the hike before it knows all of it. It fails where the others can't be read.
-    @concurrent
     public func everythingClosedByOthers(on hike: Hike) async throws -> [[Coordinate]] {
-        let near = closedOnes(near: hike)
+        try await everythingClosedByOthers(on: hike, from: number)
+    }
+
+    /// - Parameter number: The edition the hike began on, as in `withClosures`.
+    @concurrent
+    public func closedByOthers(on hike: Hike, from number: Int?) async -> [[Coordinate]] {
+        if let closed = try? await everythingClosedByOthers(on: hike, from: number) { return closed }
+        // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
+        return TrailLine.closed(on: hike, by: closedOnes(near: hike, from: number))
+    }
+
+    @concurrent
+    public func everythingClosedByOthers(on hike: Hike, from number: Int?) async throws -> [[Coordinate]] {
+        let near = closedOnes(near: hike, from: number)
         return near.isEmpty ? [] : TrailLine.closed(on: hike, by: try await inFull(Set(near.map(\.id))))
     }
 
-    /// The other trails around it on which something is closed, by their outlines.
-    private func closedOnes(near hike: Hike) -> [Hike] {
+    /// Whether this edition can know of a closure that a hike from that one doesn't. When nobody knows which it is from, it can.
+    private func canKnowMore(than number: Int?) -> Bool { number.map { $0 < self.number } ?? true }
+
+    /// A hike that can have begun on another edition, such as on the other device, with what this one says is closed on its
+    /// trail too. What the hike says itself stays closed. Nil when there is nothing to add, and when the hike is from a newer
+    /// edition: then what is closed here can be open again.
+    ///
+    /// A route is on many trails. For that `closedByOthers` has all of it.
+    /// - Parameter number: The edition it began on. Nil when nobody knows.
+    public func withClosures(_ hike: Hike, from number: Int?) -> Hike? {
+        guard canKnowMore(than: number), !hike.hasNoTrail, hike.route == nil, hike.access.status != .closed,
+            let known = outline(hike.id)
+        else { return nil }
+        var new = hike
+        if known.access.status == .closed {
+            new.access = known.access
+            return new
+        }
+        // Closed parts are exact in an outline too.
+        let parts = TrailLine.rest(of: known.lines(.closed), beside: hike.lines(.closed))
+        if !parts.isEmpty { new.sections.append(Hike.Section(kind: .closed, lines: parts)) }
+        // Where nobody can say which part it is, that stays so, whatever else is known.
+        let isUnplaced = known.hasUnplacedClosure && !hike.hasUnplacedClosure
+        guard !parts.isEmpty || isUnplaced else { return nil }
+        if !hike.hasUnplacedClosure, known.hasUnplacedClosure || known.access.status == .partlyClosed {
+            new.access = known.access
+            if isUnplaced { new.access.isPlaced = false }
+        }
+        return new
+    }
+
+    /// The other trails around it on which something is closed, by their outlines. A route has the id of one of its trails, and
+    /// that counts as another one when this edition can know more of it.
+    private func closedOnes(near hike: Hike, from number: Int?) -> [Hike] {
         let around = Bounds(hike.lines.lazy.joined())
+        let own = hike.route != nil && canKnowMore(than: number) ? nil : hike.id
         return hikes.filter { other in
-            other.id != hike.id && (other.access.status == .closed || !other.lines(.closed).isEmpty)
+            other.id != own && (other.access.status == .closed || !other.lines(.closed).isEmpty)
                 && around.meets(Bounds((other.lines + other.lines(.closed)).lazy.joined()), margin: Self.outlineMargin)
         }
     }

@@ -392,15 +392,21 @@ private struct HikeUnderWay: View {
     }
 
     @ViewBuilder private func bigMap(_ text: WristText, _ look: Loudness.Look) -> some View {
-        let isShut = !session.hike.lines(.closed).isEmpty
         if case .ready(let edition) = model.state {
+            let began = session.recording.edition
+            // With what this watch knows is closed on it. The iPhone can have older trails.
+            let hike = model.mapTrails.ground(ground, from: began, in: edition).hike ?? session.hike
+            let shut =
+                hike.access.status == .closed
+                ? "The trail is closed. "
+                : hike.hasUnplacedClosure || !hike.lines(.closed).isEmpty ? "A part of the trail is closed. " : ""
             FullMap(
                 edition: edition,
                 hiking: .init(
-                    map: map, start: session.tracker.start,
+                    map: map, edition: began, start: session.tracker.start,
                     label: session.hike.hasNoTrail
                         ? "Map of where you have walked and where you are"
-                        : "\(isShut ? "A part of the trail is closed. " : "")Map of the trail and where you are",
+                        : "\(shut)Map of the trail and where you are",
                     edge: look == .none ? nil : text.tone.strong)
             ) { over = nil }
         }

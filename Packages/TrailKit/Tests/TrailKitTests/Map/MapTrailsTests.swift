@@ -234,6 +234,35 @@ struct MapTrailsTests {
         #expect(log.names.withLock(\.count) == 3)
     }
 
+    /// Those of the old edition would else stay in memory while the new ones are worked out.
+    @Test func nothingIsLeftOfOutlinesThatWereStopped() async throws {
+        let (edition, _) = try await edition { _ in }
+        let done = TrailsOnMap(edition)
+        #expect(await !done.outlines().near.lines.isEmpty)
+        let square = MapTileID(zoom: TrailsOnMap.level, at: WorldPoint(try #require(edition.hikes[0].lines[0].first)))
+        #expect(await done.exact([square]).count == 1)
+        #expect(await done.bytes > 0)
+        await done.stop()
+        #expect(await done.ready == nil)
+        #expect(await done.bytes == 0)
+        _ = await done.exact([square])
+        #expect(await done.bytes == 0)
+
+        // They can be ready at the very moment it is stopped, too late to be given up.
+        let log = Counter()
+        let late = TrailsOnMap(edition, after: nil) { edition, places, boxes in
+            let made = TrailsOnMap.make(edition, places, boxes)
+            log.names.withLock { $0.append("made") }
+            for _ in 0..<2000 where !Task.isCancelled { usleep(5000) }
+            return made
+        }
+        let asked = Task { await late.outlines() }
+        while log.names.withLock(\.isEmpty) { try await Task.sleep(for: .milliseconds(5)) }
+        await late.stop()
+        #expect(await asked.value.near.lines.isEmpty)
+        #expect(await late.ready == nil)
+    }
+
     /// Outlines have a shared path once, with the first trail on it. A tap has to find the others too.
     @Test func aTapFindsAllTrailsOfAPathByTheirOutlines() async throws {
         let shared = (0...20).map { at(Double($0) * 100, 0) }

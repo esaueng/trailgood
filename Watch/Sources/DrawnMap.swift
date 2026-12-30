@@ -23,7 +23,7 @@ struct DrawnMap: View {
     /// With the wrist down only the lines are left, thin and dark.
     enum Mood { case bright, faded, dimmed }
 
-    let ground: MapGround
+    var ground: MapGround
     var walked: [[Coordinate]] = []
     /// The way back, when it is to be seen.
     var back: [Coordinate] = []
