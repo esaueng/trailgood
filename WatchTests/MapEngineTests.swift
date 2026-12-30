@@ -692,8 +692,12 @@ final class MapWithANewerEditionTests {
         engine.turn(to: 14)
         gate.open()
         await hold.value
-        _ = await studio.picture(first)
-        for _ in 0..<20 { await Task.yield() }
+        // They are made one after another: with one of the next zoom there, the first has come and was put aside.
+        let start = ContinuousClock.now
+        while engine.pictures.allSatisfy({ $0.id.step == first.step }), ContinuousClock.now - start < .seconds(30) {
+            await Task.yield()
+        }
+        #expect(engine.pictures.contains { $0.id.step != first.step })
         #expect(engine.pictures.contains { $0.id == first && $0.edition == old.number })
         engine.turn(to: 12.5)
         try await wait {
