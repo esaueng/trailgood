@@ -816,8 +816,8 @@ struct AskView: View {
                     Button("Not now") { model.ask = nil }.buttonStyle(.main)
                 }
             }
-        case .warned(_, let notice): startOrNot(.warned(notice))
-        case .unseen(_, let notice, let doubts): startOrNot(.unseen(hike, notice, doubts))
+        case .warned(_, let notice): startOrNot(.warned(notice)) { model.start(hike, isWarned: true) }
+        case .unseen(_, let notice, let doubts): startOrNot(.unseen(hike, notice, doubts)) { model.startUnseen(hike) }
         case .permission:
             PermissionQuestion(hike: hike) {
                 model.ask = nil
@@ -841,11 +841,11 @@ struct AskView: View {
         }
     }
 
-    private func startOrNot(_ question: StartQuestion) -> some View {
+    private func startOrNot(_ question: StartQuestion, start: @escaping () -> Void) -> some View {
         QuestionView(question: question) {
             Button("Start hike") {
                 model.ask = nil
-                model.start(ask.hike, isWarned: true)
+                start()
             }
             .buttonStyle(.main)
             notNow

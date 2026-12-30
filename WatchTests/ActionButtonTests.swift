@@ -411,7 +411,115 @@ final class ActionButtonTests {
         model.discard()
     }
 
+    /// Until nothing is about to start any more.
+    private func settled(_ model: WatchModel) async throws {
+        for _ in 0..<200 where model.starting != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.starting == nil)
+    }
+
+    private func asked(_ model: WatchModel) async throws -> Hike {
+        await model.press(.startHike, at: Self.start)
+        guard case .unseen(let hike, _, _) = model.ask else { throw CancellationError() }
+        model.ask = nil
+        return hike
+    }
+
+    /// As the iPhone sends them.
+    private func newerTrails(of edition: TestEdition, to model: WatchModel) async throws {
+        final class Phone: WatchEnd {
+            var folder: URL?
+            var word: EditionWord?
+            let aside = AsideWord([])
+            var parcel: URL?
+            func send(_ parcel: URL, of edition: Int) { self.parcel = parcel }
+            func takeBack() {}
+        }
+        let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
+        let here = Library.onWatch(root: root.appending(path: "Trails"), bundle: edition.inApp, key: key)
+        _ = try await here.open(isHiking: false)
+        let phone = Phone()
+        (phone.folder, phone.word) = (root.appending(path: "OnTheIPhone"), await here.word)
+        try FileManager.default.createDirectory(at: #require(phone.folder), withIntermediateDirectories: true)
+        let there = Library.onWatch(root: root.appending(path: "Phone"), bundle: edition.folder, key: key)
+        await EditionSender(link: phone).offer(try await there.open(isHiking: false))
+        try here.keep(parcel: #require(phone.parcel))
+        await model.takeTrails()
+    }
+
+    @Test func asksOnlyOnceAboutTheSame() async throws {
+        let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
+        let hike = try await asked(model)
+        model.startUnseen(hike)
+        try await settled(model)
+        // However long the hiker has read.
+        #expect(isStarted(model) && model.counted?.until == nil && model.listCalls == 1)
+        if model.session != nil { model.discard() }
+    }
+
+    @Test func countsARouteThatCameDuringTheQuestion() async throws {
+        let model = try app(TestEdition(doubted: [Self.cedarRun: "No record shows all of this land as public"]))
+        let hike = try await asked(model)
+        try keep([try await routeFromTheStart()], 1)
+        await model.takeTrails()
+        model.startUnseen(hike)
+        try await settled(model)
+        #expect(model.own.list.routes.count == 1 && isAtTheList(model) && model.listCalls == 2)
+    }
+
+    /// The hiker has read that the closures are old, and not that the land may be private.
+    @Test func opensTheListWhenThereIsSomethingNewToSay() async throws {
+        let edition = try TestEdition(
+            daysOld: 0, daysOldInApp: 10, doubted: [Self.cedarRun: "No record shows all of this land as public"])
+        let model = try app(edition)
+        let hike = try await asked(model)
+        try await newerTrails(of: edition, to: model)
+        guard case .ready(let now) = model.state else { return #expect(Bool(false)) }
+        #expect(now.outline(Self.cedarRun)?.mayBePrivate != nil)
+        model.startUnseen(hike)
+        try await settled(model)
+        #expect(isAtTheList(model) && model.listCalls == 2)
+    }
+
+    /// The iPhone had none when it was asked, and has begun one since.
+    @Test func givesWayToAHikeThatIsOnItsWay() async throws {
+        phone.isReachable = true
+        let model = try app()
+        await model.open()
+        await phone.tick()
+        let hike = try await hikeInTheApp(Self.cedarRun, withHeights: true)
+        let counted = try #require(await model.count(at: Self.start))
+        try phone.start(hike, edition: 3)
+        let begin = Task { await model.begin(hike, as: counted) }
+        while !model.isBeginning, model.session == nil { await Task.yield() }
+        #expect(model.isBeginning && model.session == nil)
+        let phone = phone
+        let talk = Task { await phone.tick() }
+        await begin.value
+        let id = phone.hike?.recording.id
+        #expect(model.session == nil || model.session?.id == id)
+        await talk.value
+        // The time stands still here, so it isn't tried a second time.
+        for _ in 0..<60 where model.session == nil { try await Task.sleep(for: .milliseconds(50)) }
+        showsTheOneOfTheIPhone(model)
+    }
+
     // MARK: What takes too long
+
+    /// Whoever looks at the time only now and then can come too late.
+    @Test func looksAtTheTimeRightBeforeItRecords() async throws {
+        let model = try app()
+        await model.open()
+        let hike = try await hikeInTheApp(Self.cedarRun, withHeights: true)
+        var counted = try #require(await model.count(at: Self.start))
+        counted.until = .now
+        await model.begin(hike, as: counted)
+        #expect(model.session == nil && hikes.isEmpty && model.problem == nil)
+        // The hiker has answered a question.
+        counted.until = nil
+        await model.begin(hike, as: counted)
+        #expect(model.session?.recording.hikeID == Self.cedarRun)
+        model.discard()
+    }
 
     /// watchOS has given up, or the press was taken back.
     @Test(arguments: [true, false]) func nothingStartsLaterThanTheButtonAnswers(isCancelled: Bool) async throws {

@@ -130,7 +130,9 @@ final class WatchModel {
     /// What has waited for the end of the last hike is still being used.
     private var releasing: Task<Void, Never>?
     /// A hike is being opened, by the hiker or from the iPhone. Never two at the same time.
-    private var isBeginning = false
+    private(set) var isBeginning = false
+    /// It is one that the Action button has picked.
+    private var isBeginningByButton = false
     private let library: Library
     private let workout = WristWorkout.shared
 
@@ -670,6 +672,7 @@ final class WatchModel {
         guard starting == nil else { return }
         self.counted = counted
         run(hike) { [self] in
+            if let counted, await !isStillTheOne(hike, as: counted) { return goToList() }
             // Only all of it knows the parking, where a hike can begin too.
             guard case .ready(let edition) = state, let known = await full(hike, in: edition) else { return }
             let (hike, notice) = (known.hike, known.notice)
@@ -677,7 +680,10 @@ final class WatchModel {
             if Task.isCancelled { return }
             if whereabouts.isTooFar(from: hike) == true {
                 ask = .tooFar(hike)
-            } else if counted != nil, known.isDoubted {
+            } else if let counted, known.isDoubted, known.said != counted.said {
+                // Something else than what the hiker has just read.
+                if counted.said != nil { return goToList() }
+                self.counted?.said = known.said
                 ask = .unseen(hike, notice, known.doubts)
             } else if !isWarned, notice.asksFirst {
                 ask = .warned(hike, notice)
@@ -690,6 +696,12 @@ final class WatchModel {
         }
     }
 
+    /// The hiker has read what there is to know of the hike that the Action button has picked.
+    func startUnseen(_ hike: Hike) {
+        counted?.until = nil
+        start(hike, isWarned: true, as: counted)
+    }
+
     /// A hike without a trail, right where the hiker is.
     func startWithoutTrail() {
         let hike = Hike.withoutTrail(named: HikeSession.noName)
@@ -700,6 +712,7 @@ final class WatchModel {
 
     /// After the hiker has said that watchOS may ask.
     func allowAndStart(_ hike: Hike) {
+        counted?.until = nil
         run(hike) { [self] in
             if !Whereabouts.isAllowed {
                 if hike.hasNoTrail {
@@ -737,8 +750,8 @@ final class WatchModel {
         await takeTrailsBeforeAHike()
         // One from the iPhone can be coming right now. That is shown in a moment.
         guard session == nil, !isBeginning, !Task.isCancelled else { return }
-        isBeginning = true
-        defer { isBeginning = false }
+        (isBeginning, isBeginningByButton) = (true, counted != nil)
+        defer { (isBeginning, isBeginningByButton) = (false, false) }
         await releasing?.value
         // From here on nothing changes under the hike.
         sender.isHiking = true
@@ -754,6 +767,8 @@ final class WatchModel {
         let doubts: [Doubt]
         /// A list says something about it.
         var isDoubted: Bool { notice.asksFirst || notice.brief != nil || !doubts.isEmpty }
+        /// All that the hiker is told of it before it starts.
+        var said: [String] { [notice.title, notice.text] + doubts.flatMap { [$0.title, $0.text] } }
 
         init(_ hike: Hike) { (self.hike, notice, doubts) = (hike, NoticeText(hike), Doubt.all(hike)) }
         init(_ plan: RoutePlan) { (hike, notice, doubts) = (plan.hike, NoticeText(plan), Doubt.all(plan)) }
@@ -813,6 +828,11 @@ final class WatchModel {
         guard let hike = await full(hike, in: edition)?.hike else { return }
         do {
             let isThere = whereabouts.isTooFar(from: hike) == false
+            if let counted {
+                // The last look at both, whatever was found before. A hike from the iPhone waits in `follow` until this one is given up.
+                if let until = counted.until, .now >= until { return }
+                if companion.knowsOfOneThere { return goToList() }
+            }
             let started = try await HikeSession.start(
                 Self.tested(hike), from: edition, isThere: isThere, pace: sender.pace, store: store,
                 places: source())
@@ -849,9 +869,13 @@ final class WatchModel {
         let edition: Int
         let own: OwnList
         let here: ActionPress.Here
+        /// Later than this it doesn't start. Nil once the hiker has answered a question, as watchOS doesn't wait any more then.
+        var until: ContinuousClock.Instant?
+        /// What the hiker was told of the hike, and asked about.
+        var said: [String]?
     }
     /// For the hike that the button has picked, until another one is started. A question of watchOS can come before its beginning.
-    @ObservationIgnored private var counted: Counted?
+    @ObservationIgnored private(set) var counted: Counted?
 
     private var hiking: ActionPress.Hiking {
         guard let session else { return .none }
@@ -881,6 +905,7 @@ final class WatchModel {
             case .look:
                 isLookingForButton = true
                 counted = await look(at: found, until: begun + answers)
+                counted?.until = begun + answers
                 isLookingForButton = false
                 // Nothing when nobody can tell, such as while the watch may not know where the hiker is, or can't tell in time.
                 here = isOver() ? .init() : counted?.here ?? .init()
@@ -937,7 +962,8 @@ final class WatchModel {
             here: .init(hikes: hikes, routes: routes.count, route: route, isListFirst: hasLeftNewerAside))
     }
 
-    /// Whether `hike` is the only one that begins there with what is in use now, and there is still nothing to say of it.
+    /// Whether `hike` is the only one that begins there with what is in use now, and there is nothing to say of it that the
+    /// hiker wasn't told.
     private func isStillTheOne(_ hike: Hike, as counted: Counted) async -> Bool {
         guard case .ready(let edition) = state else { return false }
         if edition.number == counted.edition, own.list == counted.own, hasLeftNewerAside == counted.here.isListFirst {
@@ -948,7 +974,7 @@ final class WatchModel {
             only.startID == hike.startID, only.route?.line == hike.route?.line, only.hasSameClosures(as: hike),
             let known = await full(only, in: edition)
         else { return false }
-        return !known.isDoubted
+        return !known.isDoubted || known.said == counted.said
     }
 
     // MARK: On the trail
@@ -1072,6 +1098,9 @@ extension WatchModel: HikeHost {
     }
 
     func follow(_ copy: HikeCopy, on handed: HandedHike) async throws {
+        // The one that the Action button is about to start gives way.
+        if isBeginningByButton, session == nil { cancelStart() }
+        while isBeginningByButton { try await Task.sleep(for: .milliseconds(20)) }
         await releasing?.value
         // One that begins here meanwhile goes first, and then the two find out about each other.
         guard !isBeginning else { throw CancellationError() }

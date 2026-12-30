@@ -260,13 +260,12 @@ final class HikeCompanion: HikePartner {
     /// - Returns: Whether one can start here: the other device has just said that it has none, or it can't be reached. False when it
     ///   doesn't answer, as one with an older app.
     func isFreeToStart(until end: ContinuousClock.Instant) async -> Bool {
-        func isComing() -> Bool { pair.isUnderWay || work != nil }
         // The app can have been opened a moment ago. Until the link is there nobody knows if the other device can be reached. On a
         // watch without an iPhone it never comes, and the system doesn't say so.
         await wait(Self.waits.link, until: end) { wire.isReady }
         // The system says that a little later.
         if wire.isReady { await wait(Self.waits.reach, until: end) { wire.isReachable } }
-        guard wire.isReachable else { return !isComing() }
+        guard wire.isReachable else { return !isComing }
 
         let question = pair.ask()
         var asked = -Double.infinity
@@ -281,10 +280,15 @@ final class HikeCompanion: HikePartner {
             }
             return false
         }
-        guard pair.isAnswered(question) else { return !wire.isReachable && !isComing() }
-        await wait(Self.waits.hike, until: end) { !isComing() }
-        return !isComing() && !pair.hasHikeThere
+        guard pair.isAnswered(question) else { return !wire.isReachable && !isComing }
+        await wait(Self.waits.hike, until: end) { !isComing }
+        return !isComing && !pair.hasHikeThere
     }
+
+    private var isComing: Bool { pair.isUnderWay || work != nil }
+
+    /// Whether a hike is under way on the other device, or on its way from there, by what is known here now.
+    var knowsOfOneThere: Bool { isComing || wire.isReachable && pair.hasHikeThere }
 
     private func wait(_ seconds: Double, until end: ContinuousClock.Instant, _ isDone: () -> Bool) async {
         let end = min(end, .now + .seconds(seconds))
