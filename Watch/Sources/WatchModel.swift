@@ -50,6 +50,8 @@ final class WatchModel {
     private(set) var nearby = Order()
     /// The way to a trail by region and park or county.
     private(set) var places: [Region.ID: [TrailPlace]] = [:]
+    /// Which edition those are from.
+    private(set) var placesEdition = 0
     /// The hike being followed, or the one that has just been saved.
     private(set) var session: HikeSession? {
         didSet {
@@ -218,7 +220,7 @@ final class WatchModel {
             // Before anything for the screens, so that no fix is lost.
             await resume(unfinished, in: edition)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
-            places = await edition.places()
+            (places, placesEdition) = (await edition.places(), edition.number)
             // With the first list, so that nothing moves there.
             await own.read(isHiking: sender.isHiking)
             hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
@@ -599,6 +601,7 @@ final class WatchModel {
         // Another one can have come meanwhile.
         guard case .ready(let old) = state, edition.number > old.number else { return }
         (nearby, self.places) = (Order(hikes: hikes, place: place, edition: edition.number), places)
+        placesEdition = edition.number
         if place != nil { sorted = edition.number }
         hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
         state = .ready(edition)

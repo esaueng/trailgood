@@ -82,6 +82,21 @@ final class HikeSender: NSObject {
     #if DEBUG
         /// The same as the system does, off the main thread too.
         private func handOver() {
+            // Once the test has written it there.
+            if let file = ProcessInfo.processInfo.environment["SCREEN_FROM"].map({ URL(filePath: $0) }) {
+                Task {
+                    while true {
+                        if let name = try? String(contentsOf: file, encoding: .utf8),
+                            let look = HikeScreen(rawValue: name),
+                            let written = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                                .contentModificationDate
+                        {
+                            return take(HikeLink.Word(screen: HikeScreenPick(look, at: written.timeIntervalSince1970)))
+                        }
+                        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                    }
+                }
+            }
             Task { @concurrent in if await own.keepNextOfATest() { await MainActor.run { onTrails?() } } }
             Task { @concurrent in
                 guard let (file, metadata) = Library.sentByATest else { return }

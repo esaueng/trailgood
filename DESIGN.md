@@ -769,7 +769,8 @@ number.
   - Larger text never makes anything smaller than it is in the usual size. When there is no room a sign gives way first,
     then the number, which is large anyway, and then the lines around it.
   - What can be done is in sight before scrolling, and the edge of the screen cuts no line in two there. What there is to
-    read begins below it.
+    read begins below it. One exception: under "Show the nearest" there is no room for "All of Michigan", so the top 12 points
+    of that button are in sight, without its words, and say that there is more.
   - Nothing touches the clock, the small sign that watchOS puts in front of it, the dots of the pages or the ring, and no round
     corner cuts into the lowest line. No words
     lie over the arrow of the hiker: with much to say the hiker is higher on the map.

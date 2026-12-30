@@ -25,7 +25,7 @@ struct StartView: View {
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
-        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
+        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place, of: nearby.edition))
         _own = State(initialValue: own)
         _word = State(initialValue: word)
     }
@@ -72,7 +72,7 @@ struct StartView: View {
                 }
                 ForEach(near.dropFirst(here == nil ? 0 : 1)) { near in
                     NavigationLink(value: Step.hike(near.id)) {
-                        HikeRow(hike: near.hike, whereText: near.awayText, edition: edition.number)
+                        HikeRow(hike: near.hike, whereText: near.awayText, edition: list.edition)
                     }
                 }
                 startAnywhere
@@ -110,7 +110,7 @@ struct StartView: View {
                         RegionRows(edition: edition)
                     }
                 case .region(let id): RegionView(region: id, edition: edition)
-                case .place(let region, let id): PlaceView(region: region, place: id, edition: edition.number)
+                case .place(let region, let id): PlaceView(region: region, place: id)
                 case .about: AboutView(edition: edition)
                 case .look: ScreenSetting()
                 }
@@ -122,7 +122,8 @@ struct StartView: View {
 
     private func trailhead(_ near: Nearby) -> some View {
         TrailheadCard(near: near, edition: edition) {
-            NavigationLink(value: Step.hike(near.id)) { TrailheadMap(near: near, edition: edition) }.buttonStyle(.plain)
+            NavigationLink(value: Step.hike(near.id)) { TrailheadMap(near: near, from: list.edition, edition: edition) }
+                .buttonStyle(.plain)
         } first: {
             // Whoever starts right here has to have seen it.
             if model.hasLeftNewerAside { notOpened }
@@ -221,9 +222,9 @@ private struct KeepsStill: ViewModifier {
                 let new = model.nearby
                 if new.edition != edition, new.place != nil || !list.hikes.isEmpty {
                     edition = new.edition
-                    list.renew(new.hikes, from: new.place, at: moment)
+                    list.renew(new.hikes, from: new.place, of: new.edition, at: moment)
                 } else if let place = new.place {
-                    list.offer(new.hikes, from: place, at: moment)
+                    list.offer(new.hikes, from: place, of: new.edition, at: moment)
                 }
             }
             .onChange(of: model.own.word) { renewOwn() }
@@ -347,7 +348,6 @@ private struct RegionView: View {
 private struct PlaceView: View {
     let region: Region.ID
     let place: TrailPlace.ID
-    let edition: Int
     @Environment(WatchModel.self) private var model
 
     var body: some View {
@@ -358,7 +358,7 @@ private struct PlaceView: View {
                 NavigationLink(value: Step.hike(hike.id)) {
                     HikeRow(
                         hike: hike, whereText: Nearby(hike: hike, away: me.map(hike.distance)).awayText,
-                        edition: edition)
+                        edition: model.placesEdition)
                 }
             }
         }
@@ -369,7 +369,7 @@ private struct HikeRow: View {
     let hike: Hike
     /// Nil where nobody knows, and where the list says it already.
     let whereText: String?
-    /// Whose closures are on its small map.
+    /// The one that `hike` is from, as its closures are on the small map. That is not always the one in use.
     let edition: Int
     @Environment(WatchModel.self) private var model
 

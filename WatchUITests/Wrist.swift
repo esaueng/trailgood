@@ -60,7 +60,8 @@ extension XCTestCase {
     /// The screen as it is, for `build/watch-check`.
     func picture(_ name: String) {
         let width = Int(XCUIScreen.main.screenshot().image.size.width)
-        let size = width < 180 ? "40mm" : width == 205 ? "49mm" : "46mm"
+        let sizes = [162: "40mm", 176: "41mm", 187: "42mm", 205: "49mm"]
+        let size = sizes[width] ?? "46mm"
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "\(name)-\(size)"
         attachment.lifetime = .keepAlways

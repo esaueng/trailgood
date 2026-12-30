@@ -31,6 +31,8 @@ struct TrailheadCard<Map: View, First: View>: View {
 /// The map of it with the hiker on it, and under the walk its name, how long it is, and what is closed.
 struct TrailheadMap: View {
     let near: Nearby
+    /// The edition that `near` is from. While the list is moved that can be an older one.
+    let from: Int
     let edition: Edition
     @Environment(WatchModel.self) private var model
     @Environment(\.screen) private var screen
@@ -39,8 +41,8 @@ struct TrailheadMap: View {
     @State private var outline: MapGround
     @State private var words = 60.0
 
-    init(near: Nearby, edition: Edition) {
-        (self.near, self.edition) = (near, edition)
+    init(near: Nearby, from: Int, edition: Edition) {
+        (self.near, self.from, self.edition) = (near, from, edition)
         _outline = State(initialValue: MapGround(near.hike))
     }
 
@@ -100,7 +102,7 @@ struct TrailheadMap: View {
             .compactMap(\.self).joined(separator: ", ")
         )
         .accessibilityIdentifier("trailhead")
-        .task(id: "\(near.id)-\(edition.number)") {
+        .task(id: "\(near.id)-\(from)-\(edition.number)") {
             outline = MapGround(near.hike)
             if let all = try? await edition.hike(near.id) { full = (MapGround(all), edition.number) }
         }

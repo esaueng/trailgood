@@ -5,6 +5,8 @@ import TrailKit
 /// nothing is cut in half there: large text gets only as large as there is room. The rest begins below that.
 struct FirstView<Words: View, Main: View, Rest: View>: View {
     var alignment = HorizontalAlignment.leading
+    /// `rest` is another way to go on. The top of it is in sight then, as nobody scrolls to what they don't know of.
+    var showsRest = false
     @ViewBuilder var words: Words
     @ViewBuilder var button: Main
     @ViewBuilder var rest: Rest
@@ -14,11 +16,11 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
 
     var body: some View {
         GeometryReader { space in
-            let bottom = screen.firstBottom
+            let bottom = showsRest ? Self.gap + Self.top : screen.firstBottom
             let height = space.size.height + space.safeAreaInsets.bottom - bottom
             let side = screen.firstSide
             ScrollView {
-                VStack(spacing: 7) {
+                VStack(spacing: Self.gap) {
                     Fitting(chosen: $size) {
                         VStack(spacing: 0) {
                             VStack(alignment: alignment, spacing: 4) { words }
@@ -36,10 +38,14 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
         }
         .foregroundStyle(.ink)
     }
+
+    private static var gap: Double { 7 }
+    /// So much of `rest` is seen: its edge, and nothing of its words.
+    private static var top: Double { 12 }
 }
 
 extension WatchScreen {
-    /// How far the button of a `FirstView` is from the bottom.
+    /// How far the button of a `FirstView` is from the bottom, unless something shows below it.
     var firstBottom: Double { between(4, 8) }
     /// How much narrower it is than what there is to scroll. That is 6 points from the edge of the screen.
     var firstSide: Double { max(side(ofButtonAbove: firstBottom) - 6, 0) }

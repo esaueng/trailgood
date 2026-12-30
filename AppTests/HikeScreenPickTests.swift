@@ -22,6 +22,19 @@ struct HikeScreenPickTests {
         #expect(setting.value.screen == .ring && setting.value.at > 101)
     }
 
+    /// The watch has another one by now, which this device hasn't heard of. The last tap counts, also on the one that is on here.
+    @Test func aTapOnTheSameOneIsANewChoice() throws {
+        let (phone, watch) = (try setting(), try setting())
+        phone.pick(.ring, at: 100)
+        watch.take(phone.value)
+        watch.pick(.map, at: 200)
+        phone.pick(.ring, at: 300)
+        let (said, answered) = (phone.value, watch.value)
+        watch.take(said)
+        phone.take(answered)
+        #expect(phone.value == HikeScreenPick(.ring, at: 300) && watch.value == phone.value)
+    }
+
     /// Ring is what everybody has at first, but it is a choice too.
     @Test func aRingFromTheOtherDeviceIsAChoice() throws {
         let setting = try setting()

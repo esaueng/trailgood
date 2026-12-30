@@ -18,7 +18,7 @@ struct RowMap: View {
         let isClosed: Bool
         fileprivate let lines: @Sendable () -> Hike.Drawn
 
-        /// - Parameter edition: The closures are those of that.
+        /// - Parameter edition: The one that the hike is from. With another one its old closures would stay under the key of the new.
         init(_ hike: Hike, in edition: Int) {
             key = "\(hike.id)-\(edition)"
             isClosed = hike.access.status == .closed

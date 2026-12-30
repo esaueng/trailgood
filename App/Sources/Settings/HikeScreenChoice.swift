@@ -15,8 +15,8 @@ struct HikeScreenChoice: View {
         layout {
             ForEach(HikeScreen.allCases) { look in
                 Button {
-                    // Another tap on it would only make it newer.
-                    if look != current || !HikeScreen.choice.isChosen { HikeScreen.choice.pick(look) }
+                    // Also the one that is on already: the watch can have another one by now, and the last tap counts.
+                    HikeScreen.choice.pick(look)
                 } label: {
                     face(look, isOn: look == current)
                         .frame(maxWidth: .infinity, alignment: isLarge ? .leading : .center)

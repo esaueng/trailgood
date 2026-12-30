@@ -7,8 +7,10 @@ import TrailKit
 struct HikeScreenPicker: View {
     /// What all three show: the hike as it is right now, or `SamplePicker`.
     let face: HikeFace
-    /// The one that is used now. Nil when nobody has picked any yet.
+    /// The one that is used now. Nil when nobody has picked any yet. At the first opening it can still come from the iPhone.
     let chosen: HikeScreen?
+    /// The hiker has never seen it: it says how it is used, and there is nothing to go back to.
+    var isFirst = false
     /// How long the picked one stays, large, before what comes next. No time where the same hike comes next.
     var stay = Duration.zero
     /// It is on the screen, or nothing had to grow.
@@ -16,6 +18,8 @@ struct HikeScreenPicker: View {
 
     /// The one in the middle.
     @State private var middle: HikeScreen
+    /// The hiker has moved the row. From then on nothing else does.
+    @State private var isMoved = false
     /// The place of the one in the middle, for the crown.
     @State private var crown: Double
     @FocusState private var hasCrown: Bool
@@ -25,8 +29,10 @@ struct HikeScreenPicker: View {
     @Environment(\.screen) private var screen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(face: HikeFace, chosen: HikeScreen?, stay: Duration = .zero, done: @escaping () -> Void) {
-        (self.face, self.chosen, self.stay, self.done) = (face, chosen, stay, done)
+    init(
+        face: HikeFace, chosen: HikeScreen?, isFirst: Bool = false, stay: Duration = .zero, done: @escaping () -> Void
+    ) {
+        (self.face, self.chosen, self.isFirst, self.stay, self.done) = (face, chosen, isFirst, stay, done)
         let first = chosen ?? .ring
         _middle = State(initialValue: first)
         _crown = State(initialValue: Double(Self.place(of: first)) * Self.turn)
@@ -56,8 +62,9 @@ struct HikeScreenPicker: View {
         }
         .frame(width: screen.width, height: screen.height)
         .sensoryFeedback(.selection, trigger: middle)
+        .onChange(of: chosen) { if let look = Self.goes(to: chosen, isMoved: isMoved || picked != nil) { show(look) } }
         // At the first opening there is nothing to go back to.
-        .accessibilityAction(.escape) { if chosen != nil { done() } }
+        .accessibilityAction(.escape) { if !isFirst { done() } }
     }
 
     // MARK: Side by side
@@ -92,7 +99,7 @@ struct HikeScreenPicker: View {
             row.modifier(
                 Sliding(
                     step: step, start: CGPoint(x: screen.width * (1 - scale) / 2, y: top), size: screen.size,
-                    place: Self.place(of: middle), count: HikeScreen.allCases.count
+                    place: Self.place(of: middle), count: HikeScreen.allCases.count, begins: { isMoved = true }
                 ) {
                     if HikeScreen.allCases.indices.contains($0) { bring(HikeScreen.allCases[$0]) }
                 })
@@ -128,7 +135,7 @@ struct HikeScreenPicker: View {
                 if middle == chosen { Sign.tick.image.frame(width: 17, height: 17).foregroundStyle(.go) }
                 Text(middle.name).font(.own(.heavy, screen.between(17, 20))).lineHeight(.tight).foregroundStyle(.ink)
             }
-            if chosen == nil {
+            if isFirst {
                 Text("Swipe, then tap one").font(.system(size: screen.between(12.5, 15)))
                     .foregroundStyle(.soft).padding(.top, 1)
             }
@@ -144,11 +151,20 @@ struct HikeScreenPicker: View {
         .accessibilityElement(children: .ignore)
         // The names are on the three.
         .accessibilityLabel("Swipe, then tap one")
-        .accessibilityHidden(chosen != nil)
+        .accessibilityHidden(!isFirst)
     }
 
+    /// Where a choice that has just come from the iPhone moves the row. Nowhere once the hiker has moved it.
+    static func goes(to chosen: HikeScreen?, isMoved: Bool) -> HikeScreen? { isMoved ? nil : chosen }
+
+    /// The hiker moves the row.
     private func bring(_ look: HikeScreen) {
         guard look != middle else { return }
+        isMoved = true
+        show(look)
+    }
+
+    private func show(_ look: HikeScreen) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { middle = look }
     }
 
@@ -190,6 +206,8 @@ private struct Sliding: ViewModifier {
     /// Of the one in the middle.
     let place: Int
     let count: Int
+    /// The finger moves it.
+    let begins: () -> Void
     let go: (Int) -> Void
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.3))) private var pull = 0.0
 
@@ -206,6 +224,7 @@ private struct Sliding: ViewModifier {
                         let hasNext = way < 0 ? place < count - 1 : place > 0
                         pull = hasNext ? way : way / 4
                     }
+                    .onChanged { _ in begins() }
                     .onEnded { drag in
                         let way = drag.predictedEndTranslation.width
                         if abs(way) > step / 3 { go(place + (way < 0 ? 1 : -1)) }
@@ -256,6 +275,7 @@ struct SmallLook: View, Equatable {
 /// The picker before anybody hikes, with a made-up walk that goes on slowly.
 struct SamplePicker: View {
     let chosen: HikeScreen?
+    var isFirst = false
     let done: () -> Void
     @State private var sample: SampleFace?
     @Environment(\.scenePhase) private var phase
@@ -266,7 +286,8 @@ struct SamplePicker: View {
             Dimmable { isDimmed in
                 if let sample {
                     HikeScreenPicker(
-                        face: sample.face(isDimmed: isDimmed), chosen: chosen, stay: .milliseconds(500), done: done
+                        face: sample.face(isDimmed: isDimmed), chosen: chosen, isFirst: isFirst,
+                        stay: .milliseconds(500), done: done
                     )
                     .task(id: phase == .active && !isDimmed && !reduceMotion) {
                         guard phase == .active, !isDimmed, !reduceMotion else { return }

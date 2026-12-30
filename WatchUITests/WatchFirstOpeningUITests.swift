@@ -29,8 +29,9 @@ final class WatchFirstOpeningUITests: XCTestCase {
     private func isInSight(_ button: String, _ app: XCUIApplication) {
         let (frame, all) = (app.buttons[button].firstMatch.frame, app.windows.firstMatch.frame)
         XCTAssertTrue(all.contains(frame), "\(button): \(frame)")
-        // Pictures of the simulator have no round corners, but a watch does: 29 points on 40 mm, 48 on 49 mm, 53 on 46 mm.
-        let corner = all.width < 180 ? 29.0 : all.width == 205 ? 48 : 53
+        // Pictures of the simulator have no round corners, but a watch does.
+        let corners: [Double: Double] = [162: 29, 176: 39, 187: 47, 205: 48]
+        let corner = corners[all.width] ?? 53
         let own = min(25, frame.height / 2)
         let (left, up) = (corner - frame.minX - own, corner - (all.maxY - frame.maxY) - own)
         XCTAssertLessThanOrEqual(
@@ -87,6 +88,47 @@ final class WatchFirstOpeningUITests: XCTestCase {
         XCTAssertTrue(isInTheMiddle("number", app), app.debugDescription)
         look("number", app).tap()
         goToTheList(app)
+    }
+
+    /// The iPhone says it while the picker is there. Before the hiker has moved anything it comes to the middle.
+    func testAChoiceFromTheIPhoneComesToTheMiddle() throws {
+        let app = try openAsNew(hearing: "map") { app in XCTAssertTrue(self.isInTheMiddle("ring", app)) }
+        XCTAssertTrue(isInTheMiddle("map", app), app.debugDescription)
+        XCTAssertFalse(look("ring", app).isSelected)
+        picture("first-from-the-iphone")
+        // What is tapped now counts.
+        pick("ring", app)
+        goToTheList(app)
+        let row = reach(app.buttons.matching(identifier: "hike-screen"), in: app, isFar: true)
+        XCTAssertTrue(row.label.contains("Ring"), row.label)
+    }
+
+    /// The row stays where the hiker has moved it.
+    func testAChoiceFromTheIPhoneMovesNothingUnderTheFinger() throws {
+        let app = try openAsNew(hearing: "map") { app in
+            swipe(left: true, app)
+            swipe(left: true, app)
+            XCTAssertTrue(isInTheMiddle("number", app))
+        }
+        XCTAssertTrue(isInTheMiddle("number", app), app.debugDescription)
+        swipe(left: false, app)
+        picture("first-from-the-iphone-moved")
+        XCTAssertTrue(isInTheMiddle("map", app) && look("map", app).isSelected)
+    }
+
+    /// - Parameter before: What the hiker does until the iPhone says its choice.
+    private func openAsNew(hearing name: String, _ before: (XCUIApplication) -> Void) throws -> XCUIApplication {
+        let file = URL.temporaryDirectory.appending(path: "screen-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        endAnyHike(launch())
+        let app = launch(["-asNew", "YES"], isFirstOpening: true) { $0.launchEnvironment["SCREEN_FROM"] = file.path }
+        XCTAssertTrue(look("ring", app).waitForExistence(timeout: 20), app.debugDescription)
+        sleep(1)
+        before(app)
+        try name.write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(look(name, app).wait(for: \.isSelected, toEqual: true, timeout: 10), app.debugDescription)
+        sleep(1)
+        return app
     }
 
     /// Brings one to the middle and picks it.
@@ -199,6 +241,12 @@ final class WatchFirstOpeningUITests: XCTestCase {
         allow(in: app, standingAt: Self.onTrail) { app.buttons["Start hike"].firstMatch.exists }
     }
 
+    /// The way without the location is seen to be there, but none of its words is cut.
+    private func peeksIn(_ button: String, _ app: XCUIApplication) {
+        let (frame, all) = (app.buttons[button].firstMatch.frame, app.windows.firstMatch.frame)
+        XCTAssertTrue((10...14).contains(all.maxY - frame.minY), "\(button): \(frame) in \(all)")
+    }
+
     func testNearYou() throws {
         let app = openAsNew()
         pick("ring", app)
@@ -206,6 +254,7 @@ final class WatchFirstOpeningUITests: XCTestCase {
             app.staticTexts["Find trails near you"].waitForExistence(timeout: 5), "This watch was asked already")
         picture("near-you")
         isInSight("Show the nearest", app)
+        peeksIn("All of Michigan", app)
         reach(app.buttons.matching(identifier: "All of Michigan"), in: app)
         turnPage(app, down: true)
         picture("near-you-2")
@@ -245,6 +294,7 @@ final class WatchFirstOpeningUITests: XCTestCase {
         if app.staticTexts["Find trails near you"].waitForExistence(timeout: 4) {
             picture("near-you-large")
             isInSight("Show the nearest", app)
+            peeksIn("All of Michigan", app)
             reach(app.buttons.matching(identifier: "All of Michigan"), in: app)
             picture("near-you-large-2")
         }

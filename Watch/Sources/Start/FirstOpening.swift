@@ -7,7 +7,12 @@ struct FirstOpening: View {
 
     var body: some View {
         switch step {
-        case .screen: SamplePicker(chosen: nil) { model.hasPickedScreen() }
+        case .screen:
+            let choice = HikeScreen.choice
+            // One that comes from the iPhone meanwhile is shown, so that no tap takes its place unseen.
+            SamplePicker(chosen: choice.isChosen ? choice.value.screen : nil, isFirst: true) {
+                model.hasPickedScreen()
+            }
         case .place: NearYouQuestion()
         }
     }
@@ -21,7 +26,7 @@ struct NearYouQuestion: View {
     var body: some View {
         // So that nothing runs through the clock while it scrolls.
         NavigationStack {
-            FirstView(alignment: .center) {
+            FirstView(alignment: .center, showsRest: true) {
                 Text("Find trails near you").font(.own(.heavy, screen.between(19, 23), like: .title3))
                     .lineHeight(.tight).accessibilityAddTraits(.isHeader)
                 Text("Your place stays on your watch and iPhone.").font(.words)
