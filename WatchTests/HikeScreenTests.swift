@@ -364,6 +364,17 @@ struct HikeScreenTests {
                         .frame(width: wide).frame(width: wide + 100)
                     let picture = try #require(ImageRenderer(content: row).cgImage)
                     #expect(isEmpty(picture, besides: 50), "\(number) \(short), \(time), \(size)")
+                    // Large text has one number, and still says how long it takes.
+                    guard size.isAccessibilitySize else { continue }
+                    var inOne = words
+                    (inOne.note, inOne.time) = ("\(short), about \(time)", nil)
+                    let same = HikeWordsView(words: inOne, isInTwo: true, turn: 90, limits: limits)
+                        .foregroundStyle(.white).environment(\.screen, screen).environment(\.dynamicTypeSize, size)
+                        .frame(width: wide).frame(width: wide + 100)
+                    let expected = try #require(ImageRenderer(content: same).cgImage)
+                    #expect(
+                        picture.dataProvider?.data == expected.dataProvider?.data,
+                        "\(number) \(short) without \(time), \(size)")
                 }
             }
         }
