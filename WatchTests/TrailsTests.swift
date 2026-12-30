@@ -67,7 +67,7 @@ final class TrailsFromTheIPhoneTests {
         published = try TestEdition(daysOld: 0, daysOldInApp: 10)
         let key = try #require(SigningKey(id: "test", base64: published.publicKey))
         library = .onWatch(root: root.appending(path: "Trails"), bundle: published.inApp, key: key)
-        model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link)
+        model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
         link.folder = root.appending(path: "OnTheIPhone")
         try FileManager.default.createDirectory(
             at: root.appending(path: "OnTheIPhone"), withIntermediateDirectories: true)
@@ -116,7 +116,7 @@ final class TrailsFromTheIPhoneTests {
         defer { newer.remove() }
         let key = try #require(SigningKey(id: "test", base64: newer.publicKey))
         let library = Library.onWatch(root: root.appending(path: "Closed"), bundle: newer.inApp, key: key)
-        let model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link)
+        let model = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
         await model.open()
         await model.sortTrails(from: Coordinate(latitude: 45.1076, longitude: -84.3819))
         let old = model.nearby
@@ -143,7 +143,7 @@ final class TrailsFromTheIPhoneTests {
     @Test func whatCameBeforeTheAppWasOpenIsUsed() async throws {
         await model.open()
         let before = try #require(edition?.number)
-        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link)
+        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, link: link, wire: NoPhone())
         try library.keep(parcel: await parcel())
         await again.open()
         guard case .ready(let now) = again.state else { return #expect(Bool(false)) }
@@ -159,7 +159,7 @@ final class TrailsFromTheIPhoneTests {
         let other = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp,
             key: try #require(SigningKey(id: "test", base64: published.publicKey)))
-        let model = WatchModel(root: root.appending(path: "Hikes"), library: other, link: link)
+        let model = WatchModel(root: root.appending(path: "Hikes"), library: other, link: link, wire: NoPhone())
         await model.open()
         #expect(model.session != nil && model.forgotten == nil)
         try other.keep(parcel: file)

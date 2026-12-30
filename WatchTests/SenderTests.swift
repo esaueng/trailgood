@@ -147,7 +147,7 @@ struct SenderTests {
     @Test func aHikeThatMayHaveAWorkoutIsHeldFromTheStart() throws {
         let (unsure, sure) = (try finishedHike(), try finishedHike())
         #expect(try store.note(workoutOfWatch: UUID(), of: sure.id))
-        let model = WatchModel(root: store.root, library: library, link: link)
+        let model = WatchModel(root: store.root, library: library, link: link, wire: NoPhone())
         model.sender.send()
         #expect(link.sent.map(\.hike) == [sure.id])
         // An answer to an earlier file must not take it from here either.

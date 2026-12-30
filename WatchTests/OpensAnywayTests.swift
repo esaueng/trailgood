@@ -58,7 +58,7 @@ final class OpensAnywayOnTheWatchTests {
         self.library = library
         let model = WatchModel(
             root: root.appending(path: "Hikes"), library: library,
-            own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link,
+            own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link, wire: NoPhone(),
             places: { [places] in if let places { places } else { SystemPlaces() } })
         model.moment = moment
         model.app(isInFront: isInFront)

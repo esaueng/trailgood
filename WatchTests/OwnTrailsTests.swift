@@ -40,7 +40,7 @@ final class OwnTrailsTests {
         let key = try #require(SigningKey(id: "test", base64: published.publicKey))
         library = .onWatch(root: root.appending(path: "Trails"), bundle: published.inApp, key: key)
         own = OwnListStore(root: root.appending(path: "Own"))
-        model = WatchModel(root: root.appending(path: "Hikes"), library: library, own: own, link: link)
+        model = WatchModel(root: root.appending(path: "Hikes"), library: library, own: own, link: link, wire: NoPhone())
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
@@ -100,7 +100,8 @@ final class OwnTrailsTests {
         #expect((word.context[HikeLink.own] as? [String: Any]).flatMap(OwnWord.init) == word.own)
         #expect(PropertyListSerialization.propertyList(word.context, isValidFor: .binary))
         // The app is opened anew, without the iPhone.
-        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, own: own, link: link)
+        let again = WatchModel(
+            root: root.appending(path: "Hikes"), library: library, own: own, link: link, wire: NoPhone())
         await again.open()
         #expect(again.own.list == list)
         // And everything is taken away there.
@@ -293,7 +294,8 @@ final class OwnTrailsTests {
         let recording = HikeRecording(
             hike: plan.hike, startedAt: Date.now.timeIntervalSince1970 - 100, edition: try edition.number)
         try store.save(recording)
-        let again = WatchModel(root: root.appending(path: "Hikes"), library: library, own: own, link: link)
+        let again = WatchModel(
+            root: root.appending(path: "Hikes"), library: library, own: own, link: link, wire: NoPhone())
         await again.open()
         #expect(again.session?.id == recording.id && again.session?.hike.route == plan.route)
         again.discard()
