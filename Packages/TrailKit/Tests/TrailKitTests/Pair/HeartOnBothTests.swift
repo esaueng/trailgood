@@ -49,12 +49,80 @@ struct HeartOnBothTests {
         both.phone.pair.isWatched = true
         run(5, both)
         #expect(both.phone.pair.heart != nil)
-        // Put away again.
+        // Put away again. It is forgotten at once, and the place for it stays.
         both.phone.pair.isWatched = false
-        both.run(3)
-        let last = both.phone.pair.heart
+        #expect(both.phone.pair.heart == nil && both.phone.pair.hasHeart)
         run(300, both, beats: 99)
-        #expect(both.phone.pair.heart == last)
+        #expect(both.phone.pair.heart == nil)
+        both.phone.pair.isWatched = true
+        run(6, both, beats: 99)
+        #expect(both.phone.pair.heart?.beats == 99)
+    }
+
+    /// The iPhone goes on saying that somebody looks, also when it has nothing else to say.
+    /// In a break no places come that it would answer.
+    @Test(arguments: [HikeSide.phone, .watch], [true, false])
+    func itComesForAsLongAsSomebodyLooks(recorder: HikeSide, isBreak: Bool) throws {
+        let both = try started(on: recorder)
+        both.phone.pair.isWatched = true
+        // The first one can take a while, as when the watch has just been put on.
+        both.run(200)
+        if isBreak { both[recorder].press(.pause, at: both.now) }
+        for _ in 0..<60 {
+            run(10, both)
+            #expect(both.phone.pair.heart.map { both.now - $0.at <= 12 } == true)
+        }
+    }
+
+    /// Without contact the hike is put away on the iPhone. The watch can't know, so it says nothing of it until it has heard anew.
+    @Test(arguments: [HikeSide.phone, .watch], [10, 200])
+    func afterLostContactTheWatchHearsFirst(recorder: HikeSide, gone: Int) throws {
+        let both = try started(on: recorder)
+        both.phone.pair.isWatched = true
+        run(30, both)
+        #expect(both.phone.pair.heart != nil)
+        both.isConnected = false
+        both.watch.pair.contactChanged()
+        run(gone, both)
+        both.phone.pair.isWatched = false
+        // Back again, and the watch is the first to speak.
+        both.watch.pair.contactChanged()
+        let id = try #require(both.watch.shown?.recording.id)
+        for _ in 0..<20 {
+            both.watch.pair.measure(.init(beats: Self.beats, at: both.now), of: id)
+            #expect(both.watch.pair.speak(at: both.now, isAsking: true)?.heart == nil)
+        }
+        both.isConnected = true
+        run(60, both)
+        #expect(both.phone.pair.heart == nil)
+        both.phone.pair.isWatched = true
+        run(6, both)
+        #expect(both.phone.pair.heart != nil)
+    }
+
+    /// Nobody has told the watch that the contact was lost.
+    @Test func anOldLookDoesNotCount() throws {
+        let both = try started(on: .watch)
+        both.phone.pair.isWatched = true
+        run(30, both)
+        both.phone.isOn = false
+        run(50, both)
+        #expect(both.watch.pair.speak(at: both.now, isAsking: true)?.heart == nil)
+    }
+
+    /// One that was on its way when the hike was put away.
+    @Test(arguments: [HikeSide.phone, .watch]) func oneThatComesTooLateIsNotTaken(recorder: HikeSide) throws {
+        let both = try started(on: recorder)
+        both.phone.pair.isWatched = true
+        run(30, both)
+        let id = try #require(both.watch.shown?.recording.id)
+        both.watch.pair.measure(.init(beats: 99, at: both.now), of: id)
+        let said = both.watch.pair.speak(at: both.now, isAsking: true)
+        let word = try #require(said)
+        #expect(word.heart?.beats == 99)
+        both.phone.pair.isWatched = false
+        _ = both.phone.pair.hear(word, at: both.now)
+        #expect(both.phone.pair.heart == nil)
     }
 
     /// What it costs, when the iPhone records and the watch has nothing else to say.
@@ -88,6 +156,7 @@ struct HeartOnBothTests {
         both.watch.press(.end, at: both.now)
         both.run(3)
         #expect(!both.phone.isHiking && both.phone.pair.heart == nil && both.watch.pair.heart == nil)
+        #expect(!both.phone.pair.hasHeart && !both.watch.pair.hasHeart)
         // One that comes late is of no hike any more, and the next one begins without.
         both.watch.pair.measure(.init(beats: 100, at: both.now), of: first)
         #expect(both.watch.pair.heart == nil)

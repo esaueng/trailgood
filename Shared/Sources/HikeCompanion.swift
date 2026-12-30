@@ -115,12 +115,16 @@ final class HikeCompanion: HikePartner {
         talk()
     }
 
-    /// The heart rate during this hike as the watch has last measured it, for the iPhone. Nil until the first.
+    /// The heart rate during this hike as the watch has last measured it, for the iPhone. Nil until the first,
+    /// and on the iPhone while nobody looks at the hike.
     var heart: HeartRate? { pair.heart }
+    /// There was one during this hike.
+    var hasHeart: Bool { pair.hasHeart }
 
     /// The watch has measured the heart rate. It goes to the iPhone only while somebody looks at the hike there.
-    func measured(_ heart: HeartRate) {
-        guard let hike = host?.session?.id else { return }
+    /// - Parameter hike: The one whose workout has measured it. That can still be the last one, when the next has begun.
+    func measured(_ heart: HeartRate, of hike: HikeRecording.ID) {
+        guard let session = host?.session, session.id == hike, !session.isEnded else { return }
         pair.measure(heart, of: hike)
         talk()
     }
@@ -249,6 +253,7 @@ final class HikeCompanion: HikePartner {
 
     /// The other device can be reached, or can't any more.
     func reachabilityChanged() {
+        pair.contactChanged()
         guard wire.isReachable, let host else { return }
         talk(isAsking: host.session != nil || !pair.hasHeard)
         keepTime()
@@ -279,7 +284,8 @@ final class HikeCompanion: HikePartner {
     }
 
     private func talk(isAsking: Bool = false) {
-        guard host != nil, wire.isReachable else { return }
+        guard host != nil else { return }
+        guard wire.isReachable else { return pair.contactChanged() }
         if let session = host?.session, !session.isFollowing { pair.live = session.live }
         guard let word = pair.speak(at: now(), isAsking: isAsking) else { return }
         if let session = host?.session, !session.isFollowing { session.keepAll() }

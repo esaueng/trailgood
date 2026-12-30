@@ -476,7 +476,7 @@ final class WatchModel {
     var heart: HeartRate? { workout.isRunning ? companion.heart : nil }
 
     private func accompany(_ session: HikeSession) async {
-        workout.onHeart = { [weak self] in self?.companion.measured($0) }
+        workout.onHeart = { [weak self] in self?.companion.measured($0, of: $1) }
         await workout.begin(session.recording)
         hasChanged()
     }

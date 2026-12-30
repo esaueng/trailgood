@@ -183,32 +183,84 @@ struct OneHikeTests {
     @Test(arguments: [true, false]) func theHeartRateGoesFromTheWatchToTheIPhone(startsHere: Bool) async throws {
         if startsHere { _ = try await startHere() } else { try there.start(Self.hike) }
         await pass(3)
-        #expect(host.session != nil && companion.heart == nil)
+        let id = try #require(host.session?.id)
+        #expect(companion.heart == nil && !companion.hasHeart)
         #if os(watchOS)
-            companion.measured(.init(beats: 120, at: clock.now))
+            companion.measured(.init(beats: 120, at: clock.now), of: id)
             #expect(companion.heart?.beats == 120)
             await pass(10)
             #expect(there.pair.heart == nil)
             there.look(true)
             await pass(10)
-            companion.measured(.init(beats: 128, at: clock.now))
+            companion.measured(.init(beats: 128, at: clock.now), of: id)
             await pass(6)
             #expect(there.pair.heart?.beats == 128)
         #else
             // What an iPhone would say of itself is nothing.
-            companion.measured(.init(beats: 90, at: clock.now))
+            companion.measured(.init(beats: 90, at: clock.now), of: id)
             #expect(companion.heart == nil)
-            companion.isWatched(true, try #require(host.session).id)
+            companion.isWatched(true, id)
             await pass(10)
             there.measure(.init(beats: 128, at: clock.now))
             await pass(6)
             #expect(companion.heart?.beats == 128)
+            // Put away, it is forgotten, and none comes any more.
+            companion.isWatched(false, id)
+            #expect(companion.heart == nil && companion.hasHeart)
+            there.measure(.init(beats: 129, at: clock.now))
+            await pass(10)
+            #expect(companion.heart == nil)
         #endif
         companion.ask(for: .end)
         if host.session?.isFollowing == false { host.perform(.end) }
         await pass(4)
         #expect(host.session == nil && companion.heart == nil && there.pair.heart == nil)
     }
+
+    #if os(watchOS)
+        /// Health still has the workout of the last hike when the next one has begun. What that measures is of the last one, and of a
+        /// hike that has ended nothing counts any more.
+        @Test func aMeasurementIsOfTheHikeOfItsWorkout() async throws {
+            let first = try await startHere()
+            companion.measured(.init(beats: 120, at: clock.now), of: first.id)
+            #expect(companion.heart?.beats == 120)
+            first.end()
+            companion.measured(.init(beats: 121, at: clock.now), of: first.id)
+            #expect(companion.heart == nil)
+            host.hasEnded()
+            let next = try await startHere()
+            companion.measured(.init(beats: 122, at: clock.now), of: first.id)
+            #expect(companion.heart == nil && !companion.hasHeart)
+            companion.measured(.init(beats: 90, at: clock.now), of: next.id)
+            #expect(companion.heart?.beats == 90)
+        }
+
+        /// The iPhone was put away while there was no contact, and the watch speaks first when it is back.
+        @Test func afterLostContactItIsNotSentUnheard() async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            await pass(2)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+            there.isReachable = false
+            companion.measured(.init(beats: 121, at: clock.now), of: session.id)
+            await pass(5)
+            // The watch is heard again, but hears nothing yet.
+            there.isReachable = true
+            there.link = { _ in [] }
+            companion.reachabilityChanged()
+            companion.measured(.init(beats: 122, at: clock.now), of: session.id)
+            await pass(10)
+            #expect(there.pair.heart?.beats == 120)
+            there.link = { [$0] }
+            await pass(10)
+            companion.measured(.init(beats: 123, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 123)
+        }
+    #endif
 
     @Test func whatIsStartedThereIsSeenHere() async throws {
         try there.start(Self.hike, edition: 7)

@@ -43,7 +43,10 @@ final class WristWorkout: NSObject {
     private let store = HKHealthStore()
     /// Gets each heart rate that is measured during the hike, every few seconds. Never when there is none, or when it may not be
     /// read: Apple doesn't tell which of these it is.
-    @ObservationIgnored var onHeart: ((HeartRate) -> Void)?
+    @ObservationIgnored var onHeart: ((HeartRate, HikeRecording.ID) -> Void)?
+    /// The hike that the workout is of. The next one can begin while Health still has this one. Nil for one taken back, until it is
+    /// known.
+    private(set) var hike: HikeRecording.ID?
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
@@ -71,14 +74,18 @@ final class WristWorkout: NSObject {
 
     /// Without it the hike is still recorded and guided.
     func begin(_ recording: HikeRecording) async {
-        guard session == nil else { return }
+        guard session == nil else {
+            // One that was taken back is of the hike that began with it.
+            if hike == nil, let startedAt, abs(startedAt - recording.startedAt) < 1 { hike = recording.id }
+            return
+        }
         guard Self.isAvailable, isAllowed else { return problem = .notAllowed }
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .hiking
         configuration.locationType = .outdoor
         do {
             let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
-            take(session)
+            take(session, of: recording.id)
             // In the past for a hike that goes on after an empty battery.
             let date = Date(timeIntervalSince1970: recording.startedAt)
             session.startActivity(with: date)
@@ -88,9 +95,11 @@ final class WristWorkout: NSObject {
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
             session?.end()
-            (session, builder, problem) = (nil, nil, .notAllowed)
+            (session, builder, hike, problem) = (nil, nil, nil, .notAllowed)
         }
     }
+
+    private var startedAt: Double? { (builder?.startDate ?? session?.startDate)?.timeIntervalSince1970 }
 
     private static func breaks(of recording: HikeRecording) -> [HKWorkoutEvent] {
         (recording.pauses ?? []).flatMap { pause in
@@ -112,17 +121,17 @@ final class WristWorkout: NSObject {
             // Another hike can have started while Health was looking.
             session == nil
         else { return nil }
-        take(found)
-        return (builder?.startDate ?? found.startDate)?.timeIntervalSince1970
+        take(found, of: nil)
+        return startedAt
     }
 
-    private func take(_ session: HKWorkoutSession) {
+    private func take(_ session: HKWorkoutSession, of hike: HikeRecording.ID?) {
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(
             healthStore: store, workoutConfiguration: session.workoutConfiguration)
         session.delegate = self
         builder.delegate = self
-        (self.session, self.builder, problem) = (session, builder, nil)
+        (self.session, self.builder, self.hike, problem) = (session, builder, hike, nil)
     }
 
     // Health takes it for an error to pause what is paused, or to go on with what runs.
@@ -133,7 +142,7 @@ final class WristWorkout: NSObject {
     /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch.
     func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
         guard let session, let builder else { return nil }
-        (self.session, self.builder) = (nil, nil)
+        (self.session, self.builder, hike) = (nil, nil, nil)
         // Until then the app keeps running with the wrist down.
         defer { session.end() }
         let end = Date(timeIntervalSince1970: recording.endedAt ?? Date.now.timeIntervalSince1970)
@@ -189,13 +198,13 @@ final class WristWorkout: NSObject {
     func discard() {
         session?.end()
         builder?.discardWorkout()
-        (session, builder) = (nil, nil)
+        (session, builder, hike) = (nil, nil, nil)
     }
 
     private func hasEnded(_ ended: HKWorkoutSession) {
         guard ended === session else { return }
         // The hike goes on by itself, as without Health.
-        (session, builder, problem) = (nil, nil, .stopped)
+        (session, builder, hike, problem) = (nil, nil, nil, .stopped)
     }
 }
 
@@ -223,7 +232,7 @@ extension WristWorkout: HKLiveWorkoutBuilderDelegate {
         else { return }
         Task { @MainActor in
             // One can still come from a workout that is over.
-            if builder === self.builder { onHeart?(HeartRate(beats: beats, at: at)) }
+            if builder === self.builder, let hike { onHeart?(HeartRate(beats: beats, at: at), hike) }
         }
     }
 
