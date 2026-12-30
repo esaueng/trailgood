@@ -81,7 +81,7 @@ final class MapLayer {
     func look(_ new: Sight) {
         guard new != sight else { return }
         sight = new
-        if isClosureOutside { drawAtOnce() }
+        if let picture, isClosureOutside(picture) { drawAtOnce() }
         draw()
     }
 
@@ -96,8 +96,8 @@ final class MapLayer {
 
     /// A finger can be faster than the next picture. Outside of the one there is the map has its own closures in red, but not one
     /// that only the hike knows.
-    private var isClosureOutside: Bool {
-        guard let sketch, sketch.knowsMore, let picture else { return false }
+    private func isClosureOutside(_ picture: Picture) -> Bool {
+        guard let sketch, sketch.knowsMore else { return false }
         let frame = picture.frame(in: sight.camera, sight.size)
         guard !frame.contains(CGRect(origin: .zero, size: sight.size)) else { return false }
         return sketch.ground.closed.isThere(
@@ -134,10 +134,10 @@ final class MapLayer {
                 guard !Task.isCancelled else { return }
                 // One that can't be made isn't asked for again before the map moves or shows something else.
                 guard let image else { break }
-                // What came meanwhile is drawn next.
-                if let now = self.sketch, sketch.isRight(for: now) {
-                    picture = Picture(image: image, sketch: sketch, camera: sight.camera, screen: sight.size)
-                }
+                // What came meanwhile is drawn next. The map can also be elsewhere by now, where the one that is there has all that
+                // is closed and this one doesn't.
+                let new = Picture(image: image, sketch: sketch, camera: sight.camera, screen: sight.size)
+                if let now = self.sketch, sketch.isRight(for: now), !isClosureOutside(new) { picture = new }
             }
             self?.work = nil
         }

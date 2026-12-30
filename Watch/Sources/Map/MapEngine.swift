@@ -51,7 +51,15 @@ final class MapEngine {
     @ObservationIgnored var isSeen = false {
         didSet {
             guard isSeen != oldValue else { return }
-            if isSeen { moved() } else { stop() }
+            guard isSeen else { return stop() }
+            // What was drawn for the dimmed screen stays, and the rest comes in the usual way.
+            if isRenewing {
+                work?.cancel()
+                work = nil
+            }
+            moved()
+            // Such as the outlines, which a dimmed map from close up did without.
+            if work == nil { improve() }
         }
     }
 
@@ -74,6 +82,8 @@ final class MapEngine {
     @ObservationIgnored private var hasLand = false
     /// Pictures from before the trails were there as they are now.
     @ObservationIgnored private var outdated: Set<MapPictureID> = []
+    /// Not all pictures of another edition have been replaced yet.
+    @ObservationIgnored private var isRenewing = false
     @ObservationIgnored private var naming: Task<Void, Never>?
     /// Something changed while names were set.
     @ObservationIgnored private var areNamesOld = false
@@ -124,7 +134,7 @@ final class MapEngine {
     }
 
     /// Another edition takes the place of the one on the map, which stays where it is. Nothing that was worked out for the old
-    /// one is used any more: its pictures only until there are new ones.
+    /// one is used any more: its pictures only until there are new ones, and not at all on a dimmed screen.
     func use(_ studio: MapStudio) {
         for task in [work, reading, naming, opening] { task?.cancel() }
         (work, reading, naming, opening) = (nil, nil, nil, nil)
@@ -134,7 +144,9 @@ final class MapEngine {
         (names, named, inSight) = ([], nil, [])
         pictures.removeAll { !wanted.contains($0.id) }
         outdated = Set(wanted)
+        isRenewing = isRenewing || !pictures.isEmpty
         moved()
+        if !isSeen { renewUnseen() }
     }
 
     // MARK: The finger and the crown
@@ -386,6 +398,7 @@ final class MapEngine {
                 // One that can't be made is not asked for again.
                 guard let picture else {
                     wanted.removeAll { $0 == id }
+                    pictures.removeAll { $0.id == id && $0.edition != edition.number }
                     continue
                 }
                 guard wanted.contains(id) else { continue }
@@ -396,7 +409,28 @@ final class MapEngine {
             // Otherwise there may be a new one already.
             guard let self, !Task.isCancelled else { return }
             work = nil
+            isRenewing = false
             improve()
+        }
+    }
+
+    /// With the wrist down the map stays on the screen, and nothing is drawn but this: once another edition has come, each
+    /// picture is made a single time. Those of the old one go before, as something on them can be closed now.
+    private func renewUnseen() {
+        guard isRenewing else { return }
+        work?.cancel()
+        pictures.removeAll { $0.edition != edition.number }
+        outdated = []
+        drawn = MapPictureID.step(camera.zoom)
+        wanted = MapPictureID.covering(camera, step: drawn, size: size, margin: 24)
+        work = Task { [weak self, studio, wanted] in
+            var new: [MapStudio.Picture] = []
+            for id in wanted {
+                guard self != nil, !Task.isCancelled else { return }
+                if let picture = await studio.finished(id) { new.append(picture) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            (work, isRenewing, pictures) = (nil, false, new)
         }
     }
 
@@ -488,6 +522,7 @@ final class MapEngine {
         asked = []
         // The last picture stays, so it is as sharp as it can be.
         settle()
+        renewUnseen()
     }
 
     /// What is under a finger: all trails on the path within so many points, and no others.

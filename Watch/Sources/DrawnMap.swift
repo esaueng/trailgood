@@ -267,11 +267,13 @@ final class MapGround: Sendable {
         private static func isStraight(_ points: ArraySlice<CGPoint>) -> Bool {
             let (a, b) = (points[points.startIndex], points[points.endIndex - 1])
             let (dx, dy) = (b.x - a.x, b.y - a.y)
-            let length = max(hypot(dx, dy), 0.000_001)
+            let square = dx * dx + dy * dy
             return points.dropFirst().dropLast().allSatisfy {
                 let (x, y) = ($0.x - a.x, $0.y - a.y)
-                let along = (x * dx + y * dy) / length
-                return abs(x * dy - y * dx) / length <= 0.15 && along >= -0.15 && along <= length + 0.15
+                // From the nearest place between the two. A way there and back ends where it began, and then that is the place.
+                let share = square > 0 ? min(max((x * dx + y * dy) / square, 0), 1) : 0
+                let (besideX, besideY) = (x - share * dx, y - share * dy)
+                return besideX * besideX + besideY * besideY <= 0.15 * 0.15
             }
         }
 
