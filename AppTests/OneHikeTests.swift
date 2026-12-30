@@ -198,7 +198,7 @@ struct OneHikeTests {
             // What an iPhone would say of itself is nothing.
             companion.measured(.init(beats: 90, at: clock.now))
             #expect(companion.heart == nil)
-            companion.isWatched(true)
+            companion.isWatched(true, try #require(host.session).id)
             await pass(10)
             there.measure(.init(beats: 128, at: clock.now))
             await pass(6)
@@ -253,12 +253,88 @@ struct OneHikeTests {
         try there.start(Self.hike)
         await pass(2)
         let session = try #require(host.session)
-        session.watch(true)
+        // Its page has gone and come again, and the first one goes away slowly.
+        let pages = [UUID(), UUID()]
+        for page in pages { session.watch(true, by: page) }
+        session.watch(false, by: pages[0])
         await pass(1)
         walkThere(0...30)
         await pass(4)
         #expect(abs(session.tracker.distance - 42) < 5)
-        session.watch(false)
+        // Nobody looks any more.
+        session.watch(false, by: pages[1])
+        await pass(1)
+        walkThere(31...60)
+        await pass(4)
+        #expect(abs(session.tracker.distance - 42) < 5)
+    }
+
+    /// The page of a hike goes away slowly, when the next one is on the screen already. That one is still looked at.
+    @Test func thePageOfAnOldHikeSaysNothingOfTheNewOne() async throws {
+        host.showsWhatWasSaved = true
+        try there.start(Self.hike)
+        await pass(2)
+        let old = try #require(host.session)
+        let pages = [UUID(), UUID()]
+        old.watch(true, by: pages[0])
+        there.press(.end)
+        await pass(3)
+        #expect(old.isEnded && host.session?.id == old.id)
+
+        try there.start(Self.hike)
+        await pass(2)
+        let session = try #require(host.session)
+        #expect(session.id != old.id)
+        session.watch(true, by: pages[1])
+        old.watch(false, by: pages[0])
+        await pass(1)
+        // It has started later than the first one.
+        walkThere(60...90)
+        await pass(4)
+        #expect(abs(session.tracker.distance - 42) < 5)
+        #if !os(watchOS)
+            there.measure(.init(beats: 128, at: clock.now))
+            await pass(6)
+            #expect(companion.heart?.beats == 128)
+        #endif
+        session.watch(false, by: pages[1])
+    }
+
+    /// The hike goes on when the app is opened again, and its page is there before the other device can be talked to.
+    @Test func isLookedAtFromBeforeTheLink() async throws {
+        _ = try await startHere()
+        await pass(2)
+        let clock = clock
+        let host = TestHost(store: store)
+        await host.goOn(with: try #require(store.all().first))
+        let (session, page) = (try #require(host.session), UUID())
+        session.watch(true, by: page)
+        let companion = HikeCompanion(wire: there) { clock.now }
+        companion.begin(for: host)
+        await pass(3, companion)
+        #expect(there.pair.isWatchedThere)
+        session.watch(false, by: page)
+        await pass(3, companion)
+        #expect(!there.pair.isWatchedThere)
+    }
+
+    /// A new hike comes in place of one that is over, and nobody has it on the screen.
+    @Test func aNewHikeIsNotLookedAtBecauseOfTheOldOne() async throws {
+        host.showsWhatWasSaved = true
+        try there.start(Self.hike)
+        await pass(2)
+        let (old, page) = (try #require(host.session), UUID())
+        old.watch(true, by: page)
+        await pass(2)
+        #expect(there.pair.isWatchedThere)
+        there.press(.end)
+        await pass(3)
+        try there.start(Self.hike)
+        await pass(2)
+        #expect(try #require(host.session).id != old.id)
+        old.watch(false, by: page)
+        await pass(2)
+        #expect(!there.pair.isWatchedThere)
     }
 
     @Test func whatIsNotKeptIsNotKeptThere() async throws {

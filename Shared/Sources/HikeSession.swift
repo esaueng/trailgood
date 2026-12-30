@@ -14,7 +14,7 @@ protocol HikePartner: AnyObject {
     /// The hiker wants this, and the other device records.
     func ask(for kind: HikeWord.Order.Kind)
     func lead(_ way: HikeWord.Way)
-    func isWatched(_ isWatched: Bool)
+    func isWatched(_ isWatched: Bool, _ hike: UUID)
     func found(_ around: Surroundings)
     /// Tells the hiker, on one of the two devices or on both.
     /// - Parameters:
@@ -157,8 +157,10 @@ final class HikeSession: Identifiable {
     @ObservationIgnored private var savedStretches: [HikeRecording.Stretch]?
     private var ticks: Task<Void, Never>?
     private var lastFlush = Date.now.timeIntervalSince1970
+    /// What shows this hike to someone who looks. For a moment that can be two pages, as one goes away slowly.
+    @ObservationIgnored private var viewers: Set<UUID> = []
     /// Someone looks at the screen.
-    @ObservationIgnored private var isWatched = false
+    var isWatched: Bool { !viewers.isEmpty }
     @ObservationIgnored private var guidedAt = -Double.infinity
     /// For a hike that has just started.
     private var tooFarCheck: TooFarCheck?
@@ -434,7 +436,7 @@ final class HikeSession: Identifiable {
 
     /// It is on both devices now. What was said before that has to be said again.
     func isPartnerNew() {
-        if isWatched { partner?.isWatched(true) }
+        partner?.isWatched(isWatched && !isEnded, id)
         if let around, !isFollowing { partner?.found(around) }
     }
 
@@ -699,10 +701,10 @@ final class HikeSession: Identifiable {
     }
 
     /// The compass only runs while someone looks at the screen.
-    func watch(_ isSeen: Bool) {
-        isWatched = isSeen
-        partner?.isWatched(isSeen && !isEnded)
-        guard isSeen, !isEnded else { return compass.stop() }
+    func watch(_ isSeen: Bool, by viewer: UUID) {
+        if isSeen { viewers.insert(viewer) } else { viewers.remove(viewer) }
+        partner?.isWatched(isWatched && !isEnded, id)
+        guard isWatched, !isEnded else { return compass.stop() }
         // Nothing on the screen may be from while it was off.
         guide()
         compass.start { [weak self] in

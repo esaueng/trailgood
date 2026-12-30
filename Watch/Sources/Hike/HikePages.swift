@@ -52,6 +52,8 @@ private struct HikeUnderWay: View {
     @State private var question: Question?
     @State private var ground: MapGround
     @State private var loud = Loudness()
+    /// These pages, among those of the hike that are on the screen.
+    @State private var viewer = UUID()
     /// Only so that the screen is drawn when a warning has been on it for long enough.
     @State private var looks = 0
     @State private var still = StillFace()
@@ -166,7 +168,7 @@ private struct HikeUnderWay: View {
         // Whoever asks for the way back has dealt with it.
         .onChange(of: session.wantsWayBack) { if session.wantsWayBack, wrong?.stays == true { loud.settle() } }
         .onChange(of: phase, initial: true) {
-            session.watch(phase == .active)
+            session.watch(phase == .active, by: viewer)
             note()
             if phase == .active { return }
             session.flush()
@@ -178,7 +180,7 @@ private struct HikeUnderWay: View {
             if !Task.isCancelled { looks += 1 }
         }
         .background { Text("\(looks)").hidden().accessibilityHidden(true) }
-        .onDisappear { session.watch(false) }
+        .onDisappear { session.watch(false, by: viewer) }
         // Without a trail the map is of what is around the hiker.
         .onChange(of: session.hike.hasNoTrail ? session.around?.middle ?? session.tracker.start : nil, initial: true) {
             if let place = $1 { ground = MapGround(session.shown(withTrails: true), from: place) }

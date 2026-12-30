@@ -140,6 +140,9 @@ final class HikeCompanion: HikePartner {
         (hasTakenOver, live, lateEnd) = (false, nil, nil)
         pair.begin(session.takeOpened(), papers: [session.paper].compactMap(\.self), at: now())
         pair.live = session.live
+        // It can be on the screen since before, and the one until now isn't any more.
+        isSeen = session.isWatched && !session.isEnded
+        pair.isWatched = isSeen
         keepTime()
     }
 
@@ -190,7 +193,9 @@ final class HikeCompanion: HikePartner {
         talk()
     }
 
-    func isWatched(_ isWatched: Bool) {
+    func isWatched(_ isWatched: Bool, _ hike: UUID) {
+        // The page of an old hike can go away after that of the new one has come.
+        if let open = host?.session?.id, open != hike { return }
         isSeen = isWatched
         pair.isWatched = isWatched
         // Nothing on the screen may be from before.

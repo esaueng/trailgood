@@ -163,6 +163,8 @@ public struct HikePair: Sendable {
     /// The other device has a hike under way that isn't this one.
     public private(set) var elsewhere: String?
 
+    /// Somebody looks at the hike on the other device, by its last word.
+    public var isWatchedThere: Bool { theirs?.isWatched ?? false }
     /// Somebody looks at the hike here.
     public var isWatched = false { didSet { if isWatched != oldValue { changed() } } }
     /// Apple Health gets the hike from here.
@@ -207,7 +209,7 @@ public struct HikePair: Sendable {
         return (mine != nil || dropped != nil) && hasHeard && isUnheard && said.times < 20
     }
     /// Somebody waits for an answer, or for the hike to appear.
-    public var isInAHurry: Bool { my.order != nil || isUnderWay || theirs?.isWatched ?? false }
+    public var isInAHurry: Bool { my.order != nil || isUnderWay || isWatchedThere }
     private var isUnheard: Bool { theirs?.heard != .init(run: run, state: state) }
 
     /// What there is can't wait.
