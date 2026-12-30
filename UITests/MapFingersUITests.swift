@@ -64,17 +64,15 @@ final class MapFingersUITests: XCTestCase {
     /// At its limits MapLibre let go of the hiker, and the app didn't know: the dot walked off the map.
     func testAtItsLimitsTheMapStaysWithTheHiker() throws {
         place(Self.onTrail)
-        let app = try appWithTrails()
+        // North up only for this test, as `false`. A tap on the compass would be remembered for the ones after it. With the way
+        // they walk up, they would stand elsewhere on the map after a jump.
+        let app = try appWithTrails(["-turnsWithMe", "<66616c7365>"])
         launchToHike(app)
         endAnyHike(in: app)
         open("Cedar Run Nature Trail", in: app)
         startHike(in: app)
         stand(at: Self.onTrail, until: "On the trail", in: app)
-        // Else it turns with the way they walk, and they stand elsewhere on it then.
-        let compass = app.buttons["Compass"].firstMatch
-        if compass.value as? String != "North is up" { compass.tap() }
-        sleep(1)
-        XCTAssertEqual(compass.value as? String, "North is up")
+        XCTAssertEqual(app.buttons["Compass"].firstMatch.value as? String, "North is up")
         let place = CGPoint(x: app.frame.midX, y: app.frame.height * 0.4)
         for _ in 0..<6 { Fingers.move(Fingers.pinch(at: place, from: 330, to: 60, takes: 0.4), for: self) }
         sleep(2)
@@ -97,6 +95,8 @@ final class MapFingersUITests: XCTestCase {
         place((45, -82.14))
         let app = try appWithTrails()
         app.launchArguments = ["-colors", "light"]
+        // With it the map would begin near them, and nothing would lead there.
+        takeLocationAway(from: app)
         app.launch()
         endAnyHike(in: app)
         app.buttons["Go to where you are"].firstMatch.tap()
