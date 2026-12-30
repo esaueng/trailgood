@@ -189,6 +189,7 @@ final class WatchLooksUITests: XCTestCase {
             tap("Way back", in: app)
             sleep(2)
             XCTAssertFalse(shows("Way back", in: app))
+            XCTAssertTrue(face(app).waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
             picture("closed-\(name)-edge")
             openButtons(app)
