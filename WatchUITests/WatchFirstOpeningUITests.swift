@@ -92,7 +92,13 @@ final class WatchFirstOpeningUITests: XCTestCase {
 
     /// The iPhone says it while the picker is there. Before the hiker has moved anything it comes to the middle.
     func testAChoiceFromTheIPhoneComesToTheMiddle() throws {
-        let app = try openAsNew(hearing: "map") { app in XCTAssertTrue(self.isInTheMiddle("ring", app)) }
+        let app = try openAsNew(hearing: "map") { app in
+            // The row only goes to the side, so this moves nothing.
+            let row = app.windows.firstMatch
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+            XCTAssertTrue(self.isInTheMiddle("ring", app))
+        }
         XCTAssertTrue(isInTheMiddle("map", app), app.debugDescription)
         XCTAssertFalse(look("ring", app).isSelected)
         picture("first-from-the-iphone")
@@ -236,8 +242,12 @@ final class WatchFirstOpeningUITests: XCTestCase {
         picture("near-you")
         isInSight("Show the nearest", app)
         app.buttons["Show the nearest"].firstMatch.tap()
-        sleep(2)
+        XCTAssertTrue(app.buttons["Finding you"].waitForExistence(timeout: 5), app.debugDescription)
         picture("near-you-asked")
+        // Some simulators keep the question to themselves: the log of locationd has "AutoPrompt posted" then.
+        try XCTSkipUnless(
+            XCUIApplication(bundleIdentifier: "com.apple.Carousel").alerts.firstMatch.waitForExistence(timeout: 15),
+            "watchOS doesn't show its question here")
         allow(in: app, standingAt: Self.onTrail) { app.buttons["Start hike"].firstMatch.exists }
     }
 

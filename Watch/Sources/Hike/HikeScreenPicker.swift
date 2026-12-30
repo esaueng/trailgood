@@ -224,7 +224,8 @@ private struct Sliding: ViewModifier {
                         let hasNext = way < 0 ? place < count - 1 : place > 0
                         pull = hasNext ? way : way / 4
                     }
-                    .onChanged { _ in begins() }
+                    // Straight up or down it stays where it is.
+                    .onChanged { if abs($0.translation.width) > abs($0.translation.height) { begins() } }
                     .onEnded { drag in
                         let way = drag.predictedEndTranslation.width
                         if abs(way) > step / 3 { go(place + (way < 0 ? 1 : -1)) }
