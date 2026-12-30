@@ -54,5 +54,5 @@ private struct NearYouQuestion: View {
 
     private static let nearest = "Show the nearest"
     /// So that it has room on one line.
-    private var font: Font { .own(.bold, screen.between(17, 20), like: .title3) }
+    private var font: Font { .own(.bold, screen.between(17, 19), like: .title3) }
 }

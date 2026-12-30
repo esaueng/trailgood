@@ -8,12 +8,16 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
     @ViewBuilder var words: Words
     @ViewBuilder var button: Main
     @ViewBuilder var rest: Rest
+    @Environment(\.screen) private var screen
     /// The one that had room, so that the buttons below have the same.
     @State private var size = DynamicTypeSize.accessibility5
 
     var body: some View {
         GeometryReader { space in
-            let height = space.size.height + space.safeAreaInsets.bottom - 4
+            let bottom = screen.between(4, 8)
+            let height = space.size.height + space.safeAreaInsets.bottom - bottom
+            // From the edge of what there is to scroll, which is 2 points from that of the screen.
+            let side = max(screen.side(ofButtonAbove: bottom) - 6, 0)
             ScrollView {
                 VStack(spacing: 7) {
                     Fitting(chosen: $size) {
@@ -22,16 +26,26 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
                                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .top))
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 5)
-                            button
+                            button.padding(.horizontal, side)
                         }
                     }
                     .frame(height: height, alignment: .top)
-                    rest.dynamicTypeSize(...size)
+                    rest.dynamicTypeSize(...size).padding(.horizontal, side)
                 }
                 .padding(.horizontal, 4)
             }
         }
         .foregroundStyle(.ink)
+    }
+}
+
+extension WatchScreen {
+    /// How far from the edge a main button has to be, this far above the bottom, so that no round corner of the screen cuts
+    /// into its own.
+    func side(ofButtonAbove bottom: Double) -> Double {
+        let (own, room) = (min(MainButton.corner, startHeight / 2), corner - min(MainButton.corner, startHeight / 2))
+        let up = max(corner - bottom - own, 0)
+        return up < room ? room - (room * room - up * up).squareRoot() : 0
     }
 }
 

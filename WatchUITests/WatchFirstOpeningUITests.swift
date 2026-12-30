@@ -29,6 +29,12 @@ final class WatchFirstOpeningUITests: XCTestCase {
     private func isInSight(_ button: String, _ app: XCUIApplication) {
         let (frame, all) = (app.buttons[button].firstMatch.frame, app.windows.firstMatch.frame)
         XCTAssertTrue(all.contains(frame), "\(button): \(frame)")
+        // Pictures of the simulator have no round corners, but a watch does: 29 points on 40 mm, 48 on 49 mm, 53 on 46 mm.
+        let corner = all.width < 180 ? 29.0 : all.width == 205 ? 48 : 53
+        let own = min(25, frame.height / 2)
+        let (left, up) = (corner - frame.minX - own, corner - (all.maxY - frame.maxY) - own)
+        XCTAssertLessThanOrEqual(
+            hypot(max(left, 0), max(up, 0)) + own, corner + 0.5, "\(button) in the corner: \(frame)")
     }
 
     /// The list of trails, or what comes before it.

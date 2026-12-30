@@ -799,7 +799,7 @@ number.
 - When the workout stops, the page of the buttons says so, and whether notifications can still warn with the screen off.
 - Buttons are at least 50 points high, with corners of 25. Those at the bottom of a first view ("Start hike" under the map,
   "Show the nearest", "Allow and start") are 44 on the smallest watches, so that they are in sight. The words over them get
-  as large as there is room for.
+  as large as there is room for. On watches with rounder corners these buttons are a little narrower, so that none is cut.
 - The ground of every screen but a warning and a map is black.
   There are no woods and no water on the watch yet, so the trail lies on Land alone.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
