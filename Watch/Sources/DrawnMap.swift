@@ -161,16 +161,15 @@ struct DrawnMap: View {
         _ size: CGSize
     ) -> (trails: MapTrails, camera: MapCamera, frame: CGRect, width: Double)? {
         guard case .over(let camera) = sight, let closures else { return nil }
-        let exact = camera.zoom < MapStudio.exact ? nil : closures.exact
-        let trails = camera.zoom < MapPainter.dashes ? closures.fromAfar : exact ?? closures.near
+        let trails =
+            camera.zoom < MapPainter.dashes
+            ? closures.fromAfar : camera.zoom < MapStudio.exact ? closures.near : closures.exact ?? closures.near
         guard !trails.lines.isEmpty else { return nil }
         let corner = CGPoint(
             x: camera.middle.x * camera.world - size.width / 2, y: camera.middle.y * camera.world - size.height / 2)
-        // An outline is up to 10 m beside its trail.
-        let beside = exact == nil ? 10 / camera.metres : 0
-        return (
-            trails, camera, CGRect(origin: corner, size: size), MapLine.walk.width * wide + 2 * beside + 0.5
-        )
+        // The same way can be up to 10 m beside this one: as an outline, and with the points that the iPhone has.
+        let width = MapLine.walk.width * wide + 2 * 10 / camera.metres + 0.5
+        return (trails, camera, CGRect(origin: corner, size: size), width)
     }
 
     /// From meters east and south to points on the screen.

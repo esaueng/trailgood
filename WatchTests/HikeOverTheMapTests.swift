@@ -148,6 +148,30 @@ final class HikeOverTheMapTests {
         }
     }
 
+    /// Its points as the iPhone has them can be some meters from those of the watch.
+    @Test(arguments: [11.0, 13, 14, 15, 16, 17]) func nothingGreenIsBesideAClosedWayThatWasMoved(zoom: Double)
+        async throws
+    {
+        let (old, new, _) = try await editions(closed: [Self.trail])
+        let line = try #require(try await old.hike(Self.trail)?.lines.max { $0.count < $1.count })
+        var hike = try #require(try await old.hike(Self.trail))
+        hike.lines = [beside(line, by: 7)]
+        let seen = try colors(await opened(hike, from: old.number, at: zoom, keeper, in: new))
+        #expect(seen.red > 10 && seen.anyGreen == 0, "\(seen)")
+    }
+
+    /// The same way so many meters to its left.
+    private func beside(_ line: [Coordinate], by metres: Double) -> [Coordinate] {
+        zip(line, line.dropFirst()).compactMap { from, to in
+            let narrow = cos(from.latitude * .pi / 180)
+            let (north, east) = (to.latitude - from.latitude, (to.longitude - from.longitude) * narrow)
+            let step = hypot(north, east) * 111_195 / metres
+            guard step > 0 else { return nil }
+            return Coordinate(
+                latitude: from.latitude + east / step, longitude: from.longitude - north / step / narrow)
+        }
+    }
+
     /// Whoever turns back on a way that was closed meanwhile is led along it, so both are to be seen.
     @Test(arguments: [9.0, 11, 13, 14, 15]) func theWayBackStaysInSightOnAClosedWay(zoom: Double) async throws {
         let (old, new, _) = try await editions(closed: [Self.trail])
@@ -163,18 +187,8 @@ final class HikeOverTheMapTests {
         let long = "north-eastern-state-trail"
         let (_, edition, _) = try await editions(closed: [long])
         let line = try #require(try await edition.hike(long)?.lines.max { $0.count < $1.count })
-        let metre = 1 / 111_195.0
-        let beside = zip(line, line.dropFirst()).compactMap { from, to -> Coordinate? in
-            let narrow = cos(from.latitude * .pi / 180)
-            let (north, east) = (to.latitude - from.latitude, (to.longitude - from.longitude) * narrow)
-            let step = hypot(north, east)
-            guard step > 0 else { return nil }
-            return Coordinate(
-                latitude: from.latitude - east / step * 40 * metre,
-                longitude: from.longitude + north / step * 40 * metre / narrow)
-        }
         var hike = Hike.withoutTrail(named: "Beside it")
-        (hike.id, hike.region, hike.lines) = ("beside", nil, [beside])
+        (hike.id, hike.region, hike.lines) = ("beside", nil, [beside(line, by: 40)])
         let question = edition.closures(around: hike, from: nil, reach: DrawnMap.reach)
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: zoom)
         var map = DrawnMap(ground: MapGround(hike), ahead: hike.lines, sight: .over(camera))
