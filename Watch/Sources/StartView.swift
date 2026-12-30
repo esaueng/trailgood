@@ -82,7 +82,9 @@ struct StartView: View {
                         .accessibilityLabel(
                             count == 1
                                 ? "1 finished hike goes to your iPhone once that is near."
-                                : "\(count) finished hikes go to your iPhone once that is near.")
+                                : "\(count) finished hikes go to your iPhone once that is near."
+                        )
+                        .accessibilityAddTraits(.isStaticText)
                     }
                     ForEach(near.dropFirst(here == nil ? 0 : 1)) { near in
                         NavigationLink(value: Step.hike(near.id)) {
@@ -309,12 +311,16 @@ private struct OldClosures: View {
                     Text("Closures are old").font(.heading).tightLines().foregroundStyle(.care)
                 }
             }
-            Text("From \(Units.day(read)). \(isStuck ? NoticeText.notOpened : NoticeText.getNew)")
+            Text("From \(Units.day(read)). \(isStuck ? NoticeText.notOpened : "Open TrailGood on your iPhone.")")
                 .font(.words).foregroundStyle(.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement()
+        .accessibilityLabel(
+            "Closures are old. From \(Units.day(read)). \(isStuck ? NoticeText.notOpened : NoticeText.getNew)"
+        )
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier("old-closures")
     }
 }
@@ -619,6 +625,8 @@ private struct StartPage<Main: View, Rest: View>: View {
     let notice: NoticeText?
     /// What nobody knows of it, in as few words.
     var doubts: [String] = []
+    /// Comes first below the button, so that no words are cut by the edge of the screen. Nil until it is known.
+    var map: PageMap?
     @ViewBuilder var button: Main
     @ViewBuilder var rest: Rest
     @Environment(WatchModel.self) private var model
@@ -626,10 +634,10 @@ private struct StartPage<Main: View, Rest: View>: View {
 
     var body: some View {
         FirstView(below: screen.isSmall ? .words : .moreWords, scrolls: true) {
-            Name(name).font(.own(.heavy, screen.between(17, 22), like: .title3)).tightLines()
-                .accessibilityAddTraits(.isHeader)
+            Title(name: name)
             VStack(alignment: .leading, spacing: 2) {
                 OneLine(least: .xSmall) { Text(length.inShort) }.accessibilityElement().accessibilityLabel(length)
+                    .accessibilityAddTraits(.isStaticText)
                 Whereabout(away: away, place: place, isBelow: false)
                 // Of the same size.
                 OneLine(least: .xSmall) {
@@ -654,6 +662,8 @@ private struct StartPage<Main: View, Rest: View>: View {
             .fixedSize(horizontal: false, vertical: true)
         } rest: {
             VStack(alignment: .leading, spacing: 10) {
+                map
+                WholeName(name: name)
                 Whereabout(away: away, place: place, isBelow: true)
                 rest
             }
@@ -664,6 +674,32 @@ private struct StartPage<Main: View, Rest: View>: View {
         .environment(\.buttonHeight, screen.startHeight)
         // Nothing starts once the hiker has gone back.
         .onDisappear { model.hasLeftPage() }
+    }
+
+    /// The longest names are smaller, so that the button stays in sight.
+    private struct Title: View {
+        let name: String
+        @Environment(\.isBrief) private var isBrief
+        @Environment(\.isCut) private var isCut
+        @Environment(\.screen) private var screen
+
+        var body: some View {
+            Name(name).lineLimit(isCut ? 3 : nil)
+                .font(
+                    .own(.heavy, isBrief ? screen.between(14, 17) : screen.between(17, 22), like: .title3)
+                )
+                .tightLines().accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// Of a name that is cut above the button. VoiceOver has read all of it there.
+    private struct WholeName: View {
+        let name: String
+        @Environment(\.isCut) private var isCut
+
+        var body: some View {
+            if isCut { Text(name).font(.heading).tightLines().accessibilityHidden(true) }
+        }
     }
 
     /// How far away it is. With a long name that comes below the button.
@@ -682,6 +718,16 @@ private struct StartPage<Main: View, Rest: View>: View {
                 }
             }
         }
+    }
+}
+
+/// Where starting isn't what comes first.
+private struct OtherTrails: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("Other trails", action: action).buttonStyle(MainButton(least: .xSmall))
+            .accessibilityLabel("Find another trail")
     }
 }
 
@@ -750,13 +796,18 @@ private struct RouteView: View {
         return StartPage(
             name: route.name, away: away, length: plan?.lengthLine(for: model.sender.pace) ?? Units.long(route.length),
             drive: plan.flatMap { $0.isReady && !isThere && $0.hike.givesDirections ? $0.hike : nil },
-            notice: plan.map { NoticeText($0) }, doubts: plan.map { Doubt.all($0).map(\.title) } ?? []
+            notice: plan.map { NoticeText($0) }, doubts: plan.map { Doubt.all($0).map(\.title) } ?? [],
+            map: shown.map {
+                PageMap(
+                    ground: $0.ground,
+                    spoken: "\($0.plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(route.name)")
+            }
         ) {
             if let plan {
                 if plan.isReady {
                     StartButton(hike: plan.hike)
                 } else {
-                    Button("Find another trail") { dismiss() }.buttonStyle(.main)
+                    OtherTrails { dismiss() }
                 }
             } else {
                 // The button comes in its place, so nothing moves under the finger.
@@ -769,9 +820,6 @@ private struct RouteView: View {
         } rest: {
             if let shown {
                 let plan = shown.plan
-                PageMap(
-                    ground: shown.ground,
-                    spoken: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(route.name)")
                 NoticeBlock(notice: NoticeText(plan))
                 if let own = OwnWayText(plan) {
                     UnsureBlock(title: OwnWayText.title, text: own.text).accessibilityIdentifier("own-way")
@@ -850,10 +898,11 @@ private struct HikePage: View {
         StartPage(
             name: hike.name, away: near.away, place: hike.place, length: hike.lengthLine(for: model.sender.pace),
             drive: isClosed || near.isThere || isBetterLeft(near) || hike.isOutline ? nil : hike,
-            notice: NoticeText(hike), doubts: Doubt.all(hike).map(\.title)
+            notice: NoticeText(hike), doubts: Doubt.all(hike).map(\.title),
+            map: PageMap(ground: MapGround(hike), spoken: "Map of \(hike.name)")
         ) {
             if isClosed || isBetterLeft(near) {
-                Button("Find another trail") { dismiss() }.buttonStyle(.main)
+                OtherTrails { dismiss() }
             } else {
                 // For the moment until all of it is read there is nothing to start.
                 StartButton(hike: hike).disabled(hike.isOutline)
@@ -862,7 +911,6 @@ private struct HikePage: View {
             if !isClosed, isBetterLeft(near) {
                 StartButton(hike: hike, isMain: false).disabled(hike.isOutline)
             }
-            PageMap(ground: MapGround(hike), spoken: "Map of \(hike.name)")
             NoticeBlock(notice: NoticeText(hike))
             if let land = LandText(hike) {
                 UnsureBlock(title: LandText.title, text: land.text).accessibilityIdentifier("land")

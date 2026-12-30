@@ -187,6 +187,9 @@ final class WatchModel {
         #if DEBUG
             // For tests of what comes after it.
             if UserDefaults.standard.bool(forKey: "withoutFirstSteps") { firstStep = nil }
+            // During a hike watchOS opens the app again without what the test gave it, so that is kept.
+            let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            if let warnings = given["warnings"] { UserDefaults.standard.set(warnings, forKey: "warnings") }
         #endif
     }
 

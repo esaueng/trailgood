@@ -7,6 +7,7 @@ extension String {
     /// "~1¾ h · 3.6 mi" for "About 1¾ hours · 3.6 mi", and "left · ~50 min" for "left, about 50 min".
     var inShort: String {
         replacing(", about ", with: " · ~").replacing("About ", with: "~")
+            .replacing("You’re at the start.", with: "At the start")
             .replacing("\u{00A0}hours", with: "\u{00A0}h").replacing("\u{00A0}hour", with: "\u{00A0}h")
     }
 }
@@ -39,6 +40,7 @@ struct AwayLine: View {
         .lineLimit(1)
         .foregroundStyle(.soft)
         .accessibilityElement().accessibilityLabel(isHere ? "You’re here" : "\(Units.far(away)) away")
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 

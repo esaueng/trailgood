@@ -126,7 +126,7 @@ struct FaceWords<Buttons: View>: View {
                     .frame(height: picture)
                     .foregroundStyle(strong)
             }
-            Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...limits.large)
+            Text(text.title).font(.now).tightLines().dynamicTypeSize(...limits.large)
                 // Two or three words stay on one line.
                 .lineLimit(text.title.count <= 14 ? 1 : limits.titleLines).minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +143,7 @@ struct FaceWords<Buttons: View>: View {
     @ViewBuilder private var details: some View {
         if let closed = text.closed {
             // The closed part matters more than how far it is to somewhere, which gets smaller.
-            Text(closed).font(.line).lineHeight(.tight).fixedSize(horizontal: false, vertical: true)
+            Text(closed).font(.line).tightLines().fixedSize(horizontal: false, vertical: true)
                 // The lines are so tight that the last one has no room of its own under it.
                 .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 7)
                 .foregroundStyle(isDimmed ? .stop : .white)
@@ -156,7 +156,7 @@ struct FaceWords<Buttons: View>: View {
                     if let way = text.way {
                         Sign.arrow.image.frame(width: 30, height: 30).rotationEffect(.degrees(way))
                     }
-                    Text(number).font(.figure).lineHeight(.tight).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(number).font(.figure).tightLines().monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                         .dynamicTypeSize(...limits.large)
                 }
                 .foregroundStyle(strong)
@@ -164,7 +164,7 @@ struct FaceWords<Buttons: View>: View {
             if let note = text.note { line(note) }
         }
         ForEach(problems, id: \.self) { problem in
-            Text(problem).font(.line).lineHeight(.tight).foregroundStyle(.care)
+            Text(problem).font(.line).tightLines().foregroundStyle(.care)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(6).frame(maxWidth: .infinity)
                 .background(.careGround, in: .rect(cornerRadius: 10))
@@ -173,7 +173,7 @@ struct FaceWords<Buttons: View>: View {
     }
 
     private func line(_ words: String) -> some View {
-        Text(words.inShort).font(.line).lineHeight(.tight).monospacedDigit().fixedSize(
+        Text(words.inShort).font(.line).tightLines().monospacedDigit().fixedSize(
             horizontal: false, vertical: true
         )
         .padding(.top, 2)

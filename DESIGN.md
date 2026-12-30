@@ -366,9 +366,10 @@ sheet and the camera. The map itself is never a new one.
   height, and a strong one every 100 ft", or what is missing here: "The height lines of Northeast Michigan aren't here
   yet", with "Get the height lines, 6 MB". The hills and colors are there all the same.
 - The choice is kept, for all screens. During a hike the button is there too, while there is room for it.
-- A button to go to where you are is there only while you aren't on
-  the map.
-- A tap on the bare map puts everything else away, and another tap brings it back. A warning always brings it back.
+- **The button to go to where you are is always there,** in the same place, so that a tap brings you back from anywhere.
+  Its arrow is filled while you are in the middle, or the map goes along with you.
+- A tap on the bare map puts everything else away, but not that button, and another tap brings it back. A warning always
+  brings it back.
 - "© OpenStreetMap contributors" stands in the lower right corner. "© OpenStreetMap" is enough there, and a tap shows it
   in full, with what else the map is made from.
 
@@ -500,9 +501,11 @@ sheet and the camera. The map itself is never a new one.
   large, as they ask for something.
 - **The sheet at its lowest has three numbers:** what is left, when you are done, and your pace: "1.5 mi left", "12:15
   PM finish, about", "25:45 your pace, a mile". On the way back they are "0.7 mi back", "11:55 AM there, about" and your
-  pace. Then the two buttons. A tap on the bare map leaves only the numbers, and the small sign while that leads back.
+  pace. Then the two buttons. A tap on the bare map leaves only the numbers, the button to go to where you are, and the small
+  sign while that leads back.
 - **The map goes along with you,** you a little below the middle, so that there is more to see of what comes. Once a finger
-  has moved it, it stays there, and the button to go to where you are is under the compass, with the one for all of it.
+  has moved it, it stays there, until you tap the button to go to where you are. That one is always there. The one for
+  all of it comes with it once the map was moved.
 - They change to how far you have walked, for how long, and how far it is back whenever we can't say how far it still
   is, instead of guessing: off the route or the trail, near or on a closed part, without GPS, during a break, and after
   a break or a restart until GPS says where you are now. Also where there is no walk to follow, and at its end. When the
@@ -742,11 +745,11 @@ long for there stands over the number.
 | Trails | Below the two tiles: the favorites under a star, your routes, the nearest twelve and every trail that begins where you are under the arrow of a place, "All of Michigan", the hike screen, and "About". Until the watch may know where you are, it has "Near you" and the regions. |
 | A row | Its own small map, and next to it the name, "~50 min · 1.7 mi", and the arrow of a place with how far away it is. A "?" after that means that something isn't known of it, such as its closures or whose land it is. Its page says what. What is known to be closed has its sign and words under both. With the largest text sizes the map is over the words. |
 | Favorites | The trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
-| A route | Like a trail, without a word for that. Until it was laid on the closures on the watch its button turns a wheel and does nothing. One that can't be walked has "Find another trail" and says why, and its map shows where. |
+| A route | Like a trail, without a word for that. Until it was laid on the closures on the watch its button turns a wheel and does nothing. One that can't be walked has "Other trails" and says why, and its map shows where. |
 | All of Michigan | The regions by name, in each its parks, forests and counties, and in each of those the trails from A to Z. Every row says how many trails there are. A region that is one park opens that. |
-| A trail | All in sight at once: its name, how long it is, how far away, what is closed or not known in two or three words, and the main button by the rules of the phone, mostly "Start", with the sign for directions next to it. Nobody scrolls to start. Below are its map, the notice in full, also "No closure listed", and what kind of walk it is. On the smallest watches a long name leaves no room for how far away it is, so that comes below the button too. |
+| A trail | All in sight at once: its name, how long it is, how far away, what is closed or not known in two or three words, and the main button by the rules of the phone, mostly "Start", with the sign for directions next to it. Nobody scrolls to start. Below are its map, the notice in full, also "No closure listed", and what kind of walk it is. On the smallest watches a long name is smaller and leaves no room for how far away it is, so that comes below the button too. The few that are longer still end after three lines there, and are said in full below. |
 | A question | Its title, a sentence only where the title isn't enough, and both buttons, all in sight at once, as "Too short to save" with "Keep hiking" and "End". Only a long notice makes it scroll. |
-| During a hike | The crown turns three pages: the hike screen, the climb, the numbers. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
+| During a hike | The crown turns three pages: the hike screen, the climb, the numbers. One turn brings the next one, however far it is, and so does a swipe. It opens on the hike screen, and goes back to it when the wrist goes down and when a warning comes. A tap on it opens the large map. |
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
 | Numbers | How far you hiked, for how long, your pace, your heart rate, and the sunset: "1.2 mi", "0:31", "25:45 /mi", "128" with a heart, "5:02" with a setting sun. The heart rate is there from its first measurement on, and is a dash once the last one is a minute old. Without a workout or a measurement the row isn't there, and nothing is said about it. |
 | Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking" over the signs for a break and the end, which fill the screen whatever the text size. Without a way back to ask for, the two signs are over each other. Below the edge of the screen, with a small arrow that there is more: that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |

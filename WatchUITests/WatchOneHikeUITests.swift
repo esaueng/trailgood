@@ -12,10 +12,8 @@ final class WatchOneHikeUITests: XCTestCase {
         app.terminate()
 
         // The hike's face comes up by itself. Only what watchOS itself wants to know is asked, and only once.
-        // It gets dark at another time every day.
-        let warnings = #"{"dark":false,"rain":false,"battery":false}"#.utf8.map { String(format: "%02x", $0) }.joined()
         app = launch([
-            "-warnings", "<\(warnings)>", "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail",
+            "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail",
             "-otherLeaves", "110",
         ])
         let allow = app.buttons["Allow"].firstMatch

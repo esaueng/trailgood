@@ -352,7 +352,7 @@ struct HikeWordsView: View {
             if let title = words.title, !words.isCalm || words.note == nil && words.number == nil {
                 // One line of a few words, however large they are.
                 let isShort = title.count <= 14
-                Text(title).font(.own(.heavy, words.number == nil ? 22 : 18, like: .title3)).lineHeight(.tight)
+                Text(title).font(.own(.heavy, words.number == nil ? 22 : 18, like: .title3)).tightLines()
                     .lineLimit(isShort ? 1 : nil).minimumScaleFactor(isShort ? 0.5 : 0.75)
                     .fixedSize(horizontal: false, vertical: true)
                     .dynamicTypeSize(...limits.small)
@@ -391,9 +391,11 @@ struct HikeWordsView: View {
                     if let turn, isInTwo || words.text.way != nil {
                         Sign.arrow.image.frame(width: number * 0.7, height: number * 0.7).rotationEffect(.degrees(turn))
                     }
-                    Text(first).font(.own(.heavy, number, like: .title)).lineHeight(.tight).monospacedDigit()
+                    Text(first).font(.own(.heavy, number, like: .title)).tightLines().monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
                 }
+                // Made smaller to have room, its last letter reaches a little over its own edge.
+                .padding(.horizontal, 1)
             }
             if let note {
                 // Without a number it is what there is to read.
@@ -403,10 +405,8 @@ struct HikeWordsView: View {
     }
 
     @ViewBuilder private func line(_ text: String, isLarge: Bool = false) -> some View {
-        let line = Text(text.inShort).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).lineHeight(
-            .tight
-        )
-        .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        let line = Text(text.inShort).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).tightLines()
+            .monospacedDigit().fixedSize(horizontal: false, vertical: true)
         // A few words stay together, however large they are.
         if text.inShort.count <= 20 {
             OneLine(least: .xSmall) { line }.dynamicTypeSize(...limits.small)
@@ -423,9 +423,9 @@ struct HikeWordsView: View {
         _ number: String, _ name: String, _ side: HorizontalAlignment, _ size: DynamicTypeSize
     ) -> some View {
         VStack(alignment: side, spacing: 0) {
-            Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).lineHeight(.tight).monospacedDigit()
+            Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).tightLines().monospacedDigit()
                 .dynamicTypeSize(...min(limits.large, size))
-            Text(name).font(.own(.semibold, small)).lineHeight(.tight)
+            Text(name).font(.own(.semibold, small)).tightLines()
                 .dynamicTypeSize(...min(limits.small, max(size, .large)))
         }
         .lineLimit(1).fixedSize()

@@ -208,8 +208,8 @@ struct ClimbPage: View {
                 .frame(maxHeight: screen.height * 0.4)
                 Spacer(minLength: 4)
                 Text(number).font(.own(.heavy, screen.between(33, 40), like: .title)).monospacedDigit().lineLimit(1)
-                    .minimumScaleFactor(0.6).lineHeight(.tight)
-                Text(note).font(.own(.semibold, screen.between(14, 15))).lineHeight(.tight)
+                    .minimumScaleFactor(0.6).tightLines()
+                Text(note).font(.own(.semibold, screen.between(14, 15))).tightLines()
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .ink)
@@ -267,10 +267,9 @@ struct NumbersPage: View {
         let place = session.tracker.lastFix?.coordinate ?? session.hike.start
         if let sunset = place.flatMap({ Daylight(on: now, at: $0)?.sunset }) {
             // Nobody takes it for the morning.
-            let brief = sunset.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
             rows.append(
                 Row(
-                    id: 4, value: brief, symbol: "sunset.fill",
+                    id: 4, value: Units.clockFace(sunset.timeIntervalSince1970), symbol: "sunset.fill",
                     spoken: "Sunset at \(Units.clock(sunset.timeIntervalSince1970))"))
         }
         return rows
@@ -301,7 +300,7 @@ struct NumbersPage: View {
             ForEach(rows) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(row.value).font(.own(.heavy, screen.between(27, 33), like: .title)).monospacedDigit()
-                        .lineHeight(.tight).layoutPriority(1)
+                        .tightLines().layoutPriority(1)
                     Group {
                         if let unit = row.unit { Text(unit) }
                         if let symbol = row.symbol { Image(systemName: symbol) }
@@ -310,8 +309,7 @@ struct NumbersPage: View {
                     .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .soft)
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityElement()
-                .accessibilityLabel(row.spoken)
+                .accessibilityElement().accessibilityLabel(row.spoken).accessibilityAddTraits(.isStaticText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

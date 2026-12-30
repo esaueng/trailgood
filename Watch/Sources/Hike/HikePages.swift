@@ -44,9 +44,12 @@ private struct HikeUnderWay: View {
     @Environment(\.screen) private var screen
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var side = Side.hike
-    @State private var page: Page? = .hike
-    /// The place of the page in the list, for the crown: a click for each.
-    @State private var crown = 0.0
+    /// The one that is in front, or gets there as the hiker turns the crown.
+    @State private var page = Page.hike
+    /// The page to go to by itself, and how often one was. It is there at once.
+    @State private var sent = Sent()
+    /// The hiker is turning the pages, or they still move from that.
+    @State private var isTurning = false
     @FocusState private var hasCrown: Bool
     @State private var over: Over?
     @State private var question: Question?
@@ -60,6 +63,10 @@ private struct HikeUnderWay: View {
 
     private enum Side { case buttons, hike }
     private enum Page: Hashable { case hike, climb, numbers }
+    private struct Sent: Equatable {
+        var page = Page.hike
+        var count = 0
+    }
     /// In place of all pages.
     private enum Over { case map, choice }
     private enum Question: Identifiable {
@@ -223,7 +230,15 @@ private struct HikeUnderWay: View {
 
     private func note() { loud = noted(at: now) }
 
-    private func goToTheHike() { (side, page, over) = (.hike, .hike, nil) }
+    private func goToTheHike() {
+        (side, over) = (.hike, nil)
+        go(to: .hike)
+    }
+
+    private func go(to page: Page) {
+        self.page = page
+        sent = Sent(page: page, count: sent.count + 1)
+    }
 
     // MARK: Pages
 
@@ -237,31 +252,12 @@ private struct HikeUnderWay: View {
         } else {
             TabView(selection: $side) {
                 buttons(PageWarning(words(text), isWrong: look != .none)).tag(Side.buttons)
-                turned(hikePages(text, look)).tag(Side.hike)
+                hikePages(text, look).tag(Side.hike)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .digitalCrownAccessory(.hidden)
             .ignoresSafeArea()
         }
-    }
-
-    /// By the crown.
-    private func turned(_ pages: some View) -> some View {
-        let last = Double(pageList.count - 1)
-        return
-            pages
-            .focusable().focused($hasCrown)
-            .digitalCrownRotation(
-                $crown, from: 0, through: last, by: 1, sensitivity: .low, isContinuous: false,
-                isHapticFeedbackEnabled: true
-            )
-            // The dots tell it already.
-            .digitalCrownAccessory(.hidden)
-            .onChange(of: Int(crown.rounded())) { _, next in
-                if pageList.indices.contains(next), page != pageList[next] { withAnimation { page = pageList[next] } }
-            }
-            .onChange(of: page) { crown = Double(pageList.firstIndex(of: page ?? .hike) ?? 0) }
-            .onChange(of: side, initial: true) { hasCrown = side == .hike }
     }
 
     private func onlyWords(_ text: WristText, _ look: Loudness.Look) -> some View {
@@ -271,28 +267,43 @@ private struct HikeUnderWay: View {
 
     private func hikePages(_ text: WristText, _ look: Loudness.Look) -> some View {
         let warning = PageWarning(words(text), isWrong: look != .none)
-        return ScrollView(.vertical) {
-            VStack(spacing: 0) {
-                hike(text, look).frame(width: screen.width, height: screen.height).id(Page.hike)
-                if hasClimb, let hill = session.hill, let line = session.line {
-                    ClimbPage(
-                        hill: hill, line: line, left: session.climbLeft, isHere: !isLost, warning: warning
-                    ).frame(width: screen.width, height: screen.height).id(Page.climb)
+        return ScrollViewReader { pages in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    hike(text, look).frame(width: screen.width, height: screen.height).id(Page.hike)
+                    if hasClimb, let hill = session.hill, let line = session.line {
+                        ClimbPage(
+                            hill: hill, line: line, left: session.climbLeft, isHere: !isLost, warning: warning
+                        ).frame(width: screen.width, height: screen.height).id(Page.climb)
+                    }
+                    NumbersPage(session: session, heart: model.heart, warning: warning)
+                        .frame(width: screen.width, height: screen.height).id(Page.numbers)
                 }
-                NumbersPage(session: session, heart: model.heart, warning: warning)
-                    .frame(width: screen.width, height: screen.height).id(Page.numbers)
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .onChange(of: sent) { pages.scrollTo(sent.page, anchor: .top) }
+            // It begins at the top again after the screen was dim.
+            .onAppear { if page != .hike { pages.scrollTo(page, anchor: .top) } }
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $page)
+        // One page for each turn of the crown, however far that is: each watchOS counts it differently. The pages only say
+        // where they are. With `scrollPosition(id:)` the next one ends the turn and begins another, which goes one too far.
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .onScrollPhaseChange { _, phase in isTurning = [.tracking, .interacting, .decelerating].contains(phase) }
+        .onScrollGeometryChange(for: Int.self) { shown in
+            Int((shown.contentOffset.y / max(shown.containerSize.height, 1)).rounded())
+        } action: { _, place in
+            if isTurning, pageList.indices.contains(place) { page = pageList[place] }
+        }
+        .sensoryFeedback(.selection, trigger: page) { _, _ in isTurning }
+        .focused($hasCrown)
+        .onChange(of: side, initial: true) { hasCrown = side == .hike }
         .scrollIndicators(.never)
         .ignoresSafeArea()
         .overlay {
             if look != .whole || page != .hike {
                 let isRinged = page == .hike && (HikeScreen.choice.value.screen == .ring || look == .edge)
                 PageDots(
-                    count: pageList.count, current: pageList.firstIndex(of: page ?? .hike) ?? 0,
+                    count: pageList.count, current: pageList.firstIndex(of: page) ?? 0,
                     side: isRinged ? screen.between(13, 15) : 5
                 )
                 .padding(.bottom, screen.height * 0.16)
@@ -353,8 +364,8 @@ private struct HikeUnderWay: View {
         .accessibilityAction(named: "Map") { over = .map }
         .accessibilityActions {
             if let main { Button(main.name, action: main.action) }
-            if hasClimb { Button("Climb") { page = .climb } }
-            Button("Numbers") { page = .numbers }
+            if hasClimb { Button("Climb") { go(to: .climb) } }
+            Button("Numbers") { go(to: .numbers) }
             Button("Pause or end") { side = .buttons }
             if look != .whole, !asksToEnd { Button("Change the hike screen") { over = .choice } }
         }
@@ -433,7 +444,7 @@ private struct HikeUnderWay: View {
                     }
                     // All that can be done is in sight, and no line under it is cut in two by the edge.
                     .frame(minHeight: isDimmed ? nil : screen.height - pausedTop - screen.between(12, 16))
-                    if let note = text.note { Text(note).font(.line).lineHeight(.tight).padding(.top, 10) }
+                    if let note = text.note { Text(note).font(.line).tightLines().padding(.top, 10) }
                     ForEach(model.problems, id: \.self) {
                         Text($0).font(.line).foregroundStyle(.care).padding(.top, 8)
                     }
@@ -619,7 +630,7 @@ private struct SavedView: View {
                     VStack(spacing: 1) {
                         Spacer(minLength: 0)
                         VStack(spacing: 1) {
-                            Text(Units.long(recording.distance ?? 0)).font(.now).lineHeight(.tight)
+                            Text(Units.long(recording.distance ?? 0)).font(.now).tightLines()
                                 .lineLimit(1).minimumScaleFactor(0.6)
                             // Hardly anything is no climb to speak of.
                             Text(
@@ -627,7 +638,7 @@ private struct SavedView: View {
                                     .compactMap(\.self)
                                     .joined(separator: " · ")
                             )
-                            .font(.line).lineHeight(.tight).monospacedDigit()
+                            .font(.line).tightLines().monospacedDigit()
                         }
                         .frame(maxWidth: .infinity)
                         .background { WordsGround().padding(.horizontal, -15).padding(.bottom, -100) }

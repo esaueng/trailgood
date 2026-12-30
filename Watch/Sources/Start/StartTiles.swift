@@ -23,8 +23,10 @@ struct StartTiles: View {
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "figure.hiking").imageScale(.medium)
-                        Text(isUnderATrail ? "No trail" : "Start")
+                        Text(isUnderATrail ? "No trail" : "Start").lineLimit(1).minimumScaleFactor(0.6)
                     }
+                    // Two words have no room in larger letters there.
+                    .dynamicTypeSize(...(isUnderATrail && screen.isSmall ? .large : .accessibility5))
                 }
             }
             .buttonStyle(MainButton(height: height, least: .xSmall))

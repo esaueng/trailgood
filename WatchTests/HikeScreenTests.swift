@@ -454,8 +454,8 @@ struct HikeScreenTests {
         guard let pixels = pixels(of: picture) else { return false }
         return !(0..<height).contains { row in
             (0..<width).contains {
-                // A letter may reach a point over its own edge.
-                ($0 < columns - 1 || $0 > width - columns) && pixels[4 * (row * width + $0) + 3] > 60
+                // A letter may reach two points over its own edge, where nothing cuts it off.
+                ($0 < columns - 2 || $0 > width - columns + 1) && pixels[4 * (row * width + $0) + 3] > 60
             }
         }
     }

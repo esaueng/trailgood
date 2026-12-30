@@ -48,7 +48,7 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
                     if below == .button {
                         rest.dynamicTypeSize(...look.size).padding(.horizontal, side)
                     } else {
-                        rest.environment(\.isBrief, look.isBrief)
+                        rest.environment(\.isBrief, look.isBrief).environment(\.isCut, look.isCut)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -68,10 +68,13 @@ struct FirstLook {
     var size: DynamicTypeSize
     /// What matters less is left out there, and said below.
     var isBrief = false
+    /// Even so the name is too long. It ends after a few lines there, and is said in full below.
+    var isCut = false
 }
 
 extension EnvironmentValues {
     @Entry var isBrief = false
+    @Entry var isCut = false
 }
 
 /// Its content has so much room, and gets more only when it needs that.
@@ -109,8 +112,8 @@ extension WatchScreen {
 /// Its content as large as the hiker has set the text, or as there is room for in height. Never smaller than normal text.
 struct Fitting<Content: View>: View {
     var chosen: Binding<FirstLook> = .constant(FirstLook(size: .large))
-    /// Where even normal text has no room it says less (`isBrief`). If that doesn't help it is as large as the hiker has set it,
-    /// and goes on below.
+    /// Where even normal text has no room it says less (`isBrief`), and then less of the name (`isCut`). If that doesn't help it
+    /// is as large as the hiker has set it, and goes on below.
     var scrolls = false
     @ViewBuilder var content: Content
 
@@ -125,8 +128,11 @@ struct Fitting<Content: View>: View {
                 content.dynamicTypeSize(...size).onAppear { chosen.wrappedValue = FirstLook(size: size) }
             }
             if scrolls {
-                content.dynamicTypeSize(...DynamicTypeSize.large).environment(\.isBrief, true)
-                    .onAppear { chosen.wrappedValue = FirstLook(size: .large, isBrief: true) }
+                ForEach([false, true], id: \.self) { isCut in
+                    content.dynamicTypeSize(...DynamicTypeSize.large)
+                        .environment(\.isBrief, true).environment(\.isCut, isCut)
+                        .onAppear { chosen.wrappedValue = FirstLook(size: .large, isBrief: true, isCut: isCut) }
+                }
                 content.onAppear { chosen.wrappedValue = FirstLook(size: .accessibility5) }
             }
         }

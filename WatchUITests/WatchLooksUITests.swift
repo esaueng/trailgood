@@ -113,6 +113,7 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertTrue(face(app).label.hasPrefix("Off the trail"), face(app).label)
         // The other pages say it too.
         turnTheCrown(0.5)
+        XCTAssertTrue(isOnScreen("climb", app), app.debugDescription)
         picture("climb-off-the-trail")
         turnTheCrown(-0.5)
         XCTAssertTrue(isOnScreen("face", app))

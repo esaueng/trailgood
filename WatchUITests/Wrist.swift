@@ -38,13 +38,19 @@ extension XCTestCase {
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
         // Only the tests of the first opening want to see that.
         app.launchArguments =
-            (isFirstOpening ? [] : ["-withoutFirstSteps", "YES"]) + extra
+            (isFirstOpening ? [] : ["-withoutFirstSteps", "YES"]) + Self.withoutDark + extra
             + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
         app.launch()
         return app
     }
 
     func face(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["face"].firstMatch }
+
+    /// Without the warnings of what comes later: it gets dark at another time every day.
+    private static let withoutDark = [
+        "-warnings",
+        "<" + #"{"dark":false,"rain":false,"battery":false}"#.utf8.map { String(format: "%02x", $0) }.joined() + ">",
+    ]
 
     /// Sends a fix a second from around `place` until the watch says `words`.
     func stand(at place: Place, untilFaceSays words: String, in app: XCUIApplication, seconds: Int = 45) {
