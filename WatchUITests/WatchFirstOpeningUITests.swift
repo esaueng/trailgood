@@ -147,7 +147,11 @@ final class WatchFirstOpeningUITests: XCTestCase {
         endAnyHike(launch())
         var app = launch(
             ["-asNew", "YES", "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail"], isFirstOpening: true)
-        allow(in: app, standingAt: Self.onTrail) { face(app).exists }
+        // The hike is there before Apple's questions are answered, behind them.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
+        allow(in: app, standingAt: Self.onTrail) {
+            face(app).exists && !system.alerts.firstMatch.waitForExistence(timeout: 3)
+        }
         // What this watch still needs for it is asked over the hike, never over the picker.
         if app.buttons["Not now"].firstMatch.waitForExistence(timeout: 6) { app.buttons["Not now"].firstMatch.tap() }
         sleep(1)
@@ -179,8 +183,8 @@ final class WatchFirstOpeningUITests: XCTestCase {
         XCTAssertFalse(look("map", app).exists)
     }
 
-    /// Apple's question only comes on a watch that was never asked, and only with an iPhone next to it:
-    /// `xcrun simctl privacy <watch> reset location app.trailgood.watchkitapp`.
+    /// Apple's question only comes on a watch that was never asked, and only when it is connected to an iPhone with TrailGood.
+    /// On one that was asked: end the app, and then `xcrun simctl privacy <watch> reset location app.trailgood.watchkitapp`.
     func testShowTheNearest() throws {
         place(Self.onTrail)
         let app = openAsNew()

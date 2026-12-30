@@ -20,7 +20,7 @@ struct TrailheadCard<Map: View, First: View>: View {
                     // Larger letters would make it higher than the room it has.
                     .dynamicTypeSize(...(screen.isSmall ? .accessibility1 : .accessibility5))
                     // The row is 2 points from the edge.
-                    .padding(.horizontal, max(screen.side(ofButtonAbove: 6) - 2, 0))
+                    .padding(.horizontal, max(screen.side(ofButtonAbove: 5) - 2, 0))
             }
         }
         .listRowBackground(Color.clear)
