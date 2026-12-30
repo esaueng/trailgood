@@ -409,8 +409,13 @@ public struct HikePair: Sendable {
 
     // MARK: Hearing
 
-    /// - Parameter known: What is saved here of a hike that isn't open.
-    public mutating func hear(_ word: HikeWord, at now: Double, known: (UUID) -> Known? = { _ in nil }) -> [Step] {
+    /// - Parameters:
+    ///   - isLate: It came before the contact was lost or came back, and was only read now. Whoever looked at the hike there can have put
+    ///     it away since.
+    ///   - known: What is saved here of a hike that isn't open.
+    public mutating func hear(
+        _ word: HikeWord, at now: Double, isLate: Bool = false, known: (UUID) -> Known? = { _ in nil }
+    ) -> [Step] {
         guard word.from == side.other else { return [] }
         if let theirs {
             // An old one, or one that came twice.
@@ -421,7 +426,7 @@ public struct HikePair: Sendable {
         theirs?.fixes = nil
         theirs?.piece = nil
         theirs?.heart = nil
-        lookedAt = word.isWatched ? now : nil
+        lookedAt = word.isWatched && !isLate ? now : nil
         // It can have been on its way when the hike was put away here.
         if side == .phone, isWatched, let heart = word.heart, let mine, !mine.isOver,
             word.hike?.outline.id == mine.recording.id

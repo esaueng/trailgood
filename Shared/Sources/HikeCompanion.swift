@@ -327,9 +327,7 @@ final class HikeCompanion: HikePartner {
         // One from a newer app that can't be read, like one from an older one that says nothing, changes nothing here.
         guard let host, let word = try? HikeWord(encoded: data) else { return }
         let store = host.store
-        run(pair.hear(word, at: now(), known: store.known))
-        // Whoever looked at the hike there before can have put it away while there was no contact.
-        if let arrived, arrived != contact { pair.contactChanged() }
+        run(pair.hear(word, at: now(), isLate: arrived.map { $0 != contact } ?? false, known: store.known))
         host.heard(from: host.session)
         talk()
         keepTime()

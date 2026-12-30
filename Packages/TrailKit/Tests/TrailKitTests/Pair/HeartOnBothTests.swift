@@ -100,6 +100,27 @@ struct HeartOnBothTests {
         #expect(both.phone.pair.heart != nil)
     }
 
+    /// A word that waited while the contact was lost and came back doesn't say who looks now. All else in it counts, and one that
+    /// is older than the last says nothing at all.
+    @Test func aLateWordIsNoLook() throws {
+        let both = try started(on: .watch)
+        both.phone.pair.isWatched = true
+        let id = try #require(both.watch.shown?.recording.id)
+        func says() -> HeartRate? {
+            both.watch.pair.measure(.init(beats: Self.beats, at: both.now), of: id)
+            return both.watch.pair.speak(at: both.now, isAsking: true)?.heart
+        }
+        let words = (0..<3).compactMap { _ in both.phone.pair.speak(at: both.now, isAsking: true) }
+        try #require(words.count == 3)
+        both.watch.pair.contactChanged()
+        _ = both.watch.pair.hear(words[0], at: both.now, isLate: true)
+        #expect(both.watch.pair.isWatchedThere && says() == nil)
+        _ = both.watch.pair.hear(words[2], at: both.now)
+        #expect(says() != nil)
+        _ = both.watch.pair.hear(words[1], at: both.now, isLate: true)
+        #expect(says() != nil)
+    }
+
     /// Nobody has told the watch that the contact was lost.
     @Test func anOldLookDoesNotCount() throws {
         let both = try started(on: .watch)

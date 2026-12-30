@@ -288,6 +288,59 @@ struct OneHikeTests {
             await pass(6)
             #expect(there.pair.heart?.beats == 123)
         }
+
+        /// The same, and what the word asks for makes this device speak at once.
+        @Test(arguments: [true, false]) func norDoesOneThatBringsABreak(isLost: Bool) async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            await pass(2)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            there.press(.pause)
+            await there.talk()
+            let (word, arrived) = (try #require(words.last), companion.contact)
+            companion.measured(.init(beats: 121, at: clock.now), of: session.id)
+            if isLost {
+                companion.reachabilityChanged()
+                companion.reachabilityChanged()
+            }
+            await there.talk()
+            clock.pass(6)
+            companion.measured(.init(beats: 122, at: clock.now), of: session.id)
+            let before = there.pair.heart
+            await companion.hear(word, arrived: arrived)
+            #expect(session.recording.isPaused)
+            await there.talk()
+            #expect(isLost ? there.pair.heart == before : there.pair.heart?.beats == 122)
+        }
+
+        /// A newer word was read before one that had to wait. Then the older one says nothing at all.
+        @Test func anOlderWordTakesNothingBack() async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            await pass(3)
+            let (old, arrived) = (try #require(words.last), companion.contact)
+            companion.reachabilityChanged()
+            there.link = { [$0] }
+            await pass(25)
+            await companion.hear(old, arrived: arrived)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 120)
+        }
     #endif
 
     @Test func whatIsStartedThereIsSeenHere() async throws {
