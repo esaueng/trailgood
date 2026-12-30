@@ -75,6 +75,11 @@ public struct SentHikes: Sendable {
         }
     }
 
+    /// Whether the service still has to hear of something, also of a hike that is deleted here.
+    public var isWaiting: Bool {
+        get throws { try entries.contains { [.waiting, .leaving, .takingBack].contains($0.state) } }
+    }
+
     /// What was sent of a hike, or is to be. Nil when it can't be read.
     public func line(of hike: HikeRecording.ID) -> HikeLine? {
         Self.changes.withLock { _ in

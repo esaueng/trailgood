@@ -84,7 +84,7 @@ struct SendHikeView: View {
             Standing(
                 title: "Taking it back",
                 text:
-                    "It’s still on our server until this has worked. While it’s open, TrailGood tries again about once a minute."
+                    "It may still be on our server until this has worked. While it’s open, TrailGood tries again about once a minute."
             )
         case .takenBack:
             VStack(alignment: .leading, spacing: 10) {

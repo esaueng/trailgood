@@ -20,9 +20,10 @@ final class Sending {
     let isOffered: Bool
     /// Not during a hike, and not before the app knows whether there is one.
     @ObservationIgnored var mayConnect: @MainActor () -> Bool = { false }
-    /// The next try, while the app is in front and something waits.
+    /// Only then it tries again by itself.
+    @ObservationIgnored var isInFront = false { didSet { if !isInFront { next?.cancel() } } }
+    /// The next try, while something waits.
     @ObservationIgnored private var next: Task<Void, Never>?
-    @ObservationIgnored private var isInFront = false
     /// The service takes 20 requests a minute from one address. Whoever deletes more hikes than that at once needs several rounds.
     private let pause: Duration
 
@@ -30,8 +31,7 @@ final class Sending {
     private let sent: SentHikes
     private let sender: HikeSender
 
-    init(_ hikes: HikeStore) {
-        self.hikes = hikes
+    convenience init(_ hikes: HikeStore) {
         var folder = URL.applicationSupportDirectory.appending(path: "Sent", directoryHint: .isDirectory)
         var box: any HikeBox = WebHikeBox()
         var isOffered = SentHikes.isLive
@@ -39,10 +39,12 @@ final class Sending {
         #if DEBUG
             if let test = TestBox() { (folder, box, isOffered, pause) = (test.sent, test, true, test.pause ?? pause) }
         #endif
-        sent = SentHikes(folder: folder)
+        self.init(hikes, sent: SentHikes(folder: folder), box: box, isOffered: isOffered, pause: pause)
+    }
+
+    init(_ hikes: HikeStore, sent: SentHikes, box: any HikeBox, isOffered: Bool, pause: Duration) {
+        (self.hikes, self.sent, self.isOffered, self.pause) = (hikes, sent, isOffered, pause)
         sender = HikeSender(hikes: hikes, sent: sent, box: box)
-        self.isOffered = isOffered
-        self.pause = pause
         look()
     }
 
@@ -85,36 +87,31 @@ final class Sending {
     /// Tries what waits. Without anything that waits, it connects to nothing.
     func run() {
         look()
+        guard mayConnect() else { return tryLater() }
         next?.cancel()
-        guard mayConnect() else { return }
         rounds += 1
         Task {
             problem = await sender.run { @MainActor [mayConnect] in mayConnect() }
             rounds -= 1
             look()
-            if problem != nil { tryLater() }
+            tryLater()
         }
     }
 
+    /// Whatever stopped the last try, also a hike that then didn't begin.
     private func tryLater() {
         next?.cancel()
-        guard isInFront else { return }
+        guard isInFront, (try? sent.isWaiting) ?? true else { return }
         next = Task { [pause] in
-            do { try await Task.sleep(for: pause) } catch { return }
+            repeat {
+                do { try await Task.sleep(for: pause) } catch { return }
+            } while !mayConnect()
             run()
         }
     }
 
-    func appIsInFront(_ isInFront: Bool) {
-        self.isInFront = isInFront
-        if isInFront { run() } else { next?.cancel() }
-    }
-
     /// A hike begins. What is on its way stops at once, and is tried again after the hike.
-    func stop() {
-        next?.cancel()
-        sender.stop()
-    }
+    func stop() { sender.stop() }
 
     /// When they can't be read now, they are as they were.
     private func look() { if let now = try? sent.states { states = now } }

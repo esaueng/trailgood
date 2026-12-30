@@ -257,19 +257,21 @@ final class AppModel {
 
     /// Looks for them on opening, and again when the last time is more than an hour ago.
     func cameToFront() async {
+        // Before anything that takes a while, as the app can be left meanwhile.
+        sending.isInFront = true
         await open()
         hasChanged()
         await library.appIsInFront(true)
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
-        sending.appIsInFront(true)
+        sending.run()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
     /// Lets iOS go on with the maps.
     func wentAway() {
-        sending.appIsInFront(false)
+        sending.isInFront = false
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()
