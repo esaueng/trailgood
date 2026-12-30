@@ -156,7 +156,7 @@ struct MapScreen: View {
         .onChange(of: me?.place, initial: true) { old, new in
             engine.hiker(at: new.map { WorldPoint($0) })
             // The first time the watch knows where they are.
-            if old == nil, new != nil, engine.isFollowing { engine.follow(zoom: closeEnough) }
+            if old == nil, new != nil, engine.isFollowing { follow() }
         }
         .onChange(of: taken, initial: true) { engine.clear = taken }
         // The card stays with its trail, whatever is new of it.
@@ -361,18 +361,35 @@ struct MapScreen: View {
         }
     }
 
-    /// Not from so far out that nobody could tell where they are.
-    private var isWithMe: Bool { engine.isFollowing && me != nil && !engine.isFarOut }
+    /// Not from so far out that nobody could tell where they are, and not under a card.
+    private var isWithMe: Bool {
+        engine.isFollowing && me != nil && !engine.isFarOut && !isUnderTheCard(lift: engine.lift, by: 6)
+    }
+
+    /// Whether the card hides the hiker, or `room` points around them, when they are so far above the middle of the screen.
+    private func isUnderTheCard(lift: Double, by room: Double) -> Bool {
+        picked != nil && size(ofCard: true).minY - room < screen.height / 2 - lift
+    }
+
+    /// The hiker comes to the middle of what a card leaves of the map.
+    private func follow() {
+        engine.follow(
+            zoom: closeEnough, lift: isUnderTheCard(lift: 0, by: 16) ? screen.height / 2 - middleAboveCard : 0)
+    }
 
     private func goToMe() {
         // What was tapped has had its turn.
         picked?.tapped = nil
-        // A card that lies over the middle of the screen doesn't hide them.
-        let isCovered = picked != nil && size(ofCard: true).minY - 16 < screen.height / 2
-        engine.follow(zoom: closeEnough, lift: isCovered ? screen.height / 2 - middleAboveCard : 0)
+        follow()
         guard hiking == nil else { return }
-        // The question only comes now, after a tap that asks for it. Without a hike the place can be a minute old.
-        Task { await model.whereabouts.look(asking: true) }
+        Task {
+            // The question only comes now, after a tap that asks for it. Without a hike the place can be a minute old.
+            await model.whereabouts.look(asking: true)
+            guard me == nil, let issue = model.whereabouts.issue else { return }
+            // Why nobody is on the map is said in the middle of it, where a card can be.
+            picked = nil
+            AccessibilityNotification.Announcement(MapWords.location(issue)).post()
+        }
     }
 
     // MARK: VoiceOver

@@ -291,9 +291,16 @@ final class FollowHikeUITests: XCTestCase {
         stand(at: Self.onTrail, until: "On the trail", in: app)
         app.terminate()
         try edition.updateWithoutTheOldTrails(app)
+        // Nothing but the hike itself knows then where the hiker is.
+        app.launchArguments += ["-withoutLocation", "YES"]
         app.launch()
         XCTAssertTrue(app.staticTexts["status"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        // The map goes along with them all the same.
+        let isWithThem = expectation(
+            for: NSPredicate(format: "value == 'In the middle'"),
+            evaluatedWith: app.buttons["Go to where you are"].firstMatch)
+        wait(for: [isWithThem], timeout: 10)
         stand(at: Self.trail[1], until: "On the trail", in: app)
         endAnyHike(in: app)
     }

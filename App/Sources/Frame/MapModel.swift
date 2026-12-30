@@ -148,6 +148,8 @@ final class MapModel {
     var isChoosing = false
     /// Where the hiker is lies in the middle of what can be seen, as near as anybody would put it.
     var isPlaceInTheMiddle = false
+    /// During a hike: the map goes along with them. Before their first fix it shows the trail, whatever was known of them earlier.
+    var isWithTheHiker: Bool { camera.isFollowing && !isMoved }
     /// What the scale needs and the compass shows. They follow the map while it moves.
     var direction = 0.0
     var metres = 0.0

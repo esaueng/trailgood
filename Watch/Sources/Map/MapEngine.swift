@@ -71,7 +71,7 @@ final class MapEngine {
     /// Where the hiker is.
     @ObservationIgnored private var me: WorldPoint?
     /// How far above the middle of the screen the map keeps them, points: over a card at the bottom.
-    @ObservationIgnored private var lift = 0.0
+    private(set) var lift = 0.0
     /// The zoom that pictures are made for now.
     @ObservationIgnored private var drawn: Int32
     @ObservationIgnored private var wanted: [MapPictureID] = []

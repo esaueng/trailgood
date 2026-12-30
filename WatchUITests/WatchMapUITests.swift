@@ -148,6 +148,44 @@ final class WatchMapUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "open-map").firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// The hiker asks where they are only once the card of a trail lies over the middle of the map.
+    func testWhereYouAreWithACardOpen() { whereWithACard() }
+    func testWhereYouAreWithACardOpenAndLargeText() { whereWithACard(largeText: true) }
+
+    private func whereWithACard(largeText: Bool = false) {
+        func picture(_ name: String) { self.picture(name + (largeText ? "-large" : "")) }
+        place(Self.onTrail)
+        endAnyHike(launch())
+        for mayKnow in [true, false] {
+            let app = launchWithMaps([mayKnow ? "-withoutLocation" : "-locationDenied", "YES"], largeText: largeText)
+            XCTAssertTrue(app.buttons["open-map"].waitForExistence(timeout: 20), app.debugDescription)
+            reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
+            XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
+            wait(app, for: "All of Michigan")
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(trails(app).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+            sleep(2)
+            trails(app).firstMatch.tap()
+            XCTAssertTrue(card(app).waitForExistence(timeout: 5), app.debugDescription)
+            sleep(1)
+            app.buttons["Find you on the map"].firstMatch.tap()
+            if mayKnow {
+                XCTAssertTrue(toMe(app).waitForExistence(timeout: 15), app.debugDescription)
+                wait(app, for: "Around you")
+                sleep(3)
+                // Above the card, not under it.
+                checkTheWayBack(app, isThere: true)
+                XCTAssertTrue(card(app).exists)
+                picture("map-first-place-with-card")
+            } else {
+                let why = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Allow it in Settings'"))
+                XCTAssertTrue(why.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+                XCTAssertFalse(card(app).exists)
+                picture("map-location-denied")
+            }
+        }
+    }
+
     // MARK: During one
 
     func testLookElsewhereDuringAHike() { lookElsewhere() }

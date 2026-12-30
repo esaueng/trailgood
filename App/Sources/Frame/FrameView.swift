@@ -156,7 +156,7 @@ struct FrameView: View {
                     map: frame.map, isPutAway: frame.isPutAway, isOnTrail: true, hasCompass: count > 1,
                     kindsRoom: count > 2 ? kindsRoom(tops, bottom: frame.lowPage) : nil, kindsFade: fade(1, tops),
                     locate: { frame.map.frameAgain() }, locateFades: fade(count - 1, tops),
-                    isWithMe: !frame.map.isMoved && frame.map.place != nil,
+                    isWithMe: frame.map.isWithTheHiker,
                     whole: frame.map.isMoved
                         ? MapArea(
                             around: (session.hike.hasNoTrail ? session.tracker.path : session.hike.lines).joined()

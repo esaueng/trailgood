@@ -25,7 +25,7 @@ final class Whereabouts {
     static var isAllowed: Bool {
         #if DEBUG
             // A test can't take back what was allowed once.
-            if UserDefaults.standard.bool(forKey: "withoutLocation") { return false }
+            if ["withoutLocation", "locationDenied"].contains(where: UserDefaults.standard.bool) { return false }
         #endif
         return [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
     }
@@ -33,6 +33,12 @@ final class Whereabouts {
     /// Finds the hiker once. The question whether the app may only comes up with `asking`.
     func look(asking: Bool = false) async {
         guard !isLooking, asking || Self.isAllowed else { return }
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: "locationDenied") {
+                issue = .denied
+                return
+            }
+        #endif
         isLooking = true
         defer { isLooking = false }
         let service = CLServiceSession(authorization: .whenInUse)
