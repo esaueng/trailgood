@@ -225,8 +225,8 @@ extension XCTestCase {
 
     /// A test that failed can leave a hike open, which the app rightly goes on with.
     func endAnyHike(_ app: XCUIApplication) {
-        let trails = app.staticTexts.matching(
-            NSPredicate(format: "label IN {'Trails', 'Trails near you', 'Other trails'}"))
+        // The start screen. At a trailhead there is nothing else in the first view.
+        let trails = app.buttons.matching(NSPredicate(format: "identifier == 'open-map' OR label == 'Start hike'"))
         // A hike a stopped test left behind long ago is asked about first.
         let old = app.buttons["End and save"]
         let isThere = NSPredicate { _, _ in

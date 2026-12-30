@@ -784,10 +784,11 @@ number.
 - Two buttons lie over it, see-through circles of 30 to 32 that can be touched on 48 or more: "Close the map" next to
   the clock, and the way back to you at the bottom right, only when it has something to do. The scale is at the bottom
   left.
-- A tap on a trail draws it as the walk with a white edge, its closed parts still red, and a card at the bottom has its
-  name, length, how far away it is and what is closed. Nearer than 30 m it says "You're here". Where several trails
-  share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's page. During a hike the card only
-  tells, as no second hike can begin.
+- A tap on a trail draws it as the walk with a white edge, its closed parts still red, also where only another trail on the
+  same path says so. A card at the bottom has its name, length, what is closed and how far away it is. Nearer than 30 m it
+  says "You're here". Where several trails share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's
+  page. During a hike the card only tells, as no second hike can begin.
+- The card's words grow with the text size as long as some of the map is in sight above it.
 - A warning comes to the front over the full map too, whatever it shows.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
   in the dark-mode color. Nothing moves, and it is drawn again only when it says something else or you are 30 m on.

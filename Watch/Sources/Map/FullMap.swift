@@ -76,6 +76,8 @@ struct MapScreen: View {
     @FocusState private var isFocused: Bool
     @State private var picked: Picked?
     @State private var cardHeight = 0.0
+    /// The same for the hike under way.
+    @State private var closedOnHike: [[Coordinate]] = []
 
     /// The trails on the path that was tapped, and which of them the card shows.
     struct Picked {
@@ -83,6 +85,8 @@ struct MapScreen: View {
         var index = 0
         /// Of the one shown.
         var ground: MapGround
+        /// Where another trail on its path is closed. Its own line covers the one that said so.
+        var closedByOthers: [[Coordinate]] = []
         /// Where the finger was.
         var tapped: WorldPoint?
         var trail: Int { trails[index] }
@@ -132,15 +136,24 @@ struct MapScreen: View {
             if old == nil, new != nil, engine.isFollowing { engine.follow(zoom: closeEnough) }
         }
         .onChange(of: taken, initial: true) { engine.clear = taken }
-        // From close up an outline would lie beside its trail, and it doesn't know where something is closed.
-        .task(id: picked?.trail) {
-            guard let trail = picked?.trail, let full = try? await edition.hike(edition.hikes[trail].id),
-                picked?.trail == trail
-            else { return }
-            picked?.ground = MapGround(full)
-        }
+        .task(id: picked?.trail) { await readPicked() }
+        .task(id: hiking?.map.ground.hike?.id) { await readHike() }
         // The card has its name already.
         .onChange(of: picked?.trail) { engine.unnamed = picked.map { [$0.trail] } ?? [] }
+    }
+
+    /// From close up an outline would lie beside its trail, and it doesn't know where something is closed.
+    private func readPicked() async {
+        guard let trail = picked?.trail, let full = try? await edition.hike(edition.hikes[trail].id) else { return }
+        let closed = await edition.closedByOthers(on: full)
+        guard picked?.trail == trail else { return }
+        picked?.ground = MapGround(full)
+        picked?.closedByOthers = closed
+    }
+
+    private func readHike() async {
+        guard let hike = hiking?.map.ground.hike, !hike.hasNoTrail else { return closedOnHike = [] }
+        closedOnHike = await edition.closedByOthers(on: hike)
     }
 
     private var closeEnough: Double { hiking == nil ? Self.around : Self.onTheTrail }
@@ -152,7 +165,10 @@ struct MapScreen: View {
         let sight = DrawnMap.Sight.over(engine.camera)
         ZStack {
             // Under the hike, whose closed parts nothing may cover.
-            if let picked { DrawnMap(ground: picked.ground, sight: sight, isPicked: true) }
+            if let picked {
+                DrawnMap(
+                    ground: picked.ground, closedByOthers: picked.closedByOthers, sight: sight, isPicked: true)
+            }
             if let hiking { drawn(hiking, sight) }
             if hiking == nil, let me {
                 DrawnMap(ground: .nothing, me: DrawnMap.Me(place: me), sight: sight)
@@ -163,7 +179,7 @@ struct MapScreen: View {
 
     private func drawn(_ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight) -> DrawnMap {
         var drawn = hiking.map.drawn(sight)
-        drawn.start = hiking.start
+        (drawn.start, drawn.closedByOthers) = (hiking.start, closedOnHike)
         return drawn
     }
 
@@ -228,13 +244,14 @@ struct MapScreen: View {
     private func showNext() {
         guard var now = picked, now.trails.count > 1 else { return }
         now.index = (now.index + 1) % now.trails.count
-        now.ground = MapGround(pickedOutline: edition.hikes[now.trail])
+        (now.ground, now.closedByOthers) = (MapGround(pickedOutline: edition.hikes[now.trail]), [])
         picked = now
     }
 
     // MARK: Around the map
 
-    private var margin: Double { screen.between(5, 7) }
+    /// From the edge to the card, which doesn't touch the ring of a warning.
+    private var margin: Double { hiking?.edge == nil ? screen.between(5, 7) : 2 * screen.inset + 2 }
     /// Of a button that can be seen. More of it can be touched.
     private var across: Double { screen.between(30, 32) }
 
@@ -298,7 +315,7 @@ struct MapScreen: View {
             let hike = edition.hikes[picked.trail]
             MapCard(
                 hike: hike, away: me.map(hike.distance), index: picked.index, count: picked.trails.count,
-                open: open.map { open in { open(hike.id) } }, next: showNext
+                corner: screen.corner - margin, open: open.map { open in { open(hike.id) } }, next: showNext
             ) { self.picked = nil }
             .onGeometryChange(for: Double.self) {
                 $0.size.height

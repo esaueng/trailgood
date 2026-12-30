@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 import TrailKit
 
@@ -285,6 +286,106 @@ struct PickedTrailTests {
         let id = try #require(partly.first { $0.id == "high-country-pathway" } ?? partly.first).id
         let full = MapGround(try await edition.hike(id))
         #expect(isDrawn(full.closed, full))
+    }
+
+    /// Two trails can share a path, and only one of them says that it is closed there. The line of the other covers that.
+    @MainActor @Test func whatAnotherTrailSaysIsClosedStaysRed() async throws {
+        let edition = try await Library.inTheApp().open(isHiking: false)
+        let open = try #require(
+            edition.hikes.first { $0.access.status == .noClosureListed && ($0.lines.first?.count ?? 0) > 20 })
+        let hike = try #require(try await edition.hike(open.id))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let middle = line[line.count / 2]
+        let ground = MapGround(hike)
+        func red(_ closed: [[Coordinate]]) throws -> Int {
+            let camera = MapCamera(middle: WorldPoint(middle), zoom: 14)
+            let map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: true)
+            let picture = try #require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage)
+            return try pixels(picture).count { $0.red > 150 && $0.green < 120 && $0.blue < 120 }
+        }
+        #expect(try red([]) == 0)
+        #expect(try red([line]) > 50)
+    }
+}
+
+fileprivate func pixels(_ image: CGImage) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
+    let (width, height) = (image.width, image.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    try bytes.withUnsafeMutableBytes {
+        let context = try #require(
+            CGContext(
+                data: $0.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    return stride(from: 0, to: bytes.count, by: 4).map { (bytes[$0], bytes[$0 + 1], bytes[$0 + 2]) }
+}
+
+/// The card at the bottom has room for its words with every text size, on every watch.
+@MainActor
+struct MapCardTests {
+    /// 40, 41, 42, 44, 45, 46 and 49 mm.
+    private nonisolated static let screens = [
+        (162.0, 197.0), (176, 215), (187, 223), (184, 224), (198, 242), (208, 248), (205, 251), (211, 257),
+    ].map { WatchScreen(size: CGSize(width: $0.0, height: $0.1)) }
+
+    private static let sizes = [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility1, .accessibility5]
+
+    private func card(_ hike: Hike, _ screen: WatchScreen, _ size: DynamicTypeSize, away: Double? = 12_000) throws
+        -> CGImage
+    {
+        let margin = screen.between(5, 7)
+        let card = MapCard(
+            hike: hike, away: away, index: 1, count: 12, corner: screen.corner - margin, open: {}, next: {}, close: {}
+        )
+        .environment(\.screen, screen).environment(\.dynamicTypeSize, size)
+        .frame(width: screen.width - 2 * margin)
+        return try #require(ImageRenderer(content: card).cgImage)
+    }
+
+    /// Those with the longest names, and the ones with the most to say.
+    private func hikes() async throws -> [Hike] {
+        let all = try await Library.inTheApp().open(isHiking: false).hikes
+        let long = all.sorted { $0.name.count > $1.name.count }.prefix(3)
+        let shut = all.filter { $0.access.status == .partlyClosed }.max { $0.name.count < $1.name.count }
+        let land = all.filter { $0.mayBePrivate != nil }.max { $0.name.count < $1.name.count }
+        return long + [try #require(shut), try #require(land), try #require(all.min { $0.name.count < $1.name.count })]
+    }
+
+    @Test(arguments: Self.screens) func theCardStaysClearOfTheClock(screen: WatchScreen) async throws {
+        for hike in try await hikes() {
+            var last = 0
+            for size in Self.sizes {
+                let height = try card(hike, screen, size).height
+                let top = screen.height - screen.between(5, 7) - Double(height)
+                #expect(top > screen.clock.maxY + 4, "\(hike.name) \(size)")
+                #expect(height >= last, "\(hike.name) \(size)")
+                last = height
+            }
+        }
+    }
+
+    /// Its corners are as round as those of the screen.
+    @Test(arguments: Self.screens) func noCornerCutsIntoTheCard(screen: WatchScreen) async throws {
+        for hike in try await hikes() {
+            for size in Self.sizes {
+                let picture = try card(hike, screen, size)
+                let box = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
+                let corner = min(screen.corner - screen.between(5, 7), box.height / 2)
+                let whole = CGPath(
+                    roundedRect: box.insetBy(dx: 1, dy: 1), cornerWidth: corner - 1, cornerHeight: corner - 1,
+                    transform: nil)
+                let dots = try pixels(picture)
+                #expect(dots.contains { $0.green > 150 })
+                let cut = dots.indices.filter { index in
+                    let place = CGPoint(
+                        x: Double(index % picture.width) + 0.5, y: Double(index / picture.width) + 0.5)
+                    return max(dots[index].red, dots[index].green) > 90 && !whole.contains(place)
+                }
+                #expect(cut.isEmpty, "\(hike.name) \(size)")
+            }
+        }
     }
 }
 

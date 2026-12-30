@@ -23,8 +23,10 @@ struct StartView: View {
     /// Which list that is.
     @State private var word: OwnWord?
     @State private var path: [Step] = []
-    /// How high the list is to begin with.
+    /// How much of the list is in sight to begin with, and how high its first rows are.
     @State private var firstView: CGFloat = 0
+    @State private var mapHeight: CGFloat = 0
+    @State private var startHeight: CGFloat = 0
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
@@ -46,7 +48,7 @@ struct StartView: View {
                 NavigationLink(value: Step.map) { MapRow() }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
                 if !favorites.isEmpty {
-                    Heading("Favorites")
+                    Heading("Favorites", room: here == nil ? room(under: [mapHeight]) : nil)
                     FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
                     if favorites.count > Self.mostFavorites {
                         NavigationLink(value: Step.favorites) {
@@ -64,7 +66,10 @@ struct StartView: View {
                 // Without a trail the watch warns of closed parts too.
                 if model.hasLeftNewerAside, here == nil { notOpened }
                 startAnywhere
-                Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
+                Heading(
+                    near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails",
+                    room: here == nil && favorites.isEmpty && own.otherRoutes.isEmpty && !model.hasLeftNewerAside
+                        ? room(under: [mapHeight, startHeight]) : nil)
                 if !model.hasLeftNewerAside, edition.closureAge(at: .now).isOld {
                     OldClosures(read: edition.closuresRead, isStuck: false).listRowBackground(OldClosures.ground)
                 }
@@ -90,7 +95,8 @@ struct StartView: View {
                 NavigationLink("About the data", value: Step.about).font(.words)
             }
             .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { firstView = $0 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { firstView = $0 }
+            .background { firstRows }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .hike(let id): HikeView(id: id, edition: edition)
@@ -122,6 +128,25 @@ struct StartView: View {
         }
         .task(id: phase) { if phase == .active { await whereabouts.keepLooking() } }
         .task(id: whereabouts.place) { await model.sortTrails() }
+    }
+
+    /// The first rows once more, only to know how high they are. A row of the list must never measure itself: the list makes
+    /// it anew at its edge, lays itself out because of the new height, and so on without end.
+    private var firstRows: some View {
+        VStack(spacing: 0) {
+            MapRow().fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { mapHeight = $0 }
+            startWords.fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { startHeight = $0 }
+        }
+        .padding(.horizontal, 10).hidden().accessibilityHidden(true)
+    }
+
+    /// What is left of the first view under these rows.
+    private func room(under rows: [CGFloat]) -> CGFloat? {
+        guard firstView > 0, !rows.contains(0) else { return nil }
+        let gap = WatchScreen(size: WKInterfaceDevice.current().screenBounds.size).between(4, 8.5)
+        return firstView - rows.reduce(0) { $0 + $1 + gap }
     }
 
     private func hereCard(_ near: Nearby) -> some View {
@@ -159,17 +184,20 @@ struct StartView: View {
         Button {
             model.startWithoutTrail()
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.starting == Hike.ownWay ? "Finding you" : "Start a hike").font(.heading).foregroundStyle(
-                    .lake)
-                Text("No trail needed").font(.words).foregroundStyle(.ink)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
+            startWords
         }
         .disabled(model.starting != nil)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("start-anywhere")
+    }
+
+    private var startWords: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(model.starting == Hike.ownWay ? "Finding you" : "Start a hike").font(.heading).foregroundStyle(.lake)
+            Text("No trail needed").font(.words).foregroundStyle(.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder private func locationRow(_ whereabouts: Whereabouts) -> some View {
@@ -262,12 +290,41 @@ private struct KeepsStill: ViewModifier {
 /// The name of a list, in it.
 private struct Heading: View {
     let text: String
+    var room: CGFloat?
 
-    init(_ text: String) { self.text = text }
+    init(_ text: String, room: CGFloat? = nil) { (self.text, self.room) = (text, room) }
 
     var body: some View {
-        Text(text).font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-            .listRowBackground(Color.clear)
+        NotCut(room: room ?? 0) {
+            Text(text).font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+        }
+        .listRowBackground(Color.clear)
+    }
+}
+
+/// A heading in the first view, with so much room to the edge of the screen. That cuts neither the heading in two nor the row
+/// under it: one of them begins below the edge.
+private struct NotCut: Layout {
+    let room: CGFloat
+    /// Around the words, and how much of the next row makes it worth seeing.
+    private static let (around, row) = (16.0, 70.0)
+
+    /// How far down the words begin, and how high it all is.
+    private func place(_ words: CGFloat) -> (top: CGFloat, height: CGFloat) {
+        guard room > 0 else { return (0, words) }
+        if words + Self.around > room { return (room, room + words) }
+        return room < words + Self.around + Self.row ? ((room - words) / 2, room) : (0, words)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let words = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: words.width, height: place(words.height).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let all = ProposedViewSize(width: bounds.width, height: nil)
+        let top = place(subviews[0].sizeThatFits(all).height).top
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: all)
     }
 }
 

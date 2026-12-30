@@ -7,7 +7,7 @@ struct MapRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(MapWords.title).font(.heading).foregroundStyle(.lake)
-                Text(MapWords.entry).font(.words).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.5)
+                OneLine { Text(MapWords.entry) }.font(.words).foregroundStyle(.ink)
             }
             Spacer(minLength: 0)
             Image(systemName: "map.fill").font(.system(size: 18)).foregroundStyle(.lake).accessibilityHidden(true)

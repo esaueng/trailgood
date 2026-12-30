@@ -29,6 +29,8 @@ struct DrawnMap: View {
     var back: [Coordinate] = []
     /// What is still to come of a walk to follow. Nil when there is none.
     var ahead: [[Coordinate]]?
+    /// Closed too, but only another trail on the same path says so.
+    var closedByOthers: [[Coordinate]] = []
     var me: Me?
     /// The nearest place on the trail, for a hiker who is off it and may go straight there.
     var toTrail: Coordinate?
@@ -97,6 +99,7 @@ struct DrawnMap: View {
         stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
         stroke(ground.lines([back]), .back)
         stroke(ground.closed, .closed)
+        stroke(ground.lines(closedByOthers), .closed)
         drawSigns(in: context, view, size)
         if let start {
             let place = ground.point(start).applying(view)
@@ -262,7 +265,7 @@ final class MapGround {
     let box: CGRect
     /// The trails are only what is around the hiker.
     let hasNoTrail: Bool
-    private let hike: Hike?
+    let hike: Hike?
     private let middle: Coordinate
     private let narrow: Double
     private var thin: (counts: [Int], lines: [[CGPoint]]) = ([], [])
