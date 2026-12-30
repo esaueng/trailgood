@@ -1,4 +1,5 @@
 import Foundation
+import WatchConnectivity
 
 @testable import TrailGoodWatch
 
@@ -16,4 +17,9 @@ final class NoPhone: PhoneLink, HikeWire {
     func send(_ word: Data) {}
     func wake() {}
     func wake(at time: Date) {}
+}
+
+extension PhoneLink {
+    /// Nothing comes from an iPhone by itself in a test, whichever stand-in it has.
+    func open(for ear: any WCSessionDelegate) {}
 }

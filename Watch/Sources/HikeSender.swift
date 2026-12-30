@@ -71,9 +71,7 @@ final class HikeSender: NSObject {
     }
 
     func activate() {
-        guard WCSession.isSupported() else { return }
-        WCSession.default.delegate = self
-        WCSession.default.activate()
+        link.open(for: self)
         #if DEBUG
             handOver()
         #endif
