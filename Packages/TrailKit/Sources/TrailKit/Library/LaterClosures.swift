@@ -14,7 +14,7 @@ public struct LaterClosures: Sendable, Hashable, Codable {
     var isAll = false
     /// A part of it is closed, and nobody can say where on these lines.
     var isUnplaced = false
-    /// The hiker's own route goes there, so nobody is led along it any more.
+    /// The hiker's own route goes there for sure. Nobody is led along it where that is only possible either: see `isUnplaced`.
     public internal(set) var blocksRoute = false
     /// This isn't all that the edition lists: a file couldn't be read, or it was too much for a word. So all of it counts for more.
     public internal(set) var isPart = false
@@ -178,8 +178,10 @@ extension Edition {
         later.isPart = !unread.isEmpty
         var way = hike
         way.lines = [route.line]
+        // Of a trail with a part that nobody can place, the plan has all as closed. That doesn't say that it is on the route.
         later.blocksRoute =
-            !plan.closed.isEmpty || later.isUnplaced || !TrailLine.closed(on: way, along: placed).isEmpty
+            !plan.closed.isEmpty && plan.unplaced.isEmpty
+            || !TrailLine.closed(on: way, along: plan.hike.lines(.closed) + placed).isEmpty
         return later
     }
 
@@ -198,7 +200,11 @@ extension Edition {
     /// Whether something closed on trails that can't be read is on the way, where nobody can place it. Of one that is closed, or in a
     /// part that nobody can place, the outline says so.
     private static func isShut(beside path: [[Coordinate]], _ outlines: [Hike], but known: [[Coordinate]]) -> Bool {
-        let closed = outlines.flatMap { $0.isShut ? $0.lines : $0.lines(.closed) }
-        return TrailLine.isClosed(beside: path, by: closed, but: known, within: 13)
+        outlines.contains { hike in
+            // What is known to be closed around a part that nobody can place doesn't say that it is that part.
+            TrailLine.isClosed(
+                beside: path, by: hike.isShut ? hike.lines : hike.lines(.closed),
+                but: hike.hasUnplacedClosure ? [] : known, within: 13)
+        }
     }
 }

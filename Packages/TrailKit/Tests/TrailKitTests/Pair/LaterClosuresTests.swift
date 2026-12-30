@@ -157,7 +157,8 @@ struct LaterClosuresTests {
 
     /// What becomes of the two trails that a route follows.
     enum OnTheRoute: CaseIterable {
-        case firstIsClosed, secondHasAPart, secondHasAPartSomewhere, secondIsMeasuredAnew, onlyTheOneBeside
+        case firstIsClosed, secondIsClosed, secondHasAPart, secondHasAPartSomewhere, secondIsMeasuredAnew
+        case onlyTheOneBeside
     }
     /// What can't be read then: nothing, a trail that has nothing to do with it, or those that the route follows.
     enum Lost: CaseIterable { case nothing, another, itsOwn }
@@ -181,6 +182,7 @@ struct LaterClosuresTests {
             trails(&$0)
             switch now {
             case .firstIsClosed: $0.closed = ["a"]
+            case .secondIsClosed: $0.closed = ["b"]
             case .secondHasAPart: $0.closedParts = ["b": [[at(2200, 0), at(2400, 0)]]]
             case .secondHasAPartSomewhere: $0.closedParts = ["b": []]
             case .secondIsMeasuredAnew:
@@ -197,13 +199,53 @@ struct LaterClosuresTests {
         }
         let found = try #require(later)
         let after = hike.with(found)
-        #expect(!found.isAll && found.isPart == (lost != .nothing) && found.blocksRoute)
+        #expect(!found.isAll && found.isPart == (lost != .nothing))
+        // Only where it is known does anybody say that it is on the route.
+        #expect(
+            found.blocksRoute == (now == .secondHasAPart || now != .secondHasAPartSomewhere && lost != .itsOwn))
         #expect(after.route == nil && after.course == nil && after.access.status == .partlyClosed)
         // Of a trail that can't be read only its closed parts are exact.
-        let isPlaced = now == .secondHasAPart || now == .firstIsClosed && lost != .itsOwn
+        let isPlaced = now == .secondHasAPart || [.firstIsClosed, .secondIsClosed].contains(now) && lost != .itsOwn
         #expect(found.isUnplaced == !isPlaced && after.isShut == !isPlaced)
-        let length = !isPlaced ? 0.0 : now == .secondHasAPart ? 200 : 1800
+        let length = !isPlaced ? 0.0 : now == .secondHasAPart ? 200 : now == .firstIsClosed ? 1800 : 1200
         #expect(abs(self.length(found.parts.lines) - length) < 12)
+    }
+
+    /// Another trail runs beside the second one all the way, and was closed before the hike. That one hides nothing.
+    @Test(arguments: [OnTheRoute?.none, .secondHasAPartSomewhere, .secondHasAPart, .secondIsClosed], Lost.allCases)
+    func aClosedTrailBesideTheRouteHidesNoOther(now: OnTheRoute?, lost: Lost) async throws {
+        func trails(_ edition: inout MadeUpEdition) {
+            edition.hikes = ["east": ["a", "b"], "north": ["d"], "west": ["c"]]
+            edition.maps["north"] = 1
+            edition.lines = [
+                "a": [at(0, 0), at(1800, 0)], "b": [at(1800, 0), at(3000, 0)], "c": [at(0, 800), at(3000, 800)],
+                "d": [at(1750, 22), at(3050, 22)],
+            ]
+            edition.closed = ["d"]
+        }
+        let route = Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2900, 0)])
+        let hike = await (try await edition(4, trails)).plan(route).hike
+        #expect(hike.route != nil && !hike.lines(.closed).isEmpty)
+        let regions = [Lost.nothing: [], .another: ["north"], .itsOwn: ["east"]]
+        let newer = try await edition(5, lost: try #require(regions[lost])) {
+            trails(&$0)
+            switch now {
+            case .secondHasAPartSomewhere: $0.closedParts = ["b": []]
+            case .secondHasAPart: $0.closedParts = ["b": [[at(2200, 0), at(2400, 0)]]]
+            case .secondIsClosed: $0.closed = ["b", "d"]
+            default: break
+            }
+        }
+        let later = await newer.laterClosures(on: hike, from: 4)
+        guard let now else {
+            #expect(later == nil)
+            return
+        }
+        let found = try #require(later)
+        let after = hike.with(found)
+        #expect(after.route == nil && after.course == nil)
+        #expect(found.blocksRoute == (now == .secondHasAPart || now == .secondIsClosed && lost != .itsOwn))
+        #expect(found.isUnplaced == !found.blocksRoute)
     }
 
     @Test func aRouteIsNotFollowedOverAClosedPart() async throws {
