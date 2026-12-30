@@ -868,7 +868,7 @@ final class WatchModel {
     /// Nothing when nobody can tell, such as while the watch may not know where the hiker is.
     private func whatBegins(at found: Coordinate?) async -> ActionPress.Here {
         // A press can open the app, and the iPhone hasn't said yet whether a hike is under way there.
-        if await companion.isHikeComing() { return .init() }
+        if await !companion.isFreeToStart(until: .now + Self.answers) { return .init() }
         var place = found
         if place == nil { place = await whereabouts.lookExactly() }
         guard let place, case .ready(let edition) = state, let hikes = try? await edition.hikes(beginningAt: place)

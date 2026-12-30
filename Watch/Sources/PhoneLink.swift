@@ -47,6 +47,7 @@ struct WatchWord: Equatable {
 /// The way to the iPhone, for a hike that is on both. What is sent opens the app there in the background, also from a pocket.
 @MainActor
 final class PhoneWire: HikeWire {
+    var isReady: Bool { !WCSession.isSupported() || WCSession.default.activationState == .activated }
     var isReachable: Bool {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isReachable
     }

@@ -56,6 +56,33 @@ struct HikePairTests {
         #expect((598...606).contains(phone?.recording.duration(at: 0) ?? 0))
     }
 
+    /// The Action button starts a hike only after the iPhone has said that it has none, and that has to be the answer.
+    @Test func onlyWhatIsSaidAfterTheQuestionAnswersIt() throws {
+        var (phone, watch) = (HikePair(side: .phone), HikePair(side: .watch))
+        func say(_ from: inout HikePair, _ now: Double) throws -> HikeWord {
+            let word = from.speak(at: now, isAsking: true)
+            return try #require(word)
+        }
+        _ = phone.hear(try say(&watch, 1), at: 1)
+        _ = watch.hear(try say(&phone, 2), at: 2)
+        let onItsWay = try say(&phone, 3)
+        #expect(watch.hasHeard)
+        let question = watch.ask()
+        let word = try say(&watch, 4)
+        #expect(!watch.isAnswered(question))
+        _ = watch.hear(onItsWay, at: 5)
+        #expect(!watch.isAnswered(question))
+
+        let recording = HikeRecording(hike: hike, startedAt: 5, pace: .rule)
+        phone.begin(HikeCopy(recording, lines: []), papers: [], at: 5)
+        _ = phone.hear(word, at: 6)
+        #expect(!watch.hasHikeThere)
+        _ = watch.hear(try say(&phone, 7), at: 7)
+        #expect(watch.isAnswered(question) && watch.hasHikeThere)
+        let next = watch.ask()
+        #expect(!watch.isAnswered(next))
+    }
+
     @Test(arguments: [HikeSide.phone, .watch]) func theWayBackIsShared(side: HikeSide) throws {
         let both = try started(on: side)
         both.run(100)
