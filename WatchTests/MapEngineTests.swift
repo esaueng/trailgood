@@ -320,6 +320,24 @@ extension Edition {
     }
 }
 
+/// Holds up whoever comes to it until it is opened.
+private final class Gate: Sendable {
+    private let state = Mutex(false)
+    private let semaphore = DispatchSemaphore(value: 0)
+    var isReached: Bool { state.withLock(\.self) }
+
+    func pass() {
+        state.withLock { $0 = true }
+        _ = semaphore.wait(timeout: .now() + 60)
+    }
+    func open() { semaphore.signal() }
+}
+
+extension MapStudio {
+    /// Whatever else is asked of it comes after that.
+    fileprivate func wait(at gate: Gate) { gate.pass() }
+}
+
 /// A newer edition while the map is open, as the iPhone sends it.
 @MainActor
 final class MapWithANewerEditionTests {
@@ -360,18 +378,44 @@ final class MapWithANewerEditionTests {
         }
         try await wait { !engine.inSight.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
         #expect(try red() == 0)
+        // The studio of the old one is busy, so that a tap and a new picture have to wait for it.
+        let gate = Gate()
+        let studio = engine.studio
+        let busy = Task { await studio.wait(at: gate) }
+        try await wait { gate.isReached }
+        engine.drag(by: CGSize(width: 300, height: 0))
+        engine.drag(by: .zero)
+        engine.endDrag(speed: .zero)
+        engine.follow(zoom: 12.5)
+        while engine.isGliding { engine.step(at: ProcessInfo.processInfo.systemUptime + 1) }
+        // Then it goes to the nearest zoom that pictures are made for.
+        try await Task.sleep(for: .milliseconds(400))
         let camera = engine.camera
-        let asked = Task { await engine.trails(at: CGPoint(x: 104, y: 124), within: 22) }
-        await Task.yield()
+        let before = engine.pictures.map(\.image)
+        #expect(engine.pictures.allSatisfy { $0.edition == old.number })
+        var isAsked = false
+        let asked = Task {
+            isAsked = true
+            return await engine.trails(at: CGPoint(x: 104, y: 124), within: 22)
+        }
+        // From there on it goes as far as the studio without a break.
+        while !isAsked { await Task.yield() }
 
         engine.use(keeper.studio(for: new, scale: 2))
+        gate.open()
+        await busy.value
         // Nothing of the old one can be looked up in the new one.
         #expect(engine.edition === new && engine.inSight.isEmpty && engine.names.isEmpty)
         #expect(engine.camera == camera && engine.isFollowing)
         // Also what was asked before is answered by the new one.
         let found = try #require(await asked.value.first { $0.id == Self.trail })
         #expect(found.access.status == .closed)
-        try await wait { !engine.inSight.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        try await wait {
+            // What was still made for the old one is never shown.
+            let old = engine.pictures.filter { $0.edition != new.number }
+            #expect(old.allSatisfy { picture in before.contains { $0 === picture.image } })
+            return !engine.inSight.isEmpty && old.isEmpty && engine.pictures.allSatisfy { !$0.isRough }
+        }
         #expect(engine.inSight.first { $0.trail.id == Self.trail }?.trail.access.status == .closed)
         try await wait { (try? red()) ?? 0 > 100 }
         #expect(engine.camera == camera && engine.isFollowing)
@@ -395,6 +439,21 @@ final class MapWithANewerEditionTests {
                 && engine.pictures.allSatisfy { picture in !picture.isRough && !before.contains { $0 === picture.image }
                 }
         }
+    }
+
+    /// What is worked out for the old one ends, and only then that for the new one begins.
+    @Test func theOutlinesOfTheOldOneAreGivenUp() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let first = await keeper.studio(for: old, scale: 2).trails
+        let asked = Task { await first.outlines() }
+        try await Task.sleep(for: .milliseconds(50))
+        let next = await keeper.studio(for: new, scale: 2).trails
+        #expect(await !next.outlines().near.lines.isEmpty)
+        #expect(await asked.value.near.lines.isEmpty)
+        #expect(await first.ready == nil)
+        // The same edition again has them already.
+        #expect(await keeper.studio(for: new, scale: 2).trails === next)
     }
 
     @Test func theCardStaysWithItsTrail() async throws {
@@ -533,12 +592,7 @@ struct PickedTrailTests {
         let edition = try await Library.onWatch(root: root, bundle: published.folder, key: key).open(isHiking: false)
         let hike = try #require(try await edition.hike(shared.trails[0]))
         #expect(await PickedTrail.lines(of: hike, in: edition)?.closedByOthers.isEmpty == false)
-        for folder in [published.folder, root] {
-            for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
-            where path.split(separator: "/").last?.hasPrefix("trails-") == true {
-                try FileManager.default.removeItem(at: folder.appending(path: path))
-            }
-        }
+        try removeTrails(of: published, root)
         #expect(await PickedTrail.lines(of: hike, in: edition) == nil)
     }
 
@@ -549,15 +603,57 @@ struct PickedTrailTests {
         #expect(try red(ground, [line]) > 50)
     }
 
-    /// The hike under way too: its line is only there once that is known.
-    @Test func theHikeWaitsToo() async throws {
-        let (ground, line) = try await open()
-        func green(isWaiting: Bool) throws -> Int {
-            try dots(ground, [], isWaiting: isWaiting).count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue }
+    /// The way ahead is what a hiker opens the map for, so it waits for nothing. What others say is closed on it is added when
+    /// it is read, and is there from the first picture on the next time.
+    @Test func theHikeIsThereAtOnce() async throws {
+        let shared = try #require(try await Library.inTheApp().open(isHiking: false).sharedPlaces().first)
+        let published = try TestEdition(closedSince: [shared.trails[1]])
+        defer { published.remove() }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
+        let edition = try await Library.onWatch(root: root, bundle: published.folder, key: key).open(isHiking: false)
+        var hike = try #require(try await edition.hike(shared.trails[0]))
+        let camera = MapCamera(middle: WorldPoint(shared.place), zoom: 14)
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        func dots(ahead: [[Coordinate]]?) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
+            let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: ahead), start: nil, label: "")
+            let map = MapScreen.drawn(hiking, .over(camera), closed: keeper, in: edition)
+            return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
         }
-        #expect(try green(isWaiting: false) > 50)
-        #expect(try green(isWaiting: true) == 0)
-        #expect(try dots(ground, [line], isWaiting: true).contains { $0.red > 150 && $0.green < 170 })
+        func green(_ dots: [(red: UInt8, green: UInt8, blue: UInt8)]) -> Int {
+            dots.count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue }
+        }
+        func red(_ dots: [(red: UInt8, green: UInt8, blue: UInt8)]) -> Int {
+            dots.count { $0.red > 150 && $0.green < 170 && $0.blue < 170 }
+        }
+        let before = try dots(ahead: hike.lines)
+        #expect(try green(before) > 50 && red(before) == 0 && green(dots(ahead: nil)) > 50)
+        // The dots of land that may be private are on it from the start too.
+        let sure = hike
+        hike.mayBePrivate = "no_public_owner_found"
+        #expect(try green(dots(ahead: hike.lines)) < green(before))
+        hike = sure
+        await keeper.readClosedByOthers(on: hike, in: edition)
+        #expect(try red(dots(ahead: hike.lines)) > 50)
+
+        // Now without the files, as nothing is read again.
+        try removeTrails(of: published, root)
+        await keeper.readClosedByOthers(on: hike, in: edition)
+        #expect(try red(dots(ahead: hike.lines)) > 50)
+        // Another way with the same id has nothing of that.
+        var other = hike
+        other.lines = [Array(hike.lines[0].reversed())]
+        #expect(keeper.closedByOthers(on: other, in: edition).isEmpty)
+    }
+
+    private func removeTrails(of published: TestEdition, _ root: URL) throws {
+        for folder in [published.folder, root] {
+            for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+            where path.split(separator: "/").last?.hasPrefix("trails-") == true {
+                try FileManager.default.removeItem(at: folder.appending(path: path))
+            }
+        }
     }
 
     private func open() async throws -> (ground: MapGround, line: [Coordinate]) {
@@ -569,12 +665,11 @@ struct PickedTrailTests {
     }
 
     private func dots(
-        _ ground: MapGround, _ closed: [[Coordinate]], isWaiting: Bool = false, isPicked: Bool = false
+        _ ground: MapGround, _ closed: [[Coordinate]], isPicked: Bool = false
     ) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
         let line = try #require(ground.hike?.lines.max { $0.count < $1.count })
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 14)
-        var map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: isPicked)
-        map.isWaiting = isWaiting
+        let map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: isPicked)
         return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
     }
 

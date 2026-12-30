@@ -82,8 +82,6 @@ struct MapScreen: View {
     @FocusState private var isFocused: Bool
     @State private var picked: PickedTrail?
     @State private var cardHeight = 0.0
-    /// Where another trail on the path of the hike under way is closed. Nil until that is known.
-    @State private var closedOnHike: (hike: Hike.ID, edition: Int, lines: [[Coordinate]])?
 
     /// The trails and closures on the map. Nothing over it is from another edition.
     private var edition: Edition { engine.edition }
@@ -154,12 +152,7 @@ struct MapScreen: View {
 
     private func readHike() async {
         guard let hike = hiking?.map.ground.hike, !hike.hasNoTrail else { return }
-        let edition = edition
-        // Where it can't be read the hike has what its own record says, as on its other pages: nobody on the way can do
-        // without it.
-        let lines = await edition.closedByOthers(on: hike)
-        guard !Task.isCancelled else { return }
-        closedOnHike = (hike.id, edition.number, lines)
+        await model.mapTrails.readClosedByOthers(on: hike, in: edition)
     }
 
     private var closeEnough: Double { hiking == nil ? Self.around : Self.onTheTrail }
@@ -174,7 +167,7 @@ struct MapScreen: View {
             if let lines = picked?.lines(over: edition) {
                 DrawnMap(ground: lines.ground, closedByOthers: lines.closedByOthers, sight: sight, isPicked: true)
             }
-            if let hiking { drawn(hiking, sight) }
+            if let hiking { Self.drawn(hiking, sight, closed: model.mapTrails, in: edition) }
             if hiking == nil, let me {
                 DrawnMap(ground: .nothing, me: DrawnMap.Me(place: me), sight: sight)
             }
@@ -182,14 +175,15 @@ struct MapScreen: View {
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func drawn(_ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight) -> DrawnMap {
+    /// The way ahead is there from the first picture, as it is what the hiker opens the map for. What others say is closed on it
+    /// comes as soon as that is known.
+    static func drawn(
+        _ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight, closed: MapTrailsKeeper, in edition: Edition
+    ) -> DrawnMap {
         var drawn = hiking.map.drawn(sight)
         drawn.start = hiking.start
-        guard let hike = hiking.map.ground.hike, !hike.hasNoTrail else { return drawn }
-        if let known = closedOnHike, known.hike == hike.id, known.edition == edition.number {
-            drawn.closedByOthers = known.lines
-        } else {
-            drawn.isWaiting = true
+        if let hike = hiking.map.ground.hike, !hike.hasNoTrail {
+            drawn.closedByOthers = closed.closedByOthers(on: hike, in: edition)
         }
         return drawn
     }

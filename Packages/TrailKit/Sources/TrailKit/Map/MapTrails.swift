@@ -287,11 +287,11 @@ public actor TrailsOnMap {
     /// first two no parts of a trail can be told, so one with something closed is that as a whole.
     public struct Outlines: Sendable {
         /// 700 m from point to point, without the shortest trails.
-        public let far: MapTrails
+        public fileprivate(set) var far = MapTrails()
         /// 130 m from point to point.
-        public let middle: MapTrails
+        public fileprivate(set) var middle = MapTrails()
         /// As they are, up to 10 m beside their trail.
-        public let near: MapTrails
+        public fileprivate(set) var near = MapTrails()
     }
 
     /// The zoom of the squares that the exact lines are read by. About 14 km wide in Michigan.
@@ -307,34 +307,72 @@ public actor TrailsOnMap {
     private lazy var boxes = edition.hikes.map { Bounds($0.lines.lazy.joined()) }
     /// The outlines, once they are worked out.
     public private(set) var ready: Outlines?
-    private var working: Task<Outlines, Never>?
+    private var working: Task<Outlines?, Never>?
+    /// What has to end before the outlines are worked out.
+    private let before: Task<Void, Never>?
+    private let make: Maker
+    private var isStopped = false
     private var squares: [(id: MapTileID, trails: MapTrails)] = []
 
-    public init(_ edition: Edition) { self.edition = edition }
+    typealias Maker = @Sendable (Edition, [Hike.ID: Int], [Bounds]) -> Outlines?
 
-    /// Working them out the first time takes a moment, and what is in memory can be asked for meanwhile.
+    /// - Parameter before: Such as the end of the one for an older edition. Two at a time would take twice the memory.
+    public init(_ edition: Edition, after before: Task<Void, Never>? = nil) {
+        self.init(edition, after: before, make: Self.make)
+    }
+
+    /// - Parameter make: Another one only in tests.
+    init(_ edition: Edition, after before: Task<Void, Never>?, make: @escaping Maker) {
+        (self.edition, self.before, self.make) = (edition, before, make)
+    }
+
+    /// Working them out the first time takes a moment, and what is in memory can be asked for meanwhile. There are none once
+    /// it was stopped.
     public func outlines() async -> Outlines {
         if let ready { return ready }
+        guard !isStopped else { return Outlines() }
         let working =
-            working ?? Task.detached { [edition, places, boxes] in Self.outlines(edition, places, boxes) }
+            working
+            ?? Task.detached { [edition, places, boxes, before, make] in
+                await before?.value
+                return Task.isCancelled ? nil : make(edition, places, boxes)
+            }
         self.working = working
         let new = await working.value
-        (ready, self.working) = (new, nil)
+        self.working = nil
+        guard let new else { return Outlines() }
+        ready = new
         return new
     }
 
-    private static func outlines(_ edition: Edition, _ places: [Hike.ID: Int], _ boxes: [Bounds]) -> Outlines {
+    /// Nobody needs its outlines any more. Comes back when nothing is worked out for them.
+    public func stop() async {
+        isStopped = true
+        working?.cancel()
+        _ = await working?.value
+        await before?.value
+    }
+
+    /// Nil when it was cancelled.
+    static func make(_ edition: Edition, _ places: [Hike.ID: Int], _ boxes: [Bounds]) -> Outlines? {
         let isLarge = boxes.map { box in
             box.south <= box.north
                 && Coordinate(latitude: box.south, longitude: box.west).distance(
                     to: Coordinate(latitude: box.north, longitude: box.east)) >= shortest
         }
         // One after the other: side by side they would need 90 MB for a moment, and an app on a watch may not have that.
-        return Outlines(
-            far: MapTrails(
-                TrailLine.outlinesFromAfar(edition.hikes) { isLarge[$0] }, places: places, step: 700),
-            middle: MapTrails(TrailLine.outlinesFromAfar(edition.hikes), places: places, step: 130),
-            near: MapTrails(TrailLine.outlines(edition.hikes), places: places))
+        let isStopped = { Task.isCancelled }
+        let far = TrailLine.outlinesFromAfar(edition.hikes, isStopped: isStopped) { isLarge[$0] }
+        if isStopped() { return nil }
+        var new = Outlines()
+        new.far = MapTrails(far, places: places, step: 700)
+        let middle = TrailLine.outlinesFromAfar(edition.hikes, isStopped: isStopped)
+        if isStopped() { return nil }
+        new.middle = MapTrails(middle, places: places, step: 130)
+        let near = TrailLine.outlines(edition.hikes, isStopped: isStopped)
+        if isStopped() { return nil }
+        new.near = MapTrails(near, places: places)
+        return new
     }
 
     /// The trails that come by a place, by the outline of each, and how far from it, as a share of the world. The nearest

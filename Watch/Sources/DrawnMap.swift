@@ -31,8 +31,6 @@ struct DrawnMap: View {
     var ahead: [[Coordinate]]?
     /// Closed too, but only another trail on the same path says so.
     var closedByOthers: [[Coordinate]] = []
-    /// Nobody knows yet what other trails say is closed there. Over the full map the way to follow would cover what does.
-    var isWaiting = false
     var me: Me?
     /// The nearest place on the trail, for a hiker who is off it and may go straight there.
     var toTrail: Coordinate?
@@ -90,19 +88,15 @@ struct DrawnMap: View {
         }
         stroke(ground.unknown, .unknown)
         // On a walk to follow only what is still to come looks like it.
-        if isWaiting {
-            // The full map has the path meanwhile.
-        } else if ahead == nil {
+        if ahead == nil {
             stroke(ground.walk, .walk)
         } else if !isOverMap {
             stroke(ground.quietWalk.rest, .other)
             stroke(ground.quietWalk.dots, .otherDots)
         }
         stroke(ground.lines(walked, thinned: true), .walked)
-        if !isWaiting {
-            if let ahead { stroke(ground.lines(ahead), .walk) }
-            stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
-        }
+        if let ahead { stroke(ground.lines(ahead), .walk) }
+        stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
         stroke(ground.lines([back]), .back)
         stroke(ground.closed, .closed)
         stroke(ground.lines(closedByOthers), .closed)

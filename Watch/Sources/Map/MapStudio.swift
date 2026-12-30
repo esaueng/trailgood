@@ -7,6 +7,8 @@ import TrailKit
 actor MapStudio {
     struct Picture: Sendable {
         let id: MapPictureID
+        /// The number of the one whose trails are on it.
+        let edition: Int
         let image: CGImage
         let trails: Trails
         /// Which files the land is from. Zero is plain land, before they are open.
@@ -79,7 +81,7 @@ actor MapStudio {
             return painter.picture(id, ground: ground, trails: lines)
         }
         guard let image = made else { return nil }
-        let picture = Picture(id: id, image: image, trails: exactness, land: land)
+        let picture = Picture(id: id, edition: edition.number, image: image, trails: exactness, land: land)
         remove { $0.id == id }
         pictures.append(picture)
         bytes += image.bytesPerRow * image.height

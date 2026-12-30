@@ -248,8 +248,9 @@ public struct TrailLine: Sendable, Hashable {
     /// Each trail only has what its own record says, so of a choice of trails nothing is asked of the others. The data has a
     /// closure in the record of every trail that shares 30 m of it or more. To guess it from what is near would close trails
     /// that only run beside a closed one.
-    static func outlines(_ hikes: [Hike]) -> [TrailLine] {
-        var outlines = Outlines()
+    /// - Parameter isStopped: Asked again and again. Once it is, what comes back isn't all of them.
+    static func outlines(_ hikes: [Hike], isStopped: @escaping () -> Bool = { false }) -> [TrailLine] {
+        var outlines = Outlines(isStopped: isStopped)
         for hike in hikes where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
         let others = hikes.filter { $0.access.status != .closed }
         for hike in others { outlines.add(hike, hike.lines(.closed), .closed) }
@@ -261,44 +262,30 @@ public struct TrailLine: Sendable, Hashable {
     /// The same from so far away that nobody can tell the parts of a trail. One with something closed is that as a whole, so
     /// it can't be lost with a part that is too short to be seen.
     ///
-    /// It counts what the record of a trail says, and what another one says of the path they share, also one that isn't on
-    /// this map.
-    /// - Parameter isShown: By where it is in the list, whether a trail is on the map.
-    static func outlinesFromAfar(_ hikes: [Hike], where isShown: (Int) -> Bool = { _ in true }) -> [TrailLine] {
-        var closed = NearLines()
-        var around: [Bounds] = []
-        for hike in hikes {
-            for line in hike.access.status == .closed ? hike.lines : hike.lines(.closed) where !line.isEmpty {
-                closed.add(line)
-                around.append(Bounds(line))
-            }
-        }
-        func isClosedByOthers(_ line: [Coordinate]) -> Bool {
-            let box = Bounds(line)
-            return around.contains { $0.meets(box, margin: beside) }
-                && closed.isBeside(line, within: beside, along: along, step: step)
-        }
-        var outlines = Outlines()
+    /// Only its own record counts, for the same reason as in `outlines`.
+    /// - Parameters:
+    ///   - isStopped: Asked again and again. Once it is, what comes back isn't all of them.
+    ///   - isShown: By where it is in the list, whether a trail is on the map.
+    static func outlinesFromAfar(
+        _ hikes: [Hike], isStopped: @escaping () -> Bool = { false }, where isShown: (Int) -> Bool = { _ in true }
+    ) -> [TrailLine] {
+        var outlines = Outlines(isStopped: isStopped)
         let shown = hikes.indices.filter(isShown).map { hikes[$0] }
         for hike in shown where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
-        var rest: [Hike] = []
-        for hike in shown where hike.access.status != .closed {
-            if hike.hasClosedPart || hike.lines.contains(where: isClosedByOthers) {
-                outlines.add(hike, hike.lines, .somewhere)
-            } else {
-                rest.append(hike)
-            }
-        }
-        outlines.add(rest)
+        let others = shown.filter { $0.access.status != .closed }
+        for hike in others where hike.hasClosedPart { outlines.add(hike, hike.lines, .somewhere) }
+        outlines.add(others.filter { !$0.hasClosedPart })
         return outlines.lines
     }
 
     private struct Outlines {
+        let isStopped: () -> Bool
         private var drawn = NearLines()
         private(set) var lines: [TrailLine] = []
 
         /// What of these lines isn't there yet.
         mutating func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
+            if isStopped() { return }
             let box = Bounds(hike.lines.lazy.joined())
             let isShort =
                 !hike.lines.isEmpty
@@ -373,11 +360,6 @@ private struct NearLines {
     /// `line` without what goes on for `along` right beside one of these.
     func rest(of line: [Coordinate], beside: Double, along: Double, step: Double) -> [[Coordinate]] {
         split(line, beside: beside, along: along, step: step).filter { !$0.isBeside }.map(\.points)
-    }
-
-    /// Whether any of `line` goes on for `along` right beside one of these.
-    func isBeside(_ line: [Coordinate], within beside: Double, along: Double, step: Double) -> Bool {
-        split(line, beside: beside, along: along, step: step).contains(where: \.isBeside)
     }
 
     /// `line` in parts: what goes on for `along` right beside one of these, and the rest of it.

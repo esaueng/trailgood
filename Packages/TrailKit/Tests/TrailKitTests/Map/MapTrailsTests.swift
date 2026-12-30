@@ -136,14 +136,14 @@ struct MapTrailsTests {
     /// that is left out as too short would leave the rest looking like any other trail.
     @Test func aShortClosedPartIsSeenFromFarAway() async throws {
         let long = (0...100).map { at(Double($0) * 200, 0) }
-        // Its own record doesn't say that d is closed there.
+        // Another trail runs 15 m beside it for 800 m, and is closed. Its own record says nothing, so it is no closure of b.
         let beside = (0...100).map { at(Double($0) * 200 + 1000, 12_000) }
         let (edition, _) = try await edition {
             $0.hikes = ["east": ["a", "b", "d", "e", "f"], "west": ["c"]]
             $0.lines = [
                 "a": long, "b": beside, "c": [at(0, 90_000), at(9000, 90_000)],
-                // Too small for the map from the farthest away, and closed on the path of b.
-                "d": [at(4000, 12_008), at(4800, 12_008)],
+                // Too small for the map from the farthest away.
+                "d": [at(4000, 12_015), at(4800, 12_015)],
                 // Shares some of a, where that is open.
                 "e": Array(long[60...80]) + [at(16_000, 7000)],
                 // Only crosses d.
@@ -163,7 +163,7 @@ struct MapTrailsTests {
                     }.map(\.look))
             }
             #expect(looks("a") == [.somewhereClosed], "\(name)")
-            #expect(looks("b") == [.somewhereClosed], "\(name)")
+            #expect(looks("b") == [.noneListed], "\(name)")
             #expect(
                 looks("c") == [.noneListed] && looks("e") == [.noneListed] && looks("f") == [.noneListed], "\(name)")
             #expect(looks("d") == (name == "far" ? [] : [.closed]))
@@ -175,6 +175,63 @@ struct MapTrailsTests {
         let near = outlines.near.lines.filter { $0.look == .closed }.map { Self.length(outlines.near, $0) }.sorted()
         #expect(near.count == 2 && abs((near.first ?? 0) - 100) < 2)
         #expect(!outlines.near.lines.contains { $0.look == .somewhereClosed })
+    }
+
+    /// The data has a closure in the record of every trail that shares the path. One that only runs beside a closed trail stays
+    /// as it is, however large the closed one is, and whether all of it is closed or a part.
+    @Test func aTrailBesideAClosedOneStaysAsItIs() async throws {
+        for isPart in [false, true] {
+            let (edition, _) = try await edition {
+                $0.lines = [
+                    "a": [at(0, 0), at(3000, 0), at(6000, 4000)],
+                    "b": [at(0, -6000), at(2000, 15), at(2600, 15), at(6000, -4000)],
+                    "c": [at(0, 90_000), at(9000, 90_000)],
+                ]
+                if isPart { $0.closedParts = ["a": [[at(2100, 0), at(2500, 0)]]] } else { $0.closed = ["a"] }
+            }
+            let outlines = await TrailsOnMap(edition).outlines()
+            for map in [outlines.far, outlines.middle] {
+                let own = map.lines.filter { line in
+                    line.pieces.contains {
+                        map.trails(of: map.pieces[Int($0)]).contains { edition.hikes[Int($0)].id == "b" }
+                    }
+                }
+                #expect(!own.isEmpty && own.allSatisfy { $0.look == .noneListed })
+                // Where it leaves the other one it is there on both sides.
+                #expect(own.reduce(0) { $0 + Self.length(map, $1) } > 10_000)
+                #expect(map.lines.contains { $0.look == (isPart ? .somewhereClosed : .closed) })
+            }
+        }
+    }
+
+    /// A newer edition can come while the outlines of the old one are worked out. Both at once would be too much for a watch.
+    @Test func theNextOutlinesWaitForTheEndOfTheLast() async throws {
+        let (edition, _) = try await edition { _ in }
+        let log = Counter()
+        let old = TrailsOnMap(edition, after: nil) { edition, places, boxes in
+            log.names.withLock { $0.append("old begins") }
+            // As long as it isn't cancelled, but not for ever.
+            for _ in 0..<2000 where !Task.isCancelled { usleep(5000) }
+            let made = TrailsOnMap.make(edition, places, boxes)
+            log.names.withLock { $0.append(made == nil ? "old ends early" : "old ends") }
+            return made
+        }
+        let asked = Task { await old.outlines() }
+        while log.names.withLock(\.isEmpty) { try await Task.sleep(for: .milliseconds(5)) }
+        // One in between that nobody ever asks for its outlines doesn't let the next one begin sooner.
+        let between = TrailsOnMap(edition, after: Task { await old.stop() })
+        let new = TrailsOnMap(edition, after: Task { await between.stop() }) { edition, places, boxes in
+            log.names.withLock { $0.append("new begins") }
+            return TrailsOnMap.make(edition, places, boxes)
+        }
+        #expect(await !new.outlines().near.lines.isEmpty)
+        #expect(log.names.withLock { $0 } == ["old begins", "old ends early", "new begins"])
+        // Whoever still waits for the old ones gets none, and nobody begins them again.
+        #expect(await asked.value.near.lines.isEmpty)
+        #expect(await old.outlines().near.lines.isEmpty)
+        #expect(await between.outlines().near.lines.isEmpty)
+        #expect(await old.ready == nil)
+        #expect(log.names.withLock(\.count) == 3)
     }
 
     /// Outlines have a shared path once, with the first trail on it. A tap has to find the others too.

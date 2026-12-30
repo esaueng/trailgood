@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Synchronization
 import TrailKit
 
@@ -68,18 +69,44 @@ extension MapTrailName {
 
 /// What the full map needs of the trails and of the land. Working out the outlines takes a moment, so they are kept while the
 /// app runs.
-@MainActor
+@MainActor @Observable
 final class MapTrailsKeeper {
     private let maps: MapsOnWatch
-    private var trails: TrailsOnMap?
+    @ObservationIgnored private var trails: TrailsOnMap?
+    /// Where other trails on the path of a hike are closed.
+    private var onHike: (hike: Hike.ID, lines: [[Coordinate]], edition: Int, closed: [[Coordinate]], isAll: Bool)?
 
     init(_ maps: MapsOnWatch = .ofTheApp) { self.maps = maps }
 
     /// It reads nothing yet, so the map can be there at once.
     func studio(for edition: Edition, scale: Double) -> MapStudio {
-        let trails = trails.flatMap { $0.edition === edition ? $0 : nil } ?? TrailsOnMap(edition)
-        self.trails = trails
-        return MapStudio(maps: maps, trails: trails, scale: scale)
+        if let trails, trails.edition === edition { return MapStudio(maps: maps, trails: trails, scale: scale) }
+        let ending = trails.map { old in Task { await old.stop() } }
+        let new = TrailsOnMap(edition, after: ending)
+        trails = new
+        return MapStudio(maps: maps, trails: new, scale: scale)
+    }
+
+    /// Where other trails on the path of the hike under way are closed, as far as that is known by now.
+    func closedByOthers(on hike: Hike, in edition: Edition) -> [[Coordinate]] {
+        known(on: hike, in: edition)?.closed ?? []
+    }
+
+    /// Reads that, once for a hike. Where it can't be read it is asked for again the next time.
+    func readClosedByOthers(on hike: Hike, in edition: Edition) async {
+        if known(on: hike, in: edition)?.isAll == true { return }
+        let all = try? await edition.everythingClosedByOthers(on: hike)
+        let closed: [[Coordinate]]
+        if let all { closed = all } else { closed = await edition.closedByOthers(on: hike) }
+        guard !Task.isCancelled else { return }
+        onHike = (hike.id, hike.lines, edition.number, closed, all != nil)
+    }
+
+    /// Two routes can have the same id. The same lines are compared at once.
+    private func known(on hike: Hike, in edition: Edition) -> (closed: [[Coordinate]], isAll: Bool)? {
+        guard let onHike, onHike.hike == hike.id, onHike.edition == edition.number, onHike.lines == hike.lines
+        else { return nil }
+        return (onHike.closed, onHike.isAll)
     }
 
     /// Nobody looks at the map any more.
