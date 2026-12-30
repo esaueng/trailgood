@@ -8,11 +8,13 @@ struct MapCorner: View {
     let isPutAway: Bool
     /// The map is with the hiker, and the compass changes what is up.
     var isOnTrail = false
+    /// During a hike there can be room for one button only.
+    var hasCompass = true
     /// Opens the rain map, on Find.
     var rain: (() -> Void)?
     /// Whether it can be chosen here what kind of map it is, and what of the map that may cover.
     var kindsRoom: CGSize?
-    /// During a hike there can be room for the compass only.
+    /// During a hike, when the sheet comes up.
     var kindsFade: FadesUnder?
     /// To the hiker, from anywhere on the map. It is always there.
     let locate: () -> Void
@@ -29,11 +31,13 @@ struct MapCorner: View {
     var showsList = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static let space = 2.0
+
     private var turnsWithMe: Bool { MapModel.turnsWithMe.value && !map.isMoved }
 
     var body: some View {
-        VStack(spacing: 2) {
-            canBePutAway(compass)
+        VStack(spacing: Self.space) {
+            if hasCompass { canBePutAway(compass) }
             if let list {
                 canBePutAway(
                     Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }

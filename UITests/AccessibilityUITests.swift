@@ -99,6 +99,8 @@ final class AccessibilityUITests: XCTestCase {
             XCTAssertTrue(old.exists)
             app.buttons["Way back"].tap()
             sleep(1)
+            // With the largest text there is room for one button on the map, and that is this one.
+            XCTAssertTrue(app.buttons["Go to where you are"].firstMatch.isHittable)
             keepPicture(of: app, "On the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Way back, \(colors), \(textSize)")
             stand(at: Self.offTrail, until: "Off the trail", in: app)

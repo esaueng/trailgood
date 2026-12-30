@@ -504,8 +504,9 @@ sheet and the camera. The map itself is never a new one.
   pace. Then the two buttons. A tap on the bare map leaves only the numbers, the button to go to where you are, and the small
   sign while that leads back.
 - **The map goes along with you,** you a little below the middle, so that there is more to see of what comes. Once a finger
-  has moved it, it stays there, until you tap the button to go to where you are. That one is always there. The one for
-  all of it comes with it once the map was moved.
+  has moved it, it stays there, until you tap the button to go to where you are. That one is always there: with the
+  largest text it goes before the compass, and that before the kinds of map. The one for all of it comes with it once the
+  map was moved.
 - They change to how far you have walked, for how long, and how far it is back whenever we can't say how far it still
   is, instead of guessing: off the route or the trail, near or on a closed part, without GPS, during a break, and after
   a break or a restart until GPS says where you are now. Also where there is no walk to follow, and at its end. When the

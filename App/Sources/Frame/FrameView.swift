@@ -151,14 +151,11 @@ struct FrameView: View {
         let whereabouts = model.whereabouts
         return Corner(frame: frame, tops: tops) {
             if let session = model.session, frame.isHiking {
+                let count = hikeButtons(tops)
                 MapCorner(
-                    map: frame.map, isPutAway: frame.isPutAway, isOnTrail: true,
-                    kindsRoom: kindsRoom(tops, bottom: frame.lowPage),
-                    kindsFade: FadesUnder(
-                        sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 100),
-                    locate: { frame.map.frameAgain() },
-                    locateFades: FadesUnder(
-                        sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
+                    map: frame.map, isPutAway: frame.isPutAway, isOnTrail: true, hasCompass: count > 1,
+                    kindsRoom: count > 2 ? kindsRoom(tops, bottom: frame.lowPage) : nil, kindsFade: fade(1, tops),
+                    locate: { frame.map.frameAgain() }, locateFades: fade(count - 1, tops),
                     isWithMe: !frame.map.isMoved && frame.map.place != nil,
                     whole: frame.map.isMoved
                         ? MapArea(
@@ -191,6 +188,24 @@ struct FrameView: View {
     fileprivate static func hikeRoom(_ frame: Frame, _ tops: Tops) -> Double {
         (frame.band.isWide ? frame.band.bottom : tops.status) + 84
     }
+
+    /// How many of the three buttons there is room for during a hike: the way back to the hiker goes first, then the compass.
+    private func hikeButtons(_ tops: Tops) -> Int {
+        let stop = frame.sheet.stop
+        // As much as before a tap on the map leaves only the numbers, so that nothing moves.
+        let sheet = stop == .low ? frame.lowPage : frame.sheet.heights[stop]
+        let left = tops.screen - sheet - Self.hikeRoom(frame, tops)
+        return min(max(Int(left / Self.button) + 1, 1), 3)
+    }
+
+    /// The buttons go one after the other as the sheet comes up, the lowest first.
+    private func fade(_ place: Int, _ tops: Tops) -> FadesUnder {
+        FadesUnder(
+            sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + Double(place) * Self.button)
+    }
+
+    /// With the space to the next one.
+    private static let button = OnMapCircle.touch + MapCorner.space
 
     private func locate() {
         if model.whereabouts.place != nil { frame.map.goToPlace() }
