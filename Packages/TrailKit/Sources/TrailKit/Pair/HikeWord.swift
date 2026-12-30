@@ -131,7 +131,9 @@ public struct HikeWord: Sendable, Codable {
     /// The edition of the `LaterClosures` that this side has for the hike, or 0 without any. An older app says nothing of it, and isn't
     /// sent any.
     var knows: Int?
-    /// `LaterClosures`, packed, for a side that has none or those of an older edition. An older app takes no notice.
+    /// Those aren't all that the edition lists: see `LaterClosures.isPart`. Nil when they are.
+    var knowsPart: Bool?
+    /// `LaterClosures`, packed, for a side that has none, those of an older edition or only a part. An older app takes no notice.
     var closures: Data?
 
     public func encoded() throws -> Data {

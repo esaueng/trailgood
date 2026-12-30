@@ -126,8 +126,10 @@ struct OneHikeTests {
         return (host, companion)
     }
 
-    private func startHere(id: UUID = UUID()) async throws -> HikeSession {
-        var recording = HikeRecording(id: id, hike: Self.hike, startedAt: clock.now, edition: 1, pace: .rule)
+    /// - Parameter ago: So long before now, s, with all the fixes up to now.
+    private func startHere(id: UUID = UUID(), ago: Int = 0) async throws -> HikeSession {
+        var recording = HikeRecording(
+            id: id, hike: Self.hike, startedAt: clock.now - Double(ago), edition: 1, pace: .rule)
         recording.beginStretch(by: ThisDevice.side, after: 0)
         try store.save(recording)
         try store.save(HikePaper(.hike, HandedHike(Self.hike, recording)), of: id)
@@ -138,9 +140,10 @@ struct OneHikeTests {
     }
 
     /// Up the trail with 1.4 m/s: the fix of a second, so many metres beside it.
-    private func fix(_ second: Int, aside: Double = 0) -> RawFormat.GPSLine {
+    private func fix(_ second: Int, aside: Double = 0, ago: Int = 0) -> RawFormat.GPSLine {
         RawFormat.GPSLine(
-            ts: begunAt + 1 + Double(second), lat: 45 + Double(second) * 1.4 / 111_195, lon: -83.5 + aside / 78_600,
+            ts: begunAt + 1 + Double(second - ago), lat: 45 + Double(second) * 1.4 / 111_195,
+            lon: -83.5 + aside / 78_600,
             hacc: 5, spd: 1.4)
     }
 
@@ -985,13 +988,13 @@ struct OneHikeTests {
 
         // What the hike began with stays as it was, for the other one and for the end.
         #expect(try store.paper(of: session.id)?.value(HandedHike.self).hike.sections.isEmpty == true)
-        #expect(store.closures(of: session.id) == Self.later)
+        #expect(store.learned(of: session.id).map(\.closures) == [Self.later])
         companion.ask(for: .end)
         if session.isFollowing == false, !session.isEnded { host.perform(.end) }
         await pass(4)
         let copy = try saved(session.id)
         #expect(copy.recording.distance == HikeStore.replay(copy.lines.map(\.fix), of: copy.recording).distance)
-        #expect(store.closures(of: session.id) == nil)
+        #expect(store.learned(of: session.id).isEmpty)
     }
 
     /// This one has newer trails, and both have to know.
@@ -1057,6 +1060,52 @@ struct OneHikeTests {
         walkHere(276...280, again)
         await pass(8, companion)
         #expect(again.closed.count <= 1)
+    }
+
+    /// Heard of in a break right beside it, and the app is closed before the hike goes on. It is told then, as without that, and once.
+    @Test(arguments: [true, false]) func whatIsClosedDuringABreakIsStillToldAfterACrash(crashes: Bool) async throws {
+        // A crash in a hike that is as old as its fixes.
+        let ago = 290
+        let session = try await startHere(ago: ago)
+        for second in 0..<285 { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: ago))) }
+        await pass(3)
+        host.perform(.pause)
+        there.know(Self.later)
+        await pass(3)
+        try await until { session.closures != nil }
+        #expect(host.closed.isEmpty && session.tracker.closedNearby != nil)
+        session.keepAll()
+        var (host, companion) = (host, companion)
+        if crashes {
+            there.isReachable = false
+            (host, companion) = try await reopened()
+            #expect(host.session !== session && host.session?.closures == Self.later)
+        }
+        host.perform(.goOn)
+        for second in 285..<290 { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: ago - 10))) }
+        await pass(8, companion)
+        try await until { !host.closed.isEmpty }
+        // Nobody knows which way they go on.
+        #expect(host.closed == ["Closed part nearby"])
+    }
+
+    /// A part that nobody can place has been told, and then trails that are newer still have all of it closed.
+    @Test func allOfItClosedIsToldAfterAPartOfIt() async throws {
+        let session = try await startHere()
+        await pass(3)
+        there.know(LaterClosures(edition: 5, isUnplaced: true))
+        await pass(3)
+        try await until { host.closed == ["Partly closed"] }
+        // No news in it.
+        there.know(LaterClosures(edition: 6, isUnplaced: true))
+        await pass(3)
+        try await until { session.closures?.edition == 6 }
+        there.know(LaterClosures(edition: 7, isAll: true))
+        await pass(3)
+        try await until { session.hike.access.status == .closed }
+        clock.pass(6)
+        try await until { host.closed.count > 1 }
+        #expect(host.closed == ["Partly closed", "This trail is closed"])
     }
 
     /// Without the other device it is ended here, whatever was learned before the app was closed.

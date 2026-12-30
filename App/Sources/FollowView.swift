@@ -111,7 +111,7 @@ struct FollowView: View {
         }
         .onMap(scene(now), now.camera)
         // Again once the hike has learned of some of them, so that none is drawn twice.
-        .task(id: [edition.number, session.closures?.edition ?? 0]) {
+        .task(id: [edition.number, session.closures?.edition ?? 0, session.closures?.isPart == true ? 1 : 0]) {
             // The others know the closures of all trails around them already.
             let hike = session.hike
             guard hike.route == nil, !hike.hasNoTrail else { return }

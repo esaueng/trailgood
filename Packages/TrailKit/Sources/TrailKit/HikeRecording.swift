@@ -261,18 +261,21 @@ public struct HikeStore: Sendable {
         return (try? Data(contentsOf: folder.appending(path: Self.paperFile))).map { HikePaper(.hike, data: $0) }
     }
 
-    /// What was found to be closed on a hike under way. It is beside the trail, which stays as it was when the hike began.
-    public func save(_ closures: LaterClosures, of id: HikeRecording.ID) throws {
+    /// What was found to be closed on a hike under way, in that order. It is beside the trail, which stays as it was when the hike began.
+    public func save(_ learned: [LearnedClosures], of id: HikeRecording.ID) throws {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
         try disk.write(
-            closures.packed(),
+            Gzip.compress(encoder.encode(learned)),
             to: root.appending(path: id.uuidString, directoryHint: .isDirectory).appending(path: Self.closuresFile))
     }
 
-    public func closures(of id: HikeRecording.ID) -> LaterClosures? {
+    public func learned(of id: HikeRecording.ID) -> [LearnedClosures] {
         let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
-        return (try? Data(contentsOf: folder.appending(path: Self.closuresFile))).flatMap {
-            try? LaterClosures(packed: $0)
-        }
+        guard let data = try? Data(contentsOf: folder.appending(path: Self.closuresFile)),
+            let list = try? Gzip.decompressAvailable(data).data
+        else { return [] }
+        return (try? PropertyListDecoder().decode([LearnedClosures].self, from: list)) ?? []
     }
 
     /// The hike with all of its fixes, as they were recorded.
@@ -717,16 +720,22 @@ public struct HikeStore: Sendable {
         replay(try track(of: recording), of: recording).walks
     }
 
+    /// What a hike learned while it was under way, over the trail it began with.
+    public typealias Later = (hike: Hike, learned: [LearnedClosures])
+
     /// The tracker as it was after the last saved fix and break.
+    /// - Parameter later: It is told of these again when the hike was, so that it knows what the hiker has been warned of.
     public func tracker(
-        of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil
+        of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil
     ) throws -> HikeTracker {
-        replay(try fixes(of: recording), of: recording, on: graph, along: course)
+        Self.replay(try fixes(of: recording), of: recording, on: graph, along: course, later: later)
     }
 
     /// The same of a hike from the other device, before it is on the disk. So nothing can go wrong any more once it is.
-    public func tracker(of copy: HikeCopy, on graph: TrailGraph, along course: RouteCourse? = nil) -> HikeTracker {
-        replay(copy.lines.map(\.fix), of: copy.recording, on: graph, along: course)
+    public func tracker(
+        of copy: HikeCopy, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil
+    ) -> HikeTracker {
+        Self.replay(copy.lines.map(\.fix), of: copy.recording, on: graph, along: course, later: later)
     }
 
     /// - Parameter onStep: Shown the tracker at the time of each fix, and at both ends of each break.
@@ -737,7 +746,8 @@ public struct HikeStore: Sendable {
 
     static func replay(
         _ fixes: [GPSFix], of recording: HikeRecording, on graph: TrailGraph = TrailGraph(lines: []),
-        along course: RouteCourse? = nil, onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
+        along course: RouteCourse? = nil, later: Later? = nil,
+        onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) -> HikeTracker {
         // The pace it began with, and not what has been learned since.
         let pace = recording.pace ?? .rule
@@ -757,11 +767,32 @@ public struct HikeStore: Sendable {
                 pauses.removeFirst()
             }
         }
+        var learned = (later?.learned ?? [])[...]
+        var toldAt: Double?
+        /// What was found to be closed before `time`, each after the breaks until then.
+        func learn(until time: Double) {
+            while let hike = later?.hike {
+                if let told = toldAt, told < min(time, learned.first?.at ?? .infinity) {
+                    takeBreaks(until: told)
+                    tracker.hasTicked()
+                    toldAt = nil
+                }
+                guard let next = learned.first, next.at < time else { return }
+                takeBreaks(until: next.at)
+                let now = hike.with(next.closures)
+                tracker.learn(
+                    TrailGraph(hike: now), keepsWalk: now.course != nil, mayHaveMoved: next.mayHaveMoved)
+                toldAt = next.toldAt
+                learned.removeFirst()
+            }
+        }
         for fix in fixes {
+            learn(until: fix.t)
             takeBreaks(until: fix.t)
             tracker.ingest(fix)
             onStep(fix.t, tracker)
         }
+        learn(until: .infinity)
         takeBreaks(until: .infinity)
         return tracker
     }

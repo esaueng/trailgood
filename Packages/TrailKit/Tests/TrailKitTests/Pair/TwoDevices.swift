@@ -55,7 +55,7 @@ final class TwoDevices {
         private func look() {
             guard let shown else { return }
             for found in [closures, newer].compactMap(\.self) {
-                if found.edition > closures?.edition ?? 0 { (closures, learned) = (found, learned + 1) }
+                if found.adds(to: closures) { (closures, learned) = (found, learned + 1) }
                 pair.know(found, of: shown.recording.id)
             }
         }

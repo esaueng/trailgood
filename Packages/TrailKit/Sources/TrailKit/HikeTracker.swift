@@ -296,8 +296,11 @@ public struct HikeTracker: Sendable {
     /// - Parameters:
     ///   - trail: The same lines, on which a part is closed or can be.
     ///   - keepsWalk: What is closed isn't on the walk, as with a route that leads past it. Else there is none to follow any more.
+    ///   - mayHaveMoved: As it was then, when a saved hike is replayed.
     @discardableResult
-    public mutating func learn(_ trail: TrailGraph, keepsWalk: Bool = false) -> [Event] {
+    public mutating func learn(
+        _ trail: TrailGraph, keepsWalk: Bool = false, mayHaveMoved: Bool? = nil
+    ) -> [Event] {
         guard !hasNoTrail else { return [] }
         let wasNear = lastFix.flatMap { graph.nearest(to: $0.coordinate, closed: true)?.distance }
         (graph, hasLearned) = (trail, true)
@@ -316,13 +319,18 @@ public struct HikeTracker: Sendable {
         let told = (hasWarnedOfClosed, hasToldOnClosed, onClosedSince)
         guard let (_, way, isHereClosed) = find(lastFix, gap: 0) else { return [] }
         let events = noticeClosures(at: lastFix, gap: 0, way: way, isHereClosed: isHereClosed)
-        guard pausedAt == nil, resumedAt == nil, !isLost else {
-            // The hiker can be somewhere else by now.
+        guard !(mayHaveMoved ?? self.mayHaveMoved) else {
             (hasWarnedOfClosed, hasToldOnClosed, onClosedSince) = told
             return []
         }
         return events
     }
+
+    /// The hiker can be somewhere else than at the last fix by now.
+    var mayHaveMoved: Bool { pausedAt != nil || resumedAt != nil || isLost }
+
+    /// When a saved hike is replayed: here `tick` had told of the closed part they stand on.
+    mutating func hasTicked() { if isOnClosed { hasToldOnClosed = true } }
 
     private mutating func followSteps() { footsteps.follow(path, in: setting) }
     private var setting: Footsteps.Setting { .init(trails: graph, width: config.trailWidth, afterDrives: drives) }

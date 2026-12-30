@@ -222,8 +222,12 @@ public struct TrailLine: Sendable, Hashable {
     /// Whether something closed goes on beside a path, but too far from it to say where on it that is: a trail can have been measured
     /// anew. Two sources of one trail are up to 25 m apart.
     ///
-    /// - Parameter known: What of it is known already.
-    static func isClosed(beside path: [[Coordinate]], by closed: [[Coordinate]], but known: [[Coordinate]]) -> Bool {
+    /// - Parameters:
+    ///   - known: What of it is known already.
+    ///   - reach: How far beside it can be, m. An outline is only up to 10 m beside its own trail.
+    static func isClosed(
+        beside path: [[Coordinate]], by closed: [[Coordinate]], but known: [[Coordinate]], within reach: Double = 25
+    ) -> Bool {
         guard !closed.isEmpty else { return false }
         var (near, done) = (NearLines(), NearLines())
         for line in path { near.add(line) }
@@ -232,7 +236,7 @@ public struct TrailLine: Sendable, Hashable {
             done.rest(of: line, beside: 25, along: 12, step: 6).contains { part in
                 let length = Route.length(of: part)
                 return length > 1
-                    && near.split(part, beside: 25, along: min(60, 0.9 * length), step: 6).contains { $0.isBeside }
+                    && near.split(part, beside: reach, along: min(60, 0.9 * length), step: 6).contains { $0.isBeside }
             }
         }
     }

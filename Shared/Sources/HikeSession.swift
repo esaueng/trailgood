@@ -61,6 +61,8 @@ final class HikeSession: Identifiable {
     private let begun: Hike
     /// Closed by trails that are newer than those the hike began with, of this device or of the other one. Nil while none is known.
     private(set) var closures: LaterClosures?
+    /// Each time it learned of some. The last ones count.
+    @ObservationIgnored private var learned: [LearnedClosures]
     private(set) var recording: HikeRecording
     /// The other device records, and this one shows and keeps what comes from there.
     private(set) var isFollowing: Bool
@@ -223,7 +225,7 @@ final class HikeSession: Identifiable {
     static func follow(
         _ copy: HikeCopy, on handed: HandedHike, store: HikeStore, places: any PlaceSource = SystemPlaces()
     ) async throws -> HikeSession {
-        let ready = try await prepare(copy, on: handed.hike, nil, HikePaper(.hike, handed), store: store)
+        let ready = try await prepare(copy, on: handed.hike, [], HikePaper(.hike, handed), store: store)
         let session = HikeSession(
             begun: handed.hike, recording: ready.recording ?? copy.recording, ready, store: store, places: places)
         session.begin()
@@ -232,6 +234,7 @@ final class HikeSession: Identifiable {
 
     private struct Ready: Sendable {
         var way: Way
+        var learned: [LearnedClosures]
         var writer: RawStreamWriter
         var tracker: HikeTracker
         var closedWalk: ClosedWalk?
@@ -245,30 +248,39 @@ final class HikeSession: Identifiable {
     /// A hike with all that is known to be closed on it, and what follows from that.
     private struct Way: Sendable {
         let hike: Hike
-        let closures: LaterClosures?
         let graph: TrailGraph
         let course: RouteCourse?
         let heights: ElevationProfile?
 
         init(_ begun: Hike, _ closures: LaterClosures?) {
-            (hike, self.closures) = (begun.with(closures), closures)
+            hike = begun.with(closures)
             graph = TrailGraph(hike: hike)
             heights = hike.course.flatMap(hike.elevation(along:))
             course = hike.course?.with(heights)
+        }
+
+        /// The tracker that a saved hike goes on with. It began without the closures, and learned of them on the way.
+        func tracker(
+            of begun: Hike, _ learned: [LearnedClosures],
+            _ replay: (TrailGraph, RouteCourse?, HikeStore.Later) throws -> HikeTracker
+        ) rethrows -> HikeTracker {
+            let first = learned.isEmpty ? self : Way(begun, nil)
+            return try replay(first.graph, first.course, (begun, learned))
         }
     }
 
     /// Everything that takes time or can go wrong comes before the hike is on the disk. Once it is, it only has to be shown.
     @concurrent
     private static func prepare(
-        _ copy: HikeCopy, on hike: Hike, _ closures: LaterClosures? = nil, _ paper: HikePaper? = nil, store: HikeStore
+        _ copy: HikeCopy, on hike: Hike, _ learned: [LearnedClosures] = [], _ paper: HikePaper? = nil, store: HikeStore
     ) async throws -> Ready {
-        let way = Way(hike, closures ?? store.closures(of: copy.recording.id))
-        var tracker = store.tracker(of: copy, on: way.graph, along: way.course)
+        let learned = learned.isEmpty ? store.learned(of: copy.recording.id) : learned
+        let way = Way(hike, learned.last?.closures)
+        var tracker = way.tracker(of: hike, learned) { store.tracker(of: copy, on: $0, along: $1, later: $2) }
         resume(&tracker, of: copy.recording, lastFix: copy.lines.last?.ts)
         let recording = try store.take(copy, paper)
         return Ready(
-            way: way, writer: store.writer(forTaken: copy), tracker: tracker,
+            way: way, learned: learned, writer: store.writer(forTaken: copy), tracker: tracker,
             closedWalk: closedWalk(on: way.hike, after: copy.lines), lines: copy.lines, paper: paper,
             recording: recording)
     }
@@ -283,11 +295,15 @@ final class HikeSession: Identifiable {
         // Without it the hike is only on this device, as on a full one.
         let paper = isNew ? try? HikePaper(.hike, HandedHike(hike, recording)) : store.paper(of: recording.id)
         if isNew, let paper { try? store.save(paper, of: recording.id) }
-        let way = Way(hike, store.closures(of: recording.id))
-        var tracker = try store.tracker(of: recording, on: way.graph, along: way.course)
+        let learned = store.learned(of: recording.id)
+        let way = Way(hike, learned.last?.closures)
+        var tracker = try way.tracker(of: hike, learned) {
+            try store.tracker(of: recording, on: $0, along: $1, later: $2)
+        }
         resume(&tracker, of: recording, lastFix: lines.last?.ts)
         return Ready(
-            way: way, writer: writer, tracker: tracker, closedWalk: closedWalk(on: way.hike, after: lines),
+            way: way, learned: learned, writer: writer, tracker: tracker,
+            closedWalk: closedWalk(on: way.hike, after: lines),
             lines: lines, paper: paper)
     }
 
@@ -310,7 +326,7 @@ final class HikeSession: Identifiable {
         begun: Hike, recording: HikeRecording, _ ready: Ready, store: HikeStore, places: any PlaceSource
     ) {
         self.begun = begun
-        (hike, closures) = (ready.way.hike, ready.way.closures)
+        (hike, learned, closures) = (ready.way.hike, ready.learned, ready.learned.last?.closures)
         self.recording = recording
         isFollowing = recording.writer == ThisDevice.side.other
         (self.places, opened, paper) = (places, ready.lines, ready.paper)
@@ -390,7 +406,7 @@ final class HikeSession: Identifiable {
         guard write() else { throw CocoaError(.fileWriteOutOfSpace) }
         isTaking = true
         defer { isTaking = false }
-        let ready = try await Self.prepare(copy, on: begun, closures, store: store)
+        let ready = try await Self.prepare(copy, on: begun, learned, store: store)
         stopLocating()
         recording = ready.recording ?? copy.recording
         (savedStretches, isUnsaved, saveProblem) = (recording.stretches, false, nil)
@@ -478,12 +494,13 @@ final class HikeSession: Identifiable {
     /// From here on the hike warns of that too. It is noted beside the hike, so that one that goes on after a crash knows it. Nothing that
     /// is saved in the end depends on it. Never while `take` is at work: `HikeCompanion` does one after the other.
     func learn(_ new: LaterClosures) async {
-        guard !isEnded, new.edition > closures?.edition ?? 0 else { return }
+        guard !isEnded, new.adds(to: closures) else { return }
         let (way, walk) = await Self.way(begun, new)
         guard !isEnded else { return }
+        learned.append(LearnedClosures(new, at: Date.now.timeIntervalSince1970, by: tracker))
         // On a full device it counts all the same, until the app is closed. Then it is looked up again.
-        try? store.save(new, of: id)
-        let wasShut = hike.isShut
+        try? store.save(learned, of: id)
+        let (wasShut, wasClosed) = (hike.isShut, hike.access.status == .closed)
         (hike, closures, course, heights) = (way.hike, new, way.course, way.heights)
         var next = walk
         next?.goOn(from: tracker, or: closedWalk)
@@ -496,11 +513,12 @@ final class HikeSession: Identifiable {
         }
         guide()
         tell(events)
-        // Wherever the hiker is on it.
-        if hike.isShut, !wasShut {
+        // Wherever the hiker is on it. All of it is more than the part they were told of.
+        let isClosed = hike.access.status == .closed
+        if hike.isShut, !wasShut || isClosed && !wasClosed {
             toldAt = Date.now.timeIntervalSince1970
             announce(
-                Warning(shut: hike, guidance(facing: nil), estimate), what: "shut",
+                Warning(shut: hike, guidance(facing: nil), estimate), what: isClosed ? "closed" : "shut",
                 at: tracker.lastFix?.t ?? recording.startedAt)
         }
     }
@@ -937,6 +955,10 @@ final class HikeSession: Identifiable {
     private func tell(_ events: [HikeTracker.Event], at times: [String: Double] = [:]) {
         // Led back, the hiker has arrived.
         if events.contains(.backAtStart) { wantsWayBack = false }
+        if events.contains(.onClosed), let last = learned.indices.last {
+            learned[last].told(at: Date.now.timeIntervalSince1970, by: tracker)
+            try? store.save(learned, of: id)
+        }
         let now = warnings.toTell(events, by: tracker)
         guard !now.isEmpty else { return }
         guide()

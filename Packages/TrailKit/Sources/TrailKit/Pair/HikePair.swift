@@ -45,7 +45,7 @@ public struct HikePair: Sendable {
     static let most = (fixes: 600, alongPaper: 100, bytes: 40_000)
     /// A hike of no more bytes than this goes along unasked, so that it is on the other device at once.
     static let unasked = 16_000
-    /// `LaterClosures` of more bytes than this are too many to go along with fixes. Then each device goes by its own.
+    /// `LaterClosures` of more bytes than this are too many to go along with fixes. Then only some go, and that there are more.
     static let mostClosures = 16_000
 
     /// The hike was ended on the other device, and the hiker has walked on since.
@@ -147,7 +147,9 @@ public struct HikePair: Sendable {
         /// There was one during this hike, also when it is forgotten by now.
         var hasHeart = false
         /// What is closed on the way by newer trails, of this device or of the other one.
-        var closures: (value: LaterClosures, packed: Data)?
+        var closures: LaterClosures?
+        /// What of it goes to the other one.
+        var saysClosures: (value: LaterClosures, packed: Data)?
     }
     private var my = OneHike()
 
@@ -330,24 +332,29 @@ public struct HikePair: Sendable {
 
     /// Newer trails than those the hike began with list this as closed on its way. The newest ones count, wherever they are.
     public mutating func know(_ closures: LaterClosures, of hike: UUID) {
-        guard isMine(hike), mine?.isOver == false, closures.edition > my.closures?.value.edition ?? 0,
-            let packed = try? closures.packed()
+        guard isMine(hike), mine?.isOver == false, closures.adds(to: my.closures), let packed = try? closures.packed()
         else { return }
-        my.closures = (closures, packed)
+        (my.closures, my.saysClosures) = (closures, (closures, packed))
+        if packed.count > Self.mostClosures {
+            let place = mine?.lines.last?.fix.coordinate
+            let short = try? closures.shortened(to: Self.mostClosures, near: place)
+            my.saysClosures = short.flatMap { short in (try? short.packed()).map { (short, $0) } }
+        }
         changed()
     }
 
     /// The other side doesn't know of these closures yet, and can read them.
     private var untoldClosures: Data? {
-        guard let mine, let (closures, packed) = my.closures, packed.count <= Self.mostClosures, let theirs,
-            theirs.hike?.outline.id == mine.recording.id, let known = theirs.knows, known < closures.edition
+        guard let mine, let (closures, packed) = my.saysClosures, let theirs,
+            theirs.hike?.outline.id == mine.recording.id, let known = theirs.knows,
+            closures.adds(to: known, isPart: theirs.knowsPart ?? false)
         else { return nil }
         return packed
     }
 
     private mutating func learn(from word: HikeWord) -> [Step] {
         guard let packed = word.closures, let mine, !mine.isOver, word.hike?.outline.id == mine.recording.id,
-            let closures = try? LaterClosures(packed: packed), closures.edition > my.closures?.value.edition ?? 0
+            let closures = try? LaterClosures(packed: packed), closures.adds(to: my.closures)
         else { return [] }
         know(closures, of: mine.recording.id)
         return [.learn(closures, mine.recording.id)]
@@ -822,7 +829,8 @@ public struct HikePair: Sendable {
             if isRecording { word.live = live }
             word.offers = my.papers.map(\.tag)
             if let heart = heartToSay(at: now) { (word.heart, saidHeart) = (heart, heart) }
-            word.knows = my.closures?.value.edition ?? 0
+            word.knows = my.closures?.edition ?? 0
+            if my.closures?.isPart == true { word.knowsPart = true }
         }
         speakOfTheirs(&word)
         // A piece of a paper leaves no room for them.

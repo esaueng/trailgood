@@ -667,7 +667,8 @@ sheet and the camera. The map itself is never a new one.
 - When the hike is on both devices and one of them has newer trails, both warn of what those list as closed on its way, as
   of every closed part. Older trails add nothing, as that can be open again. A trail that turns out to be closed from end to
   end is told at once. So is a closed part that nobody can place: "A part of this trail is closed. We can't show where on the
-  map. Follow the signs there." With such a part no walk and no way back is shown. What was hiked stays as it is.
+  map. Follow the signs there." With such a part no walk and no way back is shown. The same is said when not all closures on it
+  could be read or sent to the other device. Those that are known are on the map. What was hiked stays as it is.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 

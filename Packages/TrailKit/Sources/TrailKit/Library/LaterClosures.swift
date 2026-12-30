@@ -16,6 +16,8 @@ public struct LaterClosures: Sendable, Hashable, Codable {
     var isUnplaced = false
     /// The hiker's own route goes there, so nobody is led along it any more.
     var blocksRoute = false
+    /// This isn't all that the edition lists: a file couldn't be read, or it was too much for a word. So all of it counts for more.
+    public internal(set) var isPart = false
 
     init(edition: Int, parts: [[Coordinate]] = [], isAll: Bool = false, isUnplaced: Bool = false) {
         // As the data has them, so that they are the same on both devices.
@@ -25,6 +27,36 @@ public struct LaterClosures: Sendable, Hashable, Codable {
         }
         (self.edition, self.parts) = (edition, PackedLines(parts))
         (self.isAll, self.isUnplaced) = (isAll, isUnplaced)
+    }
+
+    /// Whether this says more than what is known already. The newest edition counts, and of the same one all of it.
+    public func adds(to known: LaterClosures?) -> Bool {
+        known.map { adds(to: $0.edition, isPart: $0.isPart) } ?? true
+    }
+
+    func adds(to edition: Int, isPart: Bool) -> Bool {
+        self.edition > edition || self.edition == edition && isPart && !self.isPart
+    }
+
+    /// As much as fits in so many bytes: the closed parts nearest to a place, each from end to end, as one that is cut off would look
+    /// open from there on. Of the others it only says that there are some, and nobody is led anywhere.
+    func shortened(to bytes: Int, near place: Coordinate?) throws -> LaterClosures {
+        var short = self
+        (short.parts, short.isPart, short.isUnplaced) = (PackedLines([]), true, true)
+        var lines = Array(parts.lines.enumerated())
+        if let place {
+            let far = lines.map { $0.element.reduce(.infinity) { min($0, $1.distance(to: place)) } }
+            lines.sort { far[$0.offset] < far[$1.offset] }
+        }
+        // Together they take less than one by one.
+        var (left, kept) = (bytes - (try short.packed().count), [Int]())
+        for (i, line) in lines {
+            let size = try Gzip.compress(PackedLines.pack([line])).count
+            if size <= left { (left, kept) = (left - size, kept + [i]) }
+        }
+        let all = parts.lines
+        short.parts = PackedLines(kept.sorted().map { all[$0] })
+        return short
     }
 
     /// For a file, and for the other device.
@@ -37,6 +69,26 @@ public struct LaterClosures: Sendable, Hashable, Codable {
     public init(packed data: Data) throws {
         self = try PropertyListDecoder().decode(LaterClosures.self, from: Gzip.decompressAvailable(data).data)
     }
+}
+
+/// When a hike under way learned of closures, and how. It is saved beside the hike, so that one that goes on after a restart has told
+/// the hiker the same as before: no more, and nothing that is still to be told.
+public struct LearnedClosures: Sendable, Hashable, Codable {
+    public let closures: LaterClosures
+    /// After the last fix until then.
+    let at: Double
+    /// Nobody knew just then where the hiker was, such as in a break. So they are still to be told of what is near.
+    let mayHaveMoved: Bool
+    /// When the hiker was last told that they are on a closed part. Whoever stands there sends no fix that would show it.
+    private(set) var toldAt: Double?
+
+    /// - Parameter tracker: As it is before it learns of them.
+    public init(_ closures: LaterClosures, at now: Double, by tracker: HikeTracker) {
+        self.closures = closures
+        (at, mayHaveMoved) = (max(now, tracker.lastFix?.t ?? now), tracker.mayHaveMoved)
+    }
+
+    public mutating func told(at now: Double, by tracker: HikeTracker) { toldAt = max(now, tracker.lastFix?.t ?? now) }
 }
 
 extension Hike {
@@ -55,7 +107,9 @@ extension Hike {
         if !parts.isEmpty || later.isUnplaced {
             hike.access.status = .partlyClosed
             hike.access.isPlaced = (hadNone || access.isPlaced) && !later.isUnplaced
-            hike.access.closedMiles += parts.reduce(0) { $0 + Route.length(of: $1) } / 1609.344
+            // Nobody knows how long all of them are, when some are missing.
+            hike.access.closedMiles =
+                later.isPart ? 0 : access.closedMiles + parts.reduce(0) { $0 + Route.length(of: $1) } / 1609.344
         }
         if later.blocksRoute { hike.route = nil }
         return hike
@@ -70,13 +124,13 @@ extension Edition {
     @concurrent
     public func laterClosures(on hike: Hike, from number: Int?) async -> LaterClosures? {
         guard let number, self.number > number, !hike.hasNoTrail, hike.access.status != .closed else { return nil }
-        let later: LaterClosures?
+        let later: LaterClosures
         if let route = hike.route {
             later = await closures(along: route, of: hike)
         } else {
             later = await closures(on: hike)
         }
-        guard let later, later.blocksRoute || !hike.with(later).hasSameClosures(as: hike) else { return nil }
+        guard later.blocksRoute || !hike.with(later).hasSameClosures(as: hike) else { return nil }
         return later
     }
 
@@ -86,20 +140,38 @@ extension Edition {
         // The outlines have their closed parts as they are. Only of a trail that is closed as a whole they are too rough.
         let near = closedOnes(near: hike)
         let whole = near.filter { $0.access.status == .closed }
-        let full = whole.isEmpty ? [] : (try? await inFull(Set(whole.map(\.id)))) ?? []
+        // A region that can't be read takes nothing from the others.
+        var (full, unread): ([Hike], [Hike]) = ([], [])
+        for region in regions {
+            let there = whole.filter { $0.region == region.id }
+            guard !there.isEmpty else { continue }
+            if let read = try? await inFull(Set(there.map(\.id))) { full += read } else { unread += there }
+        }
         let listed = own?.lines(.closed) ?? []
         let others = near.filter { $0.access.status != .closed }.flatMap { $0.lines(.closed) } + full.flatMap(\.lines)
         let parts = TrailLine.closed(on: hike, along: listed + others)
-        return LaterClosures(
+        let known = hike.lines(.closed) + parts
+        // An outline says that such a trail is on the way, but not where.
+        var later = LaterClosures(
             edition: self.number, parts: parts,
             isUnplaced: own?.hasUnplacedClosure == true
-                || TrailLine.isClosed(beside: hike.lines, by: listed, but: hike.lines(.closed) + parts))
+                || TrailLine.isClosed(beside: hike.lines, by: listed, but: known)
+                || TrailLine.isClosed(beside: hike.lines, by: unread.flatMap(\.lines), but: known, within: 13))
+        later.isPart = !unread.isEmpty
+        return later
     }
 
     /// The same as before a hike along that route.
-    private func closures(along route: Route, of hike: Hike) async -> LaterClosures? {
+    private func closures(along route: Route, of hike: Hike) async -> LaterClosures {
         let plan = await plan(route)
-        guard !plan.isUnread else { return nil }
+        guard !plan.isUnread else {
+            // What can be read there still counts.
+            var (later, way) = (await closures(on: hike), hike)
+            way.lines = [route.line]
+            later.isPart = true
+            later.blocksRoute = later.isUnplaced || !TrailLine.closed(on: way, along: later.parts.lines).isEmpty
+            return later
+        }
         let parts = TrailLine.closed(on: hike, along: plan.hike.lines(.closed))
         var later = LaterClosures(
             edition: self.number, parts: parts,

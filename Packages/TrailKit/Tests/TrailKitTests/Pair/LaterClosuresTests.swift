@@ -9,18 +9,24 @@ struct LaterClosuresTests {
     private static let trail = [at(0, 0), at(1500, 0), at(3000, 0)]
     private static let part = [at(1000, 0), at(1200, 0)]
 
-    private func edition(_ number: Int, _ change: (inout MadeUpEdition) -> Void) async throws -> Edition {
+    /// - Parameter lost: Regions of which the file with the trails can't be read any more.
+    private func edition(
+        _ number: Int, lost: [String] = [], _ change: (inout MadeUpEdition) -> Void
+    ) async throws -> Edition {
         let folder = try temporaryFolder()
-        try MadeUpEdition.make {
+        let made = try MadeUpEdition.make {
             $0.number = number
             $0.hikes = ["east": ["a", "b"], "west": ["c"]]
             $0.lines = ["a": Self.trail, "b": [at(0, 5000), at(3000, 5000)]]
             change(&$0)
-        }.write(to: folder)
+        }
+        try made.write(to: folder)
         let store = LibraryStore(
             root: try temporaryFolder().appending(path: "Trails"), bundle: folder, keys: [MadeUpEdition.key],
             isOnWatch: true)
-        return try await Library(store: store, quick: Nowhere(), slow: Nowhere()).open(isHiking: false)
+        let edition = try await Library(store: store, quick: Nowhere(), slow: Nowhere()).open(isHiking: false)
+        for region in lost { try Data("no".utf8).write(to: folder.appending(path: made.name("trails-\(region)"))) }
+        return edition
     }
 
     private struct Nowhere: AssetSource {
@@ -116,6 +122,37 @@ struct LaterClosuresTests {
             $0.closed = ["b"]
         }
         #expect(await crossing.laterClosures(on: hike, from: 4) == nil)
+    }
+
+    /// The hike runs over two trails that are closed as a whole, and the file with one of them can't be read.
+    @Test(arguments: [false, true]) func aRegionThatCannotBeReadTakesNothingFromTheOthers(isRoute: Bool) async throws {
+        func closed(_ edition: inout MadeUpEdition) {
+            edition.lines["b"] = [at(500, 0), at(1000, 0)]
+            edition.lines["c"] = [at(2000, 0), at(2500, 0)]
+            edition.closed = ["b", "c"]
+        }
+        func open(_ edition: inout MadeUpEdition) {
+            closed(&edition)
+            edition.closed = []
+        }
+        let route = Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2900, 0)])
+        let hike = isRoute ? await (try await edition(4, open)).plan(route).hike : try await begun(open)
+        #expect((hike.route != nil) == isRoute)
+        let all = try #require(await edition(5, closed).laterClosures(on: hike, from: 4))
+        #expect(!all.isPart && !all.isUnplaced && abs(length(all.parts.lines) - 1000) < 12)
+        let part = try #require(await edition(5, lost: ["west"], closed).laterClosures(on: hike, from: 4))
+        // The one that can be read is where it is. The other one is on the way too, and nobody can say where.
+        #expect(part.isPart && part.isUnplaced && abs(length(part.parts.lines) - 500) < 6)
+        #expect(part.blocksRoute == isRoute && hike.with(part).route == nil)
+        // All of the same edition takes its place, and never the other way around.
+        #expect(all.adds(to: part) && !part.adds(to: all) && !part.adds(to: part) && !all.adds(to: all))
+        // Not on this path, it is no closure of it.
+        let beside = try #require(
+            await edition(5, lost: ["west"]) {
+                closed(&$0)
+                $0.lines["c"] = [at(2000, 60), at(2500, 60)]
+            }.laterClosures(on: hike, from: 4))
+        #expect(beside.isPart && !beside.isUnplaced && length(beside.parts.lines) > 490)
     }
 
     @Test func aRouteIsNotFollowedOverAClosedPart() async throws {
@@ -243,6 +280,78 @@ struct LaterClosuresTests {
             #expect(tracker.status == replayed.status && tracker.nearest == replayed.nearest)
             #expect(tracker.wayBack == replayed.wayBack && tracker.isNearClosed == replayed.isNearClosed)
         }
+    }
+
+    // MARK: After a restart
+
+    /// The hike as it is saved, and the tracker that goes on with it at `now`.
+    private func reopened(
+        _ fixes: [GPSFix], pausedAt: Double? = nil, _ learned: [LearnedClosures], at now: Double
+    ) -> HikeTracker {
+        var recording = HikeRecording(hike: walked, startedAt: 0, pace: .rule)
+        if let pausedAt { recording.pause(at: pausedAt) }
+        var tracker = HikeStore.replay(
+            fixes, of: recording, on: TrailGraph(hike: walked), along: walked.course, later: (walked, learned))
+        tracker.resume(at: now)
+        return tracker
+    }
+
+    /// Heard of in a break, right beside it, and then the app is closed before the hike goes on.
+    @Test(arguments: [false, true]) func whatWasHeldBackIsStillTold(isLost: Bool) {
+        var live = tracker()
+        for fix in fixes(1..<690) { live.ingest(fix) }
+        if isLost { #expect(live.tick(at: 715) == [.gpsLost]) } else { live.pause(at: 690) }
+        let learned = LearnedClosures(later, at: 720, by: live)
+        #expect(live.learn(graph).isEmpty)
+        var again = reopened(
+            fixes(1..<690), pausedAt: isLost ? nil : 690, [learned], at: 800)
+        if !isLost {
+            live.goOn(at: 900)
+            again.goOn(at: 900)
+        }
+        for var tracker in [live, again] {
+            let events = fixes(690..<720).flatMap { tracker.ingest(moved($0, by: 211)) }
+            #expect(events.filter { $0 == .nearClosed }.count == 1)
+        }
+        #expect(again.distance == live.distance && again.path == live.path)
+    }
+
+    /// Whatever the hiker was told before the app was closed isn't told again.
+    @Test(arguments: [690, 780]) func whatWasToldIsNotToldAgain(second: Int) {
+        var live = tracker()
+        for fix in fixes(1..<second) { live.ingest(fix) }
+        var learned = LearnedClosures(later, at: Double(second), by: live)
+        #expect(live.learn(graph) == [.nearClosed])
+        let isOnIt = live.status == .onClosed
+        #expect(isOnIt == (second == 780))
+        // Here they stand, and no fix comes.
+        if isOnIt {
+            #expect(live.tick(at: Double(second) + 6) == [.onClosed])
+            learned.told(at: Double(second) + 6, by: live)
+        }
+        var again = reopened(fixes(1..<second), [learned], at: Double(second) + 60)
+        let events = fixes(second..<second + 20).flatMap { again.ingest(moved($0, by: 61)) }
+        #expect(!events.contains(.nearClosed) && events.contains(.onClosed) == (!isOnIt && again.status == .onClosed))
+    }
+
+    /// Two editions in one hike, the second one in a break: the hiker has been told of this part by then.
+    @Test func eachTimeItLearnedIsReplayed() {
+        let more = LaterClosures(edition: 6, parts: [Self.part, [at(1100, 0), at(1300, 0)]])
+        var (live, learned) = (tracker(), [LearnedClosures]())
+        for fix in fixes(1..<400) { live.ingest(fix) }
+        learned.append(LearnedClosures(later, at: 400, by: live))
+        live.learn(graph)
+        #expect(fixes(400..<690).flatMap { live.ingest($0) } == [.nearClosed])
+        live.pause(at: 690)
+        learned.append(LearnedClosures(more, at: 700, by: live))
+        #expect(live.learn(TrailGraph(hike: walked.with(more))).isEmpty)
+        var again = reopened(fixes(1..<690), pausedAt: 690, learned, at: 720)
+        #expect(again.hasClosedPart)
+        for var tracker in [live, again] {
+            tracker.goOn(at: 730)
+            #expect(!fixes(690..<700).flatMap { tracker.ingest(moved($0, by: 41)) }.contains(.nearClosed))
+        }
+        #expect(again.distance == live.distance)
     }
 
     /// What is closed farther on, where the route doesn't go, takes nothing from it.
@@ -395,15 +504,62 @@ struct LaterClosuresTests {
         #expect(knowsIt)
     }
 
-    /// One that would leave no room for the fixes stays where it is.
-    @Test func tooManyAreNotSent() throws {
-        var random = SystemRandomNumberGenerator()
-        let long = (0..<20_000).map { at(Double($0), Double.random(in: 0..<100, using: &random)) }
+    /// Each point in another place, so that it can't be packed well.
+    private static func part(from: Double, points: Int) -> [Coordinate] {
+        var random = TwoDevices.SplitMix(state: 1)
+        return (0..<points).map { at(from + Double($0) / 100, Double.random(in: 0..<5, using: &random)) }
+    }
+
+    /// More than fits beside the fixes: the nearest go along, and that there are more. The other device never takes the trail for open.
+    @Test func ofTooManyTheNearestAreSent() throws {
+        let near = Self.part(from: 1000, points: 4000)
+        let all = LaterClosures(
+            edition: 5, parts: [Self.part(from: 2600, points: 4000), Self.part(from: 1200, points: 20_000), near])
+        #expect(try all.packed().count > 2 * HikePair.mostClosures)
         let both = TwoDevices()
-        both.watch.newer = LaterClosures(edition: 5, parts: [long])
+        try both.phone.start(walked, at: both.now)
+        both.run(30)
+        both.watch.newer = all
+        both.watch.quit()
+        both.watch.open(at: both.now)
+        both.run(60)
+        let short = try #require(both.phone.closures)
+        #expect(both.watch.closures == all && both.phone.learned == 1)
+        #expect(short.edition == 5 && short.isPart && short.isUnplaced)
+        #expect(short.parts.lines == [LaterClosures(edition: 5, parts: [near]).parts.lines[0]])
+        #expect(try short.packed().count <= HikePair.mostClosures)
+        let hike = walked.with(short)
+        #expect(hike.isShut && hike.course == nil && hike.access.closedMiles == 0 && hike.lines(.closed).count == 1)
+        // It is said once, and not with every word from then on.
+        let sent = both.watch.sentBytes
+        both.run(300)
+        #expect(
+            both.watch.sentBytes - sent < HikePair.mostClosures && both.phone.learned == 1 && both.watch.learned == 1)
+        // The trails of this device can get as new as those, and then it has all of it.
+        both.phone.newer = all
+        both.phone.quit()
+        both.phone.open(at: both.now)
+        both.run(60)
+        #expect(both.phone.closures == all && both.watch.closures == all && both.watch.learned == 1)
+    }
+
+    /// Not even one of them fits, and still nothing looks open.
+    @Test func ifNoneFitsItSaysThatThereIsOne() throws {
+        let short = try LaterClosures(edition: 5, parts: [Self.part(from: 0, points: 20_000)]).shortened(
+            to: HikePair.mostClosures, near: nil)
+        #expect(short.parts.lines.isEmpty && short.isUnplaced && walked.with(short).hasUnplacedClosure)
+        #expect(try LaterClosures(packed: short.packed()) == short)
+    }
+
+    /// One device couldn't read all of its trails, and the other one could.
+    @Test(arguments: [HikeSide.phone, .watch]) func allOfItGoesOverAPart(side: HikeSide) throws {
+        var part = LaterClosures(edition: 5, isUnplaced: true)
+        part.isPart = true
+        let both = TwoDevices()
+        (both[side].newer, both[side.other].newer) = (part, later)
         try both.phone.start(walked, at: both.now)
         both.run(60)
-        #expect(both.watch.isHiking && both.watch.closures != nil && both.phone.closures == nil)
+        #expect(both.phone.closures == later && both.watch.closures == later)
     }
 
     // MARK: On the disk
@@ -414,15 +570,16 @@ struct LaterClosuresTests {
         recording.beginStretch(by: .phone, after: 0)
         try store.save(recording)
         try store.save(HikePaper(.hike, HandedHike(walked, recording)), of: recording.id)
-        #expect(store.closures(of: recording.id) == nil)
-        try store.save(later, of: recording.id)
-        #expect(store.closures(of: recording.id) == later)
+        #expect(store.learned(of: recording.id).isEmpty)
+        let learned = [LearnedClosures(later, at: 5, by: tracker())]
+        try store.save(learned, of: recording.id)
+        #expect(store.learned(of: recording.id) == learned)
         #expect(try store.paper(of: recording.id)?.value(HandedHike.self).hike.sections.isEmpty == true)
         // The hike as the other device has it takes its place.
         try store.take(HikeCopy(recording, lines: []))
-        #expect(store.closures(of: recording.id) == later)
+        #expect(store.learned(of: recording.id) == learned)
         recording.end(.init(at: 10, distance: 0), fixes: 0)
         try store.save(recording)
-        #expect(store.closures(of: recording.id) == nil)
+        #expect(store.learned(of: recording.id).isEmpty)
     }
 }
