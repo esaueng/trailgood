@@ -666,6 +666,37 @@ final class MapWithANewerEditionTests {
         #expect(try red(engine) > 100)
     }
 
+    /// With the crown to another distance and back, just while a picture of the old edition is being replaced.
+    @Test func whatTheCrownInterruptsIsStillReplaced() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5),
+            size: Self.size, scale: 2)
+        engine.isCalm = true
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let count = engine.pictures.count
+        let first = try #require(
+            MapPictureID.covering(
+                engine.camera, step: MapPictureID.step(engine.camera.zoom), size: Self.size, margin: 24
+            ).first)
+        let studio = keeper.studio(for: new, scale: 2)
+        // The first new picture is on its way, and nobody wants it once it is there.
+        engine.use(studio)
+        engine.turn(to: 14)
+        _ = await studio.picture(first)
+        for _ in 0..<5 { await Task.yield() }
+        #expect(engine.pictures.contains { $0.id == first && $0.edition == old.number })
+        engine.turn(to: 12.5)
+        try await wait {
+            engine.pictures.count == count
+                && engine.pictures.allSatisfy { $0.edition == new.number && !$0.isRough }
+        }
+        #expect(try red(engine) > 100)
+    }
+
     private func red(_ engine: MapEngine) throws -> Int {
         try engine.pictures.reduce(0) { sum, picture in
             sum + (try pixels(picture.image).count { $0.red > 200 && $0.green < 180 && $0.blue < 170 })

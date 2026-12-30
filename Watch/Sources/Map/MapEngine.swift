@@ -421,7 +421,11 @@ final class MapEngine {
                     pictures.removeAll { $0.id == id && $0.edition != edition.number }
                     continue
                 }
-                guard wanted.contains(id) else { continue }
+                guard wanted.contains(id) else {
+                    // The one from before can still be there, and be wanted again.
+                    if wasOld { outdated.insert(id) }
+                    continue
+                }
                 pictures.removeAll { $0.id == id }
                 pictures.append(picture)
                 arrange()
@@ -436,7 +440,9 @@ final class MapEngine {
 
     /// The first pictures of a new edition can be without its trails, and so without what it has closed.
     private func lookWhatIsRenewed() {
-        if hasOutlines, work == nil, missing == nil { isRenewing = false }
+        if hasOutlines, work == nil, missing == nil, pictures.allSatisfy({ $0.edition == edition.number }) {
+            isRenewing = false
+        }
     }
 
     /// With the wrist down the map stays on the screen, and nothing is drawn but this: once another edition has come, each
