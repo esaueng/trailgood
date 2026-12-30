@@ -54,30 +54,124 @@ struct MapPose: Equatable {
     /// nothing to find, and nobody finds back from there. The same when nothing has to change.
     ///
     /// - Parameters:
+    ///   - now: The look it comes from. That can be beyond all this since the sheet went down, and then it may stay as far
+    ///     beyond. Else a finger that only touches the map would make it jump.
     ///   - size: What can be seen of the map, points.
     ///   - shift: From the middle of the map to the middle of that.
     ///   - least: The farthest zoom.
-    func kept(seeing size: CGSize, shift: CGPoint, least: Double) -> MapPose {
+    func kept(from now: MapPose, seeing size: CGSize, shift: CGPoint, least: Double) -> MapPose {
         var pose = self
-        pose.zoom = max(zoom, least)
+        pose.zoom = max(zoom, min(least, now.zoom))
         var middle = pose.moved(by: shift)
-        let old = middle
+        let (old, was) = (middle, now.moved(by: shift))
         let (sw, ne) = (Self.flat(Michigan.sw), Self.flat(Michigan.ne))
         // This much of what can be seen may lie beyond the state.
         let beyond = 0.6
-        func held(_ value: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
-            let room = min(size * beyond / 2 / pose.scale, (high - low) / 2)
-            return min(max(value, low + room), high - room)
+        func held(_ value: Double, _ was: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
+            func range(_ scale: Double) -> (low: Double, high: Double) {
+                let room = min(size * beyond / 2 / scale, (high - low) / 2)
+                return (low + room, high - room)
+            }
+            let (before, after) = (range(now.scale), range(pose.scale))
+            let grown = now.scale / pose.scale
+            return min(
+                max(value, after.low - max(before.low - was, 0) * grown), after.high + max(was - before.high, 0) * grown
+            )
         }
-        middle.x = held(middle.x, sw.x, ne.x, size.width)
-        middle.y = held(middle.y, ne.y, sw.y, size.height)
+        middle.x = held(middle.x, was.x, sw.x, ne.x, size.width)
+        middle.y = held(middle.y, was.y, ne.y, sw.y, size.height)
         // The numbers of the camera are never quite the same twice.
         guard hypot(middle.x - old.x, middle.y - old.y) * scale > 0.5 || pose.zoom > zoom + 0.001 else { return self }
         return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
     }
 
+    /// How much closer the map is going to be than MapLibre says while two fingers zoom it, in levels. Of what will be seen it
+    /// takes two corners, the first and the last, and the box with north up around them. Then it says from how far away all
+    /// of that box is seen on the turned map.
+    static func closerThanTold(_ size: CGSize, turned: Double) -> Double {
+        guard size.width > 0, size.height > 0 else { return 0 }
+        let (cosine, sine) = (cos(turned * .pi / 180), sin(turned * .pi / 180))
+        let east = abs(size.width * cosine - size.height * sine)
+        let south = abs(size.width * sine + size.height * cosine)
+        let width = east * abs(cosine) + south * abs(sine)
+        let height = east * abs(sine) + south * abs(cosine)
+        return log2(max(width / size.width, height / size.height))
+    }
+
+    /// So near that the map can go there at once, as it does with a finger. Farther away that would be a jump.
+    func isNext(to other: MapPose) -> Bool {
+        let way = offset(to: other.middle)
+        return hypot(way.x, way.y) < 40 && abs(zoom - other.zoom) < 0.2
+    }
+
     /// Metres for each point in the middle.
     var metres: Double { 40_075_016.686 * cos(middle.latitude * .pi / 180) / scale }
+}
+
+/// Two fingers that move apart always turn a little too, and the map would lie askew after every closer look. It turns with
+/// them only once they clearly mean it, and from there on.
+struct Twist {
+    /// Degrees.
+    static let least = 20.0
+
+    private(set) var isMeant = false
+    private var sum = 0.0
+
+    /// - Parameter degrees: Since the last time.
+    mutating func add(_ degrees: Double) {
+        sum += degrees
+        if abs(sum) >= Self.least { isMeant = true }
+    }
+}
+
+/// What fingers want of the map in one go. They push, zoom and turn it together, and MapLibre asks for each by itself, as a
+/// change of the look that is on the screen. While it does all of it by itself that is the same.
+///
+/// Every `pivot` stays where it is on the screen, points from the middle of the map.
+struct Wishes {
+    /// Since the last time, in the flat units of the map.
+    private var pushed = CGPoint.zero
+    /// How far two fingers have gone together since the last time, points.
+    private var slid = CGPoint.zero
+    /// How far apart they are is said since they came down, so the last one counts.
+    private var zoomed: (zoom: Double, pivot: CGPoint)?
+    /// The same for how far they have turned.
+    private var turned: (direction: Double, pivot: CGPoint)?
+
+    /// By one finger.
+    mutating func push(to wish: MapPose, from now: MapPose) {
+        pushed.x += wish.x - now.x
+        pushed.y += wish.y - now.y
+    }
+
+    mutating func slide(by way: CGPoint) { slid = CGPoint(x: slid.x + way.x, y: slid.y + way.y) }
+
+    mutating func zoom(to zoom: Double, around pivot: CGPoint) { zoomed = (zoom, pivot) }
+
+    mutating func turn(to direction: Double, around pivot: CGPoint) { turned = (direction, pivot) }
+
+    /// The look that all of it leads to.
+    /// - Parameter least: The farthest zoom, unless the map is farther out already.
+    func look(from now: MapPose, least: Double = -.infinity) -> MapPose {
+        var pose = now
+        if let zoomed {
+            pose = pose.changed(around: zoomed.pivot) { $0.zoom = max(zoomed.zoom, min(least, now.zoom)) }
+        }
+        pose.x += pushed.x
+        pose.y += pushed.y
+        pose = pose.moved(by: CGPoint(x: -slid.x, y: -slid.y))
+        guard let turned else { return pose }
+        return pose.changed(around: turned.pivot) { $0.direction = turned.direction }
+    }
+}
+
+extension MapPose {
+    /// What is `pivot` away from the middle stays there.
+    fileprivate func changed(around pivot: CGPoint, _ change: (inout MapPose) -> Void) -> MapPose {
+        var pose = moved(by: pivot)
+        change(&pose)
+        return pose.moved(by: CGPoint(x: -pivot.x, y: -pivot.y))
+    }
 }
 
 /// What a finger on the map can mean, in points.

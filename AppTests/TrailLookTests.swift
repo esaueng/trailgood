@@ -37,6 +37,31 @@ struct TrailLookTests {
         #expect(TrailLine.alike([none, somewhere, closed, none]).count == 3)
     }
 
+    /// All trails were gone for a moment each time the map went over the zoom where the lines get their dashes: until the new
+    /// tiles are made it shows those of the level before, and they had only the other kind of lines.
+    @Test func whereTheLinesChangeTheTilesOfBothSidesHaveBoth() {
+        /// As MapLibre decides which lines a tile has.
+        func isIn(_ level: Int, _ span: TrailLook.Span) -> Bool {
+            Double(level) >= span.inTiles.lowerBound.rounded(.down)
+                && Double(level) < span.inTiles.upperBound.rounded(.up)
+        }
+        for level in [8, 9] { #expect(isIn(level, TrailLook.whole) && isIn(level, TrailLook.dashed)) }
+        // From closer up the exact lines are there. On the way out the outlines have to be there again.
+        #expect(isIn(11, TrailLook.dashed) && isIn(12, TrailLook.dashed))
+        #expect(!isIn(7, TrailLook.dashed) && !isIn(10, TrailLook.whole))
+        // And only one of them is ever to be seen: together the red of one would show between the green dashes of the other.
+        func isSeen(_ zoom: Double, _ span: TrailLook.Span, isWaiting: Bool = false) -> Bool {
+            span.inTiles.contains(zoom)
+                && span.steps(isWaiting: isWaiting).filter { $0.key <= zoom }.max { $0.key < $1.key }?.value == 1
+        }
+        for zoom in [0, 4, 7.9, 8, 8.99] { #expect(isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
+        for zoom in [9, 9.5, 10, 11.99] { #expect(!isSeen(zoom, TrailLook.whole) && isSeen(zoom, TrailLook.dashed)) }
+        for zoom in [12, 12.5, 15] { #expect(!isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
+        // Until the exact lines are there the outlines stay, and nothing else changes.
+        for zoom in [9, 11.99, 12, 13.9] { #expect(isSeen(zoom, TrailLook.dashed, isWaiting: true)) }
+        for zoom in [8.9, 14, 15] { #expect(!isSeen(zoom, TrailLook.dashed, isWaiting: true)) }
+    }
+
     /// Red, green and red, in dashes of another length than the others have. As quiet as they are.
     @Test func itsPiecesFitAndAreNoHeavier() throws {
         let line = try Self.line(.partlyClosed)
