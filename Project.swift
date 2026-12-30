@@ -26,9 +26,9 @@ let project = Project(
                     "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. During a hike your Apple Watch gets it too. TrailGood itself never sends them anywhere else.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
-                // Never shown, as nothing is asked for. The App Store wants it from every app that uses Apple Health.
+                // Only asked for once the hiker wants to see it.
                 "NSHealthShareUsageDescription":
-                    "On your iPhone, TrailGood doesn’t read your health data. It only finds the hikes it saved itself.",
+                    "TrailGood shows your heart rate on the page of a finished hike. It reads only what was measured during that hike, each time it shows the page. It keeps none of it and gives it to nobody.",
                 "UIBackgroundModes": ["location"],
                 // The color of the opening screen, so that nothing flashes before it.
                 "UILaunchScreen": ["UIColorName": "Opening"],
@@ -102,7 +102,7 @@ let project = Project(
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its time and route. The workout also lets it tap your wrist with the screen off.",
                 "NSHealthShareUsageDescription":
-                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them on your watch. TrailGood doesn’t show them or use them for anything else.",
+                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them on your watch. TrailGood shows your heart rate during the hike, here and on your iPhone. It keeps none of it and gives it to nobody.",
                 "UIAppFonts": fonts,
                 "ITSAppUsesNonExemptEncryption": false,
             ]),
@@ -168,7 +168,7 @@ let project = Project(
                 "App/Sources/Regions/OfferWords.swift",
                 "App/Sources/TrailsAround.swift", "App/Sources/MapStyle.swift", "App/Sources/WatchWire.swift",
                 "App/Sources/ToWatch.swift", "App/Sources/TrailLook.swift", "App/Sources/TrailLines.swift",
-                "App/Sources/Lookup.swift",
+                "App/Sources/Lookup.swift", "App/Sources/HeartRates.swift", "App/Sources/HeartWords.swift",
             ],
             dependencies: [.external(name: "TrailKit")]),
         .target(

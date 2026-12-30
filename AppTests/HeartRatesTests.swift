@@ -1,0 +1,172 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import TrailKit
+
+/// The heart rate of a finished hike: nothing is asked or read before the hiker wants that, and nothing is kept.
+@MainActor
+final class HeartRatesTests {
+    /// Apple Health as far as this needs it.
+    private final class Library: HeartLibrary {
+        struct State {
+            var mustAsk = true
+            /// What the hiker does when Apple's question comes up.
+            var answers = true
+            var rates: [HeartRate]? = []
+            var (asked, read) = (0, [ClosedRange<Double>]())
+        }
+        let state = Mutex(State())
+        let isAvailable: Bool
+        init(isAvailable: Bool = true) { self.isAvailable = isAvailable }
+
+        func hasToAsk() async -> Bool { state.withLock { $0.mustAsk } }
+        func ask() async throws {
+            state.withLock {
+                $0.asked += 1
+                if $0.answers { $0.mustAsk = false }
+            }
+        }
+        func rates(from start: Double, to end: Double) async throws -> [HeartRate] {
+            try state.withLock {
+                $0.read.append(start...end)
+                guard let rates = $0.rates else { throw HealthObstacle.locked }
+                return rates
+            }
+        }
+    }
+
+    private let name = "heart-\(UUID().uuidString)"
+    private let defaults: UserDefaults
+    private let library = Library()
+
+    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
+    isolated deinit { defaults.removePersistentDomain(forName: name) }
+
+    private func opened(_ library: Library? = nil) async -> HeartRates {
+        let hearts = HeartRates(library ?? self.library, wish: Setting("showsHeartRate", in: defaults) { false })
+        await hearts.look()
+        return hearts
+    }
+
+    private static let hike: HikeRecording = {
+        var hike = HikeRecording(hike: OneHikeTests.hike, startedAt: 1_000_000)
+        hike.pause(at: 1_001_200)
+        hike.goOn(at: 1_001_800)
+        hike.end(HikeTracker.End(at: 1_003_600, distance: 3000), fixes: 100)
+        return hike
+    }()
+    /// Every 5 s, and much higher in the break.
+    private static let rates = stride(from: 1_000_000.0, to: 1_003_600, by: 5).map {
+        HeartRate(beats: (1_001_200..<1_001_800).contains($0) ? 190 : 120, at: $0)
+    }
+
+    @Test func nothingIsAskedOrReadUntilTheHikerWantsIt() async {
+        let hearts = await opened()
+        #expect(!hearts.isOn && hearts.isOffered)
+        #expect(await hearts.find(for: Self.hike) == .finding(.nothing))
+        #expect(library.state.withLock { $0.asked == 0 && $0.read.isEmpty })
+
+        await hearts.turn(on: true)
+        #expect(hearts.isOn && !hearts.isOffered && !hearts.gotNoAnswer)
+        #expect(library.state.withLock { $0.asked == 1 && $0.read.isEmpty })
+        // It is still wanted when the app is opened again.
+        #expect(await opened().isOn)
+        #expect(library.state.withLock { $0.asked } == 1)
+    }
+
+    @Test func turnedOffItIsGoneAndNotOfferedAgain() async {
+        let hearts = await opened()
+        await hearts.turn(on: true)
+        await hearts.turn(on: false)
+        #expect(!hearts.isOn && !hearts.isOffered)
+        #expect(await hearts.find(for: Self.hike) == .finding(.nothing))
+        #expect(library.state.withLock { $0.read.isEmpty })
+        let again = await opened()
+        #expect(!again.isOn && !again.isOffered)
+        // Apple asks only once.
+        await again.turn(on: true)
+        #expect(again.isOn)
+        #expect(library.state.withLock { $0.asked } == 1)
+    }
+
+    @Test func withoutAnAnswerItStaysOff() async {
+        library.state.withLock { $0.answers = false }
+        let hearts = await opened()
+        await hearts.turn(on: true)
+        #expect(!hearts.isOn && hearts.isOffered && hearts.gotNoAnswer)
+        library.state.withLock { $0.answers = true }
+        await hearts.turn(on: true)
+        #expect(hearts.isOn && !hearts.gotNoAnswer)
+    }
+
+    /// On a new iPhone the wish comes out of the backup, and Apple's question hasn't come yet.
+    @Test func aWishFromABackupReadsNothing() async {
+        await opened().turn(on: true)
+        library.state.withLock { $0.mustAsk = true }
+        let hearts = await opened()
+        #expect(!hearts.isOn && hearts.isOffered)
+        #expect(await hearts.find(for: Self.hike) == .finding(.nothing))
+        #expect(library.state.withLock { $0.read.isEmpty && $0.asked == 1 })
+    }
+
+    @Test func withoutAppleHealthThereIsNothing() async {
+        let library = Library(isAvailable: false)
+        let hearts = await opened(library)
+        await hearts.turn(on: true)
+        #expect(!hearts.isOn && !hearts.isOffered)
+        #expect(library.state.withLock { $0.asked == 0 && $0.read.isEmpty })
+    }
+
+    @Test func readsOnlyTheTimeOfTheHikeAndEachTimeAnew() async throws {
+        library.state.withLock { $0.rates = Self.rates }
+        let hearts = await opened()
+        await hearts.turn(on: true)
+        guard case .finding(.review(let review)) = await hearts.find(for: Self.hike) else {
+            Issue.record("No review")
+            return
+        }
+        #expect(review.average == 120 && review.highest.beats == 120 && review.duration == 3000)
+        library.state.withLock { $0.rates = [] }
+        #expect(await hearts.find(for: Self.hike) == .finding(.nothing))
+        library.state.withLock { $0.rates = nil }
+        #expect(await hearts.find(for: Self.hike) == .unreadable)
+        #expect(library.state.withLock { $0.read } == Array(repeating: 1_000_000...1_003_600, count: 3))
+        // All that is left of it is the wish.
+        let kept = defaults.persistentDomain(forName: name) ?? [:]
+        #expect(kept.keys.sorted() == ["showsHeartRate"] && kept["showsHeartRate"] as? Data == Data("true".utf8))
+    }
+
+    // MARK: Words
+
+    private func review(partial: Bool) throws -> HeartReview {
+        let rates = partial ? Self.rates.filter { $0.at < 1_001_200 } : Self.rates
+        guard case .review(let review) = HeartReview.find(in: rates, of: Self.hike) else {
+            throw CancellationError()
+        }
+        return review
+    }
+
+    @Test func numbersAreReadWithTheirUnit() throws {
+        let words = HeartWords(try review(partial: false))
+        #expect(words.average == "120" && words.averageSpoken == "Average 120 beats a minute")
+        #expect(words.highestSpoken == "Highest 120 beats a minute" && words.part == nil)
+        #expect(words.chart.hasPrefix("Heart rate over the hike. Between 120 and 120 beats a minute, highest after "))
+        #expect(try HeartWords(review(partial: true)).part?.hasPrefix("Measured for about 20\u{00A0}min of 50\u{00A0}min") == true)
+    }
+
+    /// Nobody may read it as a verdict, or that the hiker has refused something.
+    @Test func saysNothingAboutHealthAndClaimsNoRefusal() throws {
+        let all =
+            HeartWords.instead(of: .finding(.nothing)) + HeartWords.instead(of: .finding(.tooFew))
+            + HeartWords.instead(of: .unreadable) + [try review(partial: true)].flatMap {
+                [HeartWords($0).chart, HeartWords($0).part ?? ""]
+            }
+        for text in all {
+            for word in ["zone", "calor", "too high", "too low", "healthy", "normal", "danger", "refused", "you didn’t"] {
+                #expect(!text.lowercased().contains(word), "\(text)")
+            }
+        }
+        #expect(HeartWords.instead(of: .finding(.nothing)).joined().contains("Or TrailGood isn’t allowed to read it"))
+    }
+}

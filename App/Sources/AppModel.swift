@@ -116,6 +116,8 @@ final class AppModel {
     let store: HikeStore
     /// Copies of finished hikes in Apple Health, if the hiker wants them.
     let health: HealthHikes
+    /// The heart rate of finished hikes, if the hiker wants to see it.
+    let hearts = HeartRates()
     /// How fast the hiker usually is.
     let paces: Paces
     /// Hikes that go to TrailGood, to help the map.

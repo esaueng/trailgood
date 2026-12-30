@@ -65,9 +65,13 @@ struct DataView: View {
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
                 FactLine(
                     "Your Apple Watch", nil,
-                    "If you have one, your favorites, your routes and a hike under way are on both. The two send them straight to each other, and not over our server."
+                    "If you have one, your favorites, your routes and a hike under way are on both. The two send them straight to each other, and not over our server. During a hike your iPhone also shows the heart rate your watch measures, and keeps none of it."
                 )
-                FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
+                FactLine(
+                    "Your hikes in Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of them.")
+                FactLine(
+                    "Your heart rate from Apple Health", model.hearts.isOn ? "On" : "Off",
+                    "Read only to show it with a hike. TrailGood keeps none of it and gives it to nobody.")
                 FactLine(
                     "Backups", nil,
                     "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not."

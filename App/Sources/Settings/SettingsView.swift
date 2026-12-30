@@ -76,7 +76,9 @@ struct SettingsView: View {
             GroupName("Health and watch")
             SettingsList {
                 if model.health.access != .unavailable {
-                    PageLine("Apple Health", model.health.isOn ? "On" : "Off", sign: "heart", page: .health)
+                    PageLine(
+                        "Apple Health", model.health.isOn || model.hearts.isOn ? "On" : "Off", sign: "heart",
+                        page: .health)
                 }
                 PageLine("Apple Watch", WatchNow.read().name, sign: "applewatch", page: .watch)
             }

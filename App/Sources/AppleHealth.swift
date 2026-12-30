@@ -3,8 +3,8 @@ import HealthKit
 import TrailKit
 import WaterKit
 
-/// Hikes in Apple Health. TrailGood asks only to add there and never to read. Apple Health then shows it nothing but
-/// what it saved itself, which is enough to find and delete that.
+/// Hikes in Apple Health. For these TrailGood asks only to add there and not to read. Apple Health then shows it no hike but
+/// what it saved itself, which is enough to find and delete that. The heart rate is read by `HealthHearts`, once the hiker wants that.
 struct AppleHealth: HealthLibrary {
     enum Access { case unavailable, notAsked, refused, allowed }
 

@@ -99,6 +99,7 @@ struct FollowView: View {
                     HikeElevation(profile: profile, here: here, total: total, climbLeft: more.climbLeft)
                 }
                 time(more.times)
+                if let heart = model.companion.heart { HeartNow(heart: heart) }
                 if !more.upcoming.isEmpty { ahead(more) }
             }
             .padding(.top, 6)
