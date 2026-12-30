@@ -227,7 +227,7 @@ public final class Edition: Sendable {
     }
 
     @concurrent
-    private static func hikes(_ hikes: [Hike], along line: [Coordinate]) async -> Set<Hike.ID> {
+    static func hikes(_ hikes: [Hike], along line: [Coordinate]) async -> Set<Hike.ID> {
         let around = Bounds(line)
         let margin = TrailNetwork.area + outlineMargin
         let near = hikes.filter { around.meets(Bounds($0.lines.joined()), margin: margin) }

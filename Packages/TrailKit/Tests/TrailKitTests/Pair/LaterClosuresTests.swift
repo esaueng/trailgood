@@ -155,6 +155,57 @@ struct LaterClosuresTests {
         #expect(beside.isPart && !beside.isUnplaced && length(beside.parts.lines) > 490)
     }
 
+    /// What becomes of the two trails that a route follows.
+    enum OnTheRoute: CaseIterable {
+        case firstIsClosed, secondHasAPart, secondHasAPartSomewhere, secondIsMeasuredAnew, onlyTheOneBeside
+    }
+    /// What can't be read then: nothing, a trail that has nothing to do with it, or those that the route follows.
+    enum Lost: CaseIterable { case nothing, another, itsOwn }
+
+    /// Every trail of the route counts, for what the data says of it and no more, whatever can be read.
+    @Test(arguments: OnTheRoute.allCases, Lost.allCases)
+    func eachTrailOfARouteCounts(now: OnTheRoute, lost: Lost) async throws {
+        func trails(_ edition: inout MadeUpEdition) {
+            edition.hikes = ["east": ["a", "b"], "north": ["d"], "west": ["c"]]
+            edition.maps["north"] = 1
+            edition.lines = [
+                "a": [at(0, 0), at(1800, 0)], "b": [at(1800, 0), at(3000, 0)], "c": [at(0, 800), at(3000, 800)],
+                "d": [at(200, 22), at(1200, 22)],
+            ]
+        }
+        let route = Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2900, 0)])
+        let hike = await (try await edition(4, trails)).plan(route).hike
+        #expect(hike.route != nil && hike.id == "a")
+        let regions = [Lost.nothing: [], .another: ["west"], .itsOwn: ["east"]]
+        let newer = try await edition(5, lost: try #require(regions[lost])) {
+            trails(&$0)
+            switch now {
+            case .firstIsClosed: $0.closed = ["a"]
+            case .secondHasAPart: $0.closedParts = ["b": [[at(2200, 0), at(2400, 0)]]]
+            case .secondHasAPartSomewhere: $0.closedParts = ["b": []]
+            case .secondIsMeasuredAnew:
+                $0.lines["b"] = [at(1800, 0), at(1850, 8), at(3000, 8)]
+                $0.closedParts = ["b": [[at(2200, 8), at(2400, 8)]]]
+            case .onlyTheOneBeside: $0.closed = ["d"]
+            }
+        }
+        let later = await newer.laterClosures(on: hike, from: 4)
+        if now == .onlyTheOneBeside {
+            // Beside the route, and no part of it.
+            #expect(later.map { !$0.blocksRoute && !$0.isUnplaced } ?? true)
+            return
+        }
+        let found = try #require(later)
+        let after = hike.with(found)
+        #expect(!found.isAll && found.isPart == (lost != .nothing) && found.blocksRoute)
+        #expect(after.route == nil && after.course == nil && after.access.status == .partlyClosed)
+        // Of a trail that can't be read only its closed parts are exact.
+        let isPlaced = now == .secondHasAPart || now == .firstIsClosed && lost != .itsOwn
+        #expect(found.isUnplaced == !isPlaced && after.isShut == !isPlaced)
+        let length = !isPlaced ? 0.0 : now == .secondHasAPart ? 200 : 1800
+        #expect(abs(self.length(found.parts.lines) - length) < 12)
+    }
+
     @Test func aRouteIsNotFollowedOverAClosedPart() async throws {
         let older = try await edition(4) { _ in }
         let plan = await older.plan(Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(1500, 0), at(2000, 0)]))
@@ -541,6 +592,27 @@ struct LaterClosuresTests {
         both.phone.open(at: both.now)
         both.run(60)
         #expect(both.phone.closures == all && both.watch.closures == all && both.watch.learned == 1)
+    }
+
+    /// None of them is on the hiker's own route. But the other device can't know that, so it leads nobody along it either.
+    @Test func withTooManyNoRouteIsFollowed() throws {
+        var hike = walked
+        hike.route = Route(name: "Mine", savedAt: 0, line: [at(0, 0), at(900, 0)])
+        #expect(HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0, course: hike.course).ahead != nil)
+        let all = LaterClosures(edition: 5, parts: [Self.part(from: 1200, points: 20_000)])
+        #expect(hike.with(all).route != nil)
+        let both = TwoDevices()
+        both.watch.newer = all
+        try both.phone.start(hike, at: both.now)
+        both.run(60)
+        let short = try #require(both.phone.closures)
+        #expect(short.isPart && short.isUnplaced)
+        var tracker = HikeTracker(graph: TrailGraph(hike: hike), startedAt: 0, course: hike.course)
+        for fix in fixes(1..<100) { tracker.ingest(fix) }
+        let now = hike.with(short)
+        tracker.learn(TrailGraph(hike: now), keepsWalk: now.course != nil)
+        #expect(now.route == nil && now.course == nil && tracker.ahead == nil)
+        #expect(Guidance(tracker, on: now, facing: nil, wantsWayBack: true, walksOn: false).wayBack == nil)
     }
 
     /// Not even one of them fits, and still nothing looks open.

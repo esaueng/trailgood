@@ -134,7 +134,9 @@ final class HikeSession: Identifiable {
     private(set) var saveProblem: String?
     /// The hike goes on with newer trails, in which the route it began with can't be walked.
     var routeProblem: String? {
-        recording.route != nil && hike.route == nil
+        // Closures that didn't all fit in a word needn't be on the route. `closureProblem` says what is known of them.
+        if closureProblem != nil, closures?.blocksRoute == false { return nil }
+        return recording.route != nil && hike.route == nil
             ? "Your route can’t be followed any more: a part of it is closed, or its trail is gone." : nil
     }
     /// A part of the trail turned out to be closed during the hike, and nobody can say which.
