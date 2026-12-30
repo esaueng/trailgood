@@ -59,17 +59,27 @@ final class HikeOverTheMapTests {
     private func opened(
         _ hike: Hike, from number: Int?, at zoom: Double, isRead: Bool = true, _ keeper: MapTrailsKeeper,
         in edition: Edition
-    ) async throws -> DrawnMap {
+    ) async throws -> Seen {
         let line = try #require(hike.route?.line ?? hike.lines.max { $0.count < $1.count })
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: zoom)
         let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: [line]), edition: number, start: nil)
-        let question = edition.closures(around: hike, from: number, reach: DrawnMap.reach)
+        let question = edition.closures(around: hike, from: number, reach: MapSketch.reach)
         if isRead { #expect(await keeper.exactClosures(question, in: edition) != nil) }
-        return MapScreen.drawn(hiking, .over(camera), keeper.closures(question, in: edition))
+        return Seen(
+            sketch: MapScreen.sketch(hiking, keeper.closures(question, in: edition), edition: edition.number),
+            camera: camera)
     }
 
-    private func colors(_ map: DrawnMap) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
-        let dots = try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
+    /// What lies over the map, and where on it the screen is.
+    private struct Seen {
+        var sketch: MapSketch
+        var camera: MapCamera
+    }
+
+    private func colors(_ map: Seen) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
+        let picture = MapPainter(scale: 1).picture(
+            of: map.sketch, at: map.camera, CGSize(width: 200, height: 240), margin: 0)
+        let dots = try pixels(#require(picture))
         return (
             dots.count { $0.red > 150 && $0.green < 170 && $0.blue < 170 },
             dots.count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue },
@@ -177,7 +187,7 @@ final class HikeOverTheMapTests {
         let (old, new, _) = try await editions(closed: [Self.trail])
         let hike = try await route(in: old)
         var map = try await opened(hike, from: old.number, at: zoom, keeper, in: new)
-        map.back = try #require(map.ahead?.first)
+        map.sketch.back = try #require(map.sketch.ahead?.first)
         let seen = try colors(map)
         #expect(seen.red > 10 && seen.amber > 10, "\(seen)")
     }
@@ -189,11 +199,12 @@ final class HikeOverTheMapTests {
         let line = try #require(try await edition.hike(long)?.lines.max { $0.count < $1.count })
         var hike = Hike.withoutTrail(named: "Beside it")
         (hike.id, hike.region, hike.lines) = ("beside", nil, [beside(line, by: 40)])
-        let question = edition.closures(around: hike, from: nil, reach: DrawnMap.reach)
+        let question = edition.closures(around: hike, from: nil, reach: MapSketch.reach)
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: zoom)
-        var map = DrawnMap(ground: MapGround(hike), ahead: hike.lines, sight: .over(camera))
+        var map = Seen(
+            sketch: MapSketch(edition: edition.number, ground: MapGround(hike), ahead: hike.lines), camera: camera)
         for closures in [edition.answer(question), try #require(await keeper.exactClosures(question, in: edition))] {
-            map.closures = closures
+            map.sketch.closures = closures
             let seen = try colors(map)
             #expect(seen.red > 50 && seen.anyGreen > 100, "\(seen)")
         }
@@ -206,8 +217,8 @@ final class HikeOverTheMapTests {
         let part = try #require(hike.lines(.closed).first)
         for zoom in [11.0, 13, 14, 15] {
             var map = try await opened(hike, from: nil, at: zoom, keeper, in: edition)
-            map.sight = .over(MapCamera(middle: WorldPoint(part[0]), zoom: zoom))
-            map.ahead = hike.lines
+            map.camera = MapCamera(middle: WorldPoint(part[0]), zoom: zoom)
+            map.sketch.ahead = hike.lines
             let seen = try colors(map)
             #expect(seen.red > 10 && seen.green > 50, "Zoom \(zoom): \(seen)")
         }
@@ -231,12 +242,13 @@ final class HikeOverTheMapTests {
             hike.lines = [
                 [Coordinate(latitude: box.south, longitude: east), Coordinate(latitude: box.north, longitude: east)]
             ]
-            let closures = edition.answer(edition.closures(around: hike, from: nil, reach: DrawnMap.reach))
+            let closures = edition.answer(edition.closures(around: hike, from: nil, reach: MapSketch.reach))
             let last = try #require(lines.joined().max { $0.longitude < $1.longitude })
             let camera = MapCamera(middle: WorldPoint(last), zoom: zoom)
-            var map = DrawnMap(ground: MapGround(hike), ahead: hike.lines, sight: .over(camera))
+            var map = Seen(
+                sketch: MapSketch(edition: edition.number, ground: MapGround(hike), ahead: hike.lines), camera: camera)
             #expect(try colors(map).red == 0)
-            map.closures = closures
+            map.sketch.closures = closures
             #expect(try colors(map).red > 5, "\(away) m")
             #expect(closures.isSomethingClose == isClose, "\(away) m")
         }
@@ -251,18 +263,21 @@ final class HikeOverTheMapTests {
         let camera = MapCamera(middle: WorldPoint(shared.place), zoom: 14)
         let hiking = FullMap.Hiking(
             map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: edition.number)
-        let question = edition.closures(around: hike, from: edition.number, reach: DrawnMap.reach)
-        func see(_ keeper: MapTrailsKeeper) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
-            try colors(MapScreen.drawn(hiking, .over(camera), keeper.closures(question, in: edition)))
+        let question = edition.closures(around: hike, from: edition.number, reach: MapSketch.reach)
+        func seen(_ hiking: FullMap.Hiking, _ closures: ClosuresAround?) -> Seen {
+            Seen(sketch: MapScreen.sketch(hiking, closures, edition: edition.number), camera: camera)
         }
-        let alone = try colors(MapScreen.drawn(hiking, .over(camera), nil))
+        func see(_ keeper: MapTrailsKeeper) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
+            try colors(seen(hiking, keeper.closures(question, in: edition)))
+        }
+        let alone = try colors(seen(hiking, nil))
         #expect(alone.red == 0 && alone.green > 50)
         // The dots of land that may be private are on it from the start too.
         var doubted = hike
         doubted.mayBePrivate = "no_public_owner_found"
         let dotted = FullMap.Hiking(
             map: HikeMap(ground: MapGround(doubted), ahead: hike.lines), edition: edition.number)
-        #expect(try colors(MapScreen.drawn(dotted, .over(camera), nil)).green < alone.green)
+        #expect(try colors(seen(dotted, nil)).green < alone.green)
         #expect(keeper.closures(question, in: edition).exact == nil)
         #expect(try see(keeper).red > 10)
         #expect(await keeper.exactClosures(question, in: edition) != nil)
@@ -316,8 +331,8 @@ final class HikeOverTheMapTests {
             let studio = MapStudio(maps: .ofTheApp, trails: TrailsOnMap(new), scale: 2)
             for zoom in [9.0, 10.5, 12.5, 13.75, 15] {
                 let map = try await opened(hike, from: old.number, at: zoom, keeper, in: new)
-                guard case .over(let camera) = map.sight else { return }
-                let engine = MapEngine(studio, camera: camera, size: size, scale: 2)
+                let engine = MapEngine(studio, camera: map.camera, size: size, scale: 2)
+                engine.hike.show(map.sketch)
                 engine.isSeen = true
                 func isReady() -> Bool {
                     !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough && $0.land != 0 }
@@ -327,7 +342,7 @@ final class HikeOverTheMapTests {
                 let renderer = ImageRenderer(
                     content: ZStack {
                         MapPicturesView(engine: engine, size: size, scale: 2)
-                        map
+                        MapLayerView(engine: engine, layer: engine.hike, size: size, scale: 2)
                     }
                     .frame(width: width, height: height).clipped())
                 renderer.scale = 2

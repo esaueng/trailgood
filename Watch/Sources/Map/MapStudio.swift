@@ -37,7 +37,7 @@ actor MapStudio {
     private var land = 0
     /// Of all trails, in the order of the edition.
     private lazy var names = edition.hikes.map(MapTrailName.init)
-    private let painter: MapPainter
+    nonisolated let painter: MapPainter
     private let letters: MapLetters
     private var pictures: [Picture] = []
     private(set) var bytes = 0
@@ -87,6 +87,21 @@ actor MapStudio {
         bytes += image.bytesPerRow * image.height
         while bytes > Self.limit, pictures.count > 1 { bytes -= Self.size(pictures.removeFirst()) }
         return picture
+    }
+
+    /// For whoever draws it only once: with the land, and with the trails as exactly as they can be had.
+    func finished(_ id: MapPictureID) async -> Picture? {
+        _ = await open()
+        _ = await getExact(for: [id])
+        if await lines(id).1 == .none { await getOutlines() }
+        return await picture(id)
+    }
+
+    /// Lines that lie over the map, with a strip around the screen. It isn't kept here: whoever shows it does.
+    func picture(of sketch: MapSketch, at camera: MapCamera, _ size: CGSize) -> CGImage? {
+        // Something else may have been asked for since.
+        guard !Task.isCancelled else { return nil }
+        return autoreleasepool { painter.picture(of: sketch, at: camera, size, margin: MapLayer.margin) }
     }
 
     private static func size(_ picture: Picture) -> Int { picture.image.bytesPerRow * picture.image.height }
