@@ -114,6 +114,8 @@ let project = Project(
                 "Shared/Resources/Fonts/*.ttf",
                 // The same trails, without the coarse map: the watch draws its own.
                 .folderReference(path: "Pack/Watch/Trails"),
+                // All of Michigan from far away. The regions from close up come from the iPhone.
+                .folderReference(path: "Pack/Watch/Map"),
             ],
             entitlements: .dictionary(["com.apple.developer.healthkit": true]),
             scripts: [

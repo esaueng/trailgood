@@ -20,7 +20,7 @@ public final class Edition: Sendable {
 
     let index: AppIndex
     /// Where each hike is in `hikes`.
-    private let places: [Hike.ID: Int]
+    let places: [Hike.ID: Int]
     private let closures: ClosureList
     let store: LibraryStore
     private let loader = Loader()
@@ -62,15 +62,25 @@ public final class Edition: Sendable {
     /// map, on which the hike takes the place of all lines on its path.
     @concurrent
     public func closedByOthers(on hike: Hike) async -> [[Coordinate]] {
+        if let closed = try? await everythingClosedByOthers(on: hike) { return closed }
+        // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
+        return TrailLine.closed(on: hike, by: closedOnes(near: hike))
+    }
+
+    /// The same, for a map that shows nothing of the hike before it knows all of it. It fails where the others can't be read.
+    @concurrent
+    public func everythingClosedByOthers(on hike: Hike) async throws -> [[Coordinate]] {
+        let near = closedOnes(near: hike)
+        return near.isEmpty ? [] : TrailLine.closed(on: hike, by: try await inFull(Set(near.map(\.id))))
+    }
+
+    /// The other trails around it on which something is closed, by their outlines.
+    private func closedOnes(near hike: Hike) -> [Hike] {
         let around = Bounds(hike.lines.lazy.joined())
-        let near = hikes.filter { other in
+        return hikes.filter { other in
             other.id != hike.id && (other.access.status == .closed || !other.lines(.closed).isEmpty)
                 && around.meets(Bounds((other.lines + other.lines(.closed)).lazy.joined()), margin: Self.outlineMargin)
         }
-        guard !near.isEmpty else { return [] }
-        // Where they can't be read, their closed parts are still known, but for those of a trail that is closed as a whole.
-        let others = (try? await inFull(Set(near.map(\.id)))) ?? near
-        return TrailLine.closed(on: hike, by: others)
     }
 
     /// A hike as in `hikes`.

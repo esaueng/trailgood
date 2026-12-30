@@ -143,6 +143,18 @@ extension XCTestCase {
 
     func map(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["map"].firstMatch }
 
+    /// What VoiceOver says is on the full map.
+    func sight(_ app: XCUIApplication) -> String { map(app).value as? String ?? "" }
+
+    /// Turns the crown until the whole state is on the screen.
+    func seeAll(_ app: XCUIApplication) {
+        for _ in 0..<12 where sight(app) != "All of Michigan" {
+            XCUIDevice.shared.rotateDigitalCrown(delta: -2)
+            sleep(1)
+        }
+        XCTAssertEqual(sight(app), "All of Michigan")
+    }
+
     /// Scrolls down a little at a time until it can be tapped.
     /// - Parameters:
     ///   - isFar: It is some screens down.
@@ -216,8 +228,8 @@ extension XCTestCase {
 
     /// A test that failed can leave a hike open, which the app rightly goes on with.
     func endAnyHike(_ app: XCUIApplication) {
-        let trails = app.staticTexts.matching(
-            NSPredicate(format: "label IN {'Trails', 'Trails near you', 'Other trails'}"))
+        // The start screen. At a trailhead there is nothing else in the first view.
+        let trails = app.buttons.matching(NSPredicate(format: "identifier == 'open-map' OR label == 'Start hike'"))
         // A hike a stopped test left behind long ago is asked about first.
         let old = app.buttons["End and save"]
         let isThere = NSPredicate { _, _ in

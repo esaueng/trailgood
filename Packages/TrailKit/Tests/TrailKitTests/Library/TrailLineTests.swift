@@ -186,6 +186,29 @@ struct TrailLineTests {
         #expect(abs(length - 400) < 10)
     }
 
+    /// A map that shows nothing of a trail before it knows all that is closed there has to be told when nobody can say.
+    @Test func whatOthersSayIsNotKnownWhenTheyCantBeRead() async throws {
+        let path = (0...20).map { at(Double($0) * 100, 0) }
+        func made() async throws -> Edition {
+            try await Self.edition {
+                $0.lines = ["a": path, "b": Array(path[3...7]) + [at(700, 800)], "c": [at(0, 9000), at(900, 9000)]]
+                $0.closed = ["b"]
+            }.edition
+        }
+        let whole = try await made()
+        let hike = try #require(try await whole.hike("a"))
+        let away = try #require(try await whole.hike("c"))
+        #expect(try await whole.everythingClosedByOthers(on: hike) == [Array(path[3...7])])
+        // Another one, as the first has them in memory now.
+        let edition = try await made()
+        for region in edition.index.regions {
+            try FileManager.default.removeItem(at: #require(edition.store.url(of: region.trails)))
+        }
+        await #expect(throws: (any Error).self) { try await edition.everythingClosedByOthers(on: hike) }
+        // Nothing around this one is closed, so nothing has to be read.
+        #expect(try await edition.everythingClosedByOthers(on: away).isEmpty)
+    }
+
     /// What the hike says itself isn't said twice.
     @Test func itsOwnClosedPartIsntAmongThoseOfOthers() {
         let path = (0...20).map { at(Double($0) * 100, 0) }

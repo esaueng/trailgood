@@ -112,6 +112,9 @@ scripts/get-pack.sh --maps       # the published trails, 18 MB, 9 MB for the wat
 tuist install && tuist generate
 ```
 
+The full map of the watch is not published with the trails yet. `scripts/get-pack.sh --watch-map <watch-michigan.pmtiles>`
+puts one into the app, and it stays there the next time. Without it the watch has its trails on plain land.
+
 To run it on your iPhone, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`, set your team, and generate
 again.
 
@@ -126,6 +129,10 @@ Add `-only-testing:TrailGoodTests` to the second for only what the app says and 
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
 only a debug build accepts (`UITests/TestEdition.swift`), and their own weather with the same key
 (`UITests/TestWeather.swift`): `edition.set(TestWeather())` before the app starts.
+
+The regions of the watch's map from close up come from outside the app. A debug build takes them from the folder in
+`MAPS_FROM`, and tests from `TEST_RUNNER_MAPS_FROM=<folder> xcodebuild test …`. Then `MapMeasureTests` also prints how much
+memory and time the map takes.
 
 Simulators can't lose contact on time, so tests of a hike on both devices have a stand-in for the other one
 (`Shared/Sources/OtherDevice.swift`, only in debug builds). A debug build also takes it by hand:

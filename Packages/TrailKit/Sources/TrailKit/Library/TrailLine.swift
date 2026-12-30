@@ -248,10 +248,44 @@ public struct TrailLine: Sendable, Hashable {
     /// Each trail only has what its own record says, so of a choice of trails nothing is asked of the others. The data has a
     /// closure in the record of every trail that shares 30 m of it or more. To guess it from what is near would close trails
     /// that only run beside a closed one.
-    static func outlines(_ hikes: [Hike]) -> [TrailLine] {
-        var drawn = NearLines()
-        var lines: [TrailLine] = []
-        func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
+    /// - Parameter isStopped: Asked again and again. Once it is, what comes back isn't all of them.
+    static func outlines(_ hikes: [Hike], isStopped: @escaping () -> Bool = { false }) -> [TrailLine] {
+        var outlines = Outlines(isStopped: isStopped)
+        for hike in hikes where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
+        let others = hikes.filter { $0.access.status != .closed }
+        for hike in others { outlines.add(hike, hike.lines(.closed), .closed) }
+        for hike in others where Closure(hike) == .somewhere { outlines.add(hike, hike.lines, .somewhere) }
+        outlines.add(others.filter { Closure($0) == .noneListed })
+        return outlines.lines
+    }
+
+    /// The same from so far away that nobody can tell the parts of a trail. One with something closed is that as a whole, so
+    /// it can't be lost with a part that is too short to be seen.
+    ///
+    /// Only its own record counts, for the same reason as in `outlines`.
+    /// - Parameters:
+    ///   - isStopped: Asked again and again. Once it is, what comes back isn't all of them.
+    ///   - isShown: By where it is in the list, whether a trail is on the map.
+    static func outlinesFromAfar(
+        _ hikes: [Hike], isStopped: @escaping () -> Bool = { false }, where isShown: (Int) -> Bool = { _ in true }
+    ) -> [TrailLine] {
+        var outlines = Outlines(isStopped: isStopped)
+        let shown = hikes.indices.filter(isShown).map { hikes[$0] }
+        for hike in shown where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
+        let others = shown.filter { $0.access.status != .closed }
+        for hike in others where hike.hasClosedPart { outlines.add(hike, hike.lines, .somewhere) }
+        outlines.add(others.filter { !$0.hasClosedPart })
+        return outlines.lines
+    }
+
+    private struct Outlines {
+        let isStopped: () -> Bool
+        private var drawn = NearLines()
+        private(set) var lines: [TrailLine] = []
+
+        /// What of these lines isn't there yet.
+        mutating func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
+            if isStopped() { return }
             let box = Bounds(hike.lines.lazy.joined())
             let isShort =
                 !hike.lines.isEmpty
@@ -264,14 +298,19 @@ public struct TrailLine: Sendable, Hashable {
             }
             for line in new { drawn.add(line) }
         }
-        for hike in hikes where hike.access.status == .closed { add(hike, hike.lines, .closed) }
-        let others = hikes.filter { $0.access.status != .closed }
-        for hike in others { add(hike, hike.lines(.closed), .closed) }
-        for hike in others where Closure(hike) == .somewhere { add(hike, hike.lines, .somewhere) }
-        let rest = others.filter { Closure($0) == .noneListed }
-        for hike in rest where hike.mayBePrivate != nil { add(hike, hike.lines, .noneListed) }
-        for hike in rest where hike.mayBePrivate == nil { add(hike, hike.lines, .noneListed) }
-        return lines
+
+        /// Trails with nothing closed. Those that may be private come first.
+        mutating func add(_ hikes: [Hike]) {
+            for hike in hikes where hike.mayBePrivate != nil { add(hike, hike.lines, .noneListed) }
+            for hike in hikes where hike.mayBePrivate == nil { add(hike, hike.lines, .noneListed) }
+        }
+    }
+}
+
+extension Hike {
+    /// Its record says that a part of it is closed, wherever that is.
+    var hasClosedPart: Bool {
+        access.status == .partlyClosed || hasUnplacedClosure || !lines(.closed).isEmpty
     }
 }
 

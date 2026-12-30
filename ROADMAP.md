@@ -313,8 +313,10 @@ recommend most for the watch alone, and the one to beat.
       built, but nobody has felt them yet, nor with the wrist down. The next turn gets its own tap once plans exist
       (step 6).
 - [x] A drawn map: the trail, closures, your path, the way back and you.
-- [ ] The detailed map under it, for the areas you choose and those of your favorites. Until then the trail lies on one
-      plain color.
+- [ ] A full map of all Michigan that needs no signal: move it with a finger, come closer with the crown, tap a trail to
+      see what it is and open it. During a hike too, to look at another area. It is built and only tried in the
+      simulator. From close up it needs the maps of the regions, which the iPhone can't send yet. Until then those views
+      are drawn from the map from farther out, with fewer roads.
 - [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
 - [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.

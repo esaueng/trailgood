@@ -719,6 +719,7 @@ number.
 |---|---|
 | Find trails near you | Once, after the first picker: "Your place stays on your watch and iPhone.", "Show the nearest" and "All of Michigan". Only the first leads to Apple's question. It isn't there when watchOS was asked before. |
 | At a trailhead | That trail is on top of the list and fills the first screen: its map with you on it, under the walk its name, its length and what is closed, and "Start hike" at the bottom. A tap on the map opens its page. |
+| Map | One row at the top of the list, and only the trail of a trailhead is above it. The full map behind it opens around you, or with all of Michigan while the watch may not know where you are. |
 | Trails | Favorites, the nearest twelve and every trail that begins where you are, "Start a hike, no trail needed", "All of Michigan", "About the data", and "Hike screen". Until the watch may know where you are, it has "Show the nearest first" and the regions. |
 | A row | Its own small map, next to it the name, how long it is and how far away, and under both what is closed. With the largest text sizes the map is over the words. |
 | Favorites | The trails and routes with a star, the last one first, as on the iPhone. After five comes "All favorites". Under them "Your routes" has the routes without a star, and is "Your other routes" when one has a star. Without any, none of it is there. |
@@ -729,7 +730,7 @@ number.
 | Climb | The heights of the walk with you on them, and what is still to climb. Without heights for the walk the page isn't there. |
 | Numbers | How far you hiked, for how long, your pace, and the sunset. No heart rate: TrailGood never reads it. |
 | Buttons | One swipe to the right, as in Apple's Workout app: "Way back" or "Keep hiking" over "Pause" and "End", which fill the screen whatever the text size. Without a way back to ask for, "Pause" is over "End". Below the edge of the screen, with a small arrow that there is more: that the closures are old, that its trail couldn't be opened, where the hike is recorded when that is the iPhone, and what is wrong with the workout, if anything. |
-| Large map | North is up. The crown goes from what is around you to all of the walk. |
+| Large map | The full map with your hike on it. North is up. The crown goes from close around you to all of Michigan. |
 | Break | "Keep hiking" and "End hike" right under the word. What a break means comes after them. |
 | Saved | Where you walked, how far, how long and how much up, and "Done". Below it the name, and that the hike goes to the iPhone by itself. |
 
@@ -804,8 +805,26 @@ number.
 - Buttons are at least 50 points high, with corners of 25. Those at the bottom of a first view ("Start hike" under the map,
   "Show the nearest", "Allow and start") are 44 on the smallest watches, so that they are in sight. The words over them get
   as large as there is room for. On watches with rounder corners these buttons are a little narrower, so that none is cut.
-- The ground of every screen but a warning and a map is black.
-  There are no woods and no water on the watch yet, so the trail lies on Land alone.
+- The ground of every screen but a warning and a map is black. On the hike screens and in the small maps of the lists the
+  trail lies on Land alone. Woods, water, roads and names are on the full map.
+- **The full map is for looking around**, before a hike from "Map" at the top of the list, and during one with a tap on the
+  hike's map. North is up. A finger moves it, the crown and two taps bring it closer, from all of Michigan to 0.5 m a point.
+  It opens around you and stays with you until you move it. Then a button takes you back.
+- Two buttons lie over it, see-through circles of 30 to 32 that can be touched on 48 or more: "Close the map" next to
+  the clock, and the way back to you at the bottom right, only when it has something to do. The scale is at the bottom
+  left.
+- A tap on a trail draws it as the walk with a white edge, its closed parts still red, also where only another trail on the
+  same path says so. A card at the bottom has its name, length, what is closed and how far away it is. Nearer than 30 m it
+  says "You're here". Where several trails share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's
+  page. During a hike the card only tells, as no second hike can begin.
+- The line of a trail that was tapped covers the red of others on its path, so it comes once the watch knows all that is
+  closed there. Where that can't be read the trail has only its card. The hike under way is there at once, and what the
+  map has in red around it lies over its line, as red as without the hike, since a hike from the iPhone can have begun on
+  other trails. At worst a red line is beside the one of the hike. Only of its own trail does a hike that is known to be
+  from newer trails know more itself.
+- Newer closures from the iPhone come onto the open map, which stays where it is. The card stays with its trail.
+- The card's words grow with the text size as long as some of the map is in sight above it.
+- A warning comes to the front over the full map too, whatever it shows.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
   in the dark-mode color. Nothing moves, and it is drawn again only when it says something else or you are 30 m on.
 - watchOS draws the clock white, and an app can't change that. On amber it therefore has a small dark ground of its own.
@@ -916,7 +935,10 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   small ones.
 - On the map of the regions the outlines are Lake. A region on the phone is filled with Lake, with a tick, and the one
   that is picked has a thicker outline. While a map comes, its region says how many percent have come.
-- The watch always uses the dark map, with lines 1.3 times as wide and no height lines, tracks or names.
+- The watch always uses the dark map, with lines 1.3 times as wide and no height lines. Around a hike it has only what
+  you follow and the trails nearby. The full map has woods, water, roads, tracks and names too, never one name over another,
+  and more of them the closer you are. From far away its trails are thin lines without dashes, and one that has something
+  closed is red, also when only a part of it is: from there nobody can tell the parts.
 
 ## Website
 
