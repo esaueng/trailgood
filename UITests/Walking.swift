@@ -130,7 +130,9 @@ extension XCTestCase {
     /// The button with the layers on the map, and what comes next to it.
     @discardableResult
     func openTheKindsOfMap(in app: XCUIApplication) -> XCUIElement {
-        let (button, kinds) = (app.buttons["map-kind"].firstMatch, app.descendants(matching: .any)["map-kinds"].firstMatch)
+        let (button, kinds) = (
+            app.buttons["map-kind"].firstMatch, app.descendants(matching: .any)["map-kinds"].firstMatch
+        )
         XCTAssertTrue(button.waitForExistence(timeout: 20))
         button.tap()
         XCTAssertTrue(kinds.waitForExistence(timeout: 5))
@@ -258,7 +260,7 @@ extension XCTestCase {
         locate.tap()
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         if prompt.waitForExistence(timeout: 3) { prompt.tap() }
-        for second in 0..<10 where locate.exists {
+        for second in 0..<10 where locate.exists && locate.value as? String != "In the middle" {
             place((here.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), here.longitude))
             sleep(1)
         }

@@ -166,11 +166,12 @@ final class FollowHikeUITests: XCTestCase {
             sleep(1)
         }
 
-        // The bare map leaves only the numbers, and another tap brings the rest back.
+        // The bare map leaves only the numbers and the way back to the hiker, and another tap brings the rest back.
         map.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(figure("left", in: app).isHittable)
         XCTAssertFalse(status.exists || compass.exists)
+        XCTAssertTrue(app.buttons["Go to where you are"].firstMatch.isHittable)
         keepPicture(of: app, "Only the numbers")
         // Also where the hiker is on it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()

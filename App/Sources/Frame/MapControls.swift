@@ -4,6 +4,8 @@ import TrailKit
 /// What stands on the map itself, without boxes: the compass and buttons in the upper right corner.
 struct MapCorner: View {
     let map: MapModel
+    /// Only the way back to the hiker is left on the map, where it always is.
+    let isPutAway: Bool
     /// The map is with the hiker, and the compass changes what is up.
     var isOnTrail = false
     /// Opens the rain map, on Find.
@@ -12,10 +14,14 @@ struct MapCorner: View {
     var kindsRoom: CGSize?
     /// During a hike there can be room for the compass only.
     var kindsFade: FadesUnder?
+    /// To the hiker, from anywhere on the map. It is always there.
     let locate: () -> Void
+    /// The same as of the button for the kinds.
+    var locateFades: FadesUnder?
+    /// For the first time: there is no place yet to go to.
     var isLooking = false
-    /// The hiker isn't on the map, or nobody has asked yet where they are.
-    let asksWhere: Bool
+    /// They are in the middle of the map already.
+    let isWithMe: Bool
     /// Back to all of what a page is about, once a finger has moved the map away from it.
     var whole: (() -> Void)?
     /// Between the map and the list that does the same without it, while a route is drawn.
@@ -27,59 +33,86 @@ struct MapCorner: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Button {
-                if isOnTrail { map.turn() } else { map.turnNorth() }
-            } label: {
-                CompassFace(direction: map.direction)
+            Group {
+                compass
+                if let list {
+                    Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
+                        .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")
+                }
+                if let kindsRoom { kinds(kindsRoom) }
             }
-            .buttonStyle(OnMapCircle(hasGround: false))
-            .accessibilityLabel("Compass")
-            .accessibilityValue(
-                isOnTrail && turnsWithMe ? "The way you walk is up" : map.direction == 0 ? "North is up" : "Turned"
-            )
-            .accessibilityHint(isOnTrail && !turnsWithMe ? "Turns the way you walk up" : "Turns north up")
-            if let list {
-                Button(action: list) { Image(systemName: showsList ? "map" : "list.bullet") }
-                    .buttonStyle(OnMapCircle()).accessibilityLabel(showsList ? "Map" : "List")
-            }
-            if let kindsRoom { kinds(kindsRoom) }
-            if asksWhere {
-                Button(action: locate) { Image(systemName: isLooking ? "location.fill" : "location") }
-                    .buttonStyle(OnMapCircle())
-                    .accessibilityLabel(isLooking ? "Finding you" : "Go to where you are")
-                    .disabled(isLooking)
-                    .transition(.opacity)
-            }
+            .modifier(PutAway(isAway: isPutAway))
+            // Over what is below, for the card with the kinds.
+            .zIndex(1)
+            if let locateFades { toMe.modifier(locateFades) } else { toMe }
             if let whole {
                 Button(action: whole) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(OnMapCircle()).accessibilityLabel("Show all of it")
-                    .transition(.opacity)
+                    .transition(.opacity).modifier(PutAway(isAway: isPutAway))
             }
+        }
+    }
+
+    private var compass: some View {
+        Button {
+            if isOnTrail { map.turn() } else { map.turnNorth() }
+        } label: {
+            CompassFace(direction: map.direction)
+        }
+        .buttonStyle(OnMapCircle(hasGround: false))
+        .accessibilityLabel("Compass")
+        .accessibilityValue(
+            isOnTrail && turnsWithMe ? "The way you walk is up" : map.direction == 0 ? "North is up" : "Turned"
+        )
+        .accessibilityHint(isOnTrail && !turnsWithMe ? "Turns the way you walk up" : "Turns north up")
+    }
+
+    /// Filled while the hiker is in the middle, as in Apple Maps.
+    private var toMe: some View {
+        Button(action: locate) {
+            Image(systemName: isLooking ? "location.magnifyingglass" : isWithMe ? "location.fill" : "location")
+        }
+        .buttonStyle(OnMapCircle())
+        .accessibilityLabel(isLooking ? "Finding you" : "Go to where you are")
+        .accessibilityValue(isWithMe ? "In the middle" : "")
+        .disabled(isLooking)
+    }
+
+    /// Keeps its place, so that what stays doesn't move.
+    private struct PutAway: ViewModifier {
+        let isAway: Bool
+
+        func body(content: Content) -> some View {
+            content.opacity(isAway ? 0 : 1).allowsHitTesting(!isAway).accessibilityHidden(isAway)
         }
     }
 
     /// Opens the kinds of map next to it.
     @ViewBuilder private func kinds(_ room: CGSize) -> some View {
-        let button = Button { map.isChoosing.toggle() } label: { Image(systemName: "square.3.layers.3d") }
-            .buttonStyle(OnMapCircle(isOn: map.isChoosing))
-            .accessibilityLabel(rain == nil ? "Kind of map" : "Kind of map, and rain")
-            .accessibilityValue(MapKind.choice.value.name)
-            .accessibilityIdentifier("map-kind")
-            .overlay(alignment: .topTrailing) {
-                ZStack(alignment: .topTrailing) {
-                    if map.isChoosing {
-                        MapKindCard(map: map, room: room, rain: rain)
-                            .transition(
-                                reduceMotion
-                                    ? .opacity : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
-                    }
+        let button = Button {
+            map.isChoosing.toggle()
+        } label: {
+            Image(systemName: "square.3.layers.3d")
+        }
+        .buttonStyle(OnMapCircle(isOn: map.isChoosing))
+        .accessibilityLabel(rain == nil ? "Kind of map" : "Kind of map, and rain")
+        .accessibilityValue(MapKind.choice.value.name)
+        .accessibilityIdentifier("map-kind")
+        .overlay(alignment: .topTrailing) {
+            ZStack(alignment: .topTrailing) {
+                if map.isChoosing {
+                    MapKindCard(map: map, room: room, rain: rain)
+                        .transition(
+                            reduceMotion
+                                ? .opacity : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
                 }
-                .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.25), value: map.isChoosing)
-                .frame(width: min(room.width, 292), alignment: .topTrailing)
-                .offset(x: -52)
             }
-            // Over the buttons below it.
-            .zIndex(1)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.25), value: map.isChoosing)
+            .frame(width: min(room.width, 292), alignment: .topTrailing)
+            .offset(x: -52)
+        }
+        // Over the buttons below it.
+        .zIndex(1)
         if let kindsFade { button.modifier(kindsFade) } else { button }
     }
 }

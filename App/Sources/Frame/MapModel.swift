@@ -146,8 +146,8 @@ final class MapModel {
     var now: MapSight?
     /// The choice of what kind of map it is lies on the map. The first touch of the map takes it away.
     var isChoosing = false
-    /// Where the hiker is lies outside of what can be seen.
-    var isPlaceOutOfSight = false
+    /// Where the hiker is lies in the middle of what can be seen, as near as anybody would put it.
+    var isPlaceInTheMiddle = false
     /// What the scale needs and the compass shows. They follow the map while it moves.
     var direction = 0.0
     var metres = 0.0
