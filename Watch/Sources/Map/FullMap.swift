@@ -28,22 +28,29 @@ struct FullMap: View {
         ZStack {
             Color(hex: Shade.land.dark)
             if let engine {
-                MapScreen(engine: engine, edition: edition, hiking: hiking, open: open, close: close)
+                MapScreen(engine: engine, hiking: hiking, open: open, close: close)
             }
         }
         .frame(width: screen.width, height: screen.height)
-        .task(id: edition.number) { if engine == nil { engine = made() } }
-        .onDisappear { engine?.isSeen = false }
+        .task(id: edition.number) {
+            if engine?.edition.number == edition.number { return }
+            let studio = model.mapTrails.studio(for: edition, scale: scale)
+            // The iPhone can send a newer one at any time. The map stays where it is.
+            if let engine { engine.use(studio) } else { engine = made(studio) }
+        }
+        .onDisappear {
+            engine?.isSeen = false
+            model.mapTrails.forget()
+        }
     }
 
-    private func made() -> MapEngine {
+    private func made(_ studio: MapStudio) -> MapEngine {
         let place = hiking?.map.me?.place ?? hiking?.start ?? model.whereabouts.place
         let camera = place.map {
             MapCamera(middle: WorldPoint($0), zoom: hiking == nil ? MapScreen.around : MapScreen.onTheTrail)
         }
         let new = MapEngine(
-            model.mapTrails.studio(for: edition, scale: scale), camera: camera ?? .wholeState(screen.size),
-            size: screen.size, scale: scale)
+            studio, camera: camera ?? .wholeState(screen.size), size: screen.size, scale: scale)
         new.hiker(at: place.map { WorldPoint($0) })
         // Also before the watch knows where that is: it goes there once it does, unless the hiker moves the map first.
         if hiking == nil || hiking?.map.me != nil { new.follow(zoom: new.camera.zoom) }
@@ -62,7 +69,6 @@ struct MapScreen: View {
     private static let reach = 22.0
 
     @Bindable var engine: MapEngine
-    let edition: Edition
     let hiking: FullMap.Hiking?
     let open: ((Hike.ID) -> Void)?
     let close: () -> Void
@@ -74,22 +80,17 @@ struct MapScreen: View {
     @Environment(\.isLuminanceReduced) private var isDimmed
     @Environment(\.accessibilityReduceMotion) private var isCalm
     @FocusState private var isFocused: Bool
-    @State private var picked: Picked?
+    @State private var picked: PickedTrail?
     @State private var cardHeight = 0.0
-    /// The same for the hike under way.
-    @State private var closedOnHike: [[Coordinate]] = []
+    /// Where another trail on the path of the hike under way is closed. Nil until that is known.
+    @State private var closedOnHike: (hike: Hike.ID, edition: Int, lines: [[Coordinate]])?
 
-    /// The trails on the path that was tapped, and which of them the card shows.
-    struct Picked {
-        var trails: [Int]
-        var index = 0
-        /// Of the one shown.
-        var ground: MapGround
-        /// Where another trail on its path is closed. Its own line covers the one that said so.
-        var closedByOthers: [[Coordinate]] = []
-        /// Where the finger was.
-        var tapped: WorldPoint?
-        var trail: Int { trails[index] }
+    /// The trails and closures on the map. Nothing over it is from another edition.
+    private var edition: Edition { engine.edition }
+
+    private struct Reading: Equatable {
+        var trail: Hike.ID?
+        var edition: Int
     }
 
     private var me: Coordinate? { hiking == nil ? model.whereabouts.place : hiking?.map.me?.place }
@@ -136,24 +137,29 @@ struct MapScreen: View {
             if old == nil, new != nil, engine.isFollowing { engine.follow(zoom: closeEnough) }
         }
         .onChange(of: taken, initial: true) { engine.clear = taken }
-        .task(id: picked?.trail) { await readPicked() }
-        .task(id: hiking?.map.ground.hike?.id) { await readHike() }
+        // The card stays with its trail, whatever is new of it.
+        .onChange(of: edition.number) { picked = picked?.followed(to: edition) }
+        .task(id: Reading(trail: picked?.trail, edition: edition.number)) { await readPicked() }
+        .task(id: Reading(trail: hiking?.map.ground.hike?.id, edition: edition.number)) { await readHike() }
         // The card has its name already.
         .onChange(of: picked?.trail) { engine.unnamed = picked.map { [$0.trail] } ?? [] }
     }
 
-    /// From close up an outline would lie beside its trail, and it doesn't know where something is closed.
     private func readPicked() async {
-        guard let trail = picked?.trail, let full = try? await edition.hike(edition.hikes[trail].id) else { return }
-        let closed = await edition.closedByOthers(on: full)
-        guard picked?.trail == trail else { return }
-        picked?.ground = MapGround(full)
-        picked?.closedByOthers = closed
+        guard let trail = picked?.trail, let lines = await PickedTrail.lines(of: trail, in: edition),
+            !Task.isCancelled
+        else { return }
+        picked?.take(lines)
     }
 
     private func readHike() async {
-        guard let hike = hiking?.map.ground.hike, !hike.hasNoTrail else { return closedOnHike = [] }
-        closedOnHike = await edition.closedByOthers(on: hike)
+        guard let hike = hiking?.map.ground.hike, !hike.hasNoTrail else { return }
+        let edition = edition
+        // Where it can't be read the hike has what its own record says, as on its other pages: nobody on the way can do
+        // without it.
+        let lines = await edition.closedByOthers(on: hike)
+        guard !Task.isCancelled else { return }
+        closedOnHike = (hike.id, edition.number, lines)
     }
 
     private var closeEnough: Double { hiking == nil ? Self.around : Self.onTheTrail }
@@ -165,9 +171,8 @@ struct MapScreen: View {
         let sight = DrawnMap.Sight.over(engine.camera)
         ZStack {
             // Under the hike, whose closed parts nothing may cover.
-            if let picked {
-                DrawnMap(
-                    ground: picked.ground, closedByOthers: picked.closedByOthers, sight: sight, isPicked: true)
+            if let lines = picked?.lines(over: edition) {
+                DrawnMap(ground: lines.ground, closedByOthers: lines.closedByOthers, sight: sight, isPicked: true)
             }
             if let hiking { drawn(hiking, sight) }
             if hiking == nil, let me {
@@ -179,7 +184,13 @@ struct MapScreen: View {
 
     private func drawn(_ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight) -> DrawnMap {
         var drawn = hiking.map.drawn(sight)
-        (drawn.start, drawn.closedByOthers) = (hiking.start, closedOnHike)
+        drawn.start = hiking.start
+        guard let hike = hiking.map.ground.hike, !hike.hasNoTrail else { return drawn }
+        if let known = closedOnHike, known.hike == hike.id, known.edition == edition.number {
+            drawn.closedByOthers = known.lines
+        } else {
+            drawn.isWaiting = true
+        }
         return drawn
     }
 
@@ -217,16 +228,14 @@ struct MapScreen: View {
         }
         Task {
             let found = await engine.trails(at: point, within: Self.reach)
-            pick(found.sorted { edition.hikes[$0].trailMiles < edition.hikes[$1].trailMiles }, at: point)
+            pick(found.sorted { $0.trailMiles < $1.trailMiles }, at: point)
         }
     }
 
-    private func pick(_ trails: [Int], at point: CGPoint? = nil) {
-        guard let first = trails.first else { return picked = nil }
+    private func pick(_ trails: [Hike], at point: CGPoint? = nil) {
         let isCardThere = picked != nil
-        picked = Picked(
-            trails: trails, ground: MapGround(pickedOutline: edition.hikes[first]),
-            tapped: point.map { engine.camera.place(at: $0, in: screen.size) })
+        picked = PickedTrail(
+            trails, of: edition, tapped: point.map { engine.camera.place(at: $0, in: screen.size) })
         // Otherwise once it is known how high the card is.
         if isCardThere { makeRoom() }
     }
@@ -238,14 +247,6 @@ struct MapScreen: View {
         let card = size(ofCard: true).minY
         guard point.y > card - 16 else { return }
         engine.move(by: CGSize(width: 0, height: point.y - (screen.clock.maxY + card) / 2))
-    }
-
-    /// The next trail on the same path.
-    private func showNext() {
-        guard var now = picked, now.trails.count > 1 else { return }
-        now.index = (now.index + 1) % now.trails.count
-        (now.ground, now.closedByOthers) = (MapGround(pickedOutline: edition.hikes[now.trail]), [])
-        picked = now
     }
 
     // MARK: Around the map
@@ -311,11 +312,11 @@ struct MapScreen: View {
             .allowsHitTesting(false)
         if let edge = hiking?.edge { RingView(shown: .warning(edge)).equatable() }
         MapButton(sign: "xmark", name: MapWords.close, across: across, action: close).position(closeButton)
-        if let picked {
-            let hike = edition.hikes[picked.trail]
+        if let picked, let hike = edition.outline(picked.trail) {
             MapCard(
                 hike: hike, away: me.map(hike.distance), index: picked.index, count: picked.trails.count,
-                corner: screen.corner - margin, open: open.map { open in { open(hike.id) } }, next: showNext
+                corner: screen.corner - margin, open: open.map { open in { open(hike.id) } },
+                next: { self.picked?.showNext(of: edition) }
             ) { self.picked = nil }
             .onGeometryChange(for: Double.self) {
                 $0.size.height
@@ -370,15 +371,14 @@ struct MapScreen: View {
 
     /// Something to find for whoever can't see the lines.
     private var trailsInSight: some View {
-        ForEach(engine.inSight.prefix(8), id: \.trail) { trail, place in
-            let hike = edition.hikes[trail]
+        ForEach(engine.inSight.prefix(8), id: \.trail.id) { hike, place in
             let point = engine.camera.point(place, in: screen.size)
             Color.clear.frame(width: 30, height: 30)
                 .accessibilityElement()
                 .accessibilityLabel([hike.name, NoticeText(hike).brief].compactMap(\.self).joined(separator: ", "))
                 .accessibilityIdentifier("trail-\(hike.id)")
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { pick([trail]) }
+                .accessibilityAction { pick([hike]) }
                 .position(x: min(max(point.x, 15), screen.width - 15), y: min(max(point.y, 15), screen.height - 15))
                 .allowsHitTesting(false)
         }
@@ -440,10 +440,4 @@ private struct MapNamesView: View {
 
 extension MapGround {
     @MainActor static let nothing = MapGround(nil)
-
-    /// A trail that was tapped, until its exact lines are there. Of one that is closed in part the outline can't tell where, so
-    /// nothing is drawn of it: the closed part would look like a way to follow.
-    convenience init(pickedOutline hike: Hike) {
-        self.init([.partlyClosed, .rerouted].contains(hike.access.status) ? nil : hike)
-    }
 }

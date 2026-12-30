@@ -249,9 +249,56 @@ public struct TrailLine: Sendable, Hashable {
     /// closure in the record of every trail that shares 30 m of it or more. To guess it from what is near would close trails
     /// that only run beside a closed one.
     static func outlines(_ hikes: [Hike]) -> [TrailLine] {
-        var drawn = NearLines()
-        var lines: [TrailLine] = []
-        func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
+        var outlines = Outlines()
+        for hike in hikes where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
+        let others = hikes.filter { $0.access.status != .closed }
+        for hike in others { outlines.add(hike, hike.lines(.closed), .closed) }
+        for hike in others where Closure(hike) == .somewhere { outlines.add(hike, hike.lines, .somewhere) }
+        outlines.add(others.filter { Closure($0) == .noneListed })
+        return outlines.lines
+    }
+
+    /// The same from so far away that nobody can tell the parts of a trail. One with something closed is that as a whole, so
+    /// it can't be lost with a part that is too short to be seen.
+    ///
+    /// It counts what the record of a trail says, and what another one says of the path they share, also one that isn't on
+    /// this map.
+    /// - Parameter isShown: By where it is in the list, whether a trail is on the map.
+    static func outlinesFromAfar(_ hikes: [Hike], where isShown: (Int) -> Bool = { _ in true }) -> [TrailLine] {
+        var closed = NearLines()
+        var around: [Bounds] = []
+        for hike in hikes {
+            for line in hike.access.status == .closed ? hike.lines : hike.lines(.closed) where !line.isEmpty {
+                closed.add(line)
+                around.append(Bounds(line))
+            }
+        }
+        func isClosedByOthers(_ line: [Coordinate]) -> Bool {
+            let box = Bounds(line)
+            return around.contains { $0.meets(box, margin: beside) }
+                && closed.isBeside(line, within: beside, along: along, step: step)
+        }
+        var outlines = Outlines()
+        let shown = hikes.indices.filter(isShown).map { hikes[$0] }
+        for hike in shown where hike.access.status == .closed { outlines.add(hike, hike.lines, .closed) }
+        var rest: [Hike] = []
+        for hike in shown where hike.access.status != .closed {
+            if hike.hasClosedPart || hike.lines.contains(where: isClosedByOthers) {
+                outlines.add(hike, hike.lines, .somewhere)
+            } else {
+                rest.append(hike)
+            }
+        }
+        outlines.add(rest)
+        return outlines.lines
+    }
+
+    private struct Outlines {
+        private var drawn = NearLines()
+        private(set) var lines: [TrailLine] = []
+
+        /// What of these lines isn't there yet.
+        mutating func add(_ hike: Hike, _ new: [[Coordinate]], _ closure: Closure) {
             let box = Bounds(hike.lines.lazy.joined())
             let isShort =
                 !hike.lines.isEmpty
@@ -264,14 +311,19 @@ public struct TrailLine: Sendable, Hashable {
             }
             for line in new { drawn.add(line) }
         }
-        for hike in hikes where hike.access.status == .closed { add(hike, hike.lines, .closed) }
-        let others = hikes.filter { $0.access.status != .closed }
-        for hike in others { add(hike, hike.lines(.closed), .closed) }
-        for hike in others where Closure(hike) == .somewhere { add(hike, hike.lines, .somewhere) }
-        let rest = others.filter { Closure($0) == .noneListed }
-        for hike in rest where hike.mayBePrivate != nil { add(hike, hike.lines, .noneListed) }
-        for hike in rest where hike.mayBePrivate == nil { add(hike, hike.lines, .noneListed) }
-        return lines
+
+        /// Trails with nothing closed. Those that may be private come first.
+        mutating func add(_ hikes: [Hike]) {
+            for hike in hikes where hike.mayBePrivate != nil { add(hike, hike.lines, .noneListed) }
+            for hike in hikes where hike.mayBePrivate == nil { add(hike, hike.lines, .noneListed) }
+        }
+    }
+}
+
+extension Hike {
+    /// Its record says that a part of it is closed, wherever that is.
+    fileprivate var hasClosedPart: Bool {
+        access.status == .partlyClosed || hasUnplacedClosure || !lines(.closed).isEmpty
     }
 }
 
@@ -321,6 +373,11 @@ private struct NearLines {
     /// `line` without what goes on for `along` right beside one of these.
     func rest(of line: [Coordinate], beside: Double, along: Double, step: Double) -> [[Coordinate]] {
         split(line, beside: beside, along: along, step: step).filter { !$0.isBeside }.map(\.points)
+    }
+
+    /// Whether any of `line` goes on for `along` right beside one of these.
+    func isBeside(_ line: [Coordinate], within beside: Double, along: Double, step: Double) -> Bool {
+        split(line, beside: beside, along: along, step: step).contains(where: \.isBeside)
     }
 
     /// `line` in parts: what goes on for `along` right beside one of these, and the rest of it.

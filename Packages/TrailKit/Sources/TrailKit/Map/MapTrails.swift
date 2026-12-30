@@ -47,10 +47,7 @@ public struct MapTrails: Sendable {
     /// - Parameters:
     ///   - places: Where each trail is in the list of the edition. One that isn't there is left out.
     ///   - step: Points closer to the last one than this are left out, m, and so are lines much shorter than it.
-    ///   - isWanted: By where it is in the list, whether a trail is on this map. A line goes when none of its trails is.
-    init(
-        _ all: [TrailLine], places: [Hike.ID: Int], step: Double = 0, where isWanted: (Int) -> Bool = { _ in true }
-    ) {
+    init(_ all: [TrailLine], places: [Hike.ID: Int], step: Double = 0) {
         var ends = Ends(all)
         var known: [[Int32]: Range<Int32>] = [:]
         for index in all.indices where !ends.isUsed[index] {
@@ -59,7 +56,7 @@ public struct MapTrails: Sendable {
             var parts: [(owners: [Int32], points: [SIMD2<Int32>])] = []
             var isShort = true
             for (index, isTurned) in chain {
-                let own = all[index].trails.compactMap { places[$0] }.filter(isWanted).map { Int32($0) }
+                let own = all[index].trails.compactMap { places[$0] }.map { Int32($0) }
                 guard !own.isEmpty else {
                     // The rest of the chain is another line.
                     add(parts, Look(all[index]), isShort: isShort, step: step, &known)
@@ -125,6 +122,18 @@ public struct MapTrails: Sendable {
             return
         }
         lines.append(Line(look: look, isShort: isShort, pieces: Int32(firstPiece)..<Int32(pieces.count)))
+    }
+
+    /// Every line of these trails, also where it runs on that of another one.
+    init(_ hikes: [Hike], places: [Hike.ID: Int]) {
+        var known: [[Int32]: Range<Int32>] = [:]
+        for hike in hikes {
+            guard let place = places[hike.id] else { continue }
+            for line in hike.lines {
+                let points = line.map { Self.point(WorldPoint($0)) }
+                add([([Int32(place)], points)], .noneListed, isShort: false, step: 0, &known)
+            }
+        }
     }
 
     /// Finds the line that goes on where another one ends.
@@ -274,7 +283,8 @@ extension MapTrails.Look {
 /// The trails of an edition for a map that shows all of them. The outlines of all of them stay in memory. Of the exact lines,
 /// which a map from close up needs, only those around what is shown do.
 public actor TrailsOnMap {
-    /// All trails by their outlines, for a map from far away, from less far, and from as close as they can be used.
+    /// All trails by their outlines, for a map from far away, from less far, and from as close as they can be used. On the
+    /// first two no parts of a trail can be told, so one with something closed is that as a whole.
     public struct Outlines: Sendable {
         /// 700 m from point to point, without the shortest trails.
         public let far: MapTrails
@@ -291,19 +301,16 @@ public actor TrailsOnMap {
     /// From the farthest away a trail smaller than this would only be a dot, m.
     private static let shortest = 1500.0
 
-    private let edition: Edition
-    private let places: [Hike.ID: Int]
-    private let boxes: [Bounds]
+    public nonisolated let edition: Edition
+    /// Both are worked out when they are first needed, as whoever makes this may be on the main thread.
+    private lazy var places = Dictionary(edition.hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
+    private lazy var boxes = edition.hikes.map { Bounds($0.lines.lazy.joined()) }
     /// The outlines, once they are worked out.
     public private(set) var ready: Outlines?
     private var working: Task<Outlines, Never>?
     private var squares: [(id: MapTileID, trails: MapTrails)] = []
 
-    public init(_ edition: Edition) {
-        self.edition = edition
-        places = Dictionary(edition.hikes.enumerated().map { ($1.id, $0) }) { first, _ in first }
-        boxes = edition.hikes.map { Bounds($0.lines.lazy.joined()) }
-    }
+    public init(_ edition: Edition) { self.edition = edition }
 
     /// Working them out the first time takes a moment, and what is in memory can be asked for meanwhile.
     public func outlines() async -> Outlines {
@@ -317,15 +324,28 @@ public actor TrailsOnMap {
     }
 
     private static func outlines(_ edition: Edition, _ places: [Hike.ID: Int], _ boxes: [Bounds]) -> Outlines {
-        let lines = TrailLine.outlines(edition.hikes)
         let isLarge = boxes.map { box in
             box.south <= box.north
                 && Coordinate(latitude: box.south, longitude: box.west).distance(
                     to: Coordinate(latitude: box.north, longitude: box.east)) >= shortest
         }
+        // One after the other: side by side they would need 90 MB for a moment, and an app on a watch may not have that.
         return Outlines(
-            far: MapTrails(lines, places: places, step: 700) { isLarge[$0] },
-            middle: MapTrails(lines, places: places, step: 130), near: MapTrails(lines, places: places))
+            far: MapTrails(
+                TrailLine.outlinesFromAfar(edition.hikes) { isLarge[$0] }, places: places, step: 700),
+            middle: MapTrails(TrailLine.outlinesFromAfar(edition.hikes), places: places, step: 130),
+            near: MapTrails(TrailLine.outlines(edition.hikes), places: places))
+    }
+
+    /// The trails that come by a place, by the outline of each, and how far from it, as a share of the world. The nearest
+    /// first. `Outlines` have a path that several share only once, with the first of them.
+    public func byOutline(at place: WorldPoint, within reach: Double) -> [(trail: Int, distance: Double)] {
+        let area = Bounds([
+            WorldPoint(x: place.x - reach, y: place.y - reach).coordinate,
+            WorldPoint(x: place.x + reach, y: place.y + reach).coordinate,
+        ])
+        let near = boxes.indices.filter { boxes[$0].meets(area, margin: 0) }.map { edition.hikes[$0] }
+        return MapTrails(near, places: places).trails(by: place, within: reach)
     }
 
     /// What of these squares is in memory already.

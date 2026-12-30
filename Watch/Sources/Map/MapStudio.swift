@@ -9,6 +9,8 @@ actor MapStudio {
         let id: MapPictureID
         let image: CGImage
         let trails: Trails
+        /// Which files the land is from. Zero is plain land, before they are open.
+        let land: Int
         /// Drawn before the trails were there as exactly as this one can have them, so there is a better one to come.
         var isRough: Bool { trails < (id.zoom >= MapStudio.exact ? .exact : .outlines) }
     }
@@ -25,40 +27,59 @@ actor MapStudio {
     static let limit = 14 << 20
     private static let mostLetters = 80
 
-    let files: MapFiles
+    /// Where a trail is in its list means nothing for any other edition, so that never leaves the studio.
+    nonisolated let edition: Edition
     let trails: TrailsOnMap
-    private let names: [MapTrailName]
+    private let maps: MapsOnWatch
+    private var files: MapFiles?
+    private var land = 0
+    /// Of all trails, in the order of the edition.
+    private lazy var names = edition.hikes.map(MapTrailName.init)
     private let painter: MapPainter
     private let letters: MapLetters
     private var pictures: [Picture] = []
     private(set) var bytes = 0
     private var written: [(key: String, image: CGImage, size: CGSize)] = []
 
-    /// - Parameter names: Of all trails, in the order of the edition.
-    init(files: MapFiles, trails: TrailsOnMap, names: [MapTrailName], scale: Double) {
-        (self.files, self.trails, self.names) = (files, trails, names)
+    init(maps: MapsOnWatch, trails: TrailsOnMap, scale: Double) {
+        (self.maps, self.trails, edition) = (maps, trails, trails.edition)
+        // From the last time. Whether they are still the ones there are is looked at in `open`.
+        files = maps.open
+        land = files == nil ? 0 : 1
         (painter, letters) = (MapPainter(scale: scale), MapLetters(scale: scale))
+    }
+
+    /// Opens the files of the land. Until that is done the trails are on plain land.
+    /// - Returns: What `land` of a picture has to be now.
+    func open() async -> Int {
+        let now = await maps.files()
+        if now !== files { (files, land) = (now, land + 1) }
+        return land
     }
 
     // MARK: Pictures
 
     func picture(_ id: MapPictureID) async -> Picture? {
         let known = pictures.lastIndex { $0.id == id }
-        if let known, !pictures[known].isRough {
+        if let known, !pictures[known].isRough, pictures[known].land == land {
             pictures.append(pictures.remove(at: known))
             return pictures.last
         }
         let (lines, exactness) = await lines(id)
-        if let known = pictures.last(where: { $0.id == id }), exactness <= known.trails { return known }
+        if let known = pictures.last(where: { $0.id == id }), exactness <= known.trails, known.land == land {
+            return known
+        }
         guard !Task.isCancelled else { return nil }
         let made = autoreleasepool { () -> CGImage? in
-            let ground = files.zooms.flatMap { zooms in
-                files.tile(for: id.square.parent(at: MapPainter.ground(at: id.square.zoom, of: zooms)))
+            let ground = files.flatMap { files in
+                files.zooms.flatMap { zooms in
+                    files.tile(for: id.square.parent(at: MapPainter.ground(at: id.square.zoom, of: zooms)))
+                }
             }
             return painter.picture(id, ground: ground, trails: lines)
         }
         guard let image = made else { return nil }
-        let picture = Picture(id: id, image: image, trails: exactness)
+        let picture = Picture(id: id, image: image, trails: exactness, land: land)
         remove { $0.id == id }
         pictures.append(picture)
         bytes += image.bytesPerRow * image.height
@@ -84,8 +105,9 @@ actor MapStudio {
         return ([Self.outlines(outlines, at: id.zoom)], .outlines)
     }
 
+    /// As long as lines have no dashes nobody can tell the parts of a trail, and the first two don't either.
     static func outlines(_ outlines: TrailsOnMap.Outlines, at zoom: Double) -> MapTrails {
-        zoom < 7.8 ? outlines.far : zoom < 10.5 ? outlines.middle : outlines.near
+        zoom < 7.8 ? outlines.far : zoom < MapPainter.dashes ? outlines.middle : outlines.near
     }
 
     /// The squares whose exact lines these pictures need, the first first.
@@ -109,7 +131,44 @@ actor MapStudio {
         return await !trails.exact(wanted).isEmpty
     }
 
-    /// The lines in a view with all trails that are on them, for what is under a finger.
+    /// All trails on the path under a finger, and no others.
+    /// - Parameter reach: How far from the finger it can be, points.
+    func trails(at point: CGPoint, within reach: Double, in camera: MapCamera, _ size: CGSize) async -> [Hike] {
+        let place = camera.place(at: point, in: size)
+        let metre = 1 / camera.metres / camera.world
+        let reach = reach / camera.world
+        // On one path they are a few points apart at most.
+        var apart = 3 / camera.world
+        var near: [Int: Double] = [:]
+        if camera.zoom >= Self.exact, let lines = await exactLines(around: place, within: reach) {
+            for lines in lines {
+                for (trail, distance) in lines.trails(by: place, within: reach) {
+                    near[trail] = min(near[trail] ?? .infinity, distance)
+                }
+            }
+        } else {
+            // An outline is up to 10 m beside its trail, so two of one path can be twice as far from each other.
+            apart = max(apart, 20 * metre)
+            near = Dictionary(
+                uniqueKeysWithValues: await trails.byOutline(at: place, within: reach + 10 * metre))
+        }
+        guard let nearest = near.values.min() else { return [] }
+        return near.filter { $0.value <= nearest + apart }.map(\.key).sorted().map { edition.hikes[$0] }
+    }
+
+    /// Nil when they can't be read.
+    private func exactLines(around place: WorldPoint, within reach: Double) async -> [MapTrails]? {
+        var squares: [MapTileID] = []
+        for (x, y) in [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)] {
+            let corner = WorldPoint(x: place.x + x * reach, y: place.y + y * reach)
+            let square = MapTileID(zoom: TrailsOnMap.level, at: corner)
+            if !squares.contains(square) { squares.append(square) }
+        }
+        let found = await trails.exact(squares)
+        return found.count == squares.count ? Array(found.values) : nil
+    }
+
+    /// The lines in a view, for the names of the trails.
     func lines(in camera: MapCamera, _ size: CGSize) async -> [MapTrails] {
         if camera.zoom >= Self.exact {
             let squares = Self.squares(
@@ -123,7 +182,7 @@ actor MapStudio {
     /// Lets go of all that can be made again.
     func forget() async {
         (pictures, bytes, written) = ([], 0, [])
-        files.forget()
+        files?.forget()
         await trails.forget()
     }
 
@@ -135,10 +194,11 @@ actor MapStudio {
     ///   - shown: The names that are there now, by their `id`.
     ///   - hidden: Trails that are named elsewhere, such as on the card.
     func names(
-        in camera: MapCamera, _ size: CGSize, clear taken: [CGRect], shown: Set<String>, without hidden: Set<Int> = []
-    ) async -> (names: [MapName], trails: [(trail: Int, place: WorldPoint)]) {
+        in camera: MapCamera, _ size: CGSize, clear taken: [CGRect], shown: Set<String>,
+        without hidden: Set<Hike.ID> = []
+    ) async -> (names: [MapName], trails: [(trail: Hike, place: WorldPoint)]) {
         var wishes = ground(camera, size)
-        var inSight: [(trail: Int, place: WorldPoint)] = []
+        var inSight: [(trail: Hike, place: WorldPoint)] = []
         if camera.zoom > 10, await trails.ready != nil {
             let least = camera.place(at: CGPoint(x: 8, y: 8), in: size)
             let most = camera.place(at: CGPoint(x: size.width - 8, y: size.height - 20), in: size)
@@ -146,10 +206,10 @@ actor MapStudio {
             func far(_ place: WorldPoint) -> Double {
                 hypot(place.x - camera.middle.x, place.y - camera.middle.y)
             }
-            inSight = seen.map { ($0.key, $0.value.place) }
+            inSight = seen.map { (trail: $0.key, place: $0.value.place) }
                 .sorted { (far($0.place), $0.trail) < (far($1.place), $1.trail) }
-            for (trail, seen) in seen where camera.zoom > 11.8 && !hidden.contains(trail) {
-                guard names.indices.contains(trail) else { continue }
+                .map { (edition.hikes[$0.trail], $0.place) }
+            for (trail, seen) in seen where camera.zoom > 11.8 && !hidden.contains(edition.hikes[trail].id) {
                 wishes.append(
                     MapNameWish(trail: names[trail], length: seen.length * camera.world, at: seen.place))
             }
@@ -182,7 +242,7 @@ actor MapStudio {
     }
 
     private func ground(_ camera: MapCamera, _ size: CGSize) -> [MapNameWish] {
-        guard let zooms = files.zooms else { return [] }
+        guard let files, let zooms = files.zooms else { return [] }
         let step = MapPictureID.step(camera.zoom)
         var seen: Set<MapTileID> = []
         var wishes: [MapNameWish] = []

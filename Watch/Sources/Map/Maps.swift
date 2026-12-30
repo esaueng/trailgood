@@ -1,10 +1,36 @@
 import Foundation
+import Synchronization
 import TrailKit
 
-extension MapFiles {
-    /// Of the full map: all of Michigan from far away, which comes with the app, and the regions from close up that are on this
-    /// watch.
-    static func ofTheApp() -> MapFiles {
+/// The files of the full map: all of Michigan from far away, which comes with the app, and the regions from close up that are
+/// on this watch.
+///
+/// To open one its list of tiles is read and unpacked, which takes a moment, so nobody on the main thread waits for that. They
+/// stay open for the next time. The lists are small, and the tiles are let go of when the map is closed.
+final class MapsOnWatch: Sendable {
+    /// A file, to see whether it is still the same one.
+    private struct Mark: Equatable {
+        var url: URL
+        var size: Int?
+        var date: Date?
+
+        init(_ url: URL) {
+            self.url = url
+            // One that asks for them again would get what it knew before.
+            let values = try? URL(filePath: url.path).resourceValues(forKeys: [
+                .fileSizeKey, .contentModificationDateKey,
+            ])
+            (size, date) = (values?.fileSize, values?.contentModificationDate)
+        }
+    }
+
+    private let find: @Sendable () -> [URL]
+    private let state = Mutex<(marks: [Mark], files: MapFiles)?>(nil)
+
+    /// - Parameter find: Which files there are now. It isn't called on the main thread.
+    init(_ find: @escaping @Sendable () -> [URL]) { self.find = find }
+
+    static let ofTheApp = MapsOnWatch {
         var folders = [URL.applicationSupportDirectory.appending(path: "Maps", directoryHint: .isDirectory)]
         #if DEBUG
             if let other = ProcessInfo.processInfo.environment["MAPS_FROM"] {
@@ -12,8 +38,24 @@ extension MapFiles {
             }
         #endif
         if let own = Bundle.main.url(forResource: "Map", withExtension: nil) { folders.append(own) }
-        return MapFiles(folders.flatMap(MapFiles.files))
+        return folders.flatMap(MapFiles.files)
     }
+
+    /// Those that are open already.
+    var open: MapFiles? { state.withLock { $0?.files } }
+
+    /// All that are there now. Only when there are others than the last time they are opened again.
+    @concurrent
+    func files() async -> MapFiles {
+        let marks = find().map(Mark.init)
+        if let known = state.withLock({ $0 }), known.marks == marks { return known.files }
+        let new = MapFiles(marks.map(\.url))
+        state.withLock { $0 = (marks, new) }
+        return new
+    }
+
+    /// Lets go of what can be read again.
+    func forget() { open?.forget() }
 }
 
 extension MapTrailName {
@@ -24,16 +66,22 @@ extension MapTrailName {
     }
 }
 
-/// What the full map needs of the trails. Working out the outlines takes a moment, so they are kept while the app runs.
+/// What the full map needs of the trails and of the land. Working out the outlines takes a moment, so they are kept while the
+/// app runs.
 @MainActor
 final class MapTrailsKeeper {
-    private var known: (edition: Int, trails: TrailsOnMap, names: [MapTrailName])?
+    private let maps: MapsOnWatch
+    private var trails: TrailsOnMap?
 
+    init(_ maps: MapsOnWatch = .ofTheApp) { self.maps = maps }
+
+    /// It reads nothing yet, so the map can be there at once.
     func studio(for edition: Edition, scale: Double) -> MapStudio {
-        if known?.edition != edition.number {
-            known = (edition.number, TrailsOnMap(edition), edition.hikes.map(MapTrailName.init))
-        }
-        let now = known ?? (edition.number, TrailsOnMap(edition), [])
-        return MapStudio(files: .ofTheApp(), trails: now.trails, names: now.names, scale: scale)
+        let trails = trails.flatMap { $0.edition === edition ? $0 : nil } ?? TrailsOnMap(edition)
+        self.trails = trails
+        return MapStudio(maps: maps, trails: trails, scale: scale)
     }
+
+    /// Nobody looks at the map any more.
+    func forget() { maps.forget() }
 }

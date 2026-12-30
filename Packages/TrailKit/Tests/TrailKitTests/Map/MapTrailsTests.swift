@@ -132,6 +132,72 @@ struct MapTrailsTests {
         return (edition, { read.names.withLock { names in names.filter { $0.hasPrefix("trails-") } } })
     }
 
+    /// From where nobody can tell the parts of a trail it is red as a whole, however short the part is that is closed: a part
+    /// that is left out as too short would leave the rest looking like any other trail.
+    @Test func aShortClosedPartIsSeenFromFarAway() async throws {
+        let long = (0...100).map { at(Double($0) * 200, 0) }
+        // Its own record doesn't say that d is closed there.
+        let beside = (0...100).map { at(Double($0) * 200 + 1000, 12_000) }
+        let (edition, _) = try await edition {
+            $0.hikes = ["east": ["a", "b", "d", "e", "f"], "west": ["c"]]
+            $0.lines = [
+                "a": long, "b": beside, "c": [at(0, 90_000), at(9000, 90_000)],
+                // Too small for the map from the farthest away, and closed on the path of b.
+                "d": [at(4000, 12_008), at(4800, 12_008)],
+                // Shares some of a, where that is open.
+                "e": Array(long[60...80]) + [at(16_000, 7000)],
+                // Only crosses d.
+                "f": [at(4400, 9000), at(4400, 19_000)],
+            ]
+            $0.closed = ["d"]
+            // 100 m of 20 km.
+            $0.closedParts = ["a": [[at(5000, 0), at(5100, 0)]]]
+        }
+        let place = Dictionary(uniqueKeysWithValues: edition.hikes.enumerated().map { ($1.id, $0) })
+        let outlines = await TrailsOnMap(edition).outlines()
+        for (name, map) in [("far", outlines.far), ("middle", outlines.middle)] {
+            func looks(_ id: String) -> Set<MapTrails.Look> {
+                Set(
+                    map.lines.filter { line in
+                        line.pieces.contains { map.trails(of: map.pieces[Int($0)]).contains(Int32(place[id] ?? -1)) }
+                    }.map(\.look))
+            }
+            #expect(looks("a") == [.somewhereClosed], "\(name)")
+            #expect(looks("b") == [.somewhereClosed], "\(name)")
+            #expect(
+                looks("c") == [.noneListed] && looks("e") == [.noneListed] && looks("f") == [.noneListed], "\(name)")
+            #expect(looks("d") == (name == "far" ? [] : [.closed]))
+            // Where e shares the path of a, that is red too, and all of it is there.
+            let red = map.lines.filter { $0.look == .somewhereClosed }.map { Self.length(map, $0) }.max() ?? 0
+            #expect(abs(red - 20_000) < 200, "\(name)")
+        }
+        // From where the parts can be told only that part is.
+        let near = outlines.near.lines.filter { $0.look == .closed }.map { Self.length(outlines.near, $0) }.sorted()
+        #expect(near.count == 2 && abs((near.first ?? 0) - 100) < 2)
+        #expect(!outlines.near.lines.contains { $0.look == .somewhereClosed })
+    }
+
+    /// Outlines have a shared path once, with the first trail on it. A tap has to find the others too.
+    @Test func aTapFindsAllTrailsOfAPathByTheirOutlines() async throws {
+        let shared = (0...20).map { at(Double($0) * 100, 0) }
+        let (edition, read) = try await edition {
+            $0.lines = [
+                "a": shared, "b": (0...20).map { at(Double($0) * 100, 15) } + [at(2000, 3000)],
+                "c": [at(0, 500), at(2000, 500)],
+            ]
+        }
+        let trails = TrailsOnMap(edition)
+        let across = MapTrails.earth * cos(at(0, 0).latitude * .pi / 180)
+        let place = WorldPoint(at(1000, -40))
+        let near = await trails.outlines().near
+        #expect(near.trails(by: place, within: 100 / across).count == 1)
+        let found = await trails.byOutline(at: place, within: 100 / across)
+        #expect(found.map { edition.hikes[$0.trail].id } == ["a", "b"])
+        #expect(found.map { ($0.distance * across).rounded() } == [40, 55])
+        #expect(await trails.byOutline(at: WorldPoint(at(1000, -900)), within: 100 / across).isEmpty)
+        #expect(read().isEmpty)
+    }
+
     @Test func fromFarAwayTheOutlinesAreEnough() async throws {
         let (edition, read) = try await edition { _ in }
         let outlines = await TrailsOnMap(edition).outlines()

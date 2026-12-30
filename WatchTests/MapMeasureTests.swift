@@ -31,8 +31,8 @@ struct MapMeasureTests {
         let clock = ContinuousClock()
         let trails = TrailsOnMap(edition)
         let outlines = await clock.measure { _ = await trails.outlines() }
-        let studio = MapStudio(
-            files: .ofTheApp(), trails: trails, names: edition.hikes.map(MapTrailName.init), scale: 2)
+        let studio = MapStudio(maps: .ofTheApp, trails: trails, scale: 2)
+        _ = await studio.open()
         let withLines = footprint
         print("MEASURED outlines \(outlines), \(withLines - begin) MB more")
         for zoom in [6.0, 9, 11.5, 12.5, 13.5, 14.5, 16] {

@@ -16,8 +16,8 @@ final class MapEngine {
     /// Those that are needed now lie over what is left from before.
     private(set) var pictures: [MapStudio.Picture] = []
     private(set) var names: [MapName] = []
-    /// The trails in sight, by where they are in the edition, and a place on each. The nearest to the middle first.
-    private(set) var inSight: [(trail: Int, place: WorldPoint)] = []
+    /// The trails in sight, and a place on each. The nearest to the middle first.
+    private(set) var inSight: [(trail: Hike, place: WorldPoint)] = []
     /// The map stays around the hiker until they move it.
     private(set) var isFollowing = false
     /// The view has to call `step` for every frame.
@@ -25,12 +25,14 @@ final class MapEngine {
 
     // MARK: What the view says
 
-    @ObservationIgnored let studio: MapStudio
+    private(set) var studio: MapStudio
+    /// The trails and closures that are on the map. Those that lie over it have to be of the same edition.
+    var edition: Edition { studio.edition }
     @ObservationIgnored private(set) var size: CGSize
     /// What names have to stay clear of, in points of the screen.
     @ObservationIgnored var clear: [CGRect] = [] { didSet { if clear != oldValue { renewNames() } } }
     /// Trails whose name is said elsewhere.
-    @ObservationIgnored var unnamed: Set<Int> = [] { didSet { if unnamed != oldValue { renewNames() } } }
+    @ObservationIgnored var unnamed: Set<Hike.ID> = [] { didSet { if unnamed != oldValue { renewNames() } } }
     /// With Reduce Motion the map goes where it is told to at once, and stops where the finger does.
     @ObservationIgnored var isCalm = false
     /// Nothing is drawn while nobody looks. The view says when somebody does, also at first.
@@ -56,6 +58,8 @@ final class MapEngine {
     /// The squares whose exact lines were asked for last. What can't be read isn't asked for again and again.
     @ObservationIgnored private var asked: Set<MapTileID> = []
     @ObservationIgnored private var hasOutlines = false
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var hasLand = false
     /// Pictures from before the trails were there as they are now.
     @ObservationIgnored private var outdated: Set<MapPictureID> = []
     @ObservationIgnored private var naming: Task<Void, Never>?
@@ -102,6 +106,19 @@ final class MapEngine {
         guard size != self.size, size.width > 0, size.height > 0 else { return }
         self.size = size
         set(camera)
+    }
+
+    /// Another edition takes the place of the one on the map, which stays where it is. Nothing that was worked out for the old
+    /// one is used any more: its pictures only until there are new ones.
+    func use(_ studio: MapStudio) {
+        for task in [work, reading, naming, opening] { task?.cancel() }
+        (work, reading, naming, opening) = (nil, nil, nil, nil)
+        (hasOutlines, hasLand, asked) = (false, false, [])
+        self.studio = studio
+        (names, named, inSight) = ([], nil, [])
+        pictures.removeAll { !wanted.contains($0.id) }
+        outdated = Set(wanted)
+        moved()
     }
 
     // MARK: The finger and the crown
@@ -290,6 +307,7 @@ final class MapEngine {
             wanted = next
             arrange()
         }
+        open()
         draw()
         if named.map({ abs($0.zoom - camera.zoom) > 0.3 || far(from: $0) > 50 }) ?? true
             || isResting && named != camera
@@ -329,9 +347,13 @@ final class MapEngine {
         guard work == nil, isSeen, missing != nil else { return }
         work = Task { [weak self] in
             while let self, isSeen, let id = missing, !Task.isCancelled {
+                // It can get old again while it is made.
+                let wasOld = outdated.remove(id) != nil
                 let picture = await studio.picture(id)
-                outdated.remove(id)
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled else {
+                    if wasOld { outdated.insert(id) }
+                    break
+                }
                 // One that can't be made is not asked for again.
                 guard let picture else {
                     wanted.removeAll { $0 == id }
@@ -346,6 +368,22 @@ final class MapEngine {
             guard let self, !Task.isCancelled else { return }
             work = nil
             improve()
+        }
+    }
+
+    /// Until the files are open the trails are on plain land.
+    private func open() {
+        guard !hasLand, opening == nil else { return }
+        opening = Task { [weak self, studio] in
+            let land = await studio.open()
+            guard let self, !Task.isCancelled else { return }
+            (opening, hasLand) = (nil, true)
+            guard pictures.contains(where: { $0.land != land }) || work != nil else { return }
+            outdated.formUnion(pictures.filter { $0.land != land }.map(\.id))
+            // One that is being made now can be without it too.
+            outdated.formUnion(wanted.filter { id in !pictures.contains { $0.id == id } })
+            draw()
+            renewNames()
         }
     }
 
@@ -414,25 +452,23 @@ final class MapEngine {
     // MARK: Nobody looks
 
     private func stop() {
-        for task in [work, reading, naming, resting] { task?.cancel() }
-        (work, reading, naming) = (nil, nil, nil)
+        for task in [work, reading, naming, opening, resting] { task?.cancel() }
+        (work, reading, naming, opening) = (nil, nil, nil, nil)
         (motion, isGliding, held) = (nil, false, nil)
         named = nil
         asked = []
     }
 
-    /// What is under a finger: the trails within so many points, the nearest path first, and on one path the shortest first.
-    func trails(at point: CGPoint, within reach: Double) async -> [Int] {
+    /// What is under a finger: all trails on the path within so many points, and no others.
+    func trails(at point: CGPoint, within reach: Double) async -> [Hike] {
         let camera = camera
-        let place = camera.place(at: point, in: size)
-        var near: [Int: Double] = [:]
-        for lines in await studio.lines(in: camera, size) {
-            for (trail, distance) in lines.trails(by: place, within: reach / camera.world) {
-                near[trail] = min(near[trail] ?? .infinity, distance)
-            }
-        }
-        guard let nearest = near.values.min() else { return [] }
-        // Those on the same path, and no others: they are a few points apart at most.
-        return near.filter { $0.value <= nearest + 3 / camera.world }.map(\.key).sorted()
+        var asked: MapStudio
+        var found: [Hike]
+        repeat {
+            asked = studio
+            found = await asked.trails(at: point, within: reach, in: camera, size)
+            // Unless a newer edition has come meanwhile.
+        } while asked !== studio
+        return found
     }
 }

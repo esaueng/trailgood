@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 import TrailKit
 
@@ -20,10 +21,8 @@ struct MapEngineTests {
     private func engine(
         at zoom: Double = 13, _ place: WorldPoint = falls, isCalm: Bool = false, seen: Bool = false
     ) async throws -> MapEngine {
-        let (edition, trails) = try await Self.trails.value
-        let studio = MapStudio(
-            files: MapFiles([MapDrawingTests.file]), trails: trails, names: edition.hikes.map(MapTrailName.init),
-            scale: 2)
+        let trails = try await Self.trails.value.trails
+        let studio = MapStudio(maps: MapsOnWatch { [MapDrawingTests.file] }, trails: trails, scale: 2)
         let engine = MapEngine(studio, camera: MapCamera(middle: place, zoom: zoom), size: Self.size, scale: 2)
         engine.isSeen = seen
         engine.isCalm = isCalm
@@ -233,12 +232,31 @@ struct MapEngineTests {
         return !needed.isEmpty && needed.isSubset(of: Set(engine.pictures.map(\.id)))
     }
 
-    private func wait(at line: SourceLocation = #_sourceLocation, _ done: () -> Bool) async throws {
-        for _ in 0..<600 {
-            if done() { return }
-            try await Task.sleep(for: .milliseconds(50))
+    // MARK: What is closed
+
+    /// As long as lines have no dashes nobody can tell the parts of a trail.
+    @Test(arguments: [5.5, 7.75, 7.875, 9, 9.875, 10, 12.5])
+    func whatIsClosedIsRedFromEveryDistance(zoom: Double) async throws {
+        let (edition, trails) = try await Self.trails.value
+        let map = MapStudio.outlines(await trails.outlines(), at: zoom)
+        var looks: [Int: Set<MapTrails.Look>] = [:]
+        for line in map.lines {
+            for piece in line.pieces {
+                for trail in map.trails(of: map.pieces[Int(piece)]) { looks[Int(trail), default: []].insert(line.look) }
+            }
         }
-        Issue.record("Never happened", sourceLocation: line)
+        let red: Set<MapTrails.Look> = [.somewhereClosed, .closed]
+        var seen = 0
+        for (index, hike) in edition.hikes.enumerated() where hike.access.status == .partlyClosed {
+            guard let looks = looks[index] else { continue }
+            seen += 1
+            if zoom < MapPainter.dashes {
+                #expect(looks.isSubset(of: red), "\(hike.id)")
+            } else {
+                #expect(!looks.isDisjoint(with: red), "\(hike.id)")
+            }
+        }
+        #expect(seen > 5)
     }
 
     // MARK: Trails under a finger
@@ -254,58 +272,324 @@ struct MapEngineTests {
         let (index, place) = try await onATrail()
         let engine = try await engine(at: 14, place)
         let middle = CGPoint(x: Self.size.width / 2, y: Self.size.height / 2)
-        #expect(await engine.trails(at: middle, within: 22).contains(index))
+        let id = try await Self.trails.value.edition.hikes[index].id
+        #expect(await engine.trails(at: middle, within: 22).contains { $0.id == id })
         // In Lake Michigan there is none.
         let lake = WorldPoint(Coordinate(latitude: 43.5, longitude: -87))
         let other = try await self.engine(at: 14, lake)
         #expect(await other.trails(at: middle, within: 22).isEmpty)
     }
+
+    /// The outlines have a path once, with one trail. From wherever a tap picks a trail it finds the others on its path too.
+    @Test func aTapFindsAllTrailsOfASharedPath() async throws {
+        let (edition, trails) = try await Self.trails.value
+        let near = await trails.outlines().near
+        var missed = 0
+        for (place, both) in edition.sharedPlaces().prefix(5) {
+            let point = WorldPoint(place)
+            for zoom in [9.5, 11, 12.5, 13.4, 13.5, 15, 17] {
+                let engine = try await engine(at: zoom, point)
+                let found = await engine.trails(at: CGPoint(x: 104, y: 124), within: 22).map(\.id)
+                #expect(both.allSatisfy(found.contains), "\(zoom) \(place)")
+            }
+            let ids = near.trails(by: point, within: 30 / MapTrails.earth).map { edition.hikes[$0.trail].id }
+            if !both.allSatisfy(ids.contains) { missed += 1 }
+        }
+        // The lines that are drawn don't have them all.
+        #expect(missed > 0)
+    }
 }
 
-struct PickedTrailTests {
-    /// The outlines only know that something is closed. Nothing may look like a way to follow until it is known where.
-    @Test func aClosedPartNeverLooksLikeTheWalk() async throws {
+extension Edition {
+    /// Places all over the state where two trails with nothing closed use the same path, and which two.
+    fileprivate func sharedPlaces() -> [(place: Coordinate, trails: [Hike.ID])] {
+        var owners: [Coordinate: [Hike.ID]] = [:]
+        for hike in hikes where hike.access.status == .noClosureListed {
+            // Next to each other on both, so that it is no crossing.
+            for line in hike.lines {
+                for (a, b) in zip(line, line.dropFirst()) where a.distance(to: b) > 30 {
+                    let middle = Coordinate(
+                        latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+                    if owners[middle]?.contains(hike.id) != true { owners[middle, default: []].append(hike.id) }
+                }
+            }
+        }
+        let all = owners.filter { $0.value.count == 2 }
+            .sorted { ($0.key.latitude, $0.key.longitude) < ($1.key.latitude, $1.key.longitude) }
+        return stride(from: 0, to: all.count, by: max(all.count / 8, 1)).map { (all[$0].key, all[$0].value) }
+    }
+}
+
+/// A newer edition while the map is open, as the iPhone sends it.
+@MainActor
+final class MapWithANewerEditionTests {
+    private static let size = MapDrawingTests.size
+    private static let trail = "norway-ridge-pathway"
+    private let published: TestEdition
+    private let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+
+    init() throws { published = try TestEdition(daysOldInApp: 10, closedSince: [Self.trail]) }
+
+    isolated deinit {
+        published.remove()
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func edition(_ folder: URL) async throws -> Edition {
+        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
+        return try await Library.onWatch(root: root.appending(path: UUID().uuidString), bundle: folder, key: key)
+            .open(isHiking: false)
+    }
+
+    @Test func theMapTakesTheNewClosuresAndStaysWhereItIs() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        #expect(new.number > old.number)
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let middle = WorldPoint(line[line.count / 2])
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: middle, zoom: 12.5), size: Self.size, scale: 2)
+        engine.hiker(at: middle)
+        engine.follow(zoom: 12.5)
+        engine.unnamed = [Self.trail]
+        engine.isSeen = true
+        func red() throws -> Int {
+            try engine.pictures.reduce(0) { sum, picture in
+                sum + (try pixels(picture.image).count { $0.red > 200 && $0.green < 180 && $0.blue < 170 })
+            }
+        }
+        try await wait { !engine.inSight.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        #expect(try red() == 0)
+        let camera = engine.camera
+        let asked = Task { await engine.trails(at: CGPoint(x: 104, y: 124), within: 22) }
+        await Task.yield()
+
+        engine.use(keeper.studio(for: new, scale: 2))
+        // Nothing of the old one can be looked up in the new one.
+        #expect(engine.edition === new && engine.inSight.isEmpty && engine.names.isEmpty)
+        #expect(engine.camera == camera && engine.isFollowing)
+        // Also what was asked before is answered by the new one.
+        let found = try #require(await asked.value.first { $0.id == Self.trail })
+        #expect(found.access.status == .closed)
+        try await wait { !engine.inSight.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        #expect(engine.inSight.first { $0.trail.id == Self.trail }?.trail.access.status == .closed)
+        try await wait { (try? red()) ?? 0 > 100 }
+        #expect(engine.camera == camera && engine.isFollowing)
+    }
+
+    /// Nobody looks while it comes. Once somebody does the old pictures go.
+    @Test func whatComesWithTheWristDownIsThereWhenItIsUp() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let place = WorldPoint(try #require(old.outline(Self.trail)?.lines.first?.first))
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: place, zoom: 11), size: Self.size, scale: 2)
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let before = engine.pictures.map(\.image)
+        engine.isSeen = false
+        engine.use(keeper.studio(for: new, scale: 2))
+        engine.isSeen = true
+        try await wait {
+            !engine.pictures.isEmpty
+                && engine.pictures.allSatisfy { picture in !picture.isRough && !before.contains { $0 === picture.image }
+                }
+        }
+    }
+
+    @Test func theCardStaysWithItsTrail() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hikes = try ["cedar-run-nature-trail", Self.trail].map { try #require(old.outline($0)) }
+        var picked = try #require(PickedTrail(hikes, of: old))
+        picked.showNext(of: old)
+        picked.take(try #require(await PickedTrail.lines(of: Self.trail, in: old)))
+        #expect(picked.trail == Self.trail && picked.lines(over: old) != nil)
+        // The line of the old edition is never on the map of the new one: it is green.
+        #expect(picked.lines(over: new) == nil)
+        let followed = try #require(picked.followed(to: new))
+        #expect(followed.trail == Self.trail && followed.trails == picked.trails && followed.index == 1)
+        #expect(followed.lines(over: new)?.ground.hike?.access.status == .closed)
+        // What was still being read for the old one comes too late.
+        var late = followed
+        late.take(try #require(await PickedTrail.lines(of: Self.trail, in: old)))
+        #expect(late.lines(over: new)?.ground.hike?.access.status == .closed)
+    }
+
+    @Test func theCardGoesWithATrailThatIsGone() async throws {
+        let new = try await edition(published.folder)
+        let there = try #require(new.outline(Self.trail))
+        var gone = there
+        gone.id = "a-trail-that-was-there"
+        var picked = try #require(PickedTrail([gone, there], of: new))
+        #expect(picked.followed(to: new) == nil)
+        // The others on the path can go without it.
+        picked.showNext(of: new)
+        let left = try #require(picked.followed(to: new))
+        #expect(left.trails == [Self.trail] && left.trail == Self.trail)
+        #expect(PickedTrail([], of: new) == nil)
+    }
+}
+
+/// The files of the map are opened while the map is there already.
+@MainActor
+struct MapFilesInTheBackgroundTests {
+    /// Stands in for files that take long.
+    private final class Slow: Sendable {
+        private let state = Mutex((asked: 0, wasOnMain: false))
+        let go = DispatchSemaphore(value: 0)
+        var asked: Int { state.withLock(\.asked) }
+        var wasOnMain: Bool { state.withLock(\.wasOnMain) }
+
+        func find() -> [URL] {
+            state.withLock { $0 = ($0.asked + 1, $0.wasOnMain || pthread_main_np() != 0) }
+            // Were it the main thread, nobody could end this.
+            if pthread_main_np() == 0 { _ = go.wait(timeout: .now() + 60) }
+            return [MapDrawingTests.file]
+        }
+    }
+
+    @Test func theMapDoesntWaitForItsFiles() async throws {
+        let slow = Slow()
+        let maps = MapsOnWatch { slow.find() }
+        let keeper = MapTrailsKeeper(maps)
         let edition = try await Library.inTheApp().open(isHiking: false)
-        let window = CGSize(width: 208, height: 248)
-        func isDrawn(_ lines: MapGround.Lines, _ ground: MapGround) -> Bool {
-            let scale = 200 / max(ground.box.width, ground.box.height, 1)
-            let all = CGAffineTransform(scaleX: scale, y: scale)
-                .translatedBy(x: -ground.box.minX, y: -ground.box.minY)
-            return !lines.path(in: all, size: window).isEmpty
+        let camera = MapCamera(middle: MapDrawingTests.falls, zoom: 11)
+        func engine() -> MapEngine {
+            let engine = MapEngine(
+                keeper.studio(for: edition, scale: 2), camera: camera, size: MapDrawingTests.size, scale: 2)
+            engine.isSeen = true
+            return engine
         }
-        let partly = edition.hikes.filter { [.partlyClosed, .rerouted].contains($0.access.status) }
-        #expect(!partly.isEmpty)
-        for hike in partly {
-            let ground = MapGround(pickedOutline: hike)
-            #expect(!isDrawn(ground.walk, ground) && !isDrawn(ground.other, ground))
+        let first = engine()
+        #expect(maps.open == nil)
+        // The trails are there, on plain land.
+        try await wait { !first.pictures.isEmpty && first.pictures.allSatisfy { !$0.isRough } }
+        #expect(slow.asked == 1 && maps.open == nil && first.pictures.allSatisfy { $0.land == 0 })
+        func colors() throws -> Int {
+            try first.pictures.map { Set(try pixels($0.image).map { [$0.red, $0.green, $0.blue] }).count }.max() ?? 0
         }
+        let plain = try colors()
+        slow.go.signal()
+        try await wait { first.pictures.allSatisfy { $0.land == 1 && !$0.isRough } }
+        #expect(try colors() > plain)
+        // They stay open for the next time, without their tiles.
+        let open = try #require(maps.open)
+        #expect(open.bytes > 0)
+        first.isSeen = false
+        keeper.forget()
+        #expect(open.bytes == 0)
+        let second = engine()
+        try await wait { !second.pictures.isEmpty }
+        #expect(second.pictures.allSatisfy { $0.land == 1 })
+        // Once for the second map, and once for this.
+        slow.go.signal()
+        slow.go.signal()
+        #expect(await maps.files() === open)
+        #expect(!slow.wasOnMain)
+    }
+}
+
+@MainActor
+struct PickedTrailTests {
+    private func isDrawn(_ lines: MapGround.Lines, _ ground: MapGround) -> Bool {
+        let scale = 200 / max(ground.box.width, ground.box.height, 1)
+        let all = CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -ground.box.minX, y: -ground.box.minY)
+        return !lines.path(in: all, size: CGSize(width: 208, height: 248)).isEmpty
+    }
+
+    /// A trail that was tapped lies over the red of the map. So nothing of it is there until all that is closed on its path
+    /// is known, whatever its own record says.
+    @Test func nothingCoversAClosureWhileItIsRead() async throws {
+        let edition = try await Library.inTheApp().open(isHiking: false)
+        for hike in edition.hikes where hike.access.status != .closed {
+            let picked = try #require(PickedTrail([hike], of: edition))
+            #expect(picked.lines(over: edition) == nil, "\(hike.id)")
+        }
+        // One that is closed as a whole can only be red.
         let shut = try #require(edition.hikes.first { $0.access.status == .closed })
-        let ground = MapGround(pickedOutline: shut)
+        var picked = try #require(PickedTrail([shut, edition.hikes[0]], of: edition))
+        let ground = try #require(picked.lines(over: edition)?.ground)
         #expect(isDrawn(ground.closed, ground) && !isDrawn(ground.walk, ground))
+        // The next one on the path waits again, also when that of the one before comes late.
+        let late = try #require(await PickedTrail.lines(of: shut.id, in: edition))
+        picked.showNext(of: edition)
+        picked.take(late)
+        #expect(picked.lines(over: edition) == nil)
         // Once it is read, the closed part is there.
+        let partly = edition.hikes.filter { $0.access.status == .partlyClosed }
         let id = try #require(partly.first { $0.id == "high-country-pathway" } ?? partly.first).id
-        let full = MapGround(try await edition.hike(id))
+        let full = try #require(await PickedTrail.lines(of: id, in: edition)).ground
         #expect(isDrawn(full.closed, full))
     }
 
+    /// Where that can't be read nothing of the trail is drawn at all: only its own green line could be.
+    @Test func nothingCoversAClosureThatCantBeRead() async throws {
+        let shared = try #require(try await Library.inTheApp().open(isHiking: false).sharedPlaces().first)
+        let published = try TestEdition(closedSince: [shared.trails[1]])
+        defer { published.remove() }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
+        let edition = try await Library.onWatch(root: root, bundle: published.folder, key: key).open(isHiking: false)
+        let hike = try #require(try await edition.hike(shared.trails[0]))
+        #expect(await PickedTrail.lines(of: hike, in: edition)?.closedByOthers.isEmpty == false)
+        for folder in [published.folder, root] {
+            for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+            where path.split(separator: "/").last?.hasPrefix("trails-") == true {
+                try FileManager.default.removeItem(at: folder.appending(path: path))
+            }
+        }
+        #expect(await PickedTrail.lines(of: hike, in: edition) == nil)
+    }
+
     /// Two trails can share a path, and only one of them says that it is closed there. The line of the other covers that.
-    @MainActor @Test func whatAnotherTrailSaysIsClosedStaysRed() async throws {
+    @Test func whatAnotherTrailSaysIsClosedStaysRed() async throws {
+        let (ground, line) = try await open()
+        #expect(try red(ground, []) == 0)
+        #expect(try red(ground, [line]) > 50)
+    }
+
+    /// The hike under way too: its line is only there once that is known.
+    @Test func theHikeWaitsToo() async throws {
+        let (ground, line) = try await open()
+        func green(isWaiting: Bool) throws -> Int {
+            try dots(ground, [], isWaiting: isWaiting).count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue }
+        }
+        #expect(try green(isWaiting: false) > 50)
+        #expect(try green(isWaiting: true) == 0)
+        #expect(try dots(ground, [line], isWaiting: true).contains { $0.red > 150 && $0.green < 170 })
+    }
+
+    private func open() async throws -> (ground: MapGround, line: [Coordinate]) {
         let edition = try await Library.inTheApp().open(isHiking: false)
         let open = try #require(
             edition.hikes.first { $0.access.status == .noClosureListed && ($0.lines.first?.count ?? 0) > 20 })
         let hike = try #require(try await edition.hike(open.id))
-        let line = try #require(hike.lines.max { $0.count < $1.count })
-        let middle = line[line.count / 2]
-        let ground = MapGround(hike)
-        func red(_ closed: [[Coordinate]]) throws -> Int {
-            let camera = MapCamera(middle: WorldPoint(middle), zoom: 14)
-            let map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: true)
-            let picture = try #require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage)
-            return try pixels(picture).count { $0.red > 150 && $0.green < 120 && $0.blue < 120 }
-        }
-        #expect(try red([]) == 0)
-        #expect(try red([line]) > 50)
+        return (MapGround(hike), try #require(hike.lines.max { $0.count < $1.count }))
     }
+
+    private func dots(
+        _ ground: MapGround, _ closed: [[Coordinate]], isWaiting: Bool = false, isPicked: Bool = false
+    ) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
+        let line = try #require(ground.hike?.lines.max { $0.count < $1.count })
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 14)
+        var map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: isPicked)
+        map.isWaiting = isWaiting
+        return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
+    }
+
+    private func red(_ ground: MapGround, _ closed: [[Coordinate]]) throws -> Int {
+        try dots(ground, closed, isPicked: true).count { $0.red > 150 && $0.green < 120 && $0.blue < 120 }
+    }
+}
+
+@MainActor
+private func wait(at line: SourceLocation = #_sourceLocation, _ done: () -> Bool) async throws {
+    for _ in 0..<600 {
+        if done() { return }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    Issue.record("Never happened", sourceLocation: line)
 }
 
 fileprivate func pixels(_ image: CGImage) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {

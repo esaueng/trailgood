@@ -788,6 +788,9 @@ number.
   same path says so. A card at the bottom has its name, length, what is closed and how far away it is. Nearer than 30 m it
   says "You're here". Where several trails share a path, "1 of 3" goes on to the next. A tap on the card opens the trail's
   page. During a hike the card only tells, as no second hike can begin.
+- The line of a trail or a hike covers the red of others on its path, so it comes once the watch knows all that is closed
+  there. Where that can't be read a trail has only its card, and the hike under way what its own record says.
+- Newer closures from the iPhone come onto the open map, which stays where it is. The card stays with its trail.
 - The card's words grow with the text size as long as some of the map is in sight above it.
 - A warning comes to the front over the full map too, whatever it shows.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words
