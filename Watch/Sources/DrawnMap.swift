@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 import TrailKit
 
 /// The map of the watch, drawn from the lines alone. In DESIGN.md's dark colors, with lines 1.3 times as wide.
@@ -17,8 +18,6 @@ struct DrawnMap: View {
         case whole
         /// Around the hiker, with so many points for each meter. `height` is where on the screen they are, from 0, the top, to 1.
         case around(scale: Double, height: Double)
-        /// Over the full map, which has the land and all other trails.
-        case over(MapCamera)
     }
     /// With the wrist down only the lines are left, thin and dark.
     enum Mood { case bright, faded, dimmed }
@@ -31,8 +30,6 @@ struct DrawnMap: View {
     var ahead: [[Coordinate]]?
     /// Closed too, but only another trail on the same path says so.
     var closedByOthers: [[Coordinate]] = []
-    /// What the full map has in red around the hike. It is drawn as there, over the lines of the hike.
-    var closures: ClosuresAround?
     var me: Me?
     /// The nearest place on the trail, for a hiker who is off it and may go straight there.
     var toTrail: Coordinate?
@@ -46,26 +43,8 @@ struct DrawnMap: View {
     /// Smaller lines and dot, for a map that isn't on the whole screen.
     var share = 1.0
 
-    /// How much wider the lines are than on the phone. From far away the full map needs thinner ones.
-    private var wide: Double {
-        if case .over(let camera) = sight { return Self.wide(at: camera.zoom) }
-        return (mood == .dimmed ? 0.75 : 1.3) * share
-    }
-    nonisolated private static func wide(at zoom: Double) -> Double { 1.3 * MapPainter.mix(zoom, (8, 0.5), (13, 1)) }
-
-    /// How far from a hike its lines, with their edges, can cover a red one of the full map: at the farthest zoom of the
-    /// smallest watch, and at the farthest that has the near closures. In the south of the state, where a point is most meters.
-    static let reach: ClosuresAround.Reach = {
-        let edge = [MapLine.walk, .walked, .back, .unknown].map(\.edge).max() ?? 0
-        func reach(at zoom: Double) -> Double {
-            // All of the red line is outside only when half of its own width is too.
-            (edge * wide(at: zoom) + MapLine.otherClosed.width * MapPainter.wide) / 2
-                * MapCamera.metres(ofPointAt: MapCamera.state.most, zoom: zoom)
-        }
-        let farthest = MapCamera.farthest(CGSize(width: 162, height: 197))
-        return .init(near: reach(at: MapPainter.dashes), fromAfar: reach(at: farthest))
-    }()
-    private var isOverMap: Bool { if case .over = sight { true } else { false } }
+    /// How much wider the lines are than on the phone.
+    private var wide: Double { (mood == .dimmed ? 0.75 : 1.3) * share }
 
     var body: some View {
         Canvas { context, size in
@@ -75,7 +54,7 @@ struct DrawnMap: View {
             context.opacity = 0.55
             context.drawLayer { draw(in: $0, size) }
         }
-        .background(isOverMap ? .clear : mood == .dimmed ? .black : Color(hex: Shade.land.dark))
+        .background(mood == .dimmed ? .black : Color(hex: Shade.land.dark))
     }
 
     private func draw(in context: GraphicsContext, _ size: CGSize) {
@@ -93,83 +72,34 @@ struct DrawnMap: View {
                 style: StrokeStyle(
                     lineWidth: line.width * wide, lineCap: .round, lineJoin: .round, dash: dash.map { $0 * wide }))
         }
-        if isPicked {
-            // Under all lines of it, also where nothing of it looks like a way to follow.
-            let halo = StrokeStyle(lineWidth: 13 * wide, lineCap: .round, lineJoin: .round)
-            for lines in [ground.walk, ground.other, ground.otherDots, ground.closed] {
-                context.stroke(lines.path(in: view, size: size), with: .color(.ink), style: halo)
-            }
-        }
-        // The full map has them already.
-        if !isOverMap || isPicked {
-            stroke(ground.other, .other, in: context)
-            stroke(ground.otherDots, .otherDots, in: context)
-        }
-        func drawWay(in context: GraphicsContext) {
-            stroke(ground.unknown, .unknown, in: context)
-            // On a walk to follow only what is still to come looks like it.
-            if ahead == nil {
-                stroke(ground.walk, .walk, in: context)
-            } else if !isOverMap {
-                stroke(ground.quietWalk.rest, .other, in: context)
-                stroke(ground.quietWalk.dots, .otherDots, in: context)
-            }
-            stroke(ground.lines(walked, thinned: true), .walked, in: context)
-            if let ahead { stroke(ground.lines(ahead), .walk, in: context) }
-            stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots, in: context)
-        }
-        let closures = closuresInSight(size)
-        if let closures, closures.camera.zoom >= MapPainter.dashes {
-            // Beside the red nothing is left that looks like a way to follow. In a layer that covers only the lines of the
-            // hike, and no open trail of the map beside a closed one.
-            context.drawLayer { layer in
-                drawWay(in: layer)
-                layer.withCGContext {
-                    $0.setBlendMode(.sourceAtop)
-                    MapPainter(scale: 1).cover(
-                        closures.trails, closures.camera.zoom, width: closures.width, closures.frame, in: $0)
-                }
-            }
+        stroke(ground.other, .other, in: context)
+        stroke(ground.otherDots, .otherDots, in: context)
+        stroke(ground.unknown, .unknown, in: context)
+        // On a walk to follow only what is still to come looks like it.
+        if ahead == nil {
+            stroke(ground.walk, .walk, in: context)
         } else {
-            // From farther out nobody can tell a closed trail from an open one beside it, so the way stays under the red.
-            drawWay(in: context)
+            stroke(ground.quietWalk.rest, .other, in: context)
+            stroke(ground.quietWalk.dots, .otherDots, in: context)
         }
-        // Whoever goes back is led along it, closed or not, so it stays in sight on both sides of the red.
+        stroke(ground.lines(walked, thinned: true), .walked, in: context)
+        if let ahead { stroke(ground.lines(ahead), .walk, in: context) }
+        stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots, in: context)
+        // Whoever goes back is led along it, closed or not.
         stroke(ground.lines([back]), .back, in: context)
-        if let closures {
-            // In points, as the view has its own pixels.
-            context.withCGContext {
-                MapPainter(scale: 1).draw(closures.trails, closures.camera.zoom, closures.frame, in: $0)
-            }
-        }
         stroke(ground.closed, .closed, in: context)
         stroke(ground.lines(closedByOthers), .closed, in: context)
         drawSigns(in: context, view, size)
         if let start {
-            let place = ground.point(start).applying(view)
-            let dot = Path(ellipseIn: CGRect(x: place.x - 6, y: place.y - 6, width: 12, height: 12))
+            let dot = MapMarks.start(at: ground.point(start).applying(view))
             context.stroke(dot, with: .color(Color(hex: Shade.mapEdge.dark)), lineWidth: 5)
             context.fill(dot, with: .color(.ink))
         }
         drawWayToTrail(in: context, view)
-        drawMe(in: context, view)
-    }
-
-    /// What the full map has in red around the hike at this zoom, where on it the screen is, and how wide the green line of the
-    /// hike can be around the red one. Not more, as beside it can be an open way.
-    private func closuresInSight(
-        _ size: CGSize
-    ) -> (trails: MapTrails, camera: MapCamera, frame: CGRect, width: Double)? {
-        guard case .over(let camera) = sight, let closures else { return nil }
-        let trails =
-            camera.zoom < MapPainter.dashes
-            ? closures.fromAfar : camera.zoom < MapStudio.exact ? closures.near : closures.exact ?? closures.near
-        guard !trails.lines.isEmpty else { return nil }
-        let corner = CGPoint(
-            x: camera.middle.x * camera.world - size.width / 2, y: camera.middle.y * camera.world - size.height / 2)
-        // The same way can be up to 10 m beside this one: as an outline, and with the points that the iPhone has.
-        let width = MapLine.walk.width * wide + 2 * 10 / camera.metres + 0.5
-        return (trails, camera, CGRect(origin: corner, size: size), width)
+        guard let me else { return }
+        // Up on the screen can already be the way the hiker faces.
+        let isTurned = if case .around = sight { true } else { false }
+        Self.draw(me, at: ground.point(me.place).applying(view), isTurned: isTurned, share: share, in: context)
     }
 
     /// From meters east and south to points on the screen.
@@ -182,7 +112,6 @@ struct DrawnMap: View {
         switch (sight, me) {
         // Up is the way the hiker walks.
         case (.around(let scale, let height), let me?): return around(me, scale, height: height, turn: me.facing ?? 0)
-        case (.over(let camera), _): return ground.view(in: camera, size)
         default:
             let (box, scale) = whole(size)
             return CGAffineTransform(
@@ -204,32 +133,16 @@ struct DrawnMap: View {
             max(size.height - margin.top - margin.bottom, 1) / max(box.height, 1), 1.5)
     }
 
-    /// The trail stands out from all others on the full map.
-    var isPicked = false
     /// After the hike the map is as large as the way the hiker went.
     var isOver = false
 
     /// The `closed` sign, once where several would cover each other.
     private func drawSigns(in context: GraphicsContext, _ view: CGAffineTransform, _ size: CGSize) {
-        let across = 24.0
-        var drawn: [CGPoint] = []
-        for middle in ground.closed.middles(in: view, size: size)
-        where drawn.allSatisfy({ hypot($0.x - middle.x, $0.y - middle.y) > across * 1.5 }) {
-            drawn.append(middle)
-            let sign = Path { path in
-                path.addLines(
-                    (0..<8).map { corner in
-                        let turn = (Double(corner) + 0.5) * .pi / 4
-                        return CGPoint(x: middle.x + across / 2 * cos(turn), y: middle.y + across / 2 * sin(turn))
-                    })
-                path.closeSubpath()
-            }
-            context.stroke(sign, with: .color(Color(hex: Shade.mapEdge.dark)), lineWidth: 4)
-            context.fill(sign, with: .color(.stop))
-            let bar = CGRect(
-                x: middle.x - across * 0.267, y: middle.y - across * 0.075, width: across * 0.533, height: across * 0.15
-            )
-            context.fill(Path(bar), with: .color(Color(hex: Shade.mapEdge.dark)))
+        for middle in MapMarks.apart(ground.closed.middles(in: view, size: size)) {
+            let sign = MapMarks.closed(at: middle)
+            context.stroke(sign.ground, with: .color(Color(hex: Shade.mapEdge.dark)), lineWidth: 4)
+            context.fill(sign.ground, with: .color(.stop))
+            context.fill(Path(sign.bar), with: .color(Color(hex: Shade.mapEdge.dark)))
         }
     }
 
@@ -245,9 +158,10 @@ struct DrawnMap: View {
         context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, dash: [0.1, 9]))
     }
 
-    private func drawMe(in context: GraphicsContext, _ view: CGAffineTransform) {
-        guard let me else { return }
-        let place = ground.point(me.place).applying(view)
+    /// - Parameter isTurned: The map is, so that the way the hiker faces is up. Else north is.
+    static func draw(
+        _ me: Me, at place: CGPoint, isTurned: Bool = false, share: Double = 1, in context: GraphicsContext
+    ) {
         if me.isOld {
             let dot = Path(ellipseIn: CGRect(x: place.x - 7, y: place.y - 7, width: 14, height: 14))
             context.fill(dot, with: .color(Color(hex: Shade.mapEdge.dark)))
@@ -261,24 +175,26 @@ struct DrawnMap: View {
         }
         var here = context
         here.translateBy(x: place.x, y: place.y)
-        // Up on the screen is already the way the hiker faces, but not where north is.
-        if case .around = sight {} else { here.rotate(by: .degrees(facing)) }
+        if !isTurned { here.rotate(by: .degrees(facing)) }
         here.draw(Image("you"), in: CGRect(x: -20, y: -20, width: 40, height: 40))
     }
 }
 
 /// The lines of a hike in meters, worked out once: a map that moves with the hiker only looks at them from elsewhere.
-final class MapGround {
+final class MapGround: Sendable {
     /// Lines in short pieces, so that only those on the screen are drawn.
-    struct Lines {
-        private var pieces: [(points: [CGPoint], box: CGRect)] = []
+    struct Lines: Sendable {
+        /// `start` is how far from the beginning of its line it begins, m.
+        private var pieces: [(points: [CGPoint], box: CGRect, start: Double)] = []
 
         init(_ lines: [[CGPoint]]) {
             for line in lines where line.count >= 2 {
+                var length = 0.0
                 for start in stride(from: 0, to: line.count - 1, by: 40) {
                     // One point of the next, so that there is no gap.
                     let points = Array(line[start...min(start + 40, line.count - 1)])
-                    pieces.append((points, Self.box(points)))
+                    pieces.append((points, Self.box(points), length))
+                    length += zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
                 }
             }
         }
@@ -307,6 +223,67 @@ final class MapGround {
             }
         }
 
+        /// What is on the screen in paths of a few points: Core Graphics takes many times as long for wide lines that are in one
+        /// path. `isWhole` ends one only where the line does, for dashes, and `start` says how far from its beginning that is, m.
+        func strokes(
+            in view: CGAffineTransform, size: CGSize, isWhole: Bool
+        ) -> [(path: CGPath, start: Double)] {
+            let screen = CGRect(origin: .zero, size: size).insetBy(dx: -12, dy: -12)
+            var strokes: [(path: CGMutablePath, start: Double)] = []
+            var (last, room) = (CGPoint?.none, 0)
+            for piece in pieces where screen.intersects(piece.box.applying(view).insetBy(dx: -1, dy: -1)) {
+                let points = Self.fewer(piece.points.map { $0.applying(view) })
+                let isNew = piece.points[0] != last
+                for (index, (from, to)) in zip(points, points.dropFirst()).enumerated() {
+                    if isWhole ? isNew && index == 0 : room <= 0 {
+                        strokes.append((CGMutablePath(), piece.start))
+                        strokes[strokes.count - 1].path.move(to: from)
+                        room = 8
+                    } else if isNew, index == 0 {
+                        strokes[strokes.count - 1].path.move(to: from)
+                    }
+                    strokes[strokes.count - 1].path.addLine(to: to)
+                    room -= 1
+                }
+                last = piece.points.last
+            }
+            return strokes.map { ($0.path, $0.start) }
+        }
+
+        /// The same line with only the points that make a difference: no other one is a third of a pixel beside it. From far away
+        /// that leaves one in ten, and each takes as long as the next.
+        private static func fewer(_ points: [CGPoint]) -> [CGPoint] {
+            var fewer = [points[0]]
+            var from = 0
+            while from < points.count - 1 {
+                var to = from + 1
+                while to < points.count - 1, isStraight(points[from...to + 1]) { to += 1 }
+                fewer.append(points[to])
+                from = to
+            }
+            return fewer
+        }
+
+        private static func isStraight(_ points: ArraySlice<CGPoint>) -> Bool {
+            let (a, b) = (points[points.startIndex], points[points.endIndex - 1])
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let length = max(hypot(dx, dy), 0.000_001)
+            return points.dropFirst().dropLast().allSatisfy {
+                let (x, y) = ($0.x - a.x, $0.y - a.y)
+                let along = (x * dx + y * dy) / length
+                return abs(x * dy - y * dx) / length <= 0.15 && along >= -0.15 && along <= length + 0.15
+            }
+        }
+
+        /// Whether some of it is on the screen, but not all of that within a frame.
+        func isThere(in view: CGAffineTransform, size: CGSize, outside frame: CGRect) -> Bool {
+            let screen = CGRect(origin: .zero, size: size)
+            return pieces.contains {
+                let box = $0.box.applying(view).insetBy(dx: -4, dy: -4)
+                return screen.intersects(box) && !frame.contains(box.intersection(screen))
+            }
+        }
+
         /// The middle of each piece that is on the screen.
         func middles(in view: CGAffineTransform, size: CGSize) -> [CGPoint] {
             pieces.map { $0.points[$0.points.count / 2].applying(view) }
@@ -330,7 +307,8 @@ final class MapGround {
     let hike: Hike?
     private let middle: Coordinate
     private let narrow: Double
-    private var thin: (counts: [Int], lines: [[CGPoint]]) = ([], [])
+    /// Kept for as long as the walk only grows. The hike screen and the full map can both ask for it.
+    private let thin = Mutex<(counts: [Int], lines: [[CGPoint]])>(([], []))
 
     /// A route before the hike, as large as it is. Also one that can't be walked, to show why.
     convenience init(_ plan: RoutePlan) { self.init(plan.hike, plan.drawn, around: plan.route.line) }
@@ -384,23 +362,26 @@ final class MapGround {
 
     /// Where the hiker walked grows by a place a second, so only what is new is worked out, and only every few meters.
     func lines(_ walked: [[Coordinate]], thinned: Bool) -> Lines {
-        let isLonger =
-            walked.count >= thin.counts.count && zip(walked, thin.counts).allSatisfy { $0.count >= $1 }
-        if !isLonger { thin = ([], []) }
-        for (i, line) in walked.enumerated() {
-            if i == thin.lines.count {
-                thin.lines.append([])
-                thin.counts.append(0)
+        let lines = thin.withLock { thin in
+            let isLonger =
+                walked.count >= thin.counts.count && zip(walked, thin.counts).allSatisfy { $0.count >= $1 }
+            if !isLonger { thin = ([], []) }
+            for (i, line) in walked.enumerated() {
+                if i == thin.lines.count {
+                    thin.lines.append([])
+                    thin.counts.append(0)
+                }
+                for place in line[thin.counts[i]...] {
+                    let next = point(place)
+                    if let last = thin.lines[i].last, hypot(next.x - last.x, next.y - last.y) < 4 { continue }
+                    thin.lines[i].append(next)
+                }
+                thin.counts[i] = line.count
             }
-            for place in line[thin.counts[i]...] {
-                let next = point(place)
-                if let last = thin.lines[i].last, hypot(next.x - last.x, next.y - last.y) < 4 { continue }
-                thin.lines[i].append(next)
-            }
-            thin.counts[i] = line.count
+            return thin.lines
         }
         // Up to where the hiker is now.
-        return Lines(zip(thin.lines, walked).map { line, places in line + (places.last.map { [point($0)] } ?? []) })
+        return Lines(zip(lines, walked).map { line, places in line + (places.last.map { [point($0)] } ?? []) })
     }
 
     func box(of walked: [[Coordinate]]) -> CGRect { Lines.box(walked.joined().map(point)) }

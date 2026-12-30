@@ -421,6 +421,80 @@ final class MapWithANewerEditionTests {
         #expect(engine.camera == camera && engine.isFollowing)
     }
 
+    /// Red on what lies over the map now, if it is there.
+    private func red(_ layer: MapLayer) throws -> Int? {
+        try layer.picture.map { picture in try pixels(picture.image).count { $0.red > 200 && $0.green < 180 } }
+    }
+
+    /// Not for a moment is there a line over the map without what the new edition says is closed on it.
+    @Test func nothingOfTheOldOneStaysOverTheMap() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await old.hike(Self.trail))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5).onPixels(2)
+        let engine = MapEngine(keeper.studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+        let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: old.number)
+        func sketch(_ edition: Edition) -> MapSketch {
+            let question = edition.closures(around: hike, from: old.number, reach: MapSketch.reach)
+            return MapScreen.sketch(hiking, keeper.closures(question, in: edition), edition: edition.number)
+        }
+        func picked(_ edition: Edition) async throws -> MapSketch {
+            let lines = try #require(await PickedTrail.lines(of: Self.trail, in: edition))
+            return MapSketch(edition: lines.edition, ground: lines.ground, isPicked: true)
+        }
+        engine.isSeen = true
+        engine.hike.show(sketch(old))
+        #expect(try red(engine.hike) == 0)
+        let (before, after) = (try await picked(old), try await picked(new))
+        engine.picked.show(before)
+        // One that was tapped waits for its picture, and the map is as it was.
+        #expect(engine.picked.picture == nil)
+        try await wait { engine.picked.picture != nil }
+        // Another one of the old edition is being made when the new one comes.
+        engine.drag(by: CGSize(width: 150, height: 0))
+        engine.use(keeper.studio(for: new, scale: 2))
+        #expect(engine.hike.picture == nil && engine.picked.picture == nil)
+        engine.hike.show(sketch(new))
+        #expect(try #require(try red(engine.hike)) > 100)
+        engine.endDrag(speed: .zero)
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(20))
+            #expect(engine.picked.picture == nil && engine.hike.picture?.sketch.edition == new.number)
+        }
+        engine.picked.show(after)
+        try await wait { engine.picked.picture != nil }
+        #expect(try #require(try red(engine.picked)) > 100)
+        #expect(engine.picked.picture?.sketch.edition == new.number)
+    }
+
+    /// A hike from newer trails than those of the watch can have something closed that the map hasn't. However fast the finger is,
+    /// that is on the screen with its place.
+    @Test func whatOnlyTheHikeKnowsIsNeverLate() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await new.hike(Self.trail))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let there = WorldPoint(line[line.count / 2])
+        // Two screens beside it.
+        var camera = MapCamera(middle: there, zoom: 16)
+        camera.middle.x += 2 * Self.size.width / camera.world
+        for (number, isLate) in [(new.number, false), (old.number, true)] {
+            let engine = MapEngine(keeper.studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+            let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: number)
+            engine.isSeen = true
+            engine.hike.show(MapScreen.sketch(hiking, nil, edition: old.number))
+            let before = try #require(engine.hike.picture)
+            // In one step, so that nothing can come from the background meanwhile.
+            engine.drag(by: CGSize(width: 2 * Self.size.width, height: 0))
+            let now = try #require(engine.hike.picture)
+            #expect((now.image === before.image) == isLate)
+            guard !isLate else { continue }
+            #expect(now.camera == engine.camera)
+            #expect(try #require(try red(engine.hike)) > 100)
+        }
+    }
+
     /// Nobody looks while it comes. Once somebody does the old pictures go.
     @Test func whatComesWithTheWristDownIsThereWhenItIsUp() async throws {
         let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
@@ -633,8 +707,10 @@ struct PickedTrailTests {
     ) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
         let line = try #require(ground.hike?.lines.max { $0.count < $1.count })
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 14)
-        let map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: isPicked)
-        return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
+        let map = MapSketch(edition: 0, ground: ground, isPicked: isPicked, closedByOthers: closed)
+        return try pixels(
+            #require(
+                MapPainter(scale: 1).picture(of: map, at: camera, CGSize(width: 200, height: 240), margin: 0)))
     }
 
     private func red(_ ground: MapGround, _ closed: [[Coordinate]]) throws -> Int {

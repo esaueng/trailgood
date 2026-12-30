@@ -22,7 +22,7 @@ struct MapButton: View {
 
 /// What there is to know of a trail on the map, at the bottom of the screen. During a hike it can't be opened: only one hike is
 /// under way at a time.
-struct MapCard: View {
+struct MapCard: View, Equatable {
     let hike: Hike
     /// m. Nil when nobody knows.
     let away: Double?
@@ -35,12 +35,24 @@ struct MapCard: View {
     let close: () -> Void
     @Environment(\.screen) private var screen
 
+    /// Finding the size of its words takes long, so it is only done again when they are others. What the buttons do is the same as
+    /// long as that is.
+    static nonisolated func == (a: MapCard, b: MapCard) -> Bool {
+        MainActor.assumeIsolated {
+            a.hike == b.hike && a.away.map(MapWords.away) == b.away.map(MapWords.away) && a.index == b.index
+                && a.count == b.count && a.corner == b.corner && (a.open == nil) == (b.open == nil)
+        }
+    }
+
     /// The largest text at which some of the map is still in sight above the card, and nothing comes near the clock.
     private static let sizes = [DynamicTypeSize.accessibility1, .xxxLarge, .xxLarge, .xLarge, .large]
     /// Over the first line and under the last.
     private static let high = 9.0
 
     var body: some View {
+        #if DEBUG
+            let _ = MapTally.count(.card)
+        #endif
         AtMost(height: screen.height - screen.clock.maxY - screen.between(44, 62)) {
             ViewThatFits(in: .vertical) {
                 ForEach(Self.sizes, id: \.self) { size in card.dynamicTypeSize(...size) }

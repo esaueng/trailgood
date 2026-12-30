@@ -86,6 +86,15 @@ struct MapScreen: View {
     /// What is closed around the hike once that is read.
     @State private var exact: ClosuresAround?
 
+    /// - Parameter picked: A trail that was tapped already. Only tests have one.
+    init(
+        engine: MapEngine, hiking: FullMap.Hiking?, open: ((Hike.ID) -> Void)?, close: @escaping () -> Void,
+        picked: PickedTrail? = nil
+    ) {
+        (self.engine, self.hiking, self.open, self.close) = (engine, hiking, open, close)
+        _picked = State(initialValue: picked)
+    }
+
     /// The trails and closures on the map. Nothing over it is from another edition.
     private var edition: Edition { engine.edition }
 
@@ -97,7 +106,7 @@ struct MapScreen: View {
     /// Without a trail to follow nothing covers the map.
     private var question: ClosuresAround.Question? {
         guard let hiking, let hike = hiking.map.ground.hike, !hike.hasNoTrail else { return nil }
-        return edition.closures(around: hike, from: hiking.edition, reach: DrawnMap.reach)
+        return edition.closures(around: hike, from: hiking.edition, reach: MapSketch.reach)
     }
 
     private var closures: ClosuresAround? {
@@ -105,45 +114,46 @@ struct MapScreen: View {
         return exact?.question == question ? exact : model.mapTrails.closures(question, in: edition)
     }
 
-    private var me: Coordinate? { hiking == nil ? model.whereabouts.place : hiking?.map.me?.place }
+    private var me: DrawnMap.Me? {
+        hiking == nil ? model.whereabouts.place.map { DrawnMap.Me(place: $0) } : hiking?.map.me
+    }
 
+    /// Nothing in here looks at `engine.camera`, or all of it would be worked out again for every frame that the map moves. What has
+    /// to move is in views of its own, and only moves there.
     var body: some View {
+        #if DEBUG
+            let _ = MapTally.count(.screen)
+        #endif
         let size = screen.size
         ZStack {
-            if engine.isGliding {
-                TimelineView(.animation) { time in
-                    Color.clear.onChange(of: time.date) { engine.step() }
-                }
-            }
+            MapFrames(engine: engine)
             MapPicturesView(engine: engine, size: size, scale: displayScale)
-            overlay
+            // Under the hike, whose closed parts nothing may cover.
+            MapLayerView(engine: engine, layer: engine.picked, size: size, scale: displayScale)
+            MapLayerView(engine: engine, layer: engine.hike, size: size, scale: displayScale)
+            if let me { HikerOnMap(engine: engine, me: me, size: size) }
             MapNamesView(engine: engine, size: size)
             touch
-            trailsInSight
+            TrailsInSight(engine: engine, size: size) { pick([$0]) }
             if !isDimmed { furniture }
             if isDimmed { Color.black.opacity(0.5).allowsHitTesting(false) }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
         .focusable().focused($isFocused)
-        .digitalCrownRotation(
-            Binding {
-                engine.zoom
-            } set: {
-                engine.turn(to: $0)
-            }, from: engine.zooms.lowerBound, through: engine.zooms.upperBound, by: 0.05, sensitivity: .medium,
-            isContinuous: false, isHapticFeedbackEnabled: false
-        )
-        .digitalCrownAccessory(.hidden)
+        .modifier(MapCrown(engine: engine))
         .onAppear {
             isFocused = true
+            engine.tellsPlaces = closeEnough - 3
             engine.isSeen = phase == .active && !isDimmed
         }
         .onChange(of: screen.size, initial: true) { engine.resize(screen.size) }
         .onChange(of: isCalm, initial: true) { engine.isCalm = isCalm }
         .onChange(of: phase) { engine.isSeen = phase == .active && !isDimmed }
         .onChange(of: isDimmed) { engine.isSeen = phase == .active && !isDimmed }
-        .onChange(of: me, initial: true) { old, new in
+        .onChange(of: pickedSketch, initial: true) { engine.picked.show(pickedSketch) }
+        .onChange(of: hikeSketch, initial: true) { engine.hike.show(hikeSketch) }
+        .onChange(of: me?.place, initial: true) { old, new in
             engine.hiker(at: new.map { WorldPoint($0) })
             // The first time the watch knows where they are.
             if old == nil, new != nil, engine.isFollowing { engine.follow(zoom: closeEnough) }
@@ -170,31 +180,23 @@ struct MapScreen: View {
 
     // MARK: What is on the map
 
-    /// The hike or the trail that was tapped, and the hiker.
-    @ViewBuilder private var overlay: some View {
-        let sight = DrawnMap.Sight.over(engine.camera)
-        ZStack {
-            // Under the hike, whose closed parts nothing may cover.
-            if let lines = picked?.lines(over: edition) {
-                DrawnMap(ground: lines.ground, closedByOthers: lines.closedByOthers, sight: sight, isPicked: true)
-            }
-            if let hiking { Self.drawn(hiking, sight, closures) }
-            if hiking == nil, let me {
-                DrawnMap(ground: .nothing, me: DrawnMap.Me(place: me), sight: sight)
-            }
+    private var pickedSketch: MapSketch? {
+        picked?.lines(over: edition).map {
+            MapSketch(edition: $0.edition, ground: $0.ground, isPicked: true, closedByOthers: $0.closedByOthers)
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
     }
+
+    private var hikeSketch: MapSketch? { hiking.map { Self.sketch($0, closures, edition: edition.number) } }
 
     /// The way ahead is there from the first picture, as it is what the hiker opens the map for, with what the map has in red
     /// over it.
-    static func drawn(
-        _ hiking: FullMap.Hiking, _ sight: DrawnMap.Sight, _ closures: ClosuresAround?
-    ) -> DrawnMap {
-        var drawn = hiking.map.drawn(sight)
-        drawn.start = hiking.start
-        drawn.closures = closures
-        return drawn
+    static func sketch(_ hiking: FullMap.Hiking, _ closures: ClosuresAround?, edition: Int) -> MapSketch {
+        let map = hiking.map
+        var sketch = MapSketch(edition: edition, ground: map.ground, knowsMore: hiking.edition != edition)
+        (sketch.walked, sketch.back, sketch.ahead) = (map.walked, map.back, map.ahead)
+        (sketch.closures, sketch.start) = (closures, hiking.start)
+        if let me = map.me, let toTrail = map.toTrail { sketch.toTrail = [toTrail, me.place] }
+        return sketch
     }
 
     // MARK: Gestures
@@ -212,7 +214,7 @@ struct MapScreen: View {
             )
             .accessibilityElement()
             .accessibilityLabel(hiking.map(label) ?? MapWords.title)
-            .accessibilityValue(sightText)
+            .modifier(SpokenSight(engine: engine, width: screen.width, knowsPlace: me != nil))
             .accessibilityIdentifier("map")
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -317,10 +319,11 @@ struct MapScreen: View {
         MapButton(sign: "xmark", name: MapWords.close, across: across, action: close).position(closeButton)
         if let picked, let hike = edition.outline(picked.trail) {
             MapCard(
-                hike: hike, away: me.map(hike.distance), index: picked.index, count: picked.trails.count,
+                hike: hike, away: (me?.place).map(hike.distance), index: picked.index, count: picked.trails.count,
                 corner: screen.corner - margin, open: open.map { open in { open(hike.id) } },
                 next: { self.picked?.showNext(of: edition) }
             ) { self.picked = nil }
+            .equatable()
             .onGeometryChange(for: Double.self) {
                 $0.size.height
             } action: {
@@ -330,7 +333,7 @@ struct MapScreen: View {
             .padding(margin)
             .frame(maxHeight: .infinity, alignment: .bottom)
         } else {
-            ScaleBar(scale: 1 / engine.camera.metres)
+            MapScale(engine: engine)
                 .padding(.leading, screen.between(24, 30)).padding(.bottom, screen.between(14, 18))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             if offersWayBack {
@@ -349,7 +352,7 @@ struct MapScreen: View {
     }
 
     /// Also from so far out that nobody could tell where they are.
-    private var offersWayBack: Bool { !engine.isFollowing || me == nil || engine.camera.zoom < closeEnough - 3 }
+    private var offersWayBack: Bool { !engine.isFollowing || me == nil || engine.isFarOut }
 
     private func goToMe() {
         engine.follow(zoom: closeEnough)
@@ -365,30 +368,84 @@ struct MapScreen: View {
         let known = edition.isOlder(than: hiking.edition) ? nil : edition.outline(hike.id)
         return MapWords.hike(hike, known: known, isSomethingClosed: closures?.isSomethingClose == true)
     }
+}
 
-    private var sightText: String {
-        let camera = engine.camera
-        let middle = CGPoint(x: screen.width / 2, y: screen.height / 2)
-        let town = engine.names.filter(\.isTown).min {
-            let (a, b) = (camera.point($0.place, in: screen.size), camera.point($1.place, in: screen.size))
-            return hypot(a.x - middle.x, a.y - middle.y) < hypot(b.x - middle.x, b.y - middle.y)
+/// The crown brings the map closer. Where that stands changes with the map, so it is looked at in here alone.
+private struct MapCrown: ViewModifier {
+    let engine: MapEngine
+
+    func body(content: Content) -> some View {
+        content
+            .digitalCrownRotation(
+                Binding {
+                    engine.zoom
+                } set: {
+                    engine.turn(to: $0)
+                }, from: engine.zooms.lowerBound, through: engine.zooms.upperBound, by: 0.05, sensitivity: .medium,
+                isContinuous: false, isHapticFeedbackEnabled: false
+            )
+            .digitalCrownAccessory(.hidden)
+    }
+}
+
+/// Asks for the next frame as long as the map moves by itself.
+private struct MapFrames: View {
+    let engine: MapEngine
+
+    var body: some View {
+        if engine.isGliding {
+            TimelineView(.animation) { time in
+                Color.clear.onChange(of: time.date) { engine.step() }
+            }
+        }
+    }
+}
+
+/// How far it is on the map. Along the way north a point is a little less, but nobody sees that before the map rests.
+private struct MapScale: View {
+    let engine: MapEngine
+
+    var body: some View {
+        ScaleBar(scale: 1 / MapCamera.metres(ofPointAt: engine.rested.middle, zoom: engine.camera.zoom))
+    }
+}
+
+/// What VoiceOver says of what is on the screen, once the map rests.
+private struct SpokenSight: ViewModifier {
+    let engine: MapEngine
+    let width: Double
+    let knowsPlace: Bool
+
+    func body(content: Content) -> some View { content.accessibilityValue(words) }
+
+    private var words: String {
+        let camera = engine.rested
+        func far(_ name: MapName) -> Double {
+            hypot(name.place.x - camera.middle.x, name.place.y - camera.middle.y)
         }
         return MapWords.sight(
-            isAroundYou: engine.isFollowing && me != nil, town: town?.text, across: camera.metres * screen.width,
+            isAroundYou: engine.isFollowing && knowsPlace,
+            town: engine.names.filter(\.isTown).min { far($0) < far($1) }?.text, across: camera.metres * width,
             isAll: camera.zoom <= engine.zooms.lowerBound + 0.01)
     }
+}
 
-    /// Something to find for whoever can't see the lines.
-    private var trailsInSight: some View {
+/// Something to find for whoever can't see the lines. It is where they are once the map rests.
+private struct TrailsInSight: View {
+    let engine: MapEngine
+    let size: CGSize
+    let pick: (Hike) -> Void
+
+    var body: some View {
         ForEach(engine.inSight.prefix(8), id: \.trail.id) { hike, place in
-            let point = engine.camera.point(place, in: screen.size)
+            let point = engine.rested.point(place, in: size)
             Color.clear.frame(width: 30, height: 30)
                 .accessibilityElement()
                 .accessibilityLabel([hike.name, NoticeText(hike).brief].compactMap(\.self).joined(separator: ", "))
                 .accessibilityIdentifier("trail-\(hike.id)")
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { pick([hike]) }
-                .position(x: min(max(point.x, 15), screen.width - 15), y: min(max(point.y, 15), screen.height - 15))
+                .accessibilityAction { pick(hike) }
+                .position(x: min(max(point.x, 15), size.width - 15), y: min(max(point.y, 15), size.height - 15))
                 .allowsHitTesting(false)
         }
     }
@@ -426,27 +483,25 @@ struct MapPicturesView: View {
     }
 }
 
+/// The names, which move with the map and stay as large as they are. Moving them draws nothing.
 private struct MapNamesView: View {
     let engine: MapEngine
     let size: CGSize
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let (camera, names) = (engine.camera, engine.names)
-        Canvas { context, size in
-            for name in names {
+        let camera = engine.camera
+        ZStack(alignment: .topLeading) {
+            ForEach(engine.names) { name in
                 let frame = name.frame(in: camera, size)
                 // On whole pixels, or the letters would be soft.
-                let corner = CGPoint(
-                    x: (frame.minX * scale).rounded() / scale, y: (frame.minY * scale).rounded() / scale)
-                context.draw(
-                    Image(decorative: name.picture, scale: scale), in: CGRect(origin: corner, size: frame.size))
+                Image(decorative: name.picture, scale: scale).resizable()
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(
+                        x: (frame.minX * scale).rounded() / scale, y: (frame.minY * scale).rounded() / scale)
             }
         }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .allowsHitTesting(false).accessibilityHidden(true)
     }
-}
-
-extension MapGround {
-    @MainActor static let nothing = MapGround(nil)
 }

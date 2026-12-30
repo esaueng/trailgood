@@ -12,9 +12,19 @@ import TrailKit
 final class MapEngine {
     // MARK: What the view shows
 
-    private(set) var camera: MapCamera
+    private(set) var camera: MapCamera { didSet { lookHowFarOut() } }
+    /// Where the map last came to rest. What only has to be right then, such as the words for VoiceOver, doesn't change in every
+    /// frame of a move.
+    private(set) var rested: MapCamera
+    /// Farther out than `tellsPlaces`.
+    private(set) var isFarOut = false
     /// Those that are needed now lie over what is left from before.
     private(set) var pictures: [MapStudio.Picture] = []
+    /// The trail that was tapped.
+    let picked: MapLayer
+    /// The hike under way. It lies over the one that was tapped, as nothing may cover what is closed on it. Whoever opens the
+    /// map during a hike wants to see that way, so it waits for nothing.
+    let hike: MapLayer
     private(set) var names: [MapName] = []
     /// The trails in sight, and a place on each. The nearest to the middle first.
     private(set) var inSight: [(trail: Hike, place: WorldPoint)] = []
@@ -33,6 +43,8 @@ final class MapEngine {
     @ObservationIgnored var clear: [CGRect] = [] { didSet { if clear != oldValue { renewNames() } } }
     /// Trails whose name is said elsewhere.
     @ObservationIgnored var unnamed: Set<Hike.ID> = [] { didSet { if unnamed != oldValue { renewNames() } } }
+    /// From farther out nobody can tell where the hiker is.
+    @ObservationIgnored var tellsPlaces = 0.0 { didSet { lookHowFarOut() } }
     /// With Reduce Motion the map goes where it is told to at once, and stops where the finger does.
     @ObservationIgnored var isCalm = false
     /// Nothing is drawn while nobody looks. The view says when somebody does, also at first.
@@ -88,8 +100,11 @@ final class MapEngine {
     init(_ studio: MapStudio, camera: MapCamera, size: CGSize, scale: Double) {
         (self.studio, self.size, self.scale) = (studio, size, scale)
         let camera = camera.limited(size).onPixels(scale)
-        self.camera = camera
+        (self.camera, rested) = (camera, camera)
         drawn = MapPictureID.step(camera.zoom)
+        let sight = MapLayer.Sight(camera: camera, size: size)
+        picked = MapLayer(studio, sight, isNeededAtOnce: false)
+        hike = MapLayer(studio, sight, isNeededAtOnce: true)
     }
 
     /// The zoom the crown stands at.
@@ -115,6 +130,7 @@ final class MapEngine {
         (work, reading, naming, opening) = (nil, nil, nil, nil)
         (hasOutlines, hasLand, asked) = (false, false, [])
         self.studio = studio
+        for layer in [picked, hike] { layer.use(studio) }
         (names, named, inSight) = ([], nil, [])
         pictures.removeAll { !wanted.contains($0.id) }
         outdated = Set(wanted)
@@ -290,7 +306,9 @@ final class MapEngine {
         // Pictures are only made for some zooms, so the map goes to the nearest of them: at most 4% closer or farther.
         let step = MapPictureID.step(camera.zoom)
         let zoom = min(max(Double(step) / MapPictureID.steps, zooms.lowerBound), zooms.upperBound)
-        camera = MapCamera(middle: camera.middle, zoom: zoom).onPixels(scale)
+        let new = MapCamera(middle: camera.middle, zoom: zoom).onPixels(scale)
+        if new != camera { camera = new }
+        if new != rested { rested = new }
         moved()
     }
 
@@ -298,6 +316,7 @@ final class MapEngine {
 
     /// Looks what is missing now.
     private func moved() {
+        moveLayers()
         guard isSeen else { return }
         let step = MapPictureID.step(camera.zoom)
         // A new zoom waits until the crown rests, unless what is there would be stretched too much.
@@ -314,6 +333,16 @@ final class MapEngine {
         {
             renewNames()
         }
+    }
+
+    private func moveLayers() {
+        let sight = MapLayer.Sight(camera: camera, size: size, isResting: camera == rested, isSeen: isSeen)
+        for layer in [picked, hike] { layer.look(sight) }
+    }
+
+    private func lookHowFarOut() {
+        let isFar = camera.zoom < tellsPlaces
+        if isFar != isFarOut { isFarOut = isFar }
     }
 
     /// Points
@@ -457,6 +486,8 @@ final class MapEngine {
         (motion, isGliding, held) = (nil, false, nil)
         named = nil
         asked = []
+        // The last picture stays, so it is as sharp as it can be.
+        settle()
     }
 
     /// What is under a finger: all trails on the path within so many points, and no others.
