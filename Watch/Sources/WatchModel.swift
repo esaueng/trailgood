@@ -52,11 +52,15 @@ final class WatchModel {
     private(set) var nearby = Order()
     /// The way to a trail by region and park or county.
     private(set) var places: [Region.ID: [TrailPlace]] = [:]
+    /// Which edition those are from.
+    private(set) var placesEdition = 0
     /// The hike being followed, or the one that has just been saved.
     private(set) var session: HikeSession? {
         didSet {
             guard let session, session !== oldValue else { return }
             // Each time anew, also when the app was closed before anyone saw it.
+            // The hike comes first. What was to be asked before the list waits until the app is opened the next time.
+            firstStep = nil
             if session.recording.hasLostTrail == true { problem = session.recording.goesOnWithoutTrail }
             // What was new on the list isn't on the screen any more.
             if !isSettled { settle() }
@@ -146,10 +150,57 @@ final class WatchModel {
             await self?.open()
             await self?.hear(word)
         }
+        // The iPhone shows it in Settings. During a hike the watch says nothing, and then this waits until after it.
+        HikeScreen.choice.onChange { [weak self] _ in Task { @MainActor in await self?.sayScreen() } }
         sender.onReach = { [weak self] in self?.companion.reachabilityChanged() }
         // The app can have been cut off while it saved the workout of one of these. Before anything else, as watchOS can
         // wake the app only to send them.
         for hike in store.all() where hike.healthWorkout == nil { sender.hold(hike.id) }
+    }
+
+    // MARK: The first opening
+
+    /// What comes before the list of trails, one after the other. Each until the hiker has answered it, so one who leaves the app on
+    /// it sees it again the next time the app opens.
+    enum FirstStep {
+        /// Which hike screen.
+        case screen
+        /// Why the app wants to know where they are, before watchOS asks.
+        case place
+    }
+    private(set) var firstStep: FirstStep?
+    /// The hiker has said once whether they want the nearest trails. The list has that too.
+    private static let hasAskedPlace = "hasAskedPlace"
+
+    /// Only when the app opens with the list, and nothing lies over that.
+    private func beginFirstSteps() {
+        guard session == nil, !isAsking else { return }
+        firstStep = HikeScreen.choice.isChosen ? stepToPlace : .screen
+        #if DEBUG
+            // For tests of what comes after it.
+            if UserDefaults.standard.bool(forKey: "withoutFirstSteps") { firstStep = nil }
+        #endif
+    }
+
+    /// Not where watchOS has asked already, whatever the answer was: the list says what is missing then.
+    private var stepToPlace: FirstStep? {
+        CLLocationManager().authorizationStatus == .notDetermined
+            && !UserDefaults.standard.bool(forKey: Self.hasAskedPlace) ? .place : nil
+    }
+
+    #if DEBUG
+        static func forgetFirstSteps() {
+            for key in ["hikeScreen", hasAskedPlace] { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    #endif
+
+    func hasPickedScreen() { if firstStep == .screen { firstStep = stepToPlace } }
+
+    /// - Parameter wantsNearest: Then watchOS asks, and the list is behind that already.
+    func hasAnswered(wantsNearest: Bool) {
+        UserDefaults.standard.set(true, forKey: Self.hasAskedPlace)
+        if firstStep == .place { firstStep = nil }
+        if wantsNearest { Task { await whereabouts.look(asking: true) } }
     }
 
     // MARK: Opening
@@ -171,10 +222,11 @@ final class WatchModel {
             // Before anything for the screens, so that no fix is lost.
             await resume(unfinished, in: edition)
             if !unfinished.isEmpty, session == nil, forgotten == nil { edition = await library.hikeEnded() ?? edition }
-            places = await edition.places()
+            (places, placesEdition) = (await edition.places(), edition.number)
             // With the first list, so that nothing moves there.
             await own.read(isHiking: sender.isHiking)
             hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
+            beginFirstSteps()
             state = .ready(edition)
             settle()
             companion.begin(for: self)
@@ -505,9 +557,13 @@ final class WatchModel {
         let ownWord = await own.read(isHiking: sender.isHiking)
         if own.word != before { settle() }
         if let word = await library.word {
-            sender.say(WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? [])))
+            let screen = HikeScreen.choice.isChosen ? HikeScreen.choice.value : nil
+            sender.say(
+                WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? []), screen: screen))
         }
     }
+
+    private func sayScreen() async { if !sender.isHiking { await takeTrails() } }
 
     /// What is here already can have a closure on the way of this hike, and after its beginning it would wait until the end.
     /// Nobody is kept from a hike for long by that: then it begins with what is in use, as if the rest had not come yet.
@@ -547,6 +603,7 @@ final class WatchModel {
         // Another one can have come meanwhile.
         guard case .ready(let old) = state, edition.number > old.number else { return }
         (nearby, self.places) = (Order(hikes: hikes, place: place, edition: edition.number), places)
+        placesEdition = edition.number
         if place != nil { sorted = edition.number }
         hasLeftNewerAside = notes?.hasAsideNewer(than: edition.number) ?? false
         state = .ready(edition)

@@ -304,8 +304,10 @@ recommend most for the watch alone, and the one to beat.
 - [x] Three hike screens to pick from: the walk as a ring around the screen, the map, or one big number. The crown turns to
       the climb and the numbers, and the buttons are one swipe away.
 - [x] A warning fills the screen, whichever of them is open, and then makes room for the map.
-- [ ] The start, the list of trails with small maps, and the watch face in the same look. The iPhone's Settings can pick
-      the hike screen too.
+- [x] The first opening: you swipe through the three hike screens and tap one, and then find the trails near you.
+- [x] The start and the list of trails in the same look: the map of the trail you stand at, and a small map in every row.
+- [x] The iPhone's Settings can pick the hike screen too.
+- [ ] The watch face in the same look.
 - [ ] See on a real watch that it can be read on the always-on display and in the sun.
 - [ ] Taps that feel different for "off the trail" and "closed part ahead". You know which without looking. They are
       built, but nobody has felt them yet, nor with the wrist down. The next turn gets its own tap once plans exist

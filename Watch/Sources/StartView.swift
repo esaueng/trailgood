@@ -4,7 +4,7 @@ import TrailKit
 /// What can be opened from the list.
 private enum Step: Hashable {
     case hike(Hike.ID), route(Route.ID), favorites, routes, regions, region(Region.ID), place(Region.ID, TrailPlace.ID),
-        map, about
+        map, about, look
 }
 
 /// The favorites, the trails near the hiker, and the way to all others by region. At a trailhead one tap starts a hike.
@@ -23,14 +23,10 @@ struct StartView: View {
     /// Which list that is.
     @State private var word: OwnWord?
     @State private var path: [Step] = []
-    /// How much of the list is in sight to begin with, and how high its first rows are.
-    @State private var firstView: CGFloat = 0
-    @State private var mapHeight: CGFloat = 0
-    @State private var startHeight: CGFloat = 0
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
-        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place))
+        _list = State(initialValue: NearbyList(nearby.hikes, from: nearby.place, of: nearby.edition))
         _own = State(initialValue: own)
         _word = State(initialValue: word)
     }
@@ -43,12 +39,11 @@ struct StartView: View {
         let favorites = own.shown(in: edition).filter { $0 != here.map { .trail($0.id) } }
         NavigationStack(path: $path) {
             List {
-                // What comes next begins below the first view, and isn't cut by its edge.
-                if let here { hereCard(here).frame(minHeight: firstView, alignment: .top) }
-                NavigationLink(value: Step.map) { MapRow() }
+                if let here { trailhead(here) }
+                NavigationLink(value: Step.map) { FullMapRow() }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("open-map")
                 if !favorites.isEmpty {
-                    Heading("Favorites", room: here == nil ? room(under: [mapHeight]) : nil)
+                    Heading("Favorites")
                     FavoriteRows(favorites: Array(favorites.prefix(Self.mostFavorites)), own: own, edition: edition)
                     if favorites.count > Self.mostFavorites {
                         NavigationLink(value: Step.favorites) {
@@ -65,11 +60,7 @@ struct StartView: View {
                 }
                 // Without a trail the watch warns of closed parts too.
                 if model.hasLeftNewerAside, here == nil { notOpened }
-                startAnywhere
-                Heading(
-                    near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails",
-                    room: here == nil && favorites.isEmpty && own.otherRoutes.isEmpty && !model.hasLeftNewerAside
-                        ? room(under: [mapHeight, startHeight]) : nil)
+                Heading(near.isEmpty ? "Trails" : here == nil ? "Trails near you" : "Other trails")
                 if !model.hasLeftNewerAside, edition.closureAge(at: .now).isOld {
                     OldClosures(read: edition.closuresRead, isStuck: false).listRowBackground(OldClosures.ground)
                 }
@@ -83,8 +74,11 @@ struct StartView: View {
                     .font(.words).foregroundStyle(.soft).listRowBackground(Color.clear)
                 }
                 ForEach(near.dropFirst(here == nil ? 0 : 1)) { near in
-                    NavigationLink(value: Step.hike(near.id)) { HikeRow(hike: near.hike, whereText: near.whereText) }
+                    NavigationLink(value: Step.hike(near.id)) {
+                        HikeRow(hike: near.hike, whereText: near.awayText, edition: list.edition)
+                    }
                 }
+                startAnywhere
                 if near.isEmpty {
                     RegionRows(edition: edition)
                 } else {
@@ -92,11 +86,10 @@ struct StartView: View {
                         CountRow(name: "All of Michigan", count: edition.hikes.count)
                     }
                 }
-                NavigationLink("About the data", value: Step.about).font(.words)
+                NavigationLink(value: Step.about) { OneLine { Text("About the data") } }.font(.words)
+                NavigationLink(value: Step.look) { ScreenRow() }
             }
             .modifier(KeepsStill(list: $list, own: $own, word: $word, edition: edition.number))
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { firstView = $0 }
-            .background { firstRows }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .hike(let id): HikeView(id: id, edition: edition)
@@ -123,6 +116,7 @@ struct StartView: View {
                 case .place(let region, let id): PlaceView(region: region, place: id)
                 case .map: MapPage(edition: edition) { path.append(.hike($0)) }
                 case .about: AboutView(edition: edition)
+                case .look: ScreenSetting()
                 }
             }
         }
@@ -130,39 +124,14 @@ struct StartView: View {
         .task(id: whereabouts.place) { await model.sortTrails() }
     }
 
-    /// The first rows once more, only to know how high they are. A row of the list must never measure itself: the list makes
-    /// it anew at its edge, lays itself out because of the new height, and so on without end.
-    private var firstRows: some View {
-        VStack(spacing: 0) {
-            MapRow().fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { mapHeight = $0 }
-            startWords.fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { startHeight = $0 }
-        }
-        .padding(.horizontal, 10).hidden().accessibilityHidden(true)
-    }
-
-    /// What is left of the first view under these rows.
-    private func room(under rows: [CGFloat]) -> CGFloat? {
-        guard firstView > 0, !rows.contains(0) else { return nil }
-        let gap = WatchScreen(size: WKInterfaceDevice.current().screenBounds.size).between(4, 8.5)
-        return firstView - rows.reduce(0) { $0 + $1 + gap }
-    }
-
-    private func hereCard(_ near: Nearby) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Without the place, so that the button is in sight.
-            NavigationLink(value: Step.hike(near.id)) {
-                HikeRow(hike: near.hike, whereText: near.awayText, isLarge: true)
-            }
-            .buttonStyle(.plain)
+    private func trailhead(_ near: Nearby) -> some View {
+        TrailheadCard(near: near, edition: edition) {
+            NavigationLink(value: Step.hike(near.id)) { TrailheadMap(near: near, from: list.edition, edition: edition) }
+                .buttonStyle(.plain)
+        } first: {
             // Whoever starts right here has to have seen it.
             if model.hasLeftNewerAside { notOpened }
-            if near.hike.access.status != .closed { StartButton(hike: near.hike) }
         }
-        .padding(.vertical, 6)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
     }
 
     /// Newer ones have stopped the app. Above everything that starts a hike, with the day of the closures there are.
@@ -184,28 +153,27 @@ struct StartView: View {
         Button {
             model.startWithoutTrail()
         } label: {
-            startWords
+            VStack(alignment: .leading, spacing: 2) {
+                OneLine { Text(model.starting == Hike.ownWay ? "Finding you" : "Start a hike") }
+                    .font(.heading).foregroundStyle(.lake)
+                Text("No trail needed").font(.words).foregroundStyle(.ink)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
         }
         .disabled(model.starting != nil)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("start-anywhere")
     }
 
-    private var startWords: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(model.starting == Hike.ownWay ? "Finding you" : "Start a hike").font(.heading).foregroundStyle(.lake)
-            Text("No trail needed").font(.words).foregroundStyle(.ink)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-    }
-
     @ViewBuilder private func locationRow(_ whereabouts: Whereabouts) -> some View {
         if let issue = whereabouts.issue {
             Text(issue.text).font(.words).foregroundStyle(.care).listRowBackground(Color.clear)
         } else {
-            Button(whereabouts.isLooking ? "Finding you" : "Show the nearest first") {
+            Button {
                 Task { await whereabouts.look(asking: true) }
+            } label: {
+                OneLine { Text(whereabouts.isLooking ? "Finding you" : "Show the nearest first") }
             }
             .font(.heading).foregroundStyle(.lake)
             .disabled(whereabouts.isLooking)
@@ -258,9 +226,9 @@ private struct KeepsStill: ViewModifier {
                 let new = model.nearby
                 if new.edition != edition, new.place != nil || !list.hikes.isEmpty {
                     edition = new.edition
-                    list.renew(new.hikes, from: new.place, at: moment)
+                    list.renew(new.hikes, from: new.place, of: new.edition, at: moment)
                 } else if let place = new.place {
-                    list.offer(new.hikes, from: place, at: moment)
+                    list.offer(new.hikes, from: place, of: new.edition, at: moment)
                 }
             }
             .onChange(of: model.own.word) { renewOwn() }
@@ -290,41 +258,12 @@ private struct KeepsStill: ViewModifier {
 /// The name of a list, in it.
 private struct Heading: View {
     let text: String
-    var room: CGFloat?
 
-    init(_ text: String, room: CGFloat? = nil) { (self.text, self.room) = (text, room) }
+    init(_ text: String) { self.text = text }
 
     var body: some View {
-        NotCut(room: room ?? 0) {
-            Text(text).font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-        }
-        .listRowBackground(Color.clear)
-    }
-}
-
-/// A heading in the first view, with so much room to the edge of the screen. That cuts neither the heading in two nor the row
-/// under it: one of them begins below the edge.
-private struct NotCut: Layout {
-    let room: CGFloat
-    /// Around the words, and how much of the next row makes it worth seeing.
-    private static let (around, row) = (16.0, 70.0)
-
-    /// How far down the words begin, and how high it all is.
-    private func place(_ words: CGFloat) -> (top: CGFloat, height: CGFloat) {
-        guard room > 0 else { return (0, words) }
-        if words + Self.around > room { return (room, room + words) }
-        return room < words + Self.around + Self.row ? ((room - words) / 2, room) : (0, words)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let words = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(width: words.width, height: place(words.height).height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let all = ProposedViewSize(width: bounds.width, height: nil)
-        let top = place(subviews[0].sizeThatFits(all).height).top
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: all)
+        Name(text).font(.now).lineHeight(.tight).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            .listRowBackground(Color.clear)
     }
 }
 
@@ -338,9 +277,11 @@ private struct OldClosures: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                MarkSign(mark: "!", color: .care)
-                Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
+            OneLine(least: .xSmall) {
+                HStack(spacing: 5) {
+                    MarkSign(mark: "!", color: .care)
+                    Text("Closures are old").font(.heading).lineHeight(.tight).foregroundStyle(.care)
+                }
             }
             Text(
                 "Last read on \(Units.day(read)). Trails may have closed since. \(isStuck ? NoticeText.notOpened : NoticeText.getNew)"
@@ -365,7 +306,7 @@ private struct CountRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+            Name(name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(of.map { "\(count.formatted()) \($0)\(count == 1 ? "" : "s")" } ?? count.formatted())
                 .font(.words).foregroundStyle(.soft)
@@ -419,7 +360,9 @@ private struct PlaceView: View {
             Heading(place)
             ForEach(model.places[region]?.first { $0.id == place }?.hikes ?? []) { hike in
                 NavigationLink(value: Step.hike(hike.id)) {
-                    HikeRow(hike: hike, whereText: Nearby(hike: hike, away: me.map(hike.distance)).awayText)
+                    HikeRow(
+                        hike: hike, whereText: Nearby(hike: hike, away: me.map(hike.distance)).awayText,
+                        edition: model.placesEdition)
                 }
             }
         }
@@ -430,24 +373,22 @@ private struct HikeRow: View {
     let hike: Hike
     /// Nil where nobody knows, and where the list says it already.
     let whereText: String?
-    var isLarge = false
+    /// The one that `hike` is from, as its closures are on the small map. That is not always the one in use.
+    let edition: Int
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        MapRow(subject: .init(hike, in: edition)) {
             // Never cut off: many names only differ at the end.
-            Text(hike.name).font(isLarge ? .now : .heading).lineHeight(.tight).foregroundStyle(.ink)
+            Name(hike.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 3)
-            Text(hike.summary).foregroundStyle(.ink)
+            RowLength(text: hike.lengthLine(for: model.sender.pace))
             if let whereText { Text(whereText).foregroundStyle(.soft) }
+        } flags: {
             NoticeFlag(notice: NoticeText(hike))
             if hike.mayBePrivate != nil { LandTitle(font: .words) }
         }
-        .font(.words)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -484,7 +425,9 @@ private struct FavoriteRows: View {
                     NavigationLink(value: Step.hike(id)) {
                         HikeRow(
                             hike: hike,
-                            whereText: Nearby(hike: hike, away: model.whereabouts.place.map(hike.distance)).whereText)
+                            whereText: Nearby(hike: hike, away: model.whereabouts.place.map(hike.distance)).awayText
+                                ?? hike.place,
+                            edition: edition.number)
                     }
                 }
             case .route(let id):
@@ -508,13 +451,14 @@ private struct RouteRow: View {
 
     var body: some View {
         let glance = model.own.glance(at: route, in: edition)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(route.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
+        MapRow(subject: .init(route, isReady: glance?.starts.isEmpty == false, in: edition.number)) {
+            Name(route.name).font(.heading).lineHeight(.tight).foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 3)
-            Text(glance?.lengthLine(for: model.sender.pace) ?? Units.long(route.length)).foregroundStyle(.ink)
+            RowLength(text: glance?.lengthLine(for: model.sender.pace) ?? Units.long(route.length))
             if let glance { Text(glance.kindLine).foregroundStyle(.soft) }
             if let whereText = whereText(glance) { Text(whereText).foregroundStyle(.soft) }
+        } flags: {
             if let glance {
                 NoticeFlag(notice: glance.notice)
                 if glance.mayBePrivate { LandTitle(font: .words) }
@@ -522,11 +466,6 @@ private struct RouteRow: View {
                 Text("Checking closures").foregroundStyle(.soft)
             }
         }
-        .font(.words)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
         .task(id: OwnTrails.Glance.Subject(route: route, edition: edition.number)) {
             await model.own.look(at: route, in: edition)
         }
@@ -544,9 +483,11 @@ struct NoticeFlag: View {
 
     var body: some View {
         if let brief = notice.brief {
-            HStack(spacing: 5) {
-                NoticeSign(notice: notice)
-                Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
+            OneLine(least: .xSmall) {
+                HStack(spacing: 5) {
+                    NoticeSign(notice: notice)
+                    Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
+                }
             }
         }
     }
@@ -558,9 +499,11 @@ struct LandTitle: View {
     let font: Font
 
     var body: some View {
-        HStack(spacing: 5) {
-            MarkSign(mark: "?", color: .care)
-            Text(title).font(font).fontWeight(.bold).foregroundStyle(.care)
+        OneLine(least: .xSmall) {
+            HStack(spacing: 5) {
+                MarkSign(mark: "?", color: .care)
+                Text(title).font(font).fontWeight(.bold).foregroundStyle(.care)
+            }
         }
     }
 }
@@ -612,9 +555,10 @@ extension NoticeText {
     }
 }
 
-private struct StartButton: View {
+struct StartButton: View {
     let hike: Hike
     var isMain = true
+    var height = 50.0
     @Environment(WatchModel.self) private var model
 
     var body: some View {
@@ -622,7 +566,8 @@ private struct StartButton: View {
             .disabled(model.starting != nil)
         if isMain {
             // With a double tap it would start while what has to be read first is still above the edge or below it.
-            button.buttonStyle(.main).handGestureShortcut(.primaryAction, isEnabled: !model.hasLeftNewerAside)
+            button.buttonStyle(MainButton(height: height)).handGestureShortcut(
+                .primaryAction, isEnabled: !model.hasLeftNewerAside)
         } else {
             button.buttonStyle(.outline)
         }
@@ -870,23 +815,9 @@ struct AskView: View {
                 notNow
             }
         case .permission:
-            QuestionView(
-                question: StartQuestion(
-                    title: hike.hasNoTrail
-                        ? "TrailGood needs your location" : "We tap your wrist when you leave the trail",
-                    texts: [
-                        hike.hasNoTrail
-                            ? "It saves where you walk, leads you back the way you came, and taps your wrist near the closed parts it knows of. To go on with the screen off it needs a workout in Apple Health. Notifications take over if that workout stops."
-                            : "And when you come near a closed part. For that, TrailGood needs your location, and a workout in Apple Health to go on with the screen off. Notifications take over if that workout stops.",
-                        "Your hike is saved on this watch and your iPhone, and in their backups. TrailGood never sends it anywhere else.",
-                    ])
-            ) {
-                Button("Allow and start") {
-                    model.ask = nil
-                    model.allowAndStart(hike)
-                }
-                .buttonStyle(.main)
-                notNow
+            PermissionQuestion(hike: hike) {
+                model.ask = nil
+                model.allowAndStart(hike)
             }
         case .permissionToFollow:
             QuestionView(

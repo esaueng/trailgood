@@ -2,7 +2,7 @@ import SwiftUI
 import TrailKit
 
 /// The way to the full map in the list of the start screen.
-struct MapRow: View {
+struct FullMapRow: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {

@@ -1,28 +1,6 @@
 import SwiftUI
 import TrailKit
 
-/// How the watch looks during a hike. The hiker picks one, as they pick a watch face.
-enum HikeScreen: String, Codable, CaseIterable, Identifiable {
-    /// The walk around the edge, the map and one number.
-    case ring
-    /// The map over the whole screen, with two numbers.
-    case map
-    /// One number, and the climb of the walk.
-    case number
-
-    var id: Self { self }
-
-    var name: String {
-        switch self {
-        case .ring: "Ring"
-        case .map: "Map first"
-        case .number: "Big number"
-        }
-    }
-
-    static let choice = Setting<HikeScreen>("hikeScreen") { .ring }
-}
-
 /// The measures of a watch's screen, in its points.
 struct WatchScreen: Equatable {
     let size: CGSize
@@ -45,6 +23,9 @@ struct WatchScreen: Equatable {
     func between(_ small: Double, _ large: Double) -> Double {
         small + (large - small) * min(max((width - 162) / (205 - 162), 0), 1)
     }
+
+    /// Of the button at the bottom of a first screen, which gets what the smallest watches have left.
+    var startHeight: Double { between(44, 50) }
 
     /// How far inside its edge the middle of the ring is, and how wide that is.
     var inset: Double { between(3.2, 5) }

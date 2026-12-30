@@ -83,6 +83,32 @@ struct SenderTests {
         #expect(units.value == chosen && sender.pace != .rule)
     }
 
+    /// The newest counts, wherever it was picked.
+    @Test func takesTheHikeScreenOfTheIPhone() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let screen = Setting<HikeScreenPick>("hikeScreen", in: defaults) { HikeScreenPick(.ring, at: 0) }
+        let sender = TrailGoodWatch.HikeSender(
+            store: store, trails: library, own: own, link: link, defaults: defaults, screen: screen)
+        // From an older iPhone app.
+        sender.take(HikeLink.Word(HikeLink.context(.rule)))
+        #expect(!screen.isChosen)
+        sender.take(HikeLink.Word(HikeLink.Word(screen: HikeScreenPick(.map, at: 100)).context))
+        #expect(screen.value.screen == .map)
+        screen.pick(.number, at: 200)
+        sender.take(HikeLink.Word(screen: HikeScreenPick(.map, at: 100)))
+        #expect(screen.value.screen == .number)
+    }
+
+    /// The watch says it beside its trails, in the words the iPhone reads.
+    @Test func saysItsHikeScreen() throws {
+        let trails = try #require(EditionWord(["edition": 7, "files": ["a"]]))
+        #expect(HikeLink.Word(WatchWord(trails: trails, own: nil).context).screen == nil)
+        let pick = HikeScreenPick(.number, at: 300)
+        let context = WatchWord(trails: trails, own: nil, screen: pick).context
+        #expect(HikeLink.Word(context).screen == pick)
+        #expect(EditionWord(context)?.edition == trails.edition)
+    }
+
     /// The system gives up on the last file, or has brought it to the iPhone.
     private func finish(hasFailed: Bool) throws {
         let last = try #require(link.sent.last)

@@ -10,6 +10,10 @@ enum WatchNow: Equatable {
     case ready(edition: Int?, aside: Set<Int>)
 
     static func read() -> WatchNow {
+        #if DEBUG
+            // A simulator has no watch for a UI test.
+            if UserDefaults.standard.bool(forKey: "hasWatch") { return .ready(edition: nil, aside: []) }
+        #endif
         guard WCSession.isSupported() else { return .none }
         let session = WCSession.default
         guard session.activationState == .activated, session.isPaired else { return .none }
@@ -56,6 +60,9 @@ struct WatchView: View {
                         FactLine("Favorites and routes", ownList, "So you can start one there without this iPhone.")
                         FactLine("Pace, units and warnings", "As here")
                     }
+                    GroupName("Hike screen")
+                    HikeScreenChoice()
+                    SmallPrint("How your watch looks during a hike. Touch and hold it there to pick another one.")
                 }
             }
             .padding(.top, 12)

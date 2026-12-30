@@ -55,15 +55,17 @@ final class HikeSender: NSObject {
 
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
+    private let screen: Setting<HikeScreenPick>
 
     init(
         store: HikeStore, trails: Library, own: OwnListStore, link: any PhoneLink = SystemLink(),
         defaults: UserDefaults = .standard,
-        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice
+        units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice,
+        screen: Setting<HikeScreenPick> = HikeScreen.choice
     ) {
         (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
         self.own = own
-        self.warnings = warnings
+        (self.warnings, self.screen) = (warnings, screen)
         super.init()
         putBack()
     }
@@ -80,6 +82,21 @@ final class HikeSender: NSObject {
     #if DEBUG
         /// The same as the system does, off the main thread too.
         private func handOver() {
+            // Once the test has written it there.
+            if let file = ProcessInfo.processInfo.environment["SCREEN_FROM"].map({ URL(filePath: $0) }) {
+                Task {
+                    while true {
+                        if let name = try? String(contentsOf: file, encoding: .utf8),
+                            let look = HikeScreen(rawValue: name),
+                            let written = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                                .contentModificationDate
+                        {
+                            return take(HikeLink.Word(screen: HikeScreenPick(look, at: written.timeIntervalSince1970)))
+                        }
+                        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                    }
+                }
+            }
             Task { @concurrent in if await own.keepNextOfATest() { await MainActor.run { onTrails?() } } }
             Task { @concurrent in
                 guard let (file, metadata) = Library.sentByATest else { return }
@@ -102,6 +119,8 @@ final class HikeSender: NSObject {
         if let pace = word.pace { take(pace: pace) }
         if let units = word.units, units != self.units.value { self.units.value = units }
         if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
+        // It can be older than what was picked here since.
+        if let screen = word.screen { self.screen.take(screen) }
     }
 
     // MARK: What has stopped the app

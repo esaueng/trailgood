@@ -92,8 +92,9 @@ final class WatchHikeUITests: XCTestCase {
         place(Self.onTrail)
         var app = launch()
         endAnyHike(app)
-        // On the smallest watch it is below the trail that begins here.
-        reach(app.buttons.matching(identifier: "start-anywhere"), in: app).tap()
+        // It is below the trails, and a fast swipe goes past it: from the end of the list back up.
+        reach(app.buttons.matching(identifier: "hike-screen"), in: app, isFar: true)
+        reach(app.buttons.matching(identifier: "start-anywhere"), in: app, up: true).tap()
         if app.buttons["Allow and start"].waitForExistence(timeout: 8) {
             picture("allow-without-a-trail")
             tap("Allow and start", in: app)
