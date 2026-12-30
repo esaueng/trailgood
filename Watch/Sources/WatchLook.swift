@@ -64,7 +64,7 @@ struct MainButton: ButtonStyle {
     var height = 50.0
     @Environment(\.isEnabled) private var isEnabled
     /// As round as the screen.
-    static let corner = 25.0
+    nonisolated static let corner = 25.0
 
     func makeBody(configuration: Configuration) -> some View {
         OneLine { configuration.label }
