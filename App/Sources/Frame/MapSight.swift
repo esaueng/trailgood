@@ -54,26 +54,60 @@ struct MapPose: Equatable {
     /// nothing to find, and nobody finds back from there. The same when nothing has to change.
     ///
     /// - Parameters:
+    ///   - now: The look it comes from. That can be beyond all this since the sheet went down, and then it may stay as far
+    ///     beyond. Else a finger that only touches the map would make it jump.
     ///   - size: What can be seen of the map, points.
     ///   - shift: From the middle of the map to the middle of that.
     ///   - least: The farthest zoom.
-    func kept(seeing size: CGSize, shift: CGPoint, least: Double) -> MapPose {
+    func kept(from now: MapPose, seeing size: CGSize, shift: CGPoint, least: Double) -> MapPose {
         var pose = self
-        pose.zoom = max(zoom, least)
+        pose.zoom = max(zoom, min(least, now.zoom))
         var middle = pose.moved(by: shift)
-        let old = middle
+        let (old, was) = (middle, now.moved(by: shift))
         let (sw, ne) = (Self.flat(Michigan.sw), Self.flat(Michigan.ne))
         // This much of what can be seen may lie beyond the state.
         let beyond = 0.6
-        func held(_ value: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
-            let room = min(size * beyond / 2 / pose.scale, (high - low) / 2)
-            return min(max(value, low + room), high - room)
+        func held(_ value: Double, _ was: Double, _ low: Double, _ high: Double, _ size: Double) -> Double {
+            func range(_ scale: Double) -> (low: Double, high: Double) {
+                let room = min(size * beyond / 2 / scale, (high - low) / 2)
+                return (low + room, high - room)
+            }
+            let (before, after) = (range(now.scale), range(pose.scale))
+            let grown = now.scale / pose.scale
+            return min(
+                max(value, after.low - max(before.low - was, 0) * grown), after.high + max(was - before.high, 0) * grown
+            )
         }
-        middle.x = held(middle.x, sw.x, ne.x, size.width)
-        middle.y = held(middle.y, ne.y, sw.y, size.height)
+        middle.x = held(middle.x, was.x, sw.x, ne.x, size.width)
+        middle.y = held(middle.y, was.y, ne.y, sw.y, size.height)
         // The numbers of the camera are never quite the same twice.
         guard hypot(middle.x - old.x, middle.y - old.y) * scale > 0.5 || pose.zoom > zoom + 0.001 else { return self }
         return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
+    }
+
+    /// How much closer the map is going to be than MapLibre says while two fingers zoom it, in levels. It takes the box with
+    /// north up around what will be seen, and says from how far away all of that box is seen.
+    static func closerThanTold(_ size: CGSize, turned: Double) -> Double {
+        guard size.width > 0, size.height > 0 else { return 0 }
+        let (cosine, sine) = (abs(cos(turned * .pi / 180)), abs(sin(turned * .pi / 180)))
+        let width = size.width * cosine + size.height * sine
+        let height = size.width * sine + size.height * cosine
+        return log2(max(width / size.width, height / size.height))
+    }
+
+    /// Two fingers push, zoom and turn the map in one go, and each of these is asked for by itself, as a change of the look that
+    /// is still on the screen. This is where the ones before lead to, and the next one is added.
+    func with(_ wish: MapPose, insteadOf now: MapPose) -> MapPose {
+        var new = self
+        if abs(wish.zoom - now.zoom) > 1e-9 {
+            // That says where the middle goes, too.
+            (new.x, new.y, new.zoom) = (wish.x, wish.y, wish.zoom)
+        } else {
+            new.x += wish.x - now.x
+            new.y += wish.y - now.y
+        }
+        if abs(remainder(wish.direction - now.direction, 360)) > 1e-6 { new.direction = wish.direction }
+        return new
     }
 
     /// So near that the map can go there at once, as it does with a finger. Farther away that would be a jump.

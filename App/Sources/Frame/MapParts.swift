@@ -169,14 +169,12 @@ final class TrailsPart: MapPart {
     }
 
     private static func show(_ line: MLNLineStyleLayer, _ span: TrailLook.Span) {
-        let (seen, unseen) = (NSExpression(forConstantValue: 1), NSExpression(forConstantValue: 0))
         (line.minimumZoomLevel, line.maximumZoomLevel) = (
             Float(span.inTiles.lowerBound), Float(span.inTiles.upperBound)
         )
         line.lineOpacity = NSExpression(
-            forMLNStepping: .zoomLevelVariable, from: span.from > 0 ? unseen : seen,
-            stops: NSExpression(
-                forConstantValue: [span.from as NSNumber: seen, span.to as NSNumber: unseen]))
+            forMLNStepping: .zoomLevelVariable, from: NSExpression(forConstantValue: span.steps[0]),
+            stops: NSExpression(forConstantValue: span.steps as [NSNumber: Double]))
     }
 
     private static func growing(_ stops: [Int: Double]) -> NSExpression {

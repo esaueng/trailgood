@@ -25,6 +25,8 @@ struct TrailLook {
         let from, to: Double
 
         var inTiles: ClosedRange<Double> { max(from - 1, 0)...to + 1 }
+        /// How visible they are, from which zoom on.
+        var steps: [Double: Double] { from > 0 ? [0: 0, from: 1, to: 0] : [0: 1, to: 0] }
     }
 
     /// From far out, unbroken. Where no piece can be told from the next, a trail that is closed somewhere has the color of a

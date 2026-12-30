@@ -17,8 +17,7 @@ final class SizedMapView: MLNMapView {
     private var twist = Twist()
 
     /// In front of MapLibre's own, which adds up every tremble of the fingers and turns from 3° on, or at once when they
-    /// turned before they moved apart. It is told of nothing until then: a turn that it may not make at the end of a gesture
-    /// would never end for it.
+    /// turned before they moved apart. It is told of nothing until then.
     @objc(handleRotateGesture:) private func turn(with fingers: UIRotationGestureRecognizer) {
         if fingers.state == .began { twist = Twist() }
         if !twist.isMeant {
@@ -29,11 +28,25 @@ final class SizedMapView: MLNMapView {
         let name = #selector(turn(with:))
         guard twist.isMeant, let turn = class_getInstanceMethod(MLNMapView.self, name) else { return }
         typealias Turn = @convention(c) (MLNMapView, Selector, UIRotationGestureRecognizer) -> Void
+        // Without going on by itself at the end. MapLibre would ask whether it may, and after a no it waits for the end of
+        // this gesture for good, and never says again that the map has come to rest.
+        let rate = decelerationRate
+        if fingers.state != .began, fingers.state != .changed {
+            decelerationRate = MLNMapViewDecelerationRate.immediate.rawValue
+        }
         unsafeBitCast(method_getImplementation(turn), to: Turn.self)(self, name, fingers)
+        decelerationRate = rate
     }
 }
 
 extension MLNMapView {
+    /// A finger moves the map.
+    var isTouched: Bool {
+        (gestureRecognizers ?? []).contains { fingers in
+            !(fingers is UITapGestureRecognizer) && (fingers.state == .began || fingers.state == .changed)
+        }
+    }
+
     /// The same for every map in the app. Whose map it is stands on each screen (`MapCredit`).
     func setUp() {
         logoView.isHidden = true

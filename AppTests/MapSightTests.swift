@@ -100,17 +100,19 @@ struct MapSightTests {
 
     private static let seen = CGSize(width: 402, height: 700)
     private static let shift = CGPoint(x: 0, y: -40)
+    private static let inTheMiddle = MapPose(
+        middle: Coordinate(latitude: 44.8, longitude: -86), zoom: 9, direction: 0)
 
     private static func kept(_ latitude: Double, _ longitude: Double, _ zoom: Double, turned: Double = 0) -> MapPose {
         MapPose(middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: turned)
-            .kept(seeing: seen, shift: shift, least: 5)
+            .kept(from: inTheMiddle, seeing: seen, shift: shift, least: 5)
     }
 
     @Test func insideMichiganTheMapGoesWhereItIsMoved() {
         for (latitude, longitude, zoom) in [(44.5, -85.0, 9.0), (46.6, -88.5, 12.0), (42.3, -83.2, 16.0)] {
             let pose = MapPose(
                 middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: 30)
-            #expect(pose.kept(seeing: Self.seen, shift: Self.shift, least: 5) == pose)
+            #expect(pose.kept(from: pose, seeing: Self.seen, shift: Self.shift, least: 5) == pose)
         }
     }
 
@@ -123,7 +125,7 @@ struct MapSightTests {
             let middle = pose.moved(by: Self.shift).middle
             #expect((Michigan.sw.latitude...Michigan.ne.latitude).contains(middle.latitude))
             #expect((Michigan.sw.longitude...Michigan.ne.longitude).contains(middle.longitude))
-            let again = pose.kept(seeing: Self.seen, shift: Self.shift, least: 5)
+            let again = pose.kept(from: pose, seeing: Self.seen, shift: Self.shift, least: 5)
             #expect(hypot(again.x - pose.x, again.y - pose.y) * 512 * exp2(zoom) < 1)
         }
     }
@@ -131,6 +133,75 @@ struct MapSightTests {
     @Test func itGoesNoFartherOutThanAllOfMichigan() {
         #expect(Self.kept(44.5, -85, 2).zoom == 5)
         #expect(Self.kept(44.5, -85, 4.9995).zoom == 4.9995)
+    }
+
+    /// The sheet went down while the map was at its edge, or as far out as it goes. More of it can be seen since, so by the
+    /// rules it would have to be somewhere else, and it jumped there as soon as a finger moved it a little.
+    @Test(arguments: [0.0, 40]) func aTouchMovesNothingElse(turned: Double) {
+        let least = 6.0
+        func kept(_ pose: MapPose, from now: MapPose) -> MapPose {
+            pose.kept(from: now, seeing: Self.seen, shift: Self.shift, least: least)
+        }
+        for (latitude, longitude, zoom) in [(48.6, -85.0, 7.0), (45, -92, 8), (44.8, -86, 5.4), (49, -80, 5.4)] {
+            let now = MapPose(
+                middle: Coordinate(latitude: latitude, longitude: longitude), zoom: zoom, direction: turned)
+            #expect(kept(now, from: now) == now)
+            // Back in it goes with the finger, and beyond it goes no farther.
+            let back = now.offset(to: Self.inTheMiddle.middle)
+            let long = max(hypot(back.x, back.y), 1)
+            let inside = now.moved(by: CGPoint(x: back.x / long * 5, y: back.y / long * 5))
+            #expect(kept(inside, from: now) == inside)
+            for side in [CGPoint(x: 300, y: 0), CGPoint(x: -300, y: 0), CGPoint(x: 0, y: 300), CGPoint(x: 0, y: -300)] {
+                let next = kept(now.moved(by: side), from: now)
+                #expect(next.zoom == now.zoom)
+                #expect(kept(next, from: next) == next)
+            }
+            var farther = now
+            farther.zoom -= 1
+            #expect(kept(farther, from: now).zoom == min(least, zoom) || zoom - 1 > least)
+            // Zoomed under the fingers it doesn't leap either.
+            farther.zoom = now.zoom - 0.02
+            if farther.zoom > least { #expect(now.isNext(to: kept(farther, from: now))) }
+        }
+    }
+
+    /// MapLibre says of a turned map that two fingers want it much farther out than they do, and then it was held where it was
+    /// as if it were at its limit.
+    @Test func aTurnedMapIsAsCloseAsTheFingersWantIt() {
+        let size = CGSize(width: 400, height: 870)
+        #expect(MapPose.closerThanTold(size, turned: 0) == 0)
+        for turned in [180.0, 360] { #expect(abs(MapPose.closerThanTold(size, turned: turned)) < 1e-9) }
+        for turned in [90.0, 270] {
+            #expect(abs(MapPose.closerThanTold(size, turned: turned) - log2(870 / 400)) < 1e-9)
+        }
+        // Seen in the log of a map under two fingers.
+        #expect(abs(MapPose.closerThanTold(size, turned: 44) - 1.16) < 0.01)
+        #expect(abs(MapPose.closerThanTold(size, turned: 316) - MapPose.closerThanTold(size, turned: 44)) < 1e-9)
+        #expect(MapPose.closerThanTold(.zero, turned: 30) == 0)
+    }
+
+    /// At its limits a map under two fingers never turned: that they also moved apart was asked last, and only that was done.
+    @Test func atItsLimitsTheMapDoesAllThatTheFingersDoAtOnce() {
+        let now = MapPose(middle: Coordinate(latitude: 44.8, longitude: -86), zoom: 6, direction: 350)
+        var (turned, closer, pushed) = (now, now, now)
+        turned.direction = 10
+        closer = closer.moved(by: CGPoint(x: 5, y: 9))
+        closer.zoom = 6.1
+        pushed = pushed.moved(by: CGPoint(x: -20, y: 3))
+        // A full turn more or less is no turn.
+        closer.direction = -10
+        for all in [
+            turned.with(closer, insteadOf: now).with(pushed, insteadOf: now),
+            closer.with(turned, insteadOf: now).with(pushed, insteadOf: now),
+            closer.with(pushed, insteadOf: now).with(turned, insteadOf: now),
+        ] {
+            #expect(all.direction == 10 && all.zoom == 6.1)
+            #expect(abs(all.x - (closer.x + pushed.x - now.x)) < 1e-12)
+            #expect(abs(all.y - (closer.y + pushed.y - now.y)) < 1e-12)
+        }
+        // Asked again before the map has moved, it is the same turn and the same zoom, and not twice as much.
+        #expect(turned.with(turned, insteadOf: now) == turned)
+        #expect(closer.with(closer, insteadOf: now).zoom == 6.1)
     }
 
     /// A flick that would leave Michigan put the map somewhere else from one picture to the next.

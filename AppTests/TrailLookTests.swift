@@ -49,7 +49,13 @@ struct TrailLookTests {
         // From closer up the exact lines are there. On the way out the outlines have to be there again.
         #expect(isIn(11, TrailLook.dashed) && isIn(12, TrailLook.dashed))
         #expect(!isIn(7, TrailLook.dashed) && !isIn(10, TrailLook.whole))
-        #expect(TrailLook.whole.to == TrailLook.dashed.from)
+        // And only one of them is ever to be seen: together the red of one would show between the green dashes of the other.
+        func isSeen(_ zoom: Double, _ span: TrailLook.Span) -> Bool {
+            span.inTiles.contains(zoom) && span.steps.filter { $0.key <= zoom }.max { $0.key < $1.key }?.value == 1
+        }
+        for zoom in [0, 4, 7.9, 8, 8.99] { #expect(isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
+        for zoom in [9, 9.5, 10, 11.99] { #expect(!isSeen(zoom, TrailLook.whole) && isSeen(zoom, TrailLook.dashed)) }
+        for zoom in [12, 12.5, 15] { #expect(!isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
     }
 
     /// Red, green and red, in dashes of another length than the others have. As quiet as they are.
