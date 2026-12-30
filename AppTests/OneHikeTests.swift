@@ -260,6 +260,34 @@ struct OneHikeTests {
             await pass(6)
             #expect(there.pair.heart?.beats == 123)
         }
+
+        /// A word came while the app was opening, and is only read once the contact was lost and is back.
+        @Test(arguments: [true, false]) func aLookFromBeforeTheContactWasLostDoesNotCount(isLost: Bool) async throws {
+            let session = try await startHere()
+            await pass(2)
+            there.look(true)
+            var words: [Data] = []
+            there.link = {
+                words.append($0)
+                return []
+            }
+            await pass(3)
+            let (word, arrived) = (try #require(words.last), companion.contact)
+            if isLost {
+                companion.reachabilityChanged()
+                companion.reachabilityChanged()
+            }
+            await companion.hear(word, arrived: arrived)
+            companion.measured(.init(beats: 120, at: clock.now), of: session.id)
+            await pass(10)
+            #expect(there.pair.heart?.beats == (isLost ? nil : 120))
+            // A new word that somebody looks counts.
+            there.link = { [$0] }
+            await pass(25)
+            companion.measured(.init(beats: 123, at: clock.now), of: session.id)
+            await pass(6)
+            #expect(there.pair.heart?.beats == 123)
+        }
     #endif
 
     @Test func whatIsStartedThereIsSeenHere() async throws {

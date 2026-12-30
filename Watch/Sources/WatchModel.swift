@@ -154,8 +154,9 @@ final class WatchModel {
         sender = HikeSender(store: store, trails: library, own: ownStore, link: link)
         sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
         sender.onWord = { [weak self] word in
+            let contact = self?.companion.contact
             await self?.open()
-            await self?.hear(word)
+            await self?.hear(word, arrived: contact)
         }
         // The iPhone shows it in Settings. During a hike the watch says nothing, and then this waits until after it.
         HikeScreen.choice.onChange { [weak self] _ in Task { @MainActor in await self?.sayScreen() } }
@@ -342,13 +343,14 @@ final class WatchModel {
 
     /// What the iPhone says about a hike. The first word after opening and a large one are noted. They come every few seconds, so
     /// when one has stopped the app, none is read any more that day: the hike goes on on the iPhone, and the watch can be used.
-    private func hear(_ word: Data) async {
-        guard let notes else { return await companion.hear(word) }
+    /// - Parameter contact: Of the companion, when it came. The app can have been opening since then.
+    private func hear(_ word: Data, arrived contact: Int?) async {
+        guard let notes else { return await companion.hear(word, arrived: contact) }
         let day = StepNotes.Thing(.word, "day\(Int64(Date.now.timeIntervalSince1970 / 86_400))")
         if notes.isAside(day) { return }
-        guard !hasHeard || word.count > 4096 else { return await companion.hear(word) }
+        guard !hasHeard || word.count > 4096 else { return await companion.hear(word, arrived: contact) }
         let step = notes.begin(.hear, [day], needsTwo: true)
-        await companion.hear(word)
+        await companion.hear(word, arrived: contact)
         hasHeard = true
         step.end()
     }

@@ -64,6 +64,8 @@ final class HikeCompanion: HikePartner {
     private var hasTakenOver = false
     /// How it is with the device that records, by its last word.
     private var live: HikeWord.Live?
+    /// Goes up each time the contact is lost or back.
+    @ObservationIgnored private(set) var contact = 0
 
     /// The hike was ended on the other device, but the hiker has walked on. Until they say.
     var lateEnd: HikePair.LateEnd?
@@ -255,6 +257,7 @@ final class HikeCompanion: HikePartner {
 
     /// The other device can be reached, or can't any more.
     func reachabilityChanged() {
+        contact += 1
         pair.contactChanged()
         guard wire.isReachable, let host else { return }
         talk(isAsking: host.session != nil || !pair.hasHeard)
@@ -319,11 +322,14 @@ final class HikeCompanion: HikePartner {
     }
 
     /// Returns once all that follows from it is done.
-    func hear(_ data: Data) async {
+    /// - Parameter arrived: `contact` when it came, if it had to wait since, as while the app was opening.
+    func hear(_ data: Data, arrived: Int? = nil) async {
         // One from a newer app that can't be read, like one from an older one that says nothing, changes nothing here.
         guard let host, let word = try? HikeWord(encoded: data) else { return }
         let store = host.store
         run(pair.hear(word, at: now(), known: store.known))
+        // Whoever looked at the hike there before can have put it away while there was no contact.
+        if let arrived, arrived != contact { pair.contactChanged() }
         host.heard(from: host.session)
         talk()
         keepTime()
