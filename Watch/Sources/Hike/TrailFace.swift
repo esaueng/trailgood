@@ -128,7 +128,9 @@ struct FaceWords<Buttons: View>: View {
             }
             Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...limits.large)
                 // Two or three words stay on one line.
-                .lineLimit(text.title.count <= 14 ? 1 : limits.titleLines).minimumScaleFactor(0.75)
+                .lineLimit(text.title.count <= 14 ? 1 : limits.titleLines)
+                // Rather small than cut off, where there is only room for one.
+                .minimumScaleFactor(limits.titleLines == 1 ? 0.6 : 0.75)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
             details.dynamicTypeSize(...limits.small)

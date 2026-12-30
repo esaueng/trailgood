@@ -954,6 +954,8 @@ final class AppModel {
 // MARK: On the iPhone and the watch
 
 extension AppModel: HikeHost {
+    var trails: Edition? { if case .ready(let edition) = state { edition } else { nil } }
+
     var mayLocate: Bool { standBy.isOn || UIApplication.shared.applicationState == .active }
 
     /// The watch can wake the app only to say this.

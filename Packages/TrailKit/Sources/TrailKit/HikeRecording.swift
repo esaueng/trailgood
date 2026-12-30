@@ -209,6 +209,8 @@ public struct HikeStore: Sendable {
     private static let goneFile = "gone.json"
     /// Of a hike under way: what the other device needs to follow it.
     private static let paperFile = "trail.gz"
+    /// And what newer trails list as closed on it.
+    private static let closuresFile = "closures.gz"
     /// Beside the hikes: one as it is to be from now on, until all of it is there. What was cut off counts for nothing.
     private static let nextFolder = "Next"
     /// The file from the watch of a hike that still goes on here.
@@ -237,7 +239,9 @@ public struct HikeStore: Sendable {
         // What was only for the time of the hike.
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files
-        where file.lastPathComponent == Self.paperFile || file.lastPathComponent.hasPrefix(Self.asideName) {
+        where [Self.paperFile, Self.closuresFile].contains(file.lastPathComponent)
+            || file.lastPathComponent.hasPrefix(Self.asideName)
+        {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -255,6 +259,20 @@ public struct HikeStore: Sendable {
     public func paper(of id: HikeRecording.ID) -> HikePaper? {
         let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
         return (try? Data(contentsOf: folder.appending(path: Self.paperFile))).map { HikePaper(.hike, data: $0) }
+    }
+
+    /// What was found to be closed on a hike under way. It is beside the trail, which stays as it was when the hike began.
+    public func save(_ closures: LaterClosures, of id: HikeRecording.ID) throws {
+        try disk.write(
+            closures.packed(),
+            to: root.appending(path: id.uuidString, directoryHint: .isDirectory).appending(path: Self.closuresFile))
+    }
+
+    public func closures(of id: HikeRecording.ID) -> LaterClosures? {
+        let folder = root.appending(path: id.uuidString, directoryHint: .isDirectory)
+        return (try? Data(contentsOf: folder.appending(path: Self.closuresFile))).flatMap {
+            try? LaterClosures(packed: $0)
+        }
     }
 
     /// The hike with all of its fixes, as they were recorded.

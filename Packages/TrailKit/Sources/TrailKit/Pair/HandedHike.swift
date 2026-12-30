@@ -69,7 +69,7 @@ public struct HandedHike: Sendable, Codable {
 }
 
 /// Lines in a small and exact form. The heights and the graph need every place to be the very same.
-struct PackedLines: Sendable, Codable {
+struct PackedLines: Sendable, Hashable, Codable {
     var lines: [[Coordinate]]
 
     init(_ lines: [[Coordinate]]) { self.lines = lines }

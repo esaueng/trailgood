@@ -37,6 +37,9 @@ private final class TestHost: HikeHost {
     private(set) var announced = 0
     private(set) var asks = 0
     private(set) var saved = 0
+    /// Warnings of something closed.
+    private(set) var closed: [String] = []
+    var trails: Edition?
 
     init(store: HikeStore) { self.store = store }
 
@@ -77,6 +80,7 @@ private final class TestHost: HikeHost {
     func say(_ text: String) { said.append(text) }
     func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
         if warning.event == .offTrail { announced += 1 }
+        if warning.isClosure { closed.append(warning.notification?.content.title ?? "") }
         if givesWarnings { given() } else { ungiven.append(given) }
     }
     func heard(from hike: HikeSession?) {}
@@ -943,6 +947,144 @@ struct OneHikeTests {
         for given in host.ungiven { given() }
         await there.tick()
         #expect(there.pair.hasTold(what, at: time, within: 10))
+    }
+
+    // MARK: Closed since the hike began
+
+    /// From 420 m to 640 m up the trail.
+    private static let closed = [
+        Coordinate(latitude: 45 + 420 / 111_195, longitude: -83.5),
+        Coordinate(latitude: 45 + 640 / 111_195, longitude: -83.5),
+    ]
+    private static let later = LaterClosures(edition: 5, parts: [closed])
+
+    /// The other device has newer trails, and this one hears of it on either side of the hike: as the one that records, and as the
+    /// one that follows.
+    @Test(arguments: [true, false]) func aClosureThatOnlyTheOtherKnowsIsToldHere(startsHere: Bool) async throws {
+        if startsHere { _ = try await startHere() } else { try there.start(Self.hike, edition: 1) }
+        await pass(3)
+        let session = try #require(host.session)
+        #expect(session.isFollowing != startsHere && session.hike == Self.hike)
+        there.know(Self.later)
+        await pass(3)
+        try await until { session.closures != nil }
+        #expect(session.closures == Self.later && session.hike.access.status == .partlyClosed)
+        #expect(session.hike.lines(.closed).count == 1 && session.ahead == nil && host.closed.isEmpty)
+
+        for from in stride(from: 0, to: 283, by: 30) {
+            let seconds = from...min(from + 29, 282)
+            if startsHere { walkHere(seconds) } else { walkThere(seconds) }
+            await pass(30)
+        }
+        await pass(4)
+        #expect(session.tracker.closedNearby != nil)
+        clock.pass(6)
+        try await until { !host.closed.isEmpty }
+        #expect(host.closed == ["Closed part ahead"])
+        #expect(session.tracker.distance > 380)
+
+        // What the hike began with stays as it was, for the other one and for the end.
+        #expect(try store.paper(of: session.id)?.value(HandedHike.self).hike.sections.isEmpty == true)
+        #expect(store.closures(of: session.id) == Self.later)
+        companion.ask(for: .end)
+        if session.isFollowing == false, !session.isEnded { host.perform(.end) }
+        await pass(4)
+        let copy = try saved(session.id)
+        #expect(copy.recording.distance == HikeStore.replay(copy.lines.map(\.fix), of: copy.recording).distance)
+        #expect(store.closures(of: session.id) == nil)
+    }
+
+    /// This one has newer trails, and both have to know.
+    @Test(arguments: [true, false]) func aClosureThatOnlyTheseTrailsKnowGoesToTheOther(isWhole: Bool) async throws {
+        let id = "norway-ridge-pathway"
+        let published = try TestEdition(
+            daysOldInApp: 10, closedSince: isWhole ? [id] : [], closedSomewhereSince: isWhole ? [] : [id])
+        defer { published.remove() }
+        let key = try #require(SigningKey(id: "test", base64: published.publicKey))
+        func edition(_ folder: URL) async throws -> Edition {
+            let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            #if os(watchOS)
+                return try await Library.onWatch(root: root, bundle: folder, key: key).open(isHiking: false)
+            #else
+                return try await Library.forTests(root: root, bundle: folder, from: folder, key: key).open(
+                    isHiking: false)
+            #endif
+        }
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await old.hike(id))
+        host.trails = new
+        try there.start(hike, edition: old.number)
+        await pass(3)
+        let session = try #require(host.session)
+        try await until { session.closures != nil }
+        #expect(session.hike.access.status == (isWhole ? .closed : .partlyClosed))
+        #expect(session.hike.hasUnplacedClosure != isWhole && (session.closureProblem == nil) == isWhole)
+        // Nothing to come near to, so it is told right away, and only once.
+        await pass(3)
+        clock.pass(6)
+        try await until { !host.closed.isEmpty }
+        await pass(20)
+        #expect(host.closed == [isWhole ? "This trail is closed" : "Partly closed"])
+        #expect(there.closures == session.closures)
+
+        // Older trails than those of the hike say nothing of it.
+        there.press(.end)
+        await pass(3)
+        host.trails = old
+        try there.start(try #require(try await new.hike(id)), edition: new.number + 1)
+        await pass(3)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(host.session?.closures == nil && host.session?.id != session.id)
+    }
+
+    /// The app is closed in the middle of the hike. What was closed since it began is on the disk, and isn't told again.
+    @Test func whatIsLaterClosedIsKnownAfterACrash() async throws {
+        let session = try await startHere()
+        await pass(3)
+        there.know(Self.later)
+        await pass(3)
+        try await until { session.closures != nil }
+        walkHere(0...275)
+        clock.pass(6)
+        try await until { !host.closed.isEmpty }
+        session.keepAll()
+        there.isReachable = false
+        let (again, companion) = try await reopened()
+        let next = try #require(again.session)
+        #expect(next !== session && next.closures == Self.later && next.hike == session.hike)
+        #expect(next.tracker.distance == session.tracker.distance && next.tracker.path == session.tracker.path)
+        // The replay has warned already, and the hiker hasn't moved.
+        walkHere(276...280, again)
+        await pass(8, companion)
+        #expect(again.closed.count <= 1)
+    }
+
+    /// Without the other device it is ended here, whatever was learned before the app was closed.
+    @Test(arguments: [false, true]) func aHikeFromThereEndsHereAfterACrash(hasLearned: Bool) async throws {
+        try there.start(Self.hike, edition: 1)
+        await pass(3)
+        walkThere(0...60)
+        await pass(4)
+        if hasLearned {
+            there.know(Self.later)
+            await pass(3)
+            try await until { host.session?.closures != nil }
+        }
+        there.press(.pause)
+        await pass(4)
+        #expect(host.session?.recording.isPaused == true)
+        there.isReachable = false
+        let (again, companion) = try await reopened()
+        #expect(again.session?.isFollowing == true && (again.session?.closures != nil) == hasLearned)
+        await pass(5, companion)
+        companion.ask(for: .end)
+        await pass(8, companion)
+        try await until { again.saved == 1 }
+    }
+
+    private func until(_ isDone: () -> Bool) async throws {
+        for _ in 0..<100 where !isDone() { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(isDone())
     }
 
     /// What a tracker on the other device says of the same places.

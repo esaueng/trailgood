@@ -45,6 +45,8 @@ public struct HikePair: Sendable {
     static let most = (fixes: 600, alongPaper: 100, bytes: 40_000)
     /// A hike of no more bytes than this goes along unasked, so that it is on the other device at once.
     static let unasked = 16_000
+    /// `LaterClosures` of more bytes than this are too many to go along with fixes. Then each device goes by its own.
+    static let mostClosures = 16_000
 
     /// The hike was ended on the other device, and the hiker has walked on since.
     public struct LateEnd: Sendable, Hashable {
@@ -80,12 +82,14 @@ public struct HikePair: Sendable {
         /// It goes on here.
         case resume(HikeRecording)
         case around(Surroundings, UUID)
+        /// The other device has newer trails, and more of the way is closed in them.
+        case learn(LaterClosures, UUID)
 
         public var hike: UUID {
             switch self {
             case .follow(let copy, _): copy.recording.id
             case .append(_, let recording, _), .takeOver(let recording), .resume(let recording): recording.id
-            case .act(_, let id), .lead(_, let id), .end(_, _, let id), .around(_, let id): id
+            case .act(_, let id), .lead(_, let id), .end(_, _, let id), .around(_, let id), .learn(_, let id): id
             case .drop(let id), .askIfStillHiking(let id), .giveWay(let id), .close(let id): id
             case .ask(let end): end.hike
             }
@@ -142,6 +146,8 @@ public struct HikePair: Sendable {
         var heart: HeartRate?
         /// There was one during this hike, also when it is forgotten by now.
         var hasHeart = false
+        /// What is closed on the way by newer trails, of this device or of the other one.
+        var closures: (value: LaterClosures, packed: Data)?
     }
     private var my = OneHike()
 
@@ -322,6 +328,31 @@ public struct HikePair: Sendable {
         changed()
     }
 
+    /// Newer trails than those the hike began with list this as closed on its way. The newest ones count, wherever they are.
+    public mutating func know(_ closures: LaterClosures, of hike: UUID) {
+        guard isMine(hike), mine?.isOver == false, closures.edition > my.closures?.value.edition ?? 0,
+            let packed = try? closures.packed()
+        else { return }
+        my.closures = (closures, packed)
+        changed()
+    }
+
+    /// The other side doesn't know of these closures yet, and can read them.
+    private var untoldClosures: Data? {
+        guard let mine, let (closures, packed) = my.closures, packed.count <= Self.mostClosures, let theirs,
+            theirs.hike?.outline.id == mine.recording.id, let known = theirs.knows, known < closures.edition
+        else { return nil }
+        return packed
+    }
+
+    private mutating func learn(from word: HikeWord) -> [Step] {
+        guard let packed = word.closures, let mine, !mine.isOver, word.hike?.outline.id == mine.recording.id,
+            let closures = try? LaterClosures(packed: packed), closures.edition > my.closures?.value.edition ?? 0
+        else { return [] }
+        know(closures, of: mine.recording.id)
+        return [.learn(closures, mine.recording.id)]
+    }
+
     /// The heart rate during the hike under way, as the watch has last measured it. It can be an old one: see `isCurrent`. Nil until the
     /// first of this hike, and on the iPhone while nobody looks at the hike.
     public var heart: HeartRate? { my.heart }
@@ -426,6 +457,7 @@ public struct HikePair: Sendable {
         theirs?.fixes = nil
         theirs?.piece = nil
         theirs?.heart = nil
+        theirs?.closures = nil
         lookedAt = word.isWatched && !isLate ? now : nil
         // It can have been on its way when the hike was put away here.
         if side == .phone, isWatched, let heart = word.heart, let mine, !mine.isOver,
@@ -452,6 +484,8 @@ public struct HikePair: Sendable {
             my.way = new
             steps.append(.lead(new, id))
         }
+        steps += learn(from: word)
+        if untoldClosures != nil { isDue = true }
         // There is more to get than what has just come by itself.
         if let have = word.have, let mine, have.end == mine.outline.end, have.fixes < min(said.fixes, mine.lines.count)
         {
@@ -788,8 +822,11 @@ public struct HikePair: Sendable {
             if isRecording { word.live = live }
             word.offers = my.papers.map(\.tag)
             if let heart = heartToSay(at: now) { (word.heart, saidHeart) = (heart, heart) }
+            word.knows = my.closures?.value.edition ?? 0
         }
         speakOfTheirs(&word)
+        // A piece of a paper leaves no room for them.
+        if word.piece == nil { word.closures = untoldClosures }
         if isRecording, word.piece == nil, theirs?.wants == nil, theirs?.hike?.outline.id != mine?.recording.id,
             let paper = my.papers.first(where: { $0.tag.kind == .hike }), paper.data.count <= Self.unasked
         {

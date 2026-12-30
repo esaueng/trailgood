@@ -60,6 +60,88 @@ final class WatchOneHikeUITests: XCTestCase {
         tap("Done", in: app)
     }
 
+    // MARK: Closed since the hike began
+
+    /// The iPhone has older trails than the watch, and knows of nothing closed. It goes towards what the watch does know.
+    func testAClosedPartThatOnlyTheWatchKnows() { walkToWhatOnlyTheWatchKnows() }
+    func testAClosedPartThatOnlyTheWatchKnowsWithLargeText() { walkToWhatOnlyTheWatchKnows(largeText: true) }
+
+    private func walkToWhatOnlyTheWatchKnows(largeText: Bool = false) {
+        let on: [Place] = [
+            (45.117328, -84.377537), (45.1172, -84.377422), (45.117047, -84.377285), (45.116789, -84.377112),
+        ]
+        let way = (Self.towardsClosed[16...] + on).map { "\($0.latitude),\($0.longitude)" }.joined(separator: " ")
+        let app = follow(
+            "high-country-pathway", ["-otherWalks", way], standingAt: Self.towardsClosed[16], largeText: largeText)
+        let says = NSPredicate(format: "identifier == 'face' AND label CONTAINS[c] 'closed'")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(says).firstMatch.waitForExistence(timeout: 150), face(app).label)
+        picture("one-hike-closed-warning" + (largeText ? "-large" : ""))
+        let isOn = NSPredicate(format: "identifier == 'face' AND label BEGINSWITH 'This part is closed'")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(isOn).firstMatch.waitForExistence(timeout: 180), face(app).label)
+        sleep(1)
+        picture("one-hike-closed" + (largeText ? "-large" : ""))
+        sleep(7)
+        picture("one-hike-closed-later" + (largeText ? "-large" : ""))
+        endAnyHike(launch())
+    }
+
+    /// Closed from end to end, or somewhere on it: there is nothing to come near to, so it is told at once.
+    func testATrailThatTheWatchKnowsIsClosed() throws { try tellsAtOnce(isWhole: true) }
+    func testATrailThatTheWatchKnowsIsClosedWithLargeText() throws { try tellsAtOnce(isWhole: true, largeText: true) }
+    func testAPartThatNobodyCanPlace() throws { try tellsAtOnce(isWhole: false) }
+    func testAPartThatNobodyCanPlaceWithLargeText() throws { try tellsAtOnce(isWhole: false, largeText: true) }
+
+    private func tellsAtOnce(isWhole: Bool, largeText: Bool = false) throws {
+        let id = "cedar-run-nature-trail"
+        let edition = try TestEdition(closedSince: isWhole ? [id] : [], closedSomewhereSince: isWhole ? [] : [id])
+        defer { edition.remove() }
+        let app = follow(id, standingAt: Self.onTrail, largeText: largeText, with: edition)
+        let name = (isWhole ? "one-hike-all-closed" : "one-hike-closed-somewhere") + (largeText ? "-large" : "")
+        let says = NSPredicate(format: "identifier == 'face' AND label CONTAINS[c] 'closed'")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(says).firstMatch.waitForExistence(timeout: 30), face(app).label)
+        picture(name)
+        if !isWhole {
+            openButtons(app)
+            let note = app.descendants(matching: .any).matching(identifier: "closed-somewhere")
+            XCTAssertTrue(note.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(
+                note.firstMatch.label,
+                "A part of this trail is closed. We can’t show where on the map. Follow the signs there.")
+            readAll(note.firstMatch, in: app, picture: name + "-note")
+        }
+        endAnyHike(launch(with: edition))
+    }
+
+    /// A hike that the iPhone begins, with older trails.
+    private func follow(
+        _ trail: String, _ extra: [String] = [], standingAt place: Place, largeText: Bool = false,
+        with edition: TestEdition? = nil
+    ) -> XCUIApplication {
+        self.place(place)
+        var app = launch(with: edition)
+        endAnyHike(app)
+        app.terminate()
+        let warnings = #"{"dark":false,"rain":false,"battery":false}"#.utf8.map { String(format: "%02x", $0) }.joined()
+        app = launch(
+            ["-warnings", "<\(warnings)>", "-otherDevice", "begins", "-otherTrail", trail, "-otherIsOlder", "YES"]
+                + extra,
+            largeText: largeText, with: edition)
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(face(app).waitForExistence(timeout: 45) || allow.exists)
+        if allow.waitForExistence(timeout: 4) {
+            tap("Allow", in: app)
+            var quiet = 0
+            self.allow(in: app, standingAt: place) {
+                quiet = face(app).exists && face(app).isHittable ? quiet + 1 : 0
+                return quiet > 10
+            }
+        }
+        return app
+    }
+
     /// Who still walks with the hike is asked before it ends.
     func testEndedOnTheIPhoneLongAgo() {
         let app = isAskedLongAfterTheEnd()

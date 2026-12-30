@@ -13,6 +13,8 @@
         private(set) var isRecording = false
         private(set) var question: HikePair.LateEnd?
         private(set) var wakes = 0
+        /// What it was told of closures that the hike didn't begin with.
+        private(set) var closures: LaterClosures?
         /// The words that came from the app.
         private(set) var heard = 0
         /// An older app doesn't know any of this.
@@ -89,6 +91,10 @@
         func tell(_ what: String, at time: Double) {
             if let id = hike?.recording.id { pair.tell(what, at: time, of: id) }
         }
+        /// The trails there are newer than the hike, and list this.
+        func know(_ closures: LaterClosures) {
+            if let id = hike?.recording.id { pair.know(closures, of: id) }
+        }
         func lead(back: Bool) {
             if let id = hike?.recording.id { pair.lead(.init(wantsWayBack: back, walksOn: false, at: now()), of: id) }
         }
@@ -149,6 +155,7 @@
                 case .end(let time, let isGuess, _): end(at: time, isGuess: isGuess)
                 case .drop, .giveWay, .close: (hike, isRecording) = (nil, false)
                 case .ask(let end): question = end
+                case .learn(let found, _): closures = found
                 case .lead, .askIfStillHiking, .resume, .around: break
                 }
             }
@@ -166,7 +173,8 @@
         /// `-otherDevice begins` for one that starts a hike shortly after the app has opened, and `-otherDevice follows` for one that
         /// takes part in a hike that is started here. With `-otherWaits 20` it only starts so many seconds later. With `-otherLeaves 20` it is gone so many seconds after that.
         /// With `-otherEnds 90` the hike is ended there so long after it left, and it is back a minute later. With `-otherHeart 128` it
-        /// is a watch that measures about that, for the first `-otherHeartFor 60` seconds if that is given.
+        /// is a watch that measures about that, for the first `-otherHeartFor 60` seconds if that is given. With `-otherIsOlder YES` it has
+        /// older trails, in which nothing was closed on that one, and with `-otherWalks "45.1,-84.3 45.2,-84.3"` it goes that way.
         static let inTheApp: OtherDevice? = {
             guard let role = UserDefaults.standard.string(forKey: "otherDevice") else { return nil }
             let device = OtherDevice()
@@ -189,8 +197,14 @@
                         continue
                     }
                     if begins, step == 0 {
-                        guard let trail, (try? start(trail)) != nil else { continue }
-                        line = trail.lines.first ?? []
+                        guard var trail else { continue }
+                        let isOlder = UserDefaults.standard.bool(forKey: "otherIsOlder")
+                        if isOlder {
+                            trail.sections = []
+                            (trail.access.status, trail.access.reasons) = (.noClosureListed, [])
+                        }
+                        guard (try? start(trail, edition: isOlder ? 0 : nil)) != nil else { continue }
+                        line = Self.places("otherWalks") ?? trail.lines.first ?? []
                     }
                     if hike != nil || step > 0 { step += 1 }
                     let leaves = UserDefaults.standard.double(forKey: "otherLeaves")
@@ -214,6 +228,13 @@
                     }
                     if isReachable { await tick() }
                 }
+            }
+        }
+
+        private static func places(_ key: String) -> [Coordinate]? {
+            UserDefaults.standard.string(forKey: key)?.split(separator: " ").compactMap {
+                let numbers = $0.split(separator: ",").compactMap { Double($0) }
+                return numbers.count == 2 ? Coordinate(latitude: numbers[0], longitude: numbers[1]) : nil
             }
         }
 

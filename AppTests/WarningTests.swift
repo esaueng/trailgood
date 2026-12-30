@@ -101,6 +101,24 @@ struct WarningTests {
         #expect(!Warning(cautions[0]).isGoodNews && !Warning(cautions[0]).isClosure)
     }
 
+    /// A closure nobody can place says no more than that, and nothing says that a trail is open.
+    @Test func whatIsClosedAsAWholeIsAWarningToo() throws {
+        var hike = Hike.withoutTrail(named: "Test")
+        hike.access.status = .partlyClosed
+        let tracker = HikeTracker(withoutTrailFrom: 0)
+        let guidance = Guidance(tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
+        let some = Warning(shut: hike, guidance, nil)
+        #expect(some.isClosure && some.notification?.identifier == "closure" && !some.isGoodNews)
+        #expect(some.notification?.content.title == "Partly closed")
+        #expect(
+            some.notification?.content.body
+                == "A part of this trail is closed. We can’t show where on the map. Follow the signs there.")
+        (hike.access.status, hike.access.isPlaced) = (.closed, true)
+        let all = Warning(shut: hike, guidance, nil)
+        #expect(all.isClosure && all.notification?.content.title == "This trail is closed")
+        #expect(all.notification?.content.body == "Follow posted signs.")
+    }
+
     @Test func aTrySaysThatItIsOne() throws {
         let content = try #require(said { Warning.tried.notification?.content })
         #expect(content.title == "Off the trail" && content.body.hasPrefix("This is only a try."))

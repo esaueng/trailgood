@@ -62,12 +62,14 @@ struct MainButton: ButtonStyle {
     var words = Color.onLake
     /// How high it is at least.
     var height = 50.0
+    /// Smaller than this its words take several lines.
+    var least = DynamicTypeSize.large
     @Environment(\.isEnabled) private var isEnabled
     /// As round as the screen.
     nonisolated static let corner = 25.0
 
     func makeBody(configuration: Configuration) -> some View {
-        OneLine { configuration.label }
+        OneLine(least: least) { configuration.label }
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: height)
