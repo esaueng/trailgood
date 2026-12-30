@@ -29,6 +29,7 @@ enum Announcer {
         case closed, offTrail, lost, arrived
 
         init?(_ warning: Warning) {
+            if warning.isClosure { self = .closed; return }
             switch warning.event {
             // Something to look at, and nothing to do at once. The face says what.
             case nil: self = .lost

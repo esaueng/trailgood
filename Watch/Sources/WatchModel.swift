@@ -1099,6 +1099,8 @@ extension HikeRecording {
 // MARK: On the iPhone and the watch
 
 extension WatchModel: HikeHost {
+    var trails: Edition? { if case .ready(let edition) = state { edition } else { nil } }
+
     /// It is either in front, or a workout keeps it running.
     var mayLocate: Bool { workout.isRunning || WKApplication.shared().applicationState == .active }
 

@@ -128,6 +128,13 @@ public struct HikeWord: Sendable, Codable {
     /// What the watch has just measured. Only while somebody looks at the hike on the iPhone, which shows it and keeps it nowhere. An
     /// older app takes no notice, and one that says nothing of it is one without any.
     var heart: HeartRate?
+    /// The edition of the `LaterClosures` that this side has for the hike, or 0 without any. An older app says nothing of it, and isn't
+    /// sent any.
+    var knows: Int?
+    /// Those aren't all that the edition lists: see `LaterClosures.isPart`. Nil when they are.
+    var knowsPart: Bool?
+    /// `LaterClosures`, packed, for a side that has none, those of an older edition or only a part. An older app takes no notice.
+    var closures: Data?
 
     public func encoded() throws -> Data {
         let encoder = PropertyListEncoder()

@@ -35,7 +35,7 @@ struct FollowView: View {
             (other, isOtherImportant) = (companion.line, companion.isLineImportant)
             let (hike, tracker, guidance) = (session.hike, session.tracker, session.guidance)
             figures = session.figures().all
-            problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
+            problems = [session.saveProblem, session.closureProblem, session.routeProblem].compactMap(\.self)
             oldClosures = session.shown(withTrails: false).oldClosures()
             scene = MapScene(
                 // A route is on trails that are all still there.
@@ -110,7 +110,8 @@ struct FollowView: View {
             buttons
         }
         .onMap(scene(now), now.camera)
-        .task(id: edition.number) {
+        // Again once the hike has learned of some of them, so that none is drawn twice.
+        .task(id: [edition.number, session.closures?.edition ?? 0, session.closures?.isPart == true ? 1 : 0]) {
             // The others know the closures of all trails around them already.
             let hike = session.hike
             guard hike.route == nil, !hike.hasNoTrail else { return }

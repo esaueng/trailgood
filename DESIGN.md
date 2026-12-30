@@ -234,7 +234,7 @@ below it says otherwise, the rule wins.
 | **Off the trail** | Amber | `arrow` to the trail | The trail is 200 ft to your left. | Two short taps |
 | **Keep going**, or **Turn around** | Green | `arrow` to the way back | 1.1 mi to the start. About 35 min, there at about 2:35 PM. | |
 | **Look at the map** | Green | | Follow the yellow line. 1.1 mi to the start. About 35 min, there at about 2:35 PM. Closed part 80 ft to your left. | |
-| **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | |
+| **This trail is closed** | Red | `closed` | 1.1 mi back, the way you came. Follow posted signs. | One long buzz, three taps, when it is news during a hike |
 | **Off your route** | Amber | `arrow` back to it | You left it 240 ft from here, behind you. | Two short taps |
 | **Off your route**, on your own way | Amber | `arrow` to it | Your route is 200 ft to your left. | Two short taps |
 | **End of your route** | Green | `tick` | 1.1 mi back, the way you came. About 35 min, there at about 2:35 PM. | One short tap |
@@ -667,6 +667,11 @@ sheet and the camera. The map itself is never a new one.
 - **What works with no signal** is in "Good to know" on every trail: "No signal: map, trail and closures are here."
 - A hike goes on only with the trail and closures it began with. They are kept beside it, on both devices. Where they are
   gone, as with a hike of an older version, it is ended and saved, and one sentence says so. On the watch too.
+- When the hike is on both devices and one of them has newer trails, both warn of what those list as closed on its way, as
+  of every closed part. Older trails add nothing, as that can be open again. A trail that turns out to be closed from end to
+  end is told at once. So is a closed part that nobody can place: "A part of this trail is closed. We can't show where on the
+  map. Follow the signs there." With such a part no walk and no way back is shown. The same is said when not all closures on it
+  could be read or sent to the other device. Those that are known are on the map. What was hiked stays as it is.
 - New trails and closures come without a word when the app opens, and never during a hike. The list doesn't move under
   the finger for them.
 
@@ -835,7 +840,7 @@ long for there stands over the number.
   Map first then has only one. Next to "to the parking" a time can have no room: then there is one number too. So it is with the larger text sizes, as one can
   grow and two can't. A height is a figure as on the phone.
 - "Closed ahead" is the title on the watch, as "Closed part ahead" doesn't fit on one line. The number is how far it is,
-  and under it "turn around" or "don't go past it".
+  and under it "turn around" or "don't go past it". "This trail is closed" is "Trail closed" there.
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
   number counts.
 - Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap

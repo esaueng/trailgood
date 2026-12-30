@@ -196,6 +196,8 @@ private struct HikeUnderWay: View {
         .onChange(of: session.hike.hasNoTrail ? session.around?.middle ?? session.tracker.start : nil, initial: true) {
             if let place = $1 { ground = MapGround(session.shown(withTrails: true), from: place) }
         }
+        // More of the trail has turned out to be closed.
+        .onChange(of: session.closures) { ground = MapGround(session.hike) }
         .sheet(item: $question) { ask($0) }
         .sheet(
             isPresented: Binding {
@@ -389,7 +391,8 @@ private struct HikeUnderWay: View {
                 }
             }
         }
-        .buttonStyle(MainButton(color: Color(hex: Shade.paper.dark), words: .lake))
+        // A second line has no room under all that a warning says.
+        .buttonStyle(MainButton(color: Color(hex: Shade.paper.dark), words: .lake, least: .xSmall))
     }
 
     private var asksToEnd: Bool {
@@ -518,11 +521,19 @@ private struct HikeUnderWay: View {
 
     private var hasNotes: Bool {
         session.shown(withTrails: false).oldClosures() != nil || model.lostTrail != nil || model.companion.line != nil
-            || model.healthProblem != nil
+            || model.healthProblem != nil || session.closureProblem != nil
     }
 
     /// What there is to know about the hike itself.
     @ViewBuilder private var notes: some View {
+        if let text = session.closureProblem {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                MarkSign(mark: "!", color: .care)
+                Text(text).font(.words).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("closed-somewhere")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let text = session.shown(withTrails: false).oldClosures() {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 MarkSign(mark: "!", color: .care)

@@ -75,7 +75,7 @@ public final class Edition: Sendable {
     }
 
     /// The other trails around it on which something is closed, by their outlines.
-    private func closedOnes(near hike: Hike) -> [Hike] {
+    func closedOnes(near hike: Hike) -> [Hike] {
         let around = Bounds(hike.lines.lazy.joined())
         return hikes.filter { other in
             other.id != hike.id && (other.access.status == .closed || !other.lines(.closed).isEmpty)

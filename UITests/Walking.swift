@@ -351,6 +351,8 @@ extension XCTestCase {
         // It goes on with locating, so the system can ask for that. Answered by a tap on something else, that would be a no.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         if allow.waitForExistence(timeout: 2) { allow.tap() }
+        // Over a hike that the watch began the app asks first, and a tap beside that only closes it.
+        if app.buttons["Not now"].exists { app.buttons["Not now"].firstMatch.tap() }
         for _ in 0..<3 where !app.buttons["End hike"].exists {
             if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
             _ = app.buttons["End hike"].waitForExistence(timeout: 2)
@@ -359,8 +361,12 @@ extension XCTestCase {
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()
         } else {
+            // A hike that the watch recorded in the failed run: the app first waits for its answer.
+            _ = app.buttons["Done"].waitForExistence(timeout: 10)
             app.buttons["Done"].tap()
         }
+        // One of the watch only goes once that has answered, or has had time to.
+        _ = app.staticTexts["status"].waitForNonExistence(timeout: 10)
     }
 }
 

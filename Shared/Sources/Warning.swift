@@ -9,6 +9,8 @@ struct Warning {
     let caution: Caution?
     /// Only to see how one is.
     let isTry: Bool
+    /// About all of the trail, wherever the hiker is on it.
+    private var isShut = false
     private let title: String
     private let text: String
 
@@ -22,6 +24,17 @@ struct Warning {
             event == .nearClosed && !isAhead
             ? ("Closed part nearby", BandText.nearby(guidance) ?? hike.name) : (band.title, band.line ?? hike.name)
     }
+
+    /// The whole trail turned out to be closed during the hike, or a part of it that nobody can place. So there is nothing to come near
+    /// to that would tell of it.
+    init(shut hike: Hike, _ guidance: Guidance, _ estimate: Estimate?) {
+        (event, caution, isTry, isShut) = (nil, nil, false, true)
+        let band = guidance.now == .allClosed ? BandText(guidance, estimate).line : nil
+        (title, text) =
+            hike.hasUnplacedClosure
+            ? ("Partly closed", Self.unplaced) : ("This trail is closed", band ?? "Follow posted signs.")
+    }
+    static let unplaced = "A part of this trail is closed. We can’t show where on the map. Follow the signs there."
 
     init(_ caution: Caution) {
         (event, self.caution, isTry) = (nil, caution, false)
@@ -39,7 +52,7 @@ struct Warning {
     var isGoodNews: Bool {
         event.map([.reachedTrail, .backOnTrail, .gpsBack, .backAtStart, .endOfRoute].contains) ?? false
     }
-    var isClosure: Bool { event == .nearClosed || event == .onClosed }
+    var isClosure: Bool { isShut || event == .nearClosed || event == .onClosed }
 
     /// Nil for what isn't worth a notification.
     var notification: UNNotificationRequest? {
