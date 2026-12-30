@@ -734,9 +734,8 @@ struct MapCardTests {
 
 struct MapWordsTests {
     @Test func nobodyIsTenFeetAway() {
-        #expect(MapWords.away(12) == "You’re here")
-        #expect(MapWords.away(29.9) == "You’re here")
-        #expect(MapWords.away(3000).hasSuffix(" away"))
+        #expect(MapWords.away(12) == MapWords.away(29.9) && MapWords.away(31) != MapWords.away(29.9))
+        #expect(MapWords.away(3000) == Units.far(3000))
     }
 
     @Test func whatVoiceOverSaysOfTheMap() {
@@ -753,8 +752,13 @@ struct MapWordsTests {
     @Test func theCardSaysHowLongATrailIs() async throws {
         let edition = try await Library.inTheApp().open(isHiking: false)
         let hike = edition.hikes[0]
-        #expect(MapCardText(hike, away: nil).summary == hike.summary && MapCardText(hike, away: nil).away == nil)
-        #expect(MapCardText(hike, away: 5).away == "You’re here")
+        let walk = try #require(hike.walk)
+        #expect(
+            MapCardText(hike).length.hasPrefix("~") && MapCardText(hike).length.hasSuffix(Units.long(miles: walk.miles))
+        )
+        // A trail system's total never reads as the length of a hike.
+        let system = try #require(edition.hikes.first { $0.walk == nil && $0.shape != .oneWay })
+        #expect(MapCardText(system).length.hasSuffix(" of trails"))
         let shut = try #require(edition.hikes.first { $0.access.status == .closed })
         #expect(MapTrailName(shut).note != nil)
     }

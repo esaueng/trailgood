@@ -27,7 +27,7 @@ struct NearYouQuestion: View {
         // So that nothing runs through the clock while it scrolls.
         NavigationStack {
             FirstView(alignment: .center, below: .button) {
-                Text("Find trails near you").font(.own(.heavy, screen.between(19, 23), like: .title3))
+                Text("Trails near you").font(.own(.heavy, screen.between(19, 23), like: .title3))
                     .tightLines().accessibilityAddTraits(.isHeader)
                 Text("Your place stays on your watch and iPhone.").font(.words)
             } button: {

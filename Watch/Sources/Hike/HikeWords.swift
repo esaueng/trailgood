@@ -14,9 +14,9 @@ struct HikeWords: Equatable {
     /// The same in few words, where there is a time next to it, and that time.
     var short: String?
     var time: String?
+    /// "~50 min", as it stands over its name.
+    var aboutTime: String? { time.map { "~\($0)" } }
     var timeName: String?
-    /// The same where that has no room next to the first one.
-    var timeNameInShort: String? { timeName == nil ? nil : "about" }
     /// The note for where the time has no room next to the number: "to the parking, about 50 min". It doesn't always have it.
     var noteWithTime: String? {
         guard let short, let time else { return note }
@@ -27,6 +27,10 @@ struct HikeWords: Equatable {
     var closed: String?
     /// The same in two or three words, for the pages that have no room for the note. Nil when the title says it.
     private(set) var closedInShort: String?
+    /// All is well, and the tick or the arrow next to the clock and the color say so. Then there are no words for it.
+    private(set) var isCalm = false
+    /// What needs no words.
+    private static let calm: Set = ["On the trail", "On your route", "Keep going", "Hiking"]
 
     /// - Parameters:
     ///   - closedIn: How far it is along the walk to the closed part, m, when that is known.
@@ -50,15 +54,16 @@ struct HikeWords: Equatable {
             closed = closedIn.map { "Closed in \(Units.short($0))" } ?? "Partly closed"
         }
         closedInShort = shortly(guidance)
+        isCalm = BandText.isCalm(guidance) && guidance.caution == nil && Self.calm.contains(text.title)
         guard guidance.caution == nil || !BandText.isCalm(guidance), let estimate else { return }
         // Else it is one for level ground, which takes more words than there is room for in two columns.
         guard guidance.forecast?.isClimbKnown == true else { return }
         let start = guidance.isParkingAtStart ? "to the parking" : "to the start"
         switch guidance.now {
-        case .onRoute: (short, timeName) = ("left", "to go, about")
-        case .wayBack where !guidance.isAllClosed: (short, timeName) = (start, "to go, about")
+        case .onRoute: (short, timeName) = ("left", "to go")
+        case .wayBack where !guidance.isAllClosed: (short, timeName) = (start, "to go")
         case .onTrail where number != nil, .onOwnWay where number != nil:
-            (short, timeName) = (start, "back, about")
+            (short, timeName) = (start, "back")
         default: return
         }
         time = Units.duration(hours: estimate.time / 3600, brief: true)
@@ -91,7 +96,7 @@ struct HikeWords: Equatable {
 
     /// The same with the title over the number.
     var stacked: HikeWords {
-        guard let header, title == nil else { return self }
+        guard let header, title == nil, !isCalm else { return self }
         var words = self
         (words.header, words.title) = (nil, header)
         return words

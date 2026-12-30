@@ -143,11 +143,17 @@ struct HikeScreenTests {
         try await walk("cedar-run-nature-trail") { guidance, text, _ in
             let words = HikeWords(text, guidance, self.estimate(guidance))
             #expect(words.number == text.number && [words.header, words.title].contains(text.title))
-            #expect(words.note == text.note && words.stacked.title == text.title && words.stacked.header == nil)
+            #expect(words.note == text.note)
+            if words.isCalm {
+                // Only what is well goes without words, and there is something else to read or a sign.
+                #expect([.green, .ink].contains(text.tone) && !text.saysClosed && (words.number ?? words.note) != nil)
+            } else {
+                #expect(words.stacked.title == text.title && words.stacked.header == nil)
+            }
             guard let time = words.time else { return }
             times += 1
             // A time is always an estimate, and one for level ground has no room to say so.
-            #expect(words.timeName?.contains("about") == true && !time.isEmpty && words.short != nil)
+            #expect(words.aboutTime == "~\(time)" && words.timeName != nil && !time.isEmpty && words.short != nil)
             // Nor is it lost where there is room for one number only.
             #expect(words.noteWithTime?.contains(", about ") == true, "\(words.noteWithTime ?? "")")
             #expect(guidance.forecast?.isClimbKnown == true)
@@ -354,11 +360,11 @@ struct HikeScreenTests {
         var words = HikeWords(WristText(guidance, nil, facing: 90), guidance, nil)
         let wide = screen.width - 2 * WordsAtTheBottom.side(on: screen, isRinged: true)
         for (number, short, time, timeName) in [
-            ("1.0\u{00A0}mi", "left", "30\u{00A0}min", "to go, about"),
-            ("12.8\u{00A0}mi", "left", "6¾\u{00A0}h", "to go, about"),
-            ("350\u{00A0}ft", "to the start", "5\u{00A0}min", "back, about"),
-            ("0.9\u{00A0}mi", "to the parking", "50\u{00A0}min", "to go, about"),
-            ("10.7\u{00A0}mi", "to the parking", "5½\u{00A0}h", "back, about"),
+            ("1.0\u{00A0}mi", "left", "30\u{00A0}min", "to go"),
+            ("12.8\u{00A0}mi", "left", "6¾\u{00A0}h", "to go"),
+            ("350\u{00A0}ft", "to the start", "5\u{00A0}min", "back"),
+            ("0.9\u{00A0}mi", "to the parking", "50\u{00A0}min", "to go"),
+            ("10.7\u{00A0}mi", "to the parking", "5½\u{00A0}h", "back"),
         ] {
             (words.number, words.short, words.time, words.timeName) = (number, short, time, timeName)
             // As it is while the way back wasn't asked for: without the time.

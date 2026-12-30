@@ -415,19 +415,17 @@ private struct HikeUnderWay: View {
             ScrollView {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
-                        if !screen.isSmall {
-                            Sign.paused.image.frame(width: 40, height: 40).accessibilityHidden(true)
-                        }
-                        Text(text.title).font(.now).lineHeight(.tight).dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                            .accessibilityHidden(true)
+                        // Everybody knows it.
+                        let side = screen.between(38, 54)
+                        Sign.paused.image.scaledToFit().frame(width: side, height: side).accessibilityHidden(true)
                         if !isDimmed {
                             // They matter more than what a break is.
                             OneLine {
                                 VStack(spacing: screen.between(5, 7)) {
                                     Button("Keep hiking") { model.goOn() }.buttonStyle(.main)
                                         .handGestureShortcut(.primaryAction)
-                                    Button("End hike") { if session.isTiny { question = .tiny } else { model.end() } }
-                                        .buttonStyle(.outline)
+                                    Button("End") { if session.isTiny { question = .tiny } else { model.end() } }
+                                        .buttonStyle(.outline).accessibilityLabel("End hike")
                                 }
                             }
                             .padding(.top, screen.between(4, 7))
@@ -440,8 +438,8 @@ private struct HikeUnderWay: View {
                         Text($0).font(.line).foregroundStyle(.care).padding(.top, 8)
                     }
                     if !isDimmed {
-                        Button("See the map") { over = .map }.font(.heading).foregroundStyle(.lake)
-                            .buttonStyle(.plain).frame(minHeight: 44)
+                        SignButton(symbol: "map.fill", name: "See the map", width: 66, height: 44) { over = .map }
+                            .padding(.top, 10)
                     }
                 }
                 .multilineTextAlignment(.center).foregroundStyle(isDimmed ? .soft : .ink)
@@ -551,24 +549,22 @@ private struct HikeUnderWay: View {
     @ViewBuilder private func ask(_ question: Question) -> some View {
         switch question {
         case .tiny:
-            QuestionView(question: .hardlyLeft(session.tracker.distance)) {
+            QuestionView(question: .tooShort) {
                 Button("Keep hiking") {
                     self.question = nil
                     model.goOn()
                 }
                 .buttonStyle(.main)
-                // That nothing is saved is said above. "Stop without saving" has no room on one line.
-                Button("End hike") {
+                // That nothing is saved is said above.
+                Button("End") {
                     self.question = nil
                     model.discard()
                 }
-                .buttonStyle(OutlineButton(color: .stop))
+                .buttonStyle(OutlineButton(color: .stop)).accessibilityLabel("End hike")
             }
         case .end:
             let isOver = asksToEnd && session.guidance.now != .driving
-            let walked =
-                "\(Units.long(session.tracker.distance)) in \(Units.span(session.recording.duration(at: now)))."
-            QuestionView(question: StartQuestion(title: "End this hike?", texts: [walked])) {
+            QuestionView(question: .end(session.tracker.distance, session.recording.duration(at: now))) {
                 Button(isOver ? "Walk on" : "Keep hiking") {
                     self.question = nil
                     if isOver { session.walkOn() }
@@ -623,13 +619,13 @@ private struct SavedView: View {
                     VStack(spacing: 1) {
                         Spacer(minLength: 0)
                         VStack(spacing: 1) {
-                            Text("\(Units.long(recording.distance ?? 0)) hiked").font(.now).lineHeight(.tight)
+                            Text(Units.long(recording.distance ?? 0)).font(.now).lineHeight(.tight)
                                 .lineLimit(1).minimumScaleFactor(0.6)
                             // Hardly anything is no climb to speak of.
                             Text(
                                 [time, climb.flatMap { $0 < Climb.hardlyAny ? nil : "\(Units.height($0)) up" }]
                                     .compactMap(\.self)
-                                    .joined(separator: ", ")
+                                    .joined(separator: " · ")
                             )
                             .font(.line).lineHeight(.tight).monospacedDigit()
                         }
@@ -642,7 +638,7 @@ private struct SavedView: View {
                     .frame(minHeight: screen.height)
                     .background { map }
                     Text(recording.hikeName).font(.heading)
-                    Text("It goes to Hikes on your iPhone by itself, once that is near.")
+                    Text("It goes to your iPhone once that is near.")
                         .font(.words).foregroundStyle(.soft).padding(.horizontal, 18)
                     if let problem = model.healthProblem {
                         Text(problem).font(.words).foregroundStyle(.care).padding(.horizontal, 18)

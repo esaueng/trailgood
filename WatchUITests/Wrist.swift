@@ -141,6 +141,12 @@ extension XCTestCase {
         }
     }
 
+    /// The list knows where the hiker is.
+    func isSorted(_ app: XCUIApplication) -> Bool {
+        app.buttons["start-anywhere"].exists && !app.buttons["Show the nearest first"].exists
+            && !app.buttons["Finding you"].exists
+    }
+
     func map(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["map"].firstMatch }
 
     /// What VoiceOver says is on the full map.
@@ -241,7 +247,7 @@ extension XCTestCase {
             _ = trails.firstMatch.waitForExistence(timeout: 20)
         }
         guard face(app).exists else { return }
-        let hardly = app.staticTexts["You’ve hardly left"]
+        let hardly = app.staticTexts["Too short to save"]
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
         if !hardly.exists, !face(app).label.hasPrefix("Paused") {
             openButtons(app)

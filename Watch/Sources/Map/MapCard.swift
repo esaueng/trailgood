@@ -50,7 +50,7 @@ struct MapCard: View {
     }
 
     private var card: some View {
-        let text = MapCardText(hike, away: away)
+        let text = MapCardText(hike)
         return VStack(alignment: .leading, spacing: 0) {
             if let open {
                 Button(action: open) { words(text) }.buttonStyle(.plain).accessibilityIdentifier("map-card")
@@ -76,7 +76,7 @@ struct MapCard: View {
                 .frame(minWidth: 62, minHeight: 48, alignment: .bottomTrailing).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(MapWords.next), \(MapWords.number(index, of: count))")
+        .accessibilityLabel("\(MapWords.next), \(index + 1) of \(count)")
         .accessibilityIdentifier("map-card-next")
     }
 
@@ -92,13 +92,14 @@ struct MapCard: View {
         let notice = NoticeText(hike)
         return VStack(alignment: .leading, spacing: 1) {
             // Never cut off: many names only differ at the end.
-            OneLine { Text(text.name) }.font(.own(.bold, 16)).lineHeight(.tight).foregroundStyle(.ink)
-            OneLine { Text(text.summary) }.lineHeight(.tight).foregroundStyle(.ink)
+            OneLine { Text(text.name) }.font(.own(.bold, 16)).tightLines().foregroundStyle(.ink)
+            OneLine { Text(text.length) }.tightLines().foregroundStyle(.ink)
+                .accessibilityElement().accessibilityLabel(hike.summary)
             if notice.brief != nil { OneLine { NoticeFlag(notice: notice) } }
             if hike.mayBePrivate != nil { OneLine { LandTitle(font: .own(.semibold, 13)) } }
-            if text.away != nil || count > 1 {
+            if away != nil || count > 1 {
                 HStack(spacing: 8) {
-                    OneLine(least: .xSmall) { Text(text.away ?? "") }.foregroundStyle(.soft)
+                    if let away { OneLine(least: .xSmall) { AwayLine(away, there: MapWords.there) } }
                     Spacer(minLength: 0)
                     // Where the button for the next trail is.
                     if count > 1 { nextWords.hidden() }

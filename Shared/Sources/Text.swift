@@ -183,7 +183,12 @@ extension Hike {
             return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" }
                 ?? length
         }
-        return shape == .oneWay
+        return totalLine
+    }
+
+    /// The same where the data marks no walk.
+    var totalLine: String {
+        shape == .oneWay
             ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
     }
 

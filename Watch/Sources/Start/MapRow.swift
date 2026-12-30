@@ -78,16 +78,19 @@ struct Name: View {
     }
 }
 
-/// "About 50 min · 1.7 mi". Next to the map that can be too long for one line, and then each half has its own.
+/// "~50 min · 1.7 mi", from the words of the phone. Next to the map that can be too long for one line, and then each half has its
+/// own.
 struct RowLength: View {
     let text: String
 
     var body: some View {
+        let short = text.inShort
         ViewThatFits(in: .horizontal) {
-            Text(text).lineLimit(1)
+            Text(short).lineLimit(1)
+            Text(short).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.small)
             OneLine(least: .xSmall) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(text.components(separatedBy: " · "), id: \.self) { Text($0) }
+                    ForEach(short.components(separatedBy: " · "), id: \.self) { Text($0) }
                 }
             }
         }
@@ -96,16 +99,43 @@ struct RowLength: View {
     }
 }
 
-/// The last row of the list: which hike screen it is, and the way to another one.
-struct ScreenRow: View {
+/// Under the length: how far away it is, and a "?" for all that isn't known of it. Its page has the words for that.
+struct RowPlace: View {
+    /// m. Nil while nobody knows, or where the list says it already.
+    var away: Double?
+    /// Instead of that.
+    var place: String?
+    var doubts: [String] = []
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            OneLine { Text("Hike screen") }.font(.heading).tightLines().foregroundStyle(.ink)
-            Text(HikeScreen.choice.value.screen.name).font(.words).foregroundStyle(.soft)
+        if away != nil || place != nil || !doubts.isEmpty {
+            HStack(spacing: 7) {
+                if let away { AwayLine(away) } else if let place { Text(place).foregroundStyle(.soft) }
+                if !doubts.isEmpty {
+                    MarkSign(mark: "?", color: .care)
+                        .accessibilityHidden(false).accessibilityLabel(doubts.joined(separator: ", "))
+                }
+            }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("hike-screen")
+    }
+}
+
+/// The last rows of the list, for what is hardly needed twice: a sign and a word.
+struct SignRow: View {
+    let symbol: String
+    let name: String
+    /// For VoiceOver.
+    let spoken: String
+
+    var body: some View {
+        OneLine {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).foregroundStyle(.lake).frame(minWidth: 22)
+                Text(name).foregroundStyle(.ink)
+            }
+        }
+        .font(.heading).frame(minHeight: 44)
+        .accessibilityElement().accessibilityLabel(spoken)
     }
 }
 

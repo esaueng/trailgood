@@ -173,8 +173,10 @@ struct FaceWords<Buttons: View>: View {
     }
 
     private func line(_ words: String) -> some View {
-        Text(words).font(.line).lineHeight(.tight).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
+        Text(words.inShort).font(.line).lineHeight(.tight).monospacedDigit().fixedSize(
+            horizontal: false, vertical: true
+        )
+        .padding(.top, 2)
     }
 
     /// The sign and the number keep the color of what is happening on black.

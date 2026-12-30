@@ -69,24 +69,8 @@ struct PageWarning: View {
     }
 }
 
-/// The name of a page next to the clock, and what is wrong under it.
-struct PageTitle: View {
-    let name: String
-    var warning: PageWarning?
-    @Environment(\.screen) private var screen
-
-    var body: some View {
-        if let warning { warning }
-        Text(name).font(.own(.bold, screen.between(15, 17))).foregroundStyle(.ink).dynamicTypeSize(.large)
-            .frame(height: 20)
-            .padding(.leading, screen.side(ringed: false)).padding(.top, screen.clock.midY - 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .accessibilityHidden(true)
-    }
-}
-
-/// "Way back", "Pause" and "End". All of them are in sight at once whatever the text size, always in the same places, and with
-/// letters of one size.
+/// "Way back" with its word, and the signs for a break and the end, which everybody knows. All of them are in sight at once whatever
+/// the text size, and always in the same places.
 struct HikeButtons: View {
     struct Main {
         let name: String
@@ -152,32 +136,31 @@ struct HikeButtons: View {
             VStack(spacing: Self.gap) {
                 if let main {
                     Button(action: main.action) {
-                        label(main.name, main.symbol, isMain: true, wide, height - Self.gap - low)
+                        label(main.name, main.symbol, wide, height - Self.gap - low)
                     }
                     .buttonStyle(Tile(isMain: true))
                 }
                 row {
-                    Button(action: pause) { label("Pause", "pause.fill", half, low) }
-                    Button(action: end) { label("End", "stop.fill", half, low) }
+                    Button(action: pause) { sign("pause.fill", half, low) }.accessibilityLabel("Pause")
+                    Button(action: end) { sign("stop.fill", half, low) }.accessibilityLabel("End")
                 }
                 .buttonStyle(Tile())
             }
         }
 
-        private func label(
-            _ name: String, _ symbol: String, isMain: Bool = false, _ width: Double, _ height: Double
-        ) -> some View {
+        /// As large as the button has room for.
+        private func sign(_ symbol: String, _ width: Double, _ height: Double) -> some View {
+            Image(systemName: symbol).font(.system(size: min(height * 0.5, 40), weight: .heavy)).foregroundStyle(.lake)
+                .frame(minWidth: width, minHeight: height)
+        }
+
+        private func label(_ name: String, _ symbol: String, _ width: Double, _ height: Double) -> some View {
             VStack(spacing: 2) {
                 if let sign = look.sign {
-                    Image(systemName: symbol)
-                        .font(
-                            .system(
-                                size: (isMain ? screen.between(26, 30) : screen.between(21, 24)) * sign, weight: .heavy)
-                        )
-                        .foregroundStyle(isMain ? .onLake : .lake)
+                    Image(systemName: symbol).font(.system(size: screen.between(26, 30) * sign, weight: .heavy))
+                        .foregroundStyle(.onLake)
                 }
-                Text(name).font(.own(.bold, (isMain ? screen.between(20, 23) : screen.between(17, 20)) * look.words))
-                    .lineLimit(1).fixedSize()
+                Text(name).font(.own(.bold, screen.between(20, 23) * look.words)).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 5).padding(.vertical, 3)
             .frame(minWidth: width, minHeight: height)
@@ -215,7 +198,7 @@ struct ClimbPage: View {
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Climb", warning: warning)
+            if let warning { warning }
             VStack(spacing: 0) {
                 HillView(
                     hill: hill.shape, line: line, way: way, mood: isDimmed ? .dimmed : isHere ? .bright : .faded,
@@ -257,41 +240,45 @@ struct NumbersPage: View {
     ]
 
     private struct Row: Identifiable {
+        let id: Int
         let value: String
-        let name: String
-        var spoken: String?
-        var id: String { name }
+        /// After it, where the number alone could be anything.
+        var unit: String?
+        var symbol: String?
+        let spoken: String
     }
 
     private func rows(at now: Date) -> [Row] {
         let seconds = session.recording.duration(at: now.timeIntervalSince1970)
         let pace = session.tracker.currentPace
+        let distance = Units.long(session.tracker.distance)
+        let time = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .wide))
         var rows = [
-            Row(value: Units.long(session.tracker.distance), name: "hiked"),
+            Row(id: 0, value: distance, spoken: "\(Units.spoken(distance)), hiked"),
+            Row(id: 1, value: Units.time(seconds), spoken: "\(time), time"),
             Row(
-                value: Units.time(seconds), name: "time",
-                spoken: Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .wide))),
-            Row(
-                value: pace.map { Units.pace($0) } ?? "–", name: Units.paceName,
+                id: 2, value: pace.map { Units.pace($0) } ?? "–", unit: Units.paceUnit,
                 spoken: pace.map { Units.paceSpoken($0) } ?? "Pace not known"),
         ]
         if let heart {
             let text = HeartText(heart, at: now.timeIntervalSince1970)
-            rows.append(Row(value: text.number, name: HeartText.name, spoken: text.spoken))
+            rows.append(Row(id: 3, value: text.number, symbol: "heart.fill", spoken: text.spoken))
         }
         let place = session.tracker.lastFix?.coordinate ?? session.hike.start
         if let sunset = place.flatMap({ Daylight(on: now, at: $0)?.sunset }) {
             // Nobody takes it for the morning.
             let brief = sunset.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
             rows.append(
-                Row(value: brief, name: "sunset", spoken: "Sunset at \(Units.clock(sunset.timeIntervalSince1970))"))
+                Row(
+                    id: 4, value: brief, symbol: "sunset.fill",
+                    spoken: "Sunset at \(Units.clock(sunset.timeIntervalSince1970))"))
         }
         return rows
     }
 
     var body: some View {
         ZStack {
-            PageTitle(name: "Numbers", warning: warning)
+            if let warning { warning }
             TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 10)) { time in
                 let rows = rows(at: time.date)
                 ViewThatFits(in: .vertical) {
@@ -315,14 +302,16 @@ struct NumbersPage: View {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(row.value).font(.own(.heavy, screen.between(27, 33), like: .title)).monospacedDigit()
                         .lineHeight(.tight).layoutPriority(1)
-                    Text(row.name).font(.own(.semibold, screen.between(14, 15)))
-                        .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .soft)
+                    Group {
+                        if let unit = row.unit { Text(unit) }
+                        if let symbol = row.symbol { Image(systemName: symbol) }
+                    }
+                    .font(.own(.semibold, screen.between(16, 18)))
+                    .foregroundStyle(isDimmed ? Color(hex: 0x9FB0B2) : .soft)
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityElement()
-                .accessibilityLabel(
-                    ["sunset", Units.paceName, HeartText.name].contains(row.name)
-                        ? row.spoken ?? row.value : "\(row.spoken ?? Units.spoken(row.value)), \(row.name)")
+                .accessibilityLabel(row.spoken)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

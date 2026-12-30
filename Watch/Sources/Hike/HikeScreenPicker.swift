@@ -53,7 +53,6 @@ struct HikeScreenPicker: View {
             Color.black
             ZStack {
                 gallery
-                PageTitle(name: "Hike screen").allowsHitTesting(false)
                 caption
             }
             .opacity(picked == nil ? 1 : 0)

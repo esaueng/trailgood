@@ -8,11 +8,13 @@ final class WatchHomeUITests: XCTestCase {
     /// In the middle of the state, far from the route.
     private static let farAway: Place = (43.6, -84.77)
 
-    private func open(at place: Place, largeText: Bool = false) throws -> XCUIApplication {
+    private func open(
+        at place: Place, largeText: Bool = false, trails: [String] = ["norway-ridge-pathway"],
+        route: String = "New Schoolhouse Loop"
+    ) throws -> XCUIApplication {
         endAnyHike(launch())
         let edition = try TestEdition()
-        let own = try TestOwnList(
-            trails: ["norway-ridge-pathway"], starred: [("New Schoolhouse Loop", Self.trail)], walked: [])
+        let own = try TestOwnList(trails: trails, starred: [(route, Self.trail)], walked: [])
         addTeardownBlock { @MainActor in
             edition.remove()
             own.remove()
@@ -40,7 +42,7 @@ final class WatchHomeUITests: XCTestCase {
         let (start, map) = (app.buttons["start-anywhere"].firstMatch, app.buttons["open-map"].firstMatch)
         XCTAssertTrue(isInSight(start, app) && isInSight(map, app))
         // The next below them. A list makes a row only when it comes in sight.
-        let heading = app.staticTexts["Favorites"].firstMatch
+        let heading = app.descendants(matching: .any)["Favorites"].firstMatch
         XCTAssertTrue(heading.exists && heading.frame.minY > map.frame.midY, app.debugDescription)
         let favorite = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New Schoolhouse Loop'"))
         reach(favorite, in: app)
@@ -63,14 +65,39 @@ final class WatchHomeUITests: XCTestCase {
             sleep(2)
             picture(shown)
             XCTAssertTrue(isInSight(start, app), "\(start.frame)")
-            // What is said about closures is above it, also when that is only that none is listed.
-            let closures = app.staticTexts["No closure listed"].firstMatch
-            XCTAssertTrue(closures.exists && closures.frame.maxY <= start.frame.minY, app.debugDescription)
+            // So is the way there, next to it.
+            let way = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Directions to'")).firstMatch
+            XCTAssertTrue(isInSight(way, app) && way.frame.minX >= start.frame.maxX, app.debugDescription)
             for page in 2...3 {
                 app.swipeUp(velocity: .slow)
                 sleep(1)
                 picture("\(shown)-\(page)")
             }
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(2)
+        }
+    }
+
+    func testLongNamesLeaveRoomForTheButton() throws { try pickLongNames() }
+    func testLongNamesLeaveRoomForTheButtonWithLargeText() throws { try pickLongNames(largeText: true) }
+
+    /// The longest names there are, of trails where the most has to be said.
+    private func pickLongNames(largeText: Bool = false) throws {
+        let route = "Around the Schoolhouse, along the ridge and back past the old mill"
+        let trails = [
+            "leegrande-ranch-hunter-walking-trails-gem-15-straits",
+            "baker-woodlot-and-rachana-rajendra-neotropical-migrant-bird-sanctuary-trails",
+            "north-country-trail-western-upper-peninsula", "presque-isle-harbor-trail-8",
+        ]
+        let app = try open(at: Self.farAway, largeText: largeText, trails: trails, route: route)
+        for (i, name) in [route, "LeeGrande Ranch", "Baker Woodlot", "North Country Trail", "Trail 8:"].enumerated() {
+            reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)), in: app).tap()
+            let main = app.buttons.matching(NSPredicate(format: "label IN {'Start hike', 'Find another trail'}"))
+                .firstMatch
+            XCTAssertTrue(main.waitForExistence(timeout: 15), app.debugDescription)
+            sleep(2)
+            picture("long-\(i + 1)\(largeText ? "-large" : "")")
+            XCTAssertTrue(isInSight(main, app), "\(name): \(main.frame)")
             app.navigationBars.buttons.firstMatch.tap()
             sleep(2)
         }
@@ -93,7 +120,7 @@ final class WatchHomeUITests: XCTestCase {
         picture("buttons")
         tap("End", in: app)
         // A hike has to be some way under way before anything of it is worth a question.
-        let title = app.staticTexts["You’ve hardly left"]
+        let title = app.staticTexts["Too short to save"]
         if !title.waitForExistence(timeout: 3) { tap("End and save", in: app) }
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         sleep(1)

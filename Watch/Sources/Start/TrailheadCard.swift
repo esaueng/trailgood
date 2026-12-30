@@ -54,7 +54,7 @@ struct TrailheadMap: View {
                 // Never cut off: many names only differ at the end.
                 Text(hike.name).font(.own(.heavy, screen.between(17, 21), like: .title3)).tightLines()
                 // On one line, so that the map has room. Its page says the rest.
-                OneLine(least: .xSmall) { Text(hike.lengthLine(for: model.sender.pace)) }
+                OneLine(least: .xSmall) { Text(hike.lengthLine(for: model.sender.pace).inShort) }
                 OneLine(least: .xSmall) {
                     VStack(alignment: .leading, spacing: 1) {
                         NoticeFlag(notice: NoticeText(hike))

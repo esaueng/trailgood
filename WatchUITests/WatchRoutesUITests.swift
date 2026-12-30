@@ -105,11 +105,11 @@ final class WatchRoutesUITests: XCTestCase {
         allow(in: app, standingAt: Self.onTrail) { app.buttons["Start hike"].firstMatch.exists }
         sleep(1)
         picture("own-start")
-        reach(app.staticTexts.matching(identifier: "Favorites"), in: app)
+        reach(app.descendants(matching: .any).matching(identifier: "Favorites"), in: app)
         picture("own-favorites")
         let row = reach(button("Morning walk", in: app), in: app)
         // It was looked at by now.
-        let checked = NSPredicate(format: "label CONTAINS 'About' AND label CONTAINS 'Your route, you’re here'")
+        let checked = NSPredicate(format: "label CONTAINS 'About' AND label CONTAINS 'You’re here'")
         expectation(for: checked, evaluatedWith: row)
         waitForExpectations(timeout: 20)
         XCTAssertFalse(row.label.contains("Checking closures"), row.label)
@@ -118,7 +118,7 @@ final class WatchRoutesUITests: XCTestCase {
         let notice = app.descendants(matching: .any)["notice"].firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(notice.label.hasPrefix("No closure listed"), notice.label)
-        XCTAssertTrue(app.staticTexts["Your route, you’re here"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["You’re here"].exists, app.debugDescription)
         sleep(1)
         picture("route")
         reach(app.buttons.matching(identifier: "Start hike"), in: app).tap()

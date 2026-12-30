@@ -143,11 +143,11 @@ struct PermissionQuestion: View {
 
     var body: some View {
         FirstView {
-            Text(hike.hasNoTrail ? "We save where you walk" : "We tap your wrist when you leave the trail")
+            Text(hike.hasNoTrail ? "We save where you walk" : "A tap when you leave the trail")
                 .font(.own(.heavy, screen.between(15.5, 20), like: .title3)).tightLines()
                 .accessibilityAddTraits(.isHeader)
             // The button to close it takes a lot of a small screen.
-            Text("With the screen off too. That needs a workout in Apple Health.")
+            Text("With the screen off too, by a workout in Apple Health.")
                 .font(screen.isSmall ? .footnote : .words)
         } button: {
             Button(action: allow) {
