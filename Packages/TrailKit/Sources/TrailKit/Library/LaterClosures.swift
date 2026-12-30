@@ -15,7 +15,7 @@ public struct LaterClosures: Sendable, Hashable, Codable {
     /// A part of it is closed, and nobody can say where on these lines.
     var isUnplaced = false
     /// The hiker's own route goes there, so nobody is led along it any more.
-    var blocksRoute = false
+    public internal(set) var blocksRoute = false
     /// This isn't all that the edition lists: a file couldn't be read, or it was too much for a word. So all of it counts for more.
     public internal(set) var isPart = false
 
@@ -111,7 +111,8 @@ extension Hike {
             hike.access.closedMiles =
                 later.isPart ? 0 : access.closedMiles + parts.reduce(0) { $0 + Route.length(of: $1) } / 1609.344
         }
-        if later.blocksRoute { hike.route = nil }
+        // Where a part is closed that nobody can place, it can be on the route.
+        if later.blocksRoute || later.isUnplaced { hike.route = nil }
         return hike
     }
 }
@@ -140,44 +141,64 @@ extension Edition {
         // The outlines have their closed parts as they are. Only of a trail that is closed as a whole they are too rough.
         let near = closedOnes(near: hike)
         let whole = near.filter { $0.access.status == .closed }
-        // A region that can't be read takes nothing from the others.
-        var (full, unread): ([Hike], [Hike]) = ([], [])
-        for region in regions {
-            let there = whole.filter { $0.region == region.id }
-            guard !there.isEmpty else { continue }
-            if let read = try? await inFull(Set(there.map(\.id))) { full += read } else { unread += there }
-        }
+        let (full, unread) = await read(whole)
         let listed = own?.lines(.closed) ?? []
         let others = near.filter { $0.access.status != .closed }.flatMap { $0.lines(.closed) } + full.flatMap(\.lines)
         let parts = TrailLine.closed(on: hike, along: listed + others)
         let known = hike.lines(.closed) + parts
-        // An outline says that such a trail is on the way, but not where.
         var later = LaterClosures(
             edition: self.number, parts: parts,
             isUnplaced: own?.hasUnplacedClosure == true
                 || TrailLine.isClosed(beside: hike.lines, by: listed, but: known)
-                || TrailLine.isClosed(beside: hike.lines, by: unread.flatMap(\.lines), but: known, within: 13))
+                || Self.isShut(beside: hike.lines, unread, but: known))
         later.isPart = !unread.isEmpty
         return later
     }
 
-    /// The same as before a hike along that route.
+    /// The same as before a hike along that route, by all trails it follows. The rules are the same for those that can't be read: what is
+    /// closed on them is known, and their outlines say where they are.
     private func closures(along route: Route, of hike: Hike) async -> LaterClosures {
-        let plan = await plan(route)
-        guard !plan.isUnread else {
-            // What can be read there still counts.
-            var (later, way) = (await closures(on: hike), hike)
-            way.lines = [route.line]
-            later.isPart = true
-            later.blocksRoute = later.isUnplaced || !TrailLine.closed(on: way, along: later.parts.lines).isEmpty
-            return later
+        let near = await Self.hikes(hikes, along: route.line)
+        let (full, unread) = await read(hikes.filter { near.contains($0.id) })
+        let outlines = unread.map { hike in
+            var bare = hike
+            (bare.access.status, bare.sections) = (.noClosureListed, [])
+            return bare
         }
-        let parts = TrailLine.closed(on: hike, along: plan.hike.lines(.closed))
+        let plan = TrailNetwork(hikes: full + outlines).plan(route)
+        // These are exact in an outline too.
+        let placed = unread.filter { $0.access.status != .closed }.flatMap { $0.lines(.closed) }
+        let parts = TrailLine.closed(on: hike, along: plan.hike.lines(.closed) + placed)
+        let known = hike.lines(.closed) + parts
         var later = LaterClosures(
             edition: self.number, parts: parts,
             isUnplaced: !plan.unplaced.isEmpty
-                || TrailLine.isClosed(beside: [route.line], by: plan.closed, but: hike.lines(.closed) + parts))
-        later.blocksRoute = !plan.closed.isEmpty || !plan.unplaced.isEmpty
+                || TrailLine.isClosed(beside: [route.line], by: plan.closed, but: known)
+                || Self.isShut(beside: [route.line], unread, but: known))
+        later.isPart = !unread.isEmpty
+        var way = hike
+        way.lines = [route.line]
+        later.blocksRoute =
+            !plan.closed.isEmpty || later.isUnplaced || !TrailLine.closed(on: way, along: placed).isEmpty
         return later
+    }
+
+    /// These in full, and the outlines of those that can't be read. Each region is read on its own, so that one takes nothing from the
+    /// others.
+    private func read(_ outlines: [Hike]) async -> (full: [Hike], unread: [Hike]) {
+        var (full, unread): ([Hike], [Hike]) = ([], [])
+        for region in regions {
+            let there = outlines.filter { $0.region == region.id }
+            guard !there.isEmpty else { continue }
+            if let read = try? await inFull(Set(there.map(\.id))) { full += read } else { unread += there }
+        }
+        return (full, unread)
+    }
+
+    /// Whether something closed on trails that can't be read is on the way, where nobody can place it. Of one that is closed, or in a
+    /// part that nobody can place, the outline says so.
+    private static func isShut(beside path: [[Coordinate]], _ outlines: [Hike], but known: [[Coordinate]]) -> Bool {
+        let closed = outlines.flatMap { $0.isShut ? $0.lines : $0.lines(.closed) }
+        return TrailLine.isClosed(beside: path, by: closed, but: known, within: 13)
     }
 }

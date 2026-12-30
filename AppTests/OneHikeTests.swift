@@ -127,12 +127,14 @@ struct OneHikeTests {
     }
 
     /// - Parameter ago: So long before now, s, with all the fixes up to now.
-    private func startHere(id: UUID = UUID(), ago: Int = 0) async throws -> HikeSession {
+    private func startHere(
+        _ hike: Hike = Self.hike, id: UUID = UUID(), ago: Int = 0
+    ) async throws -> HikeSession {
         var recording = HikeRecording(
-            id: id, hike: Self.hike, startedAt: clock.now - Double(ago), edition: 1, pace: .rule)
+            id: id, hike: hike, startedAt: clock.now - Double(ago), edition: 1, pace: .rule)
         recording.beginStretch(by: ThisDevice.side, after: 0)
         try store.save(recording)
-        try store.save(HikePaper(.hike, HandedHike(Self.hike, recording)), of: id)
+        try store.save(HikePaper(.hike, HandedHike(hike, recording)), of: id)
         await host.goOn(with: recording)
         let session = try #require(host.session)
         companion.began(session)
@@ -1087,6 +1089,27 @@ struct OneHikeTests {
         try await until { !host.closed.isEmpty }
         // Nobody knows which way they go on.
         #expect(host.closed == ["Closed part nearby"])
+    }
+
+    /// Not all closures fitted in a word. So nobody is led along the hiker's own route, and nothing says that one is on it.
+    @Test func aClosureThatMayNotBeOnTheRouteIsNotSaidToBe() async throws {
+        var hike = Self.hike
+        hike.route = Route(name: "Mine", savedAt: 0, line: Self.line)
+        let session = try await startHere(hike)
+        await pass(3)
+        #expect(session.ahead != nil && session.routeProblem == nil)
+        there.know(LaterClosures(edition: 5, isUnplaced: true))
+        await pass(3)
+        try await until { session.closures != nil }
+        #expect(session.hike.route == nil && session.ahead == nil)
+        #expect(session.closureProblem == Warning.unplaced && session.routeProblem == nil)
+        // This one is.
+        var onIt = LaterClosures(edition: 6, isUnplaced: true)
+        onIt.blocksRoute = true
+        there.know(onIt)
+        await pass(3)
+        try await until { session.closures?.edition == 6 }
+        #expect(session.closureProblem != nil && session.routeProblem != nil)
     }
 
     /// A part that nobody can place has been told, and then trails that are newer still have all of it closed.
