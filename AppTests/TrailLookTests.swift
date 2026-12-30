@@ -50,12 +50,16 @@ struct TrailLookTests {
         #expect(isIn(11, TrailLook.dashed) && isIn(12, TrailLook.dashed))
         #expect(!isIn(7, TrailLook.dashed) && !isIn(10, TrailLook.whole))
         // And only one of them is ever to be seen: together the red of one would show between the green dashes of the other.
-        func isSeen(_ zoom: Double, _ span: TrailLook.Span) -> Bool {
-            span.inTiles.contains(zoom) && span.steps.filter { $0.key <= zoom }.max { $0.key < $1.key }?.value == 1
+        func isSeen(_ zoom: Double, _ span: TrailLook.Span, isWaiting: Bool = false) -> Bool {
+            span.inTiles.contains(zoom)
+                && span.steps(isWaiting: isWaiting).filter { $0.key <= zoom }.max { $0.key < $1.key }?.value == 1
         }
         for zoom in [0, 4, 7.9, 8, 8.99] { #expect(isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
         for zoom in [9, 9.5, 10, 11.99] { #expect(!isSeen(zoom, TrailLook.whole) && isSeen(zoom, TrailLook.dashed)) }
         for zoom in [12, 12.5, 15] { #expect(!isSeen(zoom, TrailLook.whole) && !isSeen(zoom, TrailLook.dashed)) }
+        // Until the exact lines are there the outlines stay, and nothing else changes.
+        for zoom in [9, 11.99, 12, 13.9] { #expect(isSeen(zoom, TrailLook.dashed, isWaiting: true)) }
+        for zoom in [8.9, 14, 15] { #expect(!isSeen(zoom, TrailLook.dashed, isWaiting: true)) }
     }
 
     /// Red, green and red, in dashes of another length than the others have. As quiet as they are.

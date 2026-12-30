@@ -41,9 +41,10 @@ enum Fingers {
     }
 
     /// Two fingers around a place: how far apart and how much turned (degrees) at the beginning and the end.
+    /// - Parameter rests: So long they lie still before they lift, s. Then the map doesn't go on by itself.
     static func pinch(
         at place: CGPoint, toward: CGPoint? = nil, from: Double, to end: Double, turn: Double = 0, start: Double = 60,
-        takes: Double = 0.25
+        takes: Double = 0.25, rests: Double = 0
     ) -> [Way] {
         var one = Way(), two = Way()
         let steps = max(Int(takes * 60), 2)
@@ -56,7 +57,15 @@ enum Fingers {
             one.append((part * takes, x + cos(angle) * far, y - sin(angle) * far))
             two.append((part * takes, x - cos(angle) * far, y + sin(angle) * far))
         }
-        return [one, two]
+        guard rests > 0 else { return [one, two] }
+        return [one, two].map { way in
+            let end = way.last!
+            // A finger that doesn't move at all is told of only once.
+            return way
+                + (1...Int(rests * 30)).map {
+                    (end.at + Double($0) / 30, end.x + ($0.isMultiple(of: 2) ? 0.1 : 0), end.y)
+                }
+        }
     }
 
     static func flick(from: CGPoint, to: CGPoint, takes: Double = 0.12) -> [Way] {

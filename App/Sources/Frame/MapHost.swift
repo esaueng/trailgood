@@ -129,8 +129,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         view.delegate = self
         view.setUp()
         view.compassView.isHidden = true
-        // All of Michigan fits on a small phone.
-        view.minimumZoomLevel = 4
+        // Farther out than it ever goes. MapLibre says of no zoom that it is less than this, also when it is wrong about a map
+        // that is turned (`closerThanTold`).
+        view.minimumZoomLevel = Self.farthest - 2
         view.allowsTilting = false
         view.locationManager = location
         view.onResize = { [weak self] _ in self?.begin() }
@@ -270,7 +271,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     /// All of `area` in what can be seen, with room around it for the names and the buttons.
     private func pose(around area: MapArea, closest: Double = 15.5) -> MapPose {
         let room = seen.insetBy(dx: 46, dy: 0).inset(by: UIEdgeInsets(top: 34, left: 0, bottom: 52, right: 0))
-        let pose = MapPose(area, in: CGSize(width: max(room.width, 60), height: max(room.height, 60)), closest: closest)
+        var pose = MapPose(area, in: CGSize(width: max(room.width, 60), height: max(room.height, 60)), closest: closest)
+        pose.zoom = max(pose.zoom, Self.farthest)
         guard let view else { return pose }
         return pose.moved(by: CGPoint(x: view.bounds.midX - room.midX, y: view.bounds.midY - room.midY))
     }
@@ -423,56 +425,68 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         .gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureRotate,
     ]
 
-    /// Where the map goes in place of where a finger wants it.
-    private var held: MapPose?
+    /// All of Michigan fits on a small phone.
+    private static let farthest = 4.0
+
+    /// What the fingers want that the map may not do by itself, as it would go too far.
+    private var held: Wishes?
 
     /// With Michigan in sight, and no farther out than a little more than all of it.
     private func kept(_ wish: MapPose) -> MapPose {
         let all = pose(around: MapArea(MLNCoordinateBounds(sw: Michigan.sw.location, ne: Michigan.ne.location)))
-        return wish.kept(from: pose ?? wish, seeing: seen.size, shift: shift, least: all.zoom - 0.15)
+        return wish.kept(
+            from: pose ?? wish, seeing: seen.size, shift: shift, least: max(all.zoom - 0.15, Self.farthest))
     }
 
     func mapView(
         _ view: MLNMapView, shouldChangeFrom old: MLNMapCamera, to new: MLNMapCamera, reason: MLNCameraChangeReason
     ) -> Bool {
-        guard !reason.isDisjoint(with: Self.gestures) else { return true }
+        guard !reason.isDisjoint(with: Self.gestures), let now = pose else { return true }
         let middle = Coordinate(latitude: new.centerCoordinate.latitude, longitude: new.centerCoordinate.longitude)
-        // A push keeps the height of the camera, which stands for another zoom at another latitude. `reason` doesn't tell: it
-        // has all that the fingers have done since they came down.
+        // A push keeps the height of the camera, which stands for another zoom at another latitude, and a turn does too.
+        // `reason` doesn't tell: it has all that the fingers have done since they came down.
         let zoom =
             new.altitude == old.altitude
-            ? view.zoomLevel
+            ? now.zoom
             : MLNZoomLevelForAltitude(new.altitude, 0, middle.latitude, view.bounds.size)
                 + MapPose.closerThanTold(view.bounds.size, turned: new.heading)
-        var wish = MapPose(middle: middle, zoom: zoom, direction: new.heading)
-        if let held, let pose { wish = held.with(wish, insteadOf: pose) }
-        let best = kept(wish)
-        guard best != wish || held != nil else { return true }
+        var wishes = held ?? Wishes()
+        wishes.add(MapPose(middle: middle, zoom: zoom, direction: new.heading), from: now, around: view.pivot)
+        let wish = wishes.look(from: now)
+        // Once it has kept one of them from the map, all go the same way.
+        guard kept(wish) != wish || held != nil else { return true }
         // As far as it can go in the direction of the finger, and not stopped dead.
         for case let pan as UIPanGestureRecognizer in view.gestureRecognizers ?? [] where pan.state == .changed {
             // Else what it has moved so far would count again.
             pan.setTranslation(.zero, in: view)
         }
-        // Right after MapLibre's own move. A flick that isn't allowed never comes to rest for it, and the map would stay
-        // without its new tiles and names: only another move ends it, so there is always one, of nothing to be seen.
-        if held == nil {
-            Task { [weak self] in
-                guard let self, let best = held, let pose else { return }
-                held = nil
-                guard pose.isNext(to: best) else {
-                    // It never jumps under a finger.
-                    if view.isTouched { return }
-                    // A flick would go a long way beyond, and the map runs out at the edge as it does anywhere else. That is
-                    // no motion of its own, so it does with Reduce Motion too.
-                    return glide(to: best, for: Self.slide, CAMediaTimingFunction(controlPoints: 0, 0, 0.25, 1))
-                }
-                let nudge = abs(best.zoom - view.zoomLevel) < 1e-5 ? 1e-4 : 0
-                view.setCenter(
-                    best.middle.location, zoomLevel: best.zoom + nudge, direction: best.direction, animated: false)
-            }
-        }
-        held = best
+        if held == nil { Task { [weak self] in self?.goAsFarAsItCan() } }
+        held = wishes
         return false
+    }
+
+    /// Right after MapLibre's own move. A flick that isn't allowed never comes to rest for it, and the map would stay without
+    /// its new tiles and names: only another move ends it, so there is always one, of nothing to be seen.
+    private func goAsFarAsItCan() {
+        guard let view, let pose, let wishes = held else { return }
+        held = nil
+        let best = kept(wishes.look(from: pose))
+        // Under a finger it goes as far as the finger does. A flick would go a long way beyond, and the map runs out at the
+        // edge as it does anywhere else. That is no motion of its own, so it does with Reduce Motion too.
+        let isAtOnce = view.isTouched || pose.isNext(to: best)
+        let zoom = best.zoom + (abs(best.zoom - view.zoomLevel) < 1e-5 ? 1e-4 : 0)
+        if view.userTrackingMode != .none {
+            // Closer or turned, it is still with the hiker. Any other way MapLibre lets go of them.
+            view.setZoomLevel(zoom, animated: !isAtOnce)
+            // Told the direction it has, it no longer turns with the way they walk.
+            if abs(remainder(best.direction - pose.direction, 360)) > 1e-6 {
+                view.setDirection(best.direction, animated: false)
+            }
+        } else if isAtOnce {
+            view.setCenter(best.middle.location, zoomLevel: zoom, direction: best.direction, animated: false)
+        } else {
+            glide(to: best, for: Self.slide, CAMediaTimingFunction(controlPoints: 0, 0, 0.25, 1))
+        }
     }
 
     func mapView(_ view: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
@@ -493,6 +507,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func mapViewRegionIsChanging(_ view: MLNMapView) { tellScale() }
+
+    func mapViewDidFinishRenderingFrame(_ view: MLNMapView, fullyRendered: Bool) {
+        if view.zoomLevel < TrailTiles.near { trails.isExact = false } else if fullyRendered { trails.isExact = true }
+    }
 
     func mapView(_ view: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) {
         if view.userTrackingMode != .none { view.preferredFramesPerSecond = .init(rawValue: 60) }

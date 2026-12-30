@@ -14,7 +14,7 @@ struct TrailLook {
     static let dashes = 9.0
 
     /// The unbroken lines, and the outlines with dashes that take their place.
-    static let (whole, dashed) = (Span(from: 0, to: dashes), Span(from: dashes, to: MapSight.near))
+    static let (whole, dashed) = (Span(from: 0, to: dashes), Span(from: dashes, to: MapSight.near, stays: 2))
 
     /// From which zoom to which lines are to be seen.
     ///
@@ -23,10 +23,16 @@ struct TrailLook {
     /// the tiles have each kind for one level more on either side, where it is not to be seen.
     struct Span {
         let from, to: Double
+        /// For so many levels more they are in the tiles.
+        var stays = 1.0
 
-        var inTiles: ClosedRange<Double> { max(from - 1, 0)...to + 1 }
+        var inTiles: ClosedRange<Double> { max(from - 1, 0)...to + stays }
         /// How visible they are, from which zoom on.
-        var steps: [Double: Double] { from > 0 ? [0: 0, from: 1, to: 0] : [0: 1, to: 0] }
+        /// - Parameter isWaiting: What takes their place isn't there yet. Then they stay, for as long as they are in the tiles.
+        func steps(isWaiting: Bool = false) -> [Double: Double] {
+            let end = isWaiting ? to + stays : to
+            return from > 0 ? [0: 0, from: 1, end: 0] : [0: 1, end: 0]
+        }
     }
 
     /// From far out, unbroken. Where no piece can be told from the next, a trail that is closed somewhere has the color of a

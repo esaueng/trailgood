@@ -169,39 +169,73 @@ struct MapSightTests {
     /// as if it were at its limit.
     @Test func aTurnedMapIsAsCloseAsTheFingersWantIt() {
         let size = CGSize(width: 400, height: 870)
-        #expect(MapPose.closerThanTold(size, turned: 0) == 0)
-        for turned in [180.0, 360] { #expect(abs(MapPose.closerThanTold(size, turned: turned)) < 1e-9) }
-        for turned in [90.0, 270] {
-            #expect(abs(MapPose.closerThanTold(size, turned: turned) - log2(870 / 400)) < 1e-9)
+        func closer(_ turned: Double) -> Double { MapPose.closerThanTold(size, turned: turned) }
+        for turned in [0.0, 90, 180, 270, 360] { #expect(abs(closer(turned)) < 1e-9) }
+        // As MapLibre does it, which isn't the same to the left and to the right.
+        for (turned, levels) in [(14.0, 0.136), (44, 1.097), (316, 1.143), (346, 0.929)] {
+            #expect(abs(closer(turned) - levels) < 0.002, "\(turned)°")
         }
-        // Seen in the log of a map under two fingers.
-        #expect(abs(MapPose.closerThanTold(size, turned: 44) - 1.16) < 0.01)
-        #expect(abs(MapPose.closerThanTold(size, turned: 316) - MapPose.closerThanTold(size, turned: 44)) < 1e-9)
         #expect(MapPose.closerThanTold(.zero, turned: 30) == 0)
     }
 
-    /// At its limits a map under two fingers never turned: that they also moved apart was asked last, and only that was done.
-    @Test func atItsLimitsTheMapDoesAllThatTheFingersDoAtOnce() {
-        let now = MapPose(middle: Coordinate(latitude: 44.8, longitude: -86), zoom: 6, direction: 350)
-        var (turned, closer, pushed) = (now, now, now)
-        turned.direction = 10
-        closer = closer.moved(by: CGPoint(x: 5, y: 9))
+    private static let now = MapPose(middle: Coordinate(latitude: 44.8, longitude: -86), zoom: 6, direction: 350)
+    /// What MapLibre asks for, one after the other, while two fingers push, zoom and turn the map at once.
+    private static let (pushed, closer, turned) = {
+        var (closer, turned) = (now.moved(by: CGPoint(x: 5, y: 9)), now)
         closer.zoom = 6.1
-        pushed = pushed.moved(by: CGPoint(x: -20, y: 3))
-        // A full turn more or less is no turn.
+        // The same direction as before.
         closer.direction = -10
-        for all in [
-            turned.with(closer, insteadOf: now).with(pushed, insteadOf: now),
-            closer.with(turned, insteadOf: now).with(pushed, insteadOf: now),
-            closer.with(pushed, insteadOf: now).with(turned, insteadOf: now),
-        ] {
-            #expect(all.direction == 10 && all.zoom == 6.1)
-            #expect(abs(all.x - (closer.x + pushed.x - now.x)) < 1e-12)
-            #expect(abs(all.y - (closer.y + pushed.y - now.y)) < 1e-12)
+        turned.direction = 10
+        return (now.moved(by: CGPoint(x: -20, y: 3)), closer, turned)
+    }()
+
+    /// At its limits a map under two fingers did only what was asked last: it never turned, or lost what they had pushed it.
+    @Test(arguments: [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]])
+    func atItsLimitsTheMapDoesAllThatTheFingersDoAtOnce(order: [Int]) {
+        let (now, asked) = (Self.now, [Self.pushed, Self.closer, Self.turned])
+        var wishes = Wishes()
+        for next in order { wishes.add(asked[next], from: now, around: .zero) }
+        let all = wishes.look(from: now)
+        #expect(all.direction == 10 && all.zoom == 6.1)
+        #expect(abs(all.x - (Self.closer.x + Self.pushed.x - now.x)) < 1e-12)
+        #expect(abs(all.y - (Self.closer.y + Self.pushed.y - now.y)) < 1e-12)
+    }
+
+    @Test func askedAgainItIsTheSameTurnAndTheSameZoomButAnotherPush() {
+        var wishes = Wishes()
+        for _ in 0..<2 {
+            for wish in [Self.closer, Self.turned] { wishes.add(wish, from: Self.now, around: .zero) }
         }
-        // Asked again before the map has moved, it is the same turn and the same zoom, and not twice as much.
-        #expect(turned.with(turned, insteadOf: now) == turned)
-        #expect(closer.with(closer, insteadOf: now).zoom == 6.1)
+        #expect(wishes.look(from: Self.now).zoom == 6.1 && wishes.look(from: Self.now).direction == 10)
+        #expect(abs(wishes.look(from: Self.now).x - Self.closer.x) < 1e-12)
+        // MapLibre says how far a finger has come since the last time.
+        wishes = Wishes()
+        for _ in 0..<2 { wishes.add(Self.pushed, from: Self.now, around: .zero) }
+        #expect(abs(wishes.look(from: Self.now).x - (2 * Self.pushed.x - Self.now.x)) < 1e-12)
+        // The end of a zoom that doesn't go on by itself takes back nothing of a push.
+        wishes.add(Self.now, from: Self.now, around: .zero)
+        #expect(abs(wishes.look(from: Self.now).x - (2 * Self.pushed.x - Self.now.x)) < 1e-12)
+    }
+
+    /// The trail between the fingers slid away under them.
+    @Test func itTurnsAroundThePlaceBetweenTheFingers() {
+        let pivot = CGPoint(x: 90, y: -150)
+        for asked in [[Self.turned], [Self.turned, Self.pushed]] {
+            var wishes = Wishes()
+            for wish in asked { wishes.add(wish, from: Self.now, around: pivot) }
+            let between = (asked.count == 1 ? Self.now : Self.pushed).moved(by: pivot)
+            let there = wishes.look(from: Self.now).offset(to: between.middle)
+            #expect(hypot(there.x - pivot.x, there.y - pivot.y) < 0.01)
+        }
+    }
+
+    /// It stood still for a moment when the finger went fast along the edge.
+    @Test func alongTheEdgeItGoesAsFarAsTheFinger() {
+        let edge = Self.kept(50, -85, 8)
+        let next = edge.moved(by: CGPoint(x: 70, y: -60)).kept(
+            from: edge, seeing: Self.seen, shift: Self.shift, least: 5)
+        let way = edge.offset(to: next.middle)
+        #expect(abs(way.x - 70) < 0.5 && abs(way.y) < 0.5)
     }
 
     /// A flick that would leave Michigan put the map somewhere else from one picture to the next.

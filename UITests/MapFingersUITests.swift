@@ -30,7 +30,10 @@ final class MapFingersUITests: XCTestCase {
 
     /// A map that wasn't north up went out instead of in, or not at all, because MapLibre says of it that it is much farther out
     /// than the fingers want it.
-    func testATurnedMapFollowsTheFingers() throws {
+    func testATurnedMapFollowsTheFingers() throws { try zoomTurned(by: 60) }
+    func testAMapTurnedTheOtherWayDoesToo() throws { try zoomTurned(by: -60) }
+
+    private func zoomTurned(by turn: Double) throws {
         let app = try appWithTrails()
         app.launchArguments = ["-colors", "light"]
         app.launch()
@@ -39,22 +42,66 @@ final class MapFingersUITests: XCTestCase {
         sheet(in: app).swipeDown()
         sleep(1)
         let place = CGPoint(x: app.frame.midX, y: app.frame.height * 0.4)
-        Fingers.move(Fingers.pinch(at: place, from: 200, to: 220, turn: 60, takes: 0.5), for: self)
+        Fingers.move(Fingers.pinch(at: place, from: 200, to: 220, turn: turn, takes: 0.5), for: self)
         sleep(1)
         XCTAssertEqual(app.buttons["Compass"].firstMatch.value as? String, "Turned")
         func pinch(from: Double, to: Double) {
-            // Slowly, so that it doesn't go on by itself.
-            Fingers.move(Fingers.pinch(at: place, from: from, to: to, takes: 1), for: self)
+            Fingers.move(Fingers.pinch(at: place, from: from, to: to, takes: 0.7, rests: 0.4), for: self)
             sleep(1)
         }
-        // Its line is shorter than its words at first, and more than three times as long after this.
+        // Its line is shorter than its words at first, and not after this.
         let scale = app.descendants(matching: .any)["scale"].firstMatch
         for _ in 0..<3 { pinch(from: 120, to: 180) }
         XCTAssertEqual(scale.label, "Scale: 50\u{a0}miles")
         let line = scale.frame.width
-        XCTAssertGreaterThan(line, 80, "The map stayed where it was")
+        // Three times one and a half, less what two fingers move before it is a pinch.
+        XCTAssertEqual(line, 82, accuracy: 6)
         pinch(from: 180, to: 140)
         XCTAssertEqual(scale.label, "Scale: 50\u{a0}miles")
         XCTAssertEqual(scale.frame.width / line, 140 / 180, accuracy: 0.1)
+    }
+
+    /// At its limits MapLibre let go of the hiker, and the app didn't know: the dot walked off the map.
+    func testAtItsLimitsTheMapStaysWithTheHiker() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        launchToHike(app)
+        endAnyHike(in: app)
+        open("Cedar Run Nature Trail", in: app)
+        startHike(in: app)
+        stand(at: Self.onTrail, until: "On the trail", in: app)
+        // Else it turns with the way they walk, and they stand elsewhere on it then.
+        let compass = app.buttons["Compass"].firstMatch
+        if compass.value as? String != "North is up" { compass.tap() }
+        sleep(1)
+        XCTAssertEqual(compass.value as? String, "North is up")
+        let place = CGPoint(x: app.frame.midX, y: app.frame.height * 0.4)
+        for _ in 0..<6 { Fingers.move(Fingers.pinch(at: place, from: 330, to: 60, takes: 0.4), for: self) }
+        sleep(2)
+        let before = try you(in: app)
+        // About 60 miles, more than 30 points on this map.
+        for second in 0..<6 {
+            self.place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.0002 : 0), Self.onTrail.longitude - 1.2))
+            sleep(1)
+        }
+        let after = try you(in: app)
+        keepPicture(of: app, "All of Michigan during a hike")
+        // The map went with them, so the sign of the parking is on the right of them now. It is as blue as they are.
+        XCTAssertGreaterThan(after.x, before.x + 5, "From \(before) to \(after)")
+        endAnyHike(in: app)
+    }
+
+    /// The middle of all that is blue: the hiker, and the parking where they were.
+    private func you(in app: XCUIApplication) throws -> CGPoint {
+        let part = CGRect(x: 0, y: 100, width: app.frame.width, height: app.frame.height * 0.5)
+        let blue = try pixels(of: app.screenshot().image, in: part).enumerated().filter { _, pixel in
+            let parts = [0, 8, 16].map { Int(pixel >> $0 & 0xFF) }
+            return zip(parts, [0x0A, 0x47, 0xA9]).allSatisfy { abs($0 - $1) < 24 }
+        }
+        XCTAssertGreaterThan(blue.count, 50, "No dot")
+        let (width, count) = (Int(part.width), max(blue.count, 1))
+        return CGPoint(
+            x: Double(blue.map { $0.offset % width }.reduce(0, +)) / Double(count),
+            y: Double(blue.map { $0.offset / width }.reduce(0, +)) / Double(count) + part.minY)
     }
 }

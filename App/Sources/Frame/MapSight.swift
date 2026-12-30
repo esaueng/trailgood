@@ -85,29 +85,17 @@ struct MapPose: Equatable {
         return middle.moved(by: CGPoint(x: -shift.x, y: -shift.y))
     }
 
-    /// How much closer the map is going to be than MapLibre says while two fingers zoom it, in levels. It takes the box with
-    /// north up around what will be seen, and says from how far away all of that box is seen.
+    /// How much closer the map is going to be than MapLibre says while two fingers zoom it, in levels. Of what will be seen it
+    /// takes two corners, the first and the last, and the box with north up around them. Then it says from how far away all
+    /// of that box is seen on the turned map.
     static func closerThanTold(_ size: CGSize, turned: Double) -> Double {
         guard size.width > 0, size.height > 0 else { return 0 }
-        let (cosine, sine) = (abs(cos(turned * .pi / 180)), abs(sin(turned * .pi / 180)))
-        let width = size.width * cosine + size.height * sine
-        let height = size.width * sine + size.height * cosine
+        let (cosine, sine) = (cos(turned * .pi / 180), sin(turned * .pi / 180))
+        let east = abs(size.width * cosine - size.height * sine)
+        let south = abs(size.width * sine + size.height * cosine)
+        let width = east * abs(cosine) + south * abs(sine)
+        let height = east * abs(sine) + south * abs(cosine)
         return log2(max(width / size.width, height / size.height))
-    }
-
-    /// Two fingers push, zoom and turn the map in one go, and each of these is asked for by itself, as a change of the look that
-    /// is still on the screen. This is where the ones before lead to, and the next one is added.
-    func with(_ wish: MapPose, insteadOf now: MapPose) -> MapPose {
-        var new = self
-        if abs(wish.zoom - now.zoom) > 1e-9 {
-            // That says where the middle goes, too.
-            (new.x, new.y, new.zoom) = (wish.x, wish.y, wish.zoom)
-        } else {
-            new.x += wish.x - now.x
-            new.y += wish.y - now.y
-        }
-        if abs(remainder(wish.direction - now.direction, 360)) > 1e-6 { new.direction = wish.direction }
-        return new
     }
 
     /// So near that the map can go there at once, as it does with a finger. Farther away that would be a jump.
@@ -133,6 +121,43 @@ struct Twist {
     mutating func add(_ degrees: Double) {
         sum += degrees
         if abs(sum) >= Self.least { isMeant = true }
+    }
+}
+
+/// What fingers want of the map in one go. They push, zoom and turn it together, and MapLibre asks for each by itself, as a
+/// change of the look that is on the screen. While it does all of it by itself that is the same.
+struct Wishes {
+    /// Since the last time, in the flat units of the map.
+    private var push = CGPoint.zero
+    /// How far apart they are is said since they came down, so the last one counts.
+    private var zoomed: MapPose?
+    /// The same for how far they have turned. `pivot` stays where it is, points from the middle of the map.
+    private var turned: (direction: Double, pivot: CGPoint)?
+
+    /// - Parameters:
+    ///   - wish: Of a turn, without what that does to the middle: MapLibre doesn't say it.
+    ///   - now: The look on the screen.
+    mutating func add(_ wish: MapPose, from now: MapPose, around pivot: CGPoint) {
+        // A full turn is none.
+        if abs(remainder(wish.direction - now.direction, 360)) > 1e-6 {
+            turned = (wish.direction, pivot)
+        } else if wish.zoom != now.zoom {
+            zoomed = wish
+        } else {
+            push.x += wish.x - now.x
+            push.y += wish.y - now.y
+        }
+    }
+
+    /// The look that all of it leads to.
+    func look(from now: MapPose) -> MapPose {
+        var pose = zoomed ?? now
+        pose.x += push.x
+        pose.y += push.y
+        guard let turned else { return pose }
+        pose = pose.moved(by: turned.pivot)
+        pose.direction = turned.direction
+        return pose.moved(by: CGPoint(x: -turned.pivot.x, y: -turned.pivot.y))
     }
 }
 

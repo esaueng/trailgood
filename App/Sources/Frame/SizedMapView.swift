@@ -47,6 +47,14 @@ extension MLNMapView {
         }
     }
 
+    /// What stays in its place while two fingers turn the map, points from its middle.
+    var pivot: CGPoint {
+        let turn = gestureRecognizers?.first { $0 is UIRotationGestureRecognizer }
+        guard var place = turn?.location(in: self) else { return .zero }
+        if userTrackingMode != .none, let me = userLocation { place = convert(me.coordinate, toPointTo: self) }
+        return CGPoint(x: place.x - bounds.midX, y: place.y - bounds.midY)
+    }
+
     /// The same for every map in the app. Whose map it is stands on each screen (`MapCredit`).
     func setUp() {
         logoView.isHidden = true
