@@ -117,28 +117,30 @@ struct DrawnMap: View {
             stroke(ground.lines(walked, thinned: true), .walked, in: context)
             if let ahead { stroke(ground.lines(ahead), .walk, in: context) }
             stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots, in: context)
-            stroke(ground.lines([back]), .back, in: context)
         }
-        if let closures = closuresInSight(size) {
-            if closures.zoom < MapPainter.dashes {
-                // From here nobody can tell a closed trail from an open one beside it, so the way stays in sight under the red.
-                drawWay(in: context)
-            } else {
-                // Beside the red nothing is left that looks like a way to follow. In a layer that covers only the lines of the
-                // hike, and no open trail of the map beside a closed one.
-                context.drawLayer { layer in
-                    drawWay(in: layer)
-                    layer.withCGContext {
-                        $0.setBlendMode(.sourceAtop)
-                        MapPainter(scale: 1).cover(
-                            closures.trails, closures.zoom, width: MapLine.walk.edge * wide, closures.frame, in: $0)
-                    }
+        let closures = closuresInSight(size)
+        if let closures, closures.camera.zoom >= MapPainter.dashes {
+            // Beside the red nothing is left that looks like a way to follow. In a layer that covers only the lines of the
+            // hike, and no open trail of the map beside a closed one.
+            context.drawLayer { layer in
+                drawWay(in: layer)
+                layer.withCGContext {
+                    $0.setBlendMode(.sourceAtop)
+                    MapPainter(scale: 1).cover(
+                        closures.trails, closures.camera.zoom, width: closures.width, closures.frame, in: $0)
                 }
             }
-            // In points, as the view has its own pixels.
-            context.withCGContext { MapPainter(scale: 1).draw(closures.trails, closures.zoom, closures.frame, in: $0) }
         } else {
+            // From farther out nobody can tell a closed trail from an open one beside it, so the way stays under the red.
             drawWay(in: context)
+        }
+        // Whoever goes back is led along it, closed or not, so it stays in sight on both sides of the red.
+        stroke(ground.lines([back]), .back, in: context)
+        if let closures {
+            // In points, as the view has its own pixels.
+            context.withCGContext {
+                MapPainter(scale: 1).draw(closures.trails, closures.camera.zoom, closures.frame, in: $0)
+            }
         }
         stroke(ground.closed, .closed, in: context)
         stroke(ground.lines(closedByOthers), .closed, in: context)
@@ -153,16 +155,22 @@ struct DrawnMap: View {
         drawMe(in: context, view)
     }
 
-    /// What the full map has in red around the hike at this zoom, and where on it the screen is.
-    private func closuresInSight(_ size: CGSize) -> (trails: MapTrails, zoom: Double, frame: CGRect)? {
+    /// What the full map has in red around the hike at this zoom, where on it the screen is, and how wide the green line of the
+    /// hike can be around the red one. Not more, as beside it can be an open way.
+    private func closuresInSight(
+        _ size: CGSize
+    ) -> (trails: MapTrails, camera: MapCamera, frame: CGRect, width: Double)? {
         guard case .over(let camera) = sight, let closures else { return nil }
-        let trails =
-            camera.zoom < MapPainter.dashes
-            ? closures.fromAfar : camera.zoom < MapStudio.exact ? closures.near : closures.exact ?? closures.near
+        let exact = camera.zoom < MapStudio.exact ? nil : closures.exact
+        let trails = camera.zoom < MapPainter.dashes ? closures.fromAfar : exact ?? closures.near
         guard !trails.lines.isEmpty else { return nil }
         let corner = CGPoint(
             x: camera.middle.x * camera.world - size.width / 2, y: camera.middle.y * camera.world - size.height / 2)
-        return (trails, camera.zoom, CGRect(origin: corner, size: size))
+        // An outline is up to 10 m beside its trail.
+        let beside = exact == nil ? 10 / camera.metres : 0
+        return (
+            trails, camera, CGRect(origin: corner, size: size), MapLine.walk.width * wide + 2 * beside + 0.5
+        )
     }
 
     /// From meters east and south to points on the screen.

@@ -68,13 +68,14 @@ final class HikeOverTheMapTests {
         return MapScreen.drawn(hiking, .over(camera), keeper.closures(question, in: edition))
     }
 
-    private func colors(_ map: DrawnMap) throws -> (red: Int, green: Int, anyGreen: Int) {
+    private func colors(_ map: DrawnMap) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
         let dots = try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
         return (
             dots.count { $0.red > 150 && $0.green < 170 && $0.blue < 170 },
             dots.count { $0.green > 150 && $0.red < 150 && $0.green > $0.blue },
             // Also the thinnest line, as nothing else over the map is greener than red.
-            dots.count { Int($0.green) > Int($0.red) + 25 }
+            dots.count { Int($0.green) > Int($0.red) + 25 },
+            dots.count { $0.red > 170 && $0.green > 120 && $0.blue < 100 }
         )
     }
 
@@ -138,8 +139,49 @@ final class HikeOverTheMapTests {
         let trail = try #require(try await old.hike(Self.trail, withHeights: true))
         for hike in [trail, try await route(in: old)] {
             let hike = try handed(hike, from: old.number).hike
-            let seen = try colors(await opened(hike, from: old.number, at: zoom, keeper, in: new))
-            #expect(seen.red > 10 && seen.anyGreen == 0, "\(seen)")
+            for isRead in [false, true] {
+                let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+                let seen = try colors(
+                    await opened(hike, from: old.number, at: zoom, isRead: isRead, keeper, in: new))
+                #expect(seen.red > 10 && seen.anyGreen == 0, "Read: \(isRead), \(seen)")
+            }
+        }
+    }
+
+    /// Whoever turns back on a way that was closed meanwhile is led along it, so both are to be seen.
+    @Test(arguments: [9.0, 11, 13, 14, 15]) func theWayBackStaysInSightOnAClosedWay(zoom: Double) async throws {
+        let (old, new, _) = try await editions(closed: [Self.trail])
+        let hike = try await route(in: old)
+        var map = try await opened(hike, from: old.number, at: zoom, keeper, in: new)
+        map.back = try #require(map.ahead?.first)
+        let seen = try colors(map)
+        #expect(seen.red > 10 && seen.amber > 10, "\(seen)")
+    }
+
+    /// An open way 40 m beside a closed one. From where the two can be told it is still there to follow.
+    @Test(arguments: [12.0, 13, 14, 15]) func anOpenWayBesideAClosedOneStaysGreen(zoom: Double) async throws {
+        let long = "north-eastern-state-trail"
+        let (_, edition, _) = try await editions(closed: [long])
+        let line = try #require(try await edition.hike(long)?.lines.max { $0.count < $1.count })
+        let metre = 1 / 111_195.0
+        let beside = zip(line, line.dropFirst()).compactMap { from, to -> Coordinate? in
+            let narrow = cos(from.latitude * .pi / 180)
+            let (north, east) = (to.latitude - from.latitude, (to.longitude - from.longitude) * narrow)
+            let step = hypot(north, east)
+            guard step > 0 else { return nil }
+            return Coordinate(
+                latitude: from.latitude - east / step * 40 * metre,
+                longitude: from.longitude + north / step * 40 * metre / narrow)
+        }
+        var hike = Hike.withoutTrail(named: "Beside it")
+        (hike.id, hike.region, hike.lines) = ("beside", nil, [beside])
+        let question = edition.closures(around: hike, from: nil, reach: DrawnMap.reach)
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: zoom)
+        var map = DrawnMap(ground: MapGround(hike), ahead: hike.lines, sight: .over(camera))
+        for closures in [edition.answer(question), try #require(await keeper.exactClosures(question, in: edition))] {
+            map.closures = closures
+            let seen = try colors(map)
+            #expect(seen.red > 50 && seen.anyGreen > 100, "\(seen)")
         }
     }
 
@@ -196,7 +238,7 @@ final class HikeOverTheMapTests {
         let hiking = FullMap.Hiking(
             map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: edition.number)
         let question = edition.closures(around: hike, from: edition.number, reach: DrawnMap.reach)
-        func see(_ keeper: MapTrailsKeeper) throws -> (red: Int, green: Int, anyGreen: Int) {
+        func see(_ keeper: MapTrailsKeeper) throws -> (red: Int, green: Int, anyGreen: Int, amber: Int) {
             try colors(MapScreen.drawn(hiking, .over(camera), keeper.closures(question, in: edition)))
         }
         let alone = try colors(MapScreen.drawn(hiking, .over(camera), nil))
