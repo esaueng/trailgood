@@ -178,7 +178,9 @@ extension XCTestCase {
 
     func open(_ hike: String, in app: XCUIApplication) {
         search(for: hike, in: app)
-        let row = app.scrollViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
+        // Not one whose name only begins like it, such as a loop of the same trail: where the hiker is can put that first.
+        let name = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", hike, hike + ", ")
+        let row = app.scrollViews.buttons.matching(name).firstMatch
         // With the largest text it can be further down, and the list doesn't know it yet.
         if !row.waitForExistence(timeout: 10) {
             for _ in 0..<8 where !row.exists {
