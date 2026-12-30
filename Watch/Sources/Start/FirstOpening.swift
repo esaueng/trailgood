@@ -14,7 +14,7 @@ struct FirstOpening: View {
 }
 
 /// Says what the location is for, before watchOS asks about it.
-private struct NearYouQuestion: View {
+struct NearYouQuestion: View {
     @Environment(WatchModel.self) private var model
     @Environment(\.screen) private var screen
 
@@ -29,7 +29,7 @@ private struct NearYouQuestion: View {
                 Button {
                     model.hasAnswered(wantsNearest: true)
                 } label: {
-                    Text(Self.nearest).font(font)
+                    OneLine(least: .xSmall) { Text(Self.nearest).font(Self.font(on: screen)) }
                 }
                 .buttonStyle(MainButton(height: screen.startHeight)).handGestureShortcut(.primaryAction)
             } rest: {
@@ -37,11 +37,13 @@ private struct NearYouQuestion: View {
                     model.hasAnswered(wantsNearest: false)
                 } label: {
                     // Its letters are as large as those of the longer one.
-                    ZStack {
-                        Text(Self.nearest).hidden()
-                        Text("All of Michigan")
+                    OneLine(least: .xSmall) {
+                        ZStack {
+                            Text(Self.nearest).hidden()
+                            Text("All of Michigan")
+                        }
+                        .font(Self.font(on: screen))
                     }
-                    .font(font)
                 }
                 .buttonStyle(OutlineButton(height: screen.startHeight))
                 .accessibilityLabel("All of Michigan")
@@ -52,7 +54,7 @@ private struct NearYouQuestion: View {
         .accessibilityIdentifier("near-you")
     }
 
-    private static let nearest = "Show the nearest"
+    static let nearest = "Show the nearest"
     /// So that it has room on one line.
-    private var font: Font { .own(.bold, screen.between(17, 19), like: .title3) }
+    static func font(on screen: WatchScreen) -> Font { .own(.bold, screen.between(17, 19), like: .title3) }
 }

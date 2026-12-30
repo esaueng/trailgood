@@ -14,10 +14,9 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
 
     var body: some View {
         GeometryReader { space in
-            let bottom = screen.between(4, 8)
+            let bottom = screen.firstBottom
             let height = space.size.height + space.safeAreaInsets.bottom - bottom
-            // From the edge of what there is to scroll, which is 2 points from that of the screen.
-            let side = max(screen.side(ofButtonAbove: bottom) - 6, 0)
+            let side = screen.firstSide
             ScrollView {
                 VStack(spacing: 7) {
                     Fitting(chosen: $size) {
@@ -40,6 +39,13 @@ struct FirstView<Words: View, Main: View, Rest: View>: View {
 }
 
 extension WatchScreen {
+    /// How far the button of a `FirstView` is from the bottom.
+    var firstBottom: Double { between(4, 8) }
+    /// How much narrower it is than what there is to scroll. That is 6 points from the edge of the screen.
+    var firstSide: Double { max(side(ofButtonAbove: firstBottom) - 6, 0) }
+    /// How much room the words on it have.
+    var firstRoom: Double { width - 2 * (6 + firstSide + 10) }
+
     /// How far from the edge a main button has to be, this far above the bottom, so that no round corner of the screen cuts
     /// into its own.
     func side(ofButtonAbove bottom: Double) -> Double {
@@ -73,6 +79,7 @@ struct Fitting<Content: View>: View {
 struct PermissionQuestion: View {
     let hike: Hike
     let allow: () -> Void
+    static let allows = "Allow and start"
     @Environment(\.screen) private var screen
 
     var body: some View {
@@ -84,7 +91,10 @@ struct PermissionQuestion: View {
             Text("With the screen off too. That needs a workout in Apple Health.")
                 .font(screen.isSmall ? .footnote : .words)
         } button: {
-            Button("Allow and start", action: allow).buttonStyle(MainButton(height: screen.startHeight))
+            Button(action: allow) {
+                OneLine(least: .xSmall) { Text(Self.allows) }
+            }
+            .buttonStyle(MainButton(height: screen.startHeight))
         } rest: {
         }
     }
