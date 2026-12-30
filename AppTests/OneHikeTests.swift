@@ -179,6 +179,37 @@ struct OneHikeTests {
         #expect(store.all().count == 1)
     }
 
+    /// Only the watch has one, and it is shown on the iPhone whichever of them records.
+    @Test(arguments: [true, false]) func theHeartRateGoesFromTheWatchToTheIPhone(startsHere: Bool) async throws {
+        if startsHere { _ = try await startHere() } else { try there.start(Self.hike) }
+        await pass(3)
+        #expect(host.session != nil && companion.heart == nil)
+        #if os(watchOS)
+            companion.measured(.init(beats: 120, at: clock.now))
+            #expect(companion.heart?.beats == 120)
+            await pass(10)
+            #expect(there.pair.heart == nil)
+            there.look(true)
+            await pass(10)
+            companion.measured(.init(beats: 128, at: clock.now))
+            await pass(6)
+            #expect(there.pair.heart?.beats == 128)
+        #else
+            // What an iPhone would say of itself is nothing.
+            companion.measured(.init(beats: 90, at: clock.now))
+            #expect(companion.heart == nil)
+            companion.isWatched(true)
+            await pass(10)
+            there.measure(.init(beats: 128, at: clock.now))
+            await pass(6)
+            #expect(companion.heart?.beats == 128)
+        #endif
+        companion.ask(for: .end)
+        if host.session?.isFollowing == false { host.perform(.end) }
+        await pass(4)
+        #expect(host.session == nil && companion.heart == nil && there.pair.heart == nil)
+    }
+
     @Test func whatIsStartedThereIsSeenHere() async throws {
         try there.start(Self.hike, edition: 7)
         await pass(2)

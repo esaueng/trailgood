@@ -6,8 +6,8 @@ import TrailKit
 import WaterKit
 
 /// The hike as a workout. It keeps the app running and lets it tap the wrist with the screen off, and saves the hike in
-/// Apple Health with its route, and with the heart rate and distance that the watch measures by itself. After MadeGood's
-/// `WorkoutSource`.
+/// Apple Health with its route, and with the heart rate and distance that the watch measures by itself. It also tells the
+/// heart rate, and keeps none. After MadeGood's `WorkoutSource`.
 @MainActor @Observable
 final class WristWorkout: NSObject {
     static let shared = WristWorkout()
@@ -35,11 +35,15 @@ final class WristWorkout: NSObject {
     var isRunning: Bool { session != nil }
 
     private static let saved: Set<HKSampleType> = [.workoutType(), HKSeriesType.workoutRoute()]
-    /// Health only puts into the workout what the app may read. TrailGood itself reads none of it.
+    /// Health only puts into the workout what the app may read. TrailGood itself reads nothing but the heart rate during the
+    /// hike, to show it.
     private static let kept: Set<HKObjectType> = [HKQuantityType(.heartRate), HKQuantityType(.distanceWalkingRunning)]
     private nonisolated static let log = Logger(subsystem: "app.trailgood", category: "workout")
 
     private let store = HKHealthStore()
+    /// Gets each heart rate that is measured during the hike, every few seconds. Never when there is none, or when it may not be
+    /// read: Apple doesn't tell which of these it is.
+    @ObservationIgnored var onHeart: ((HeartRate) -> Void)?
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
@@ -117,6 +121,7 @@ final class WristWorkout: NSObject {
         builder.dataSource = HKLiveWorkoutDataSource(
             healthStore: store, workoutConfiguration: session.workoutConfiguration)
         session.delegate = self
+        builder.delegate = self
         (self.session, self.builder, problem) = (session, builder, nil)
     }
 
@@ -207,6 +212,22 @@ extension WristWorkout: HKWorkoutSessionDelegate {
         // Not every error ends it.
         if session.state == .ended { Task { @MainActor in hasEnded(session) } }
     }
+}
+
+extension WristWorkout: HKLiveWorkoutBuilderDelegate {
+    nonisolated func workoutBuilder(_ builder: HKLiveWorkoutBuilder, didCollectDataOf types: Set<HKSampleType>) {
+        let type = HKQuantityType(.heartRate)
+        guard types.contains(type), let statistics = builder.statistics(for: type),
+            let beats = statistics.mostRecentQuantity()?.doubleValue(for: .count().unitDivided(by: .minute())),
+            let at = statistics.mostRecentQuantityDateInterval()?.end.timeIntervalSince1970
+        else { return }
+        Task { @MainActor in
+            // One can still come from a workout that is over.
+            if builder === self.builder { onHeart?(HeartRate(beats: beats, at: at)) }
+        }
+    }
+
+    nonisolated func workoutBuilderDidCollectEvent(_ builder: HKLiveWorkoutBuilder) {}
 }
 
 extension CLLocation {

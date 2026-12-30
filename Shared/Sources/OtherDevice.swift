@@ -95,6 +95,10 @@
             if let id = hike?.recording.id { (question, _) = (nil, pair.keep(id)) }
         }
         func has(workout: Bool) { pair.hasWorkout = workout }
+        func look(_ isLooking: Bool) { pair.isWatched = isLooking }
+        func measure(_ heart: HeartRate) {
+            if let id = hike?.recording.id { pair.measure(heart, of: id) }
+        }
 
         /// The app is closed there, and opened again.
         func restart() {
@@ -160,7 +164,8 @@
 
         /// `-otherDevice begins` for one that starts a hike shortly after the app has opened, and `-otherDevice follows` for one that
         /// takes part in a hike that is started here. With `-otherWaits 20` it only starts so many seconds later. With `-otherLeaves 20` it is gone so many seconds after that.
-        /// With `-otherEnds 90` the hike is ended there so long after it left, and it is back a minute later.
+        /// With `-otherEnds 90` the hike is ended there so long after it left, and it is back a minute later. With `-otherHeart 128` it
+        /// is a watch that measures about that, for the first `-otherHeartFor 60` seconds if that is given.
         static let inTheApp: OtherDevice? = {
             guard let role = UserDefaults.standard.string(forKey: "otherDevice") else { return nil }
             let device = OtherDevice()
@@ -198,6 +203,13 @@
                             RawFormat.GPSLine(
                                 ts: now(), lat: place.latitude, lon: place.longitude, alt: nil, hacc: 5, vacc: nil,
                                 spd: 1.4, spdacc: nil, crs: nil, crsacc: nil))
+                    }
+                    let (beats, long) = (
+                        UserDefaults.standard.double(forKey: "otherHeart"),
+                        UserDefaults.standard.double(forKey: "otherHeartFor")
+                    )
+                    if beats > 0, step.isMultiple(of: 5), long == 0 || step <= Int(long) {
+                        measure(HeartRate(beats: beats, at: now()))
                     }
                     if isReachable { await tick() }
                 }

@@ -273,7 +273,7 @@ private struct HikeUnderWay: View {
                         hill: hill, line: line, left: session.climbLeft, isHere: !isLost, warning: warning
                     ).frame(width: screen.width, height: screen.height).id(Page.climb)
                 }
-                NumbersPage(session: session, warning: warning)
+                NumbersPage(session: session, heart: model.heart, warning: warning)
                     .frame(width: screen.width, height: screen.height).id(Page.numbers)
             }
             .scrollTargetLayout()

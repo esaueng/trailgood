@@ -115,6 +115,16 @@ final class HikeCompanion: HikePartner {
         talk()
     }
 
+    /// The heart rate during this hike as the watch has last measured it, for the iPhone. Nil until the first.
+    var heart: HeartRate? { pair.heart }
+
+    /// The watch has measured the heart rate. It goes to the iPhone only while somebody looks at the hike there.
+    func measured(_ heart: HeartRate) {
+        guard let hike = host?.session?.id else { return }
+        pair.measure(heart, of: hike)
+        talk()
+    }
+
     // MARK: What the app says
 
     /// A hike has started or gone on here.

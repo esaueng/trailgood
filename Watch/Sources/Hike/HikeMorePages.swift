@@ -241,13 +241,20 @@ struct ClimbPage: View {
     }
 }
 
-/// How far, how long, how fast, and when it gets dark.
+/// How far, how long, how fast, the heart rate, and when it gets dark.
 struct NumbersPage: View {
     let session: HikeSession
+    /// Nil until it is measured.
+    var heart: HeartRate?
     var warning: PageWarning?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.screen) private var screen
     @Environment(\.isLuminanceReduced) private var isDimmed
+
+    /// The first with which all rows fit is taken. With the heart rate or a warning there is less room for each.
+    private static let sizes: [DynamicTypeSize] = [
+        .accessibility2, .accessibility1, .xxLarge, .xLarge, .large, .medium, .xSmall,
+    ]
 
     private struct Row: Identifiable {
         let value: String
@@ -268,6 +275,10 @@ struct NumbersPage: View {
                 value: pace.map { Units.pace($0) } ?? "–", name: Units.paceName,
                 spoken: pace.map { Units.paceSpoken($0) } ?? "Pace not known"),
         ]
+        if let heart {
+            let text = HeartText(heart, at: now.timeIntervalSince1970)
+            rows.append(Row(value: text.number, name: HeartText.name, spoken: text.spoken))
+        }
         let place = session.tracker.lastFix?.coordinate ?? session.hike.start
         if let sunset = place.flatMap({ Daylight(on: now, at: $0)?.sunset }) {
             // Nobody takes it for the morning.
@@ -281,10 +292,10 @@ struct NumbersPage: View {
     var body: some View {
         ZStack {
             PageTitle(name: "Numbers", warning: warning)
-            TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 20)) { time in
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 10)) { time in
                 let rows = rows(at: time.date)
                 ViewThatFits(in: .vertical) {
-                    ForEach([DynamicTypeSize.accessibility2, .xxLarge, .large, .xSmall], id: \.self) { size in
+                    ForEach(Self.sizes, id: \.self) { size in
                         list(rows).dynamicTypeSize(...size)
                     }
                 }
@@ -310,7 +321,7 @@ struct NumbersPage: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityElement()
                 .accessibilityLabel(
-                    row.name == "sunset" || row.name == Units.paceName
+                    ["sunset", Units.paceName, HeartText.name].contains(row.name)
                         ? row.spoken ?? row.value : "\(row.spoken ?? Units.spoken(row.value)), \(row.name)")
             }
         }

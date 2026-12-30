@@ -472,7 +472,11 @@ final class WatchModel {
         }
     }
 
+    /// The heart rate as last measured during this hike, which can be a while ago. Nil without a workout or a measurement.
+    var heart: HeartRate? { workout.isRunning ? companion.heart : nil }
+
     private func accompany(_ session: HikeSession) async {
+        workout.onHeart = { [weak self] in self?.companion.measured($0) }
         await workout.begin(session.recording)
         hasChanged()
     }
