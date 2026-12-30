@@ -55,7 +55,9 @@ struct WristText: Equatable {
         case .back: note = guidance.isParkingAtStart ? "This is the parking." : "This is where you started."
         case .offTrail(let toTrail), .notReached(let toTrail): point(to: toTrail, guidance)
         case .wayBack(_, let turn):
-            (number, note) = (back.map { Units.short($0.length) }, toStart)
+            let time = estimate.map { ", about \(Units.duration(hours: $0.time / 3600))" }
+            let ground = guidance.forecast?.isClimbKnown == true || time == nil ? "" : " on level ground"
+            (number, note) = (back.map { Units.short($0.length) }, "\(toStart)\(time ?? "")\(ground)")
             if guidance.isAllClosed { (sign, way) = (.closed, turn.map(BandText.eighth)) }
         case .wayBackOnMap: (number, note) = (back.map { Units.short($0.length) }, "\(toStart), on the yellow line")
         case .allClosed:

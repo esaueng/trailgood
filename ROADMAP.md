@@ -301,12 +301,18 @@ recommend most for the watch alone, and the one to beat.
 **On the trail**
 
 - [x] One screen: on the trail or off it, how far back, and which way that is.
+- [x] Three hike screens to pick from: the walk as a ring around the screen, the map, or one big number. The crown turns to
+      the climb and the numbers, and the buttons are one swipe away.
+- [x] A warning fills the screen, whichever of them is open, and then makes room for the map.
+- [ ] The start, the list of trails with small maps, and the watch face in the same look. The iPhone's Settings can pick
+      the hike screen too.
 - [ ] See on a real watch that it can be read on the always-on display and in the sun.
 - [ ] Taps that feel different for "off the trail" and "closed part ahead". You know which without looking. They are
       built, but nobody has felt them yet, nor with the wrist down. The next turn gets its own tap once plans exist
       (step 6).
 - [x] A drawn map: the trail, closures, your path, the way back and you.
-- [ ] The detailed map under it, for the areas you choose and those of your favorites.
+- [ ] The detailed map under it, for the areas you choose and those of your favorites. Until then the trail lies on one
+      plain color.
 - [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
 - [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.

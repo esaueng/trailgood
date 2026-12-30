@@ -71,8 +71,9 @@ the other. When they lose contact, the one still with you goes on alone, and aft
 straight from one device to the other, and is saved once.
 
 **On Apple Watch**, also with the phone left in the car: the trails and closures of all Michigan, one tap to start at a
-trailhead or anywhere without a trail, one large sign that says whether you are on the trail and which way leads back, a
-drawn map, and a tap on the wrist when you leave the trail or come near a closed part. The hike is recorded on the
+trailhead or anywhere without a trail, and a tap on the wrist when you leave the trail or come near a closed part, with
+the warning over the whole screen. You pick what a hike looks like: the walk as a ring around the screen with a map in
+it, the map alone, or one big number. The crown turns to the climb and to your numbers. The hike is recorded on the
 watch, saved in Apple Health as a hiking workout if you allow that, and goes to Hikes on the iPhone by itself. Health
 only puts the heart rate and distance into a workout that the app may read, so on the watch TrailGood asks for those
 two. It never reads them itself. Its list has your favorites first, then the nearest trails, and all others by region and

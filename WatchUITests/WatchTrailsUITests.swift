@@ -86,7 +86,7 @@ final class WatchTrailsUITests: XCTestCase {
         if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
-        turnPage(app, down: false)
+        openButtons(app)
         let old = app.staticTexts.matching(identifier: "old-closures")
         XCTAssertTrue(old.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(old.firstMatch.label.hasPrefix("Closures are old, last read on "), old.firstMatch.label)

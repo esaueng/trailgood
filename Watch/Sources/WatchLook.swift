@@ -25,6 +25,35 @@ extension Font {
     static let button = Font.custom("NationalPark-Bold", size: 20, relativeTo: .title3)
     static let heading = Font.custom("NationalPark-Bold", size: 17, relativeTo: .headline)
     static let words = Font.caption
+
+    /// Our own type in a size that depends on the watch. It grows with the text size like the others.
+    static func own(_ weight: OwnWeight, _ size: Double, like style: Font.TextStyle = .body) -> Font {
+        .custom("NationalPark-\(weight.rawValue)", size: size, relativeTo: style)
+    }
+    enum OwnWeight: String { case semibold = "SemiBold", bold = "Bold", heavy = "ExtraBold" }
+}
+
+/// A few words on one line, in the largest size that has room there, up to the one the hiker has set. Only where even the
+/// `least` is too wide they take several lines, in the size that was set. Around several buttons it gives all of them the
+/// same size.
+struct OneLine<Words: View>: View {
+    /// Two lines in a large size are read better than one in a smaller one than this.
+    var least = DynamicTypeSize.large
+    @ViewBuilder var words: Words
+
+    /// Most have the first or second, so few are ever measured.
+    private static var sizes: [DynamicTypeSize] {
+        [.accessibility5, .accessibility3, .accessibility1, .xxxLarge, .xLarge, .large, .small, .xSmall]
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Self.sizes.filter { $0 >= least }, id: \.self) { size in
+                words.lineLimit(1).dynamicTypeSize(...size)
+            }
+            words
+        }
+    }
 }
 
 /// The main button of a screen, as wide as it.
@@ -32,14 +61,16 @@ struct MainButton: ButtonStyle {
     var color = Color.lake
     var words = Color.onLake
     @Environment(\.isEnabled) private var isEnabled
+    /// As round as the screen.
+    fileprivate static let corner = 25.0
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        OneLine { configuration.label }
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(words)
-            .background(color, in: .rect(cornerRadius: 18))
+            .background(color, in: .rect(cornerRadius: Self.corner))
             .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.5)
     }
 }
@@ -48,13 +79,13 @@ struct OutlineButton: ButtonStyle {
     var color = Color.ink
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        OneLine { configuration.label }
             .font(.button).multilineTextAlignment(.center)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(color)
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(color, lineWidth: 2) }
-            .contentShape(.rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: MainButton.corner).strokeBorder(color, lineWidth: 2) }
+            .contentShape(.rect(cornerRadius: MainButton.corner))
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
@@ -77,7 +108,7 @@ struct QuestionView<Buttons: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(question.title).font(.now).lineHeight(.tight).accessibilityAddTraits(.isHeader)
                 ForEach(question.texts, id: \.self) { Text($0).font(.words) }
-                VStack(spacing: 8) { buttons }.padding(.top, 2)
+                OneLine { VStack(spacing: 8) { buttons } }.padding(.top, 2)
             }
             .foregroundStyle(.ink)
             .frame(maxWidth: .infinity, alignment: .leading)

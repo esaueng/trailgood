@@ -13,8 +13,8 @@ extension Library {
     ) -> Library { onWatch(root: root, bundle: bundled) }
 }
 
-func hikeInTheApp(_ id: Hike.ID) async throws -> Hike {
-    try #require(try await Library.inTheApp().open(isHiking: false).hike(id))
+func hikeInTheApp(_ id: Hike.ID, withHeights: Bool = false) async throws -> Hike {
+    try #require(try await Library.inTheApp().open(isHiking: false).hike(id, withHeights: withHeights))
 }
 
 struct TrailsTests {

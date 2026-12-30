@@ -7,7 +7,21 @@ struct DrawnMap: View {
         var place: Coordinate
         /// Degrees true. Nil when the watch doesn't know.
         var facing: Double?
+        /// Only where the hiker was when they were last seen.
+        var isOld = false
     }
+
+    /// What part of it is on the screen.
+    enum Sight: Equatable {
+        /// Everything, as large as it fits.
+        case whole
+        /// Around the hiker, with so many points for each meter. `height` is where on the screen they are, from 0, the top, to 1.
+        case around(scale: Double, height: Double)
+        /// The same with north up, for a map that is looked at and not only glanced at.
+        case north(scale: Double)
+    }
+    /// With the wrist down only the lines are left, thin and dark.
+    enum Mood { case bright, faded, dimmed }
 
     let ground: MapGround
     var walked: [[Coordinate]] = []
@@ -16,68 +30,101 @@ struct DrawnMap: View {
     /// What is still to come of a walk to follow. Nil when there is none.
     var ahead: [[Coordinate]]?
     var me: Me?
-    /// All of it, or only what is around the hiker.
-    var isWhole = true
+    /// The nearest place on the trail, for a hiker who is off it and may go straight there.
+    var toTrail: Coordinate?
+    /// Where the hike began, to be marked.
+    var start: Coordinate?
+    var sight = Sight.whole
+    var mood = Mood.bright
+    /// Free of the walk at the edges of a whole map.
+    var margin = EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)
 
     /// How much wider the lines are than on the phone.
-    private nonisolated static let wide = 1.3
-    /// Points for each meter around the hiker: about 270 m across the small watch.
-    private nonisolated static let close = 0.6
+    private var wide: Double { mood == .dimmed ? 0.75 : 1.3 }
 
     var body: some View {
         Canvas { context, size in
-            let view = view(size)
-            func stroke(_ lines: MapGround.Lines, _ line: MapLine) {
-                let path = lines.path(in: view, size: size)
-                guard !path.isEmpty else { return }
-                if line.edge > 0 {
-                    let style = StrokeStyle(lineWidth: line.edge * Self.wide, lineCap: .round, lineJoin: .round)
-                    context.stroke(path, with: .color(Color(hex: line.edgeColor.dark)), style: style)
-                }
-                let dash = line.dots.map { [0, $0] } ?? line.dash
-                context.stroke(
-                    path, with: .color(Color(hex: line.color.dark)),
-                    style: StrokeStyle(
-                        lineWidth: line.width * Self.wide, lineCap: .round, lineJoin: .round,
-                        dash: dash.map { $0 * Self.wide }))
-            }
-            stroke(ground.other, .other)
-            stroke(ground.otherDots, .otherDots)
-            stroke(ground.unknown, .unknown)
-            // On a walk to follow only what is still to come looks like it.
-            if ahead == nil {
-                stroke(ground.walk, .walk)
-            } else {
-                stroke(ground.quietWalk.rest, .other)
-                stroke(ground.quietWalk.dots, .otherDots)
-            }
-            stroke(ground.lines(walked, thinned: true), .walked)
-            if let ahead { stroke(ground.lines(ahead), .walk) }
-            stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
-            stroke(ground.lines([back]), .back)
-            stroke(ground.closed, .closed)
-            drawSigns(in: context, view, size)
-            drawMe(in: context, view)
+            if mood == .bright { return draw(in: context, size) }
+            // Darker as one picture, so that no line shows through another.
+            var context = context
+            context.opacity = 0.55
+            context.drawLayer { draw(in: $0, size) }
         }
-        .background(Color(hex: Shade.land.dark))
+        .background(mood == .dimmed ? .black : Color(hex: Shade.land.dark))
+    }
+
+    private func draw(in context: GraphicsContext, _ size: CGSize) {
+        let view = view(size)
+        func stroke(_ lines: MapGround.Lines, _ line: MapLine) {
+            let path = lines.path(in: view, size: size)
+            guard !path.isEmpty else { return }
+            if line.edge > 0 {
+                let style = StrokeStyle(lineWidth: line.edge * wide, lineCap: .round, lineJoin: .round)
+                context.stroke(path, with: .color(Color(hex: line.edgeColor.dark)), style: style)
+            }
+            let dash = line.dots.map { [0, $0] } ?? line.dash
+            context.stroke(
+                path, with: .color(Color(hex: line.color.dark)),
+                style: StrokeStyle(
+                    lineWidth: line.width * wide, lineCap: .round, lineJoin: .round, dash: dash.map { $0 * wide }))
+        }
+        stroke(ground.other, .other)
+        stroke(ground.otherDots, .otherDots)
+        stroke(ground.unknown, .unknown)
+        // On a walk to follow only what is still to come looks like it.
+        if ahead == nil {
+            stroke(ground.walk, .walk)
+        } else {
+            stroke(ground.quietWalk.rest, .other)
+            stroke(ground.quietWalk.dots, .otherDots)
+        }
+        stroke(ground.lines(walked, thinned: true), .walked)
+        if let ahead { stroke(ground.lines(ahead), .walk) }
+        stroke(ahead.map(ground.dots) ?? ground.walkDots, .walkDots)
+        stroke(ground.lines([back]), .back)
+        stroke(ground.closed, .closed)
+        drawSigns(in: context, view, size)
+        if let start {
+            let place = ground.point(start).applying(view)
+            let dot = Path(ellipseIn: CGRect(x: place.x - 6, y: place.y - 6, width: 12, height: 12))
+            context.stroke(dot, with: .color(Color(hex: Shade.mapEdge.dark)), lineWidth: 5)
+            context.fill(dot, with: .color(.ink))
+        }
+        drawWayToTrail(in: context, view)
+        drawMe(in: context, view)
     }
 
     /// From meters east and south to points on the screen.
     private func view(_ size: CGSize) -> CGAffineTransform {
-        if !isWhole, let me {
+        func around(_ me: Me, _ scale: Double, height: Double, turn: Double) -> CGAffineTransform {
             let place = ground.point(me.place)
-            // Up is the way the hiker walks, and a little more is seen of what is ahead.
-            return CGAffineTransform(translationX: size.width / 2, y: size.height * 0.6)
-                .scaledBy(x: Self.close, y: Self.close)
-                .rotated(by: -(me.facing ?? 0) * .pi / 180)
-                .translatedBy(x: -place.x, y: -place.y)
+            return CGAffineTransform(translationX: size.width / 2, y: size.height * height)
+                .scaledBy(x: scale, y: scale).rotated(by: -turn * .pi / 180).translatedBy(x: -place.x, y: -place.y)
         }
+        switch (sight, me) {
+        // Up is the way the hiker walks.
+        case (.around(let scale, let height), let me?): return around(me, scale, height: height, turn: me.facing ?? 0)
+        case (.north(let scale), let me?) where scale > whole(size).scale:
+            return around(me, scale, height: 0.5, turn: 0)
+        default:
+            let (box, scale) = whole(size)
+            return CGAffineTransform(
+                translationX: (size.width + margin.leading - margin.trailing) / 2,
+                y: (size.height + margin.top - margin.bottom) / 2
+            ).scaledBy(x: scale, y: scale).translatedBy(x: -box.midX, y: -box.midY)
+        }
+    }
+
+    /// All of the hike, and how many points there are then for each meter.
+    private func whole(_ size: CGSize) -> (box: CGRect, scale: Double) {
         let box = walked.isEmpty || !isOver && !ground.hasNoTrail ? ground.box : ground.box(of: walked)
-        let margin = 18.0
-        let scale = min(
-            (size.width - 2 * margin) / max(box.width, 1), (size.height - 2 * margin) / max(box.height, 1), 1.5)
-        return CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-            .scaledBy(x: scale, y: scale).translatedBy(x: -box.midX, y: -box.midY)
+        return (box, Self.scale(of: box, in: size, margin))
+    }
+
+    static func scale(of box: CGRect, in size: CGSize, _ margin: EdgeInsets) -> Double {
+        min(
+            max(size.width - margin.leading - margin.trailing, 1) / max(box.width, 1),
+            max(size.height - margin.top - margin.bottom, 1) / max(box.height, 1), 1.5)
     }
 
     /// After the hike the map is as large as the way the hiker went.
@@ -107,9 +154,26 @@ struct DrawnMap: View {
         }
     }
 
+    /// Only where the hiker may go straight there.
+    private func drawWayToTrail(in context: GraphicsContext, _ view: CGAffineTransform) {
+        guard let me, let toTrail else { return }
+        let path = Path { path in
+            path.move(to: ground.point(toTrail).applying(view))
+            path.addLine(to: ground.point(me.place).applying(view))
+        }
+        let (edge, color) = (Color(hex: Shade.mapEdge.dark), Color(hex: Shade.ink.dark))
+        context.stroke(path, with: .color(edge), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+        context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, dash: [0.1, 9]))
+    }
+
     private func drawMe(in context: GraphicsContext, _ view: CGAffineTransform) {
         guard let me else { return }
         let place = ground.point(me.place).applying(view)
+        if me.isOld {
+            let dot = Path(ellipseIn: CGRect(x: place.x - 7, y: place.y - 7, width: 14, height: 14))
+            context.fill(dot, with: .color(Color(hex: Shade.mapEdge.dark)))
+            return context.stroke(dot, with: .color(.soft), lineWidth: 3)
+        }
         guard let facing = me.facing else {
             let dot = Path(ellipseIn: CGRect(x: place.x - 9, y: place.y - 9, width: 18, height: 18))
             context.stroke(dot, with: .color(.white), lineWidth: 6)
@@ -117,8 +181,8 @@ struct DrawnMap: View {
         }
         var here = context
         here.translateBy(x: place.x, y: place.y)
-        // Up on the screen is already the way the hiker faces, but not on the whole map.
-        if isWhole { here.rotate(by: .degrees(facing)) }
+        // Up on the screen is already the way the hiker faces, but not where north is.
+        if case .around = sight {} else { here.rotate(by: .degrees(facing)) }
         here.draw(Image("you"), in: CGRect(x: -20, y: -20, width: 40, height: 40))
     }
 }

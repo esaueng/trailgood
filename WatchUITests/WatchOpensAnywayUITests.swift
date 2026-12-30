@@ -200,34 +200,38 @@ final class WatchOpensAnywayUITests: XCTestCase {
     }
 
     /// The hiker is told at each start, and it stands with the buttons for as long as the hike lasts.
-    func testAHikeWithoutItsTrailSaysSoAtEachStart() {
+    func testAHikeWithoutItsTrailSaysSoAtEachStart() { loseTheTrail() }
+    func testAHikeWithoutItsTrailSaysSoWithLargeText() { loseTheTrail(largeText: true) }
+
+    private func loseTheTrail(largeText: Bool = false) {
+        let end = largeText ? "-large" : ""
         place(Self.onTrail)
         endAnyHike(launch())
-        var app = launch(["-losesItsTrail", "YES"])
+        var app = launch(["-losesItsTrail", "YES"], largeText: largeText)
         let start = app.buttons["Start hike"].firstMatch
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         allow(in: app, standingAt: Self.onTrail) { start.exists }
-        start.tap()
+        reach(app.buttons.matching(identifier: "Start hike"), in: app).tap()
         if app.buttons["Allow and start"].waitForExistence(timeout: 4) { tap("Allow and start", in: app) }
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
         XCTAssertFalse(app.staticTexts["lost-trail"].exists)
         // The first time its trail can't be opened. Later nobody knows but the hike itself.
         for i in 0..<2 {
-            app = launch()
+            app = launch(largeText: largeText)
             let said = app.staticTexts.matching(
                 NSPredicate(
                     format: "label BEGINSWITH 'The trails for your hike on ' AND label CONTAINS 'can’t lead you'")
             ).firstMatch
             XCTAssertTrue(said.waitForExistence(timeout: 20), "Start \(i): \(app.debugDescription)")
-            picture("lost-trail-alert-\(i)")
+            picture("lost-trail-alert-\(i)\(end)")
             tap("OK", in: app)
             stand(at: Self.onTrail, untilFaceSays: "Hiking", in: app)
-            turnPage(app, down: false)
+            openButtons(app)
             let stands = app.staticTexts["lost-trail"].firstMatch
             XCTAssertTrue(stands.waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertTrue(stands.label.contains("may not warn you of closed parts"), stands.label)
-            readAll(stands, in: app, picture: "lost-trail-buttons-\(i)")
+            readAll(stands, in: app, picture: "lost-trail-buttons-\(i)\(end)")
         }
         app = launch()
         tap("OK", in: app)

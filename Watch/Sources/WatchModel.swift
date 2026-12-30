@@ -70,6 +70,8 @@ final class WatchModel {
     /// Why something could not be done, for an alert.
     var problem: String?
     var ask: Ask?
+    /// One of them is in front of everything else.
+    var isAsking: Bool { forgotten != nil || problem != nil || ask != nil }
     /// The `startID` of the hike that is about to start, while the watch looks where the hiker is.
     private(set) var starting: String?
     /// Without a workout only notifications can warn with the screen off.
@@ -176,7 +178,7 @@ final class WatchModel {
             companion.begin(for: self)
             #if DEBUG
                 if let id = UserDefaults.standard.string(forKey: "otherTrail") {
-                    OtherDevice.inTheApp?.trail = try await edition.hike(id)
+                    OtherDevice.inTheApp?.trail = try await edition.hike(id, withHeights: true)
                 }
             #endif
         } catch {
@@ -394,7 +396,7 @@ final class WatchModel {
             let plan = await own.plan(route, in: edition)
             if plan.isReady || !plan.along.isEmpty { return plan.hike }
         }
-        return try? await edition.hike(recording.hikeID)
+        return try? await edition.hike(recording.hikeID, withHeights: true)
     }
 
     @concurrent
@@ -673,7 +675,8 @@ final class WatchModel {
         if seen.hasNoTrail { return (seen, NoticeText(seen)) }
         if let route = seen.route { return await full(route, seen, in: edition) }
         do {
-            guard let hike = try await edition.hike(seen.id) else {
+            // Only the one that is walked has its heights: reading them takes longer.
+            guard let hike = try await edition.hike(seen.id, withHeights: true) else {
                 problem = "This trail isn’t in our data any more."
                 return nil
             }
