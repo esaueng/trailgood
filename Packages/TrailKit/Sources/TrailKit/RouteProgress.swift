@@ -384,6 +384,23 @@ struct RouteProgress: Sendable {
 
     /// Where along the course the hiker is, m, and which way they walk it.
     var place: (offset: Double, isForward: Bool)? { believed.map { ($0.offset, $0.isForward) } }
+
+    /// Every place where the hiker can be by the last fix, the one that is believed first. Only what speaks against a place by
+    /// `margin` more than against that one, m, is left out. A move of a few steps doesn't count yet in `place`, but it does here.
+    func spots(at fix: GPSFix, sureBy margin: Double) -> [HikeTracker.Spot] {
+        guard let believed else { return [] }
+        let accuracy = min(max(fix.horizontalAccuracy ?? 0, 5), 40)
+        let passes = course.passes(near: fix.coordinate, within: config.width + accuracy)
+        let reach = Self.leastStep(accuracy) + 10
+        func now(_ spot: Spot) -> HikeTracker.Spot {
+            let near = passes.filter { apart($0.offset, spot.offset) <= reach }.min { $0.distance < $1.distance }
+            return .init(
+                offset: near?.offset ?? spot.offset, isForward: spot.isForward, beside: near?.distance ?? .infinity)
+        }
+        let others = spots.filter { $0.cost <= believed.cost + margin && !$0.isBelieved }
+        return [now(believed)]
+            + others.filter { $0.isForward != believed.isForward || apart($0.offset, believed.offset) > reach }.map(now)
+    }
 }
 
 /// While every fix says the same. One or two can be wrong, however long there is none between them, so it takes three.
