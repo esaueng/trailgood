@@ -144,7 +144,11 @@ unset HISTORY_PRIVACY_HMAC_KEY
 
 This starts a new run from `main`, with the policy that is there now, and publishes both checks on the pull request's
 head. Use it after a key rotation, or when a run could not publish. That can happen on a pull request opened by
-Dependabot, whose runs receive only Dependabot secrets:
+Dependabot, whose runs receive only Dependabot secrets.
+
+**Since this repository is public, every new head of a pull request needs it.** GitHub blocks `pull_request_target` in
+public repositories unless an Actions policy allows it, and the automatic run ends with "Startup failure". Until both
+checks have passed on the head, `main` takes no merge:
 
 ```sh
 gh workflow run history-privacy.yml --ref main -f audit_head="$(gh pr view <number> --json headRefOid --jq .headRefOid)"
