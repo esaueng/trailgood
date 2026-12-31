@@ -40,6 +40,9 @@ the [roadmap](ROADMAP.md).
   how sure that is, and what is ahead: rain, sunset, the end. It learns that pace on the phone, from the hikes saved there
   and never from Apple Health. When you have it forget that, it keeps only the time you did. The map shows what is still
   to come. In a trail system without a set walk you get the same for the way back.
+- On such a walk it says where to turn next, "Left in 240 ft", with the name of the trail that comes when it has one, and
+  tells you once in time, also with the screen off. It goes by the way you really walk: either way round a loop, or there
+  and back. Where that isn't clear it says "Look at the map", or nothing. It can be turned off.
 - Warns when you leave the trail and points to it. Also tells, while there is time to turn around, that it gets dark, that
   rain or a storm comes by the last forecast on the phone, or that the battery gets low. Each of these can be turned off,
   but not the warning for a closed part. **Way back** leads you along the trail to where you started.
@@ -78,7 +81,8 @@ straight from one device to the other, and is saved once.
 trailhead or anywhere without a trail, and a tap on the wrist when you leave the trail or come near a closed part, with
 the warning over the whole screen. You pick what a hike looks like, on the watch the first time it opens or in Settings
 on the iPhone: the walk as a ring around the screen with a map in it, the map alone, or one big number. The crown turns
-to the climb and to your numbers. The hike is recorded on the watch, saved in Apple Health as a hiking workout if you
+to the climb and to your numbers. On a walk to follow, an arrow and a distance next to the clock say where to turn, and a tap of its
+own comes in time. The hike is recorded on the watch, saved in Apple Health as a hiking workout if you
 allow that, and goes to Hikes on the iPhone by itself. Health only puts the heart rate and distance into a workout that
 the app may read, so on the watch TrailGood asks for those two. The numbers show your heart rate, once there is one. It is
 in no saved hike and no file, and only goes straight to your own iPhone while you look at the hike there. "Start a hike" and
@@ -207,8 +211,12 @@ warn once) are the model for the off-trail warning.
   Where you came within 10 m of an earlier place, the way back leaves out the loop. It can't know what is in between, such
   as a creek.
 - Most hikes are trail systems with no set route, so the app says whether you are on a trail and how to get back. On a
-  route you drew it says how far it still is, but not yet which way to turn next. For some systems it knows how long a
-  walk around the outside is, but it can't show that walk on the map.
+  route you drew it says how far it still is and where to turn next. For some systems it knows how long a walk around the
+  outside is, but it can't show that walk on the map.
+- Where to turn has only been tried with made-up GPS on the real trails (`TurnsBenchTests`) and in the simulator, not on a
+  trail. It only knows the junctions of trails in the data, so it never says that there is no other one. About every
+  fourth time the lines don't make clear which way is meant, and it says "Look at the map". With GPS less exact than 20 m,
+  such as under wet leaves or in a gorge, it says nothing about turns.
 - Where the heights of a trail aren't known, the time of a route on it is for level ground. Your own pace then counts more
   the longer you walk, but a hill that is still to come isn't in it.
 - What the app learns about your pace has only been tried with made-up hikers (`PaceBenchTests`), not with real ones. The
