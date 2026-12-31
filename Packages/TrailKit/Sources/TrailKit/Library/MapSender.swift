@@ -15,6 +15,8 @@ public protocol MapEnd {
     /// The system keeps it until the watch has got it, and goes on without the app.
     /// - Parameter hash: Which map it is.
     func send(map: URL, hash: String)
+    /// The system still has it, and it hasn't arrived.
+    func isSending(map hash: String) -> Bool
     /// Takes one back that hasn't arrived yet.
     func takeBack(map hash: String)
 }
@@ -43,14 +45,14 @@ public final class MapSender {
         var file: HikeOutbox.Sent
         /// The system has it, or has brought it there.
         var isHandedOver = false
-        /// How often that was, and the system has said nothing against it.
+        /// How often that was, but for the times that it was taken back or couldn't be brought there.
         var times = 0
         /// What `said` was the last time, and the most room the watch has said it had by then, MB.
         var said: String?
         var room: Int?
 
-        /// How long to wait for the watch to say that it has it, s. It can be off, in the middle of a hike, or have had no room. Each time
-        /// longer, as a map takes some battery on both.
+        /// How long to wait for the watch to say that it has it once it is there, s. It can be off, in the middle of a hike, or have had no
+        /// room. Each time longer, as a map takes some battery on both.
         var patience: Double { EditionSender.Sent.patience * [1, 3, 7][min(max(times - 1, 0), 2)] }
     }
 
@@ -190,6 +192,10 @@ public final class MapSender {
         var sent = link.folder.map(readSent) ?? [:]
         var givenUp: Set<String> = []
         if let folder = link.folder, let word = link.mapWord {
+            // Lost once more, and that was the last time. The copy only takes the place of others.
+            for (hash, one) in sent where one.times >= Self.mostTimes && isLost(hash, one, in: folder, time) {
+                try? FileManager.default.removeItem(at: folder.appending(path: one.file.file))
+            }
             // One that the system still has can arrive any time.
             givenUp = Set(sent.filter { isGivenUp($0.value, word, time) && !isHere($0.value, in: folder) }.keys)
         }
@@ -213,13 +219,19 @@ public final class MapSender {
         if pause != nil { stopFetching() }
         guard pause == nil, !link.hasOthers else {
             // What hasn't arrived waits here, and goes there after that.
-            for (hash, one) in sent where one.isHandedOver && isHere(one, in: folder) {
+            for (hash, one) in sent where one.isHandedOver && isHere(one, in: folder) && link.isSending(map: hash) {
                 sent[hash] = putBack(hash, one, in: folder)
+                sent[hash]?.times = max(0, one.times - 1)
             }
             _ = save(sent, in: folder)
             return
         }
         for (hash, one) in sent where isHere(one, in: folder) && fetching != hash && !Self.isWaiting(one, time) {
+            if one.isHandedOver, !isLost(hash, one, in: folder, time) {
+                // The watch is out of reach, and it goes over once that is near. So it had no time yet to say anything.
+                sent[hash]?.file.at = time
+                continue
+            }
             var one = one.isHandedOver ? putBack(hash, one, in: folder) : one
             one.file = HikeOutbox.Sent(one.file.file, at: time, after: one.file)
             (one.isHandedOver, one.times) = (true, one.times + 1)
@@ -286,18 +298,31 @@ public final class MapSender {
     /// The system is done with a map.
     public func isDone(with map: URL, hasFailed: Bool) {
         // It is sent again from the same file.
-        if hasFailed { fail(map.lastPathComponent) } else { try? FileManager.default.removeItem(at: map) }
+        if hasFailed {
+            fail(map.lastPathComponent)
+        } else {
+            try? FileManager.default.removeItem(at: map)
+            // It can have waited for long, and only now the watch can take it in and say so.
+            note(map.lastPathComponent) { $0.file.at = $1 }
+        }
         look()
     }
 
     private func fail(_ file: String) {
+        note(file) { sent, now in
+            sent.file.fail(file, at: now)
+            // It was never there, so the watch had no chance to take it.
+            if sent.isHandedOver { sent.times = max(0, sent.times - 1) }
+            sent.isHandedOver = false
+        }
+    }
+
+    private func note(_ file: String, _ change: (inout Sent, Double) -> Void) {
         guard let folder = link.folder else { return }
         var sent = readSent(in: folder)
-        guard let hash = sent.first(where: { $0.value.file.file == file })?.key else { return }
-        sent[hash]?.file.fail(file, at: now().timeIntervalSince1970)
-        // It was never there, so the watch had no chance to take it.
-        if let one = sent[hash], one.isHandedOver { sent[hash]?.times = max(0, one.times - 1) }
-        sent[hash]?.isHandedOver = false
+        guard let hash = sent.first(where: { $0.value.file.file == file })?.key, var one = sent[hash] else { return }
+        change(&one, now().timeIntervalSince1970)
+        sent[hash] = one
         _ = save(sent, in: folder)
     }
 
@@ -307,6 +332,11 @@ public final class MapSender {
         FileManager.default.fileExists(atPath: folder.appending(path: sent.file.file).path)
     }
 
+    /// The system had it, and has it no more. It hasn't said what became of it, and neither has the watch in all that time.
+    private func isLost(_ hash: String, _ sent: Sent, in folder: URL, _ now: Double) -> Bool {
+        sent.isHandedOver && isHere(sent, in: folder) && !Self.isWaiting(sent, now) && !link.isSending(map: hash)
+    }
+
     /// The system lets go of it, and it stays here under another name: what the system says later about the old one isn't about this one.
     private func putBack(_ hash: String, _ sent: Sent, in folder: URL) -> Sent {
         link.takeBack(map: hash)
@@ -314,7 +344,7 @@ public final class MapSender {
         try? FileManager.default.moveItem(
             at: folder.appending(path: sent.file.file), to: folder.appending(path: name))
         var new = sent
-        (new.file.file, new.isHandedOver, new.times) = (name, false, max(0, sent.times - 1))
+        (new.file.file, new.isHandedOver) = (name, false)
         return new
     }
 

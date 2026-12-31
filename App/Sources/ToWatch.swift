@@ -15,7 +15,8 @@ protocol WatchFiles {
     /// - Parameter id: Only this one. Nil for all.
     func takeBack(_ kind: ToWatch.Kind, id: String?)
     /// Whether one of a kind is still on its way.
-    func isSending(_ kind: ToWatch.Kind) -> Bool
+    /// - Parameter id: Only this one. Nil for any.
+    func isSending(_ kind: ToWatch.Kind, id: String?) -> Bool
 }
 
 /// All that goes to the watch in files: newer trails and closures, the hiker's own routes and favorites, and after all of those the maps
@@ -146,8 +147,9 @@ private struct PairedWatch: WatchEnd, OwnListEnd, MapEnd {
     func send(ownList: URL, state: String) { files.send(ownList, as: .own, id: state) }
     func takeBackOwnLists() { files.takeBack(.own, id: nil) }
 
-    var hasOthers: Bool { files.isSending(.edition) || files.isSending(.own) }
+    var hasOthers: Bool { files.isSending(.edition, id: nil) || files.isSending(.own, id: nil) }
     func send(map: URL, hash: String) { files.send(map, as: .map, id: hash) }
+    func isSending(map hash: String) -> Bool { files.isSending(.map, id: hash) }
     func takeBack(map hash: String) { files.takeBack(.map, id: hash) }
 }
 
@@ -172,7 +174,7 @@ struct SystemFiles: WatchFiles {
         }
     }
 
-    func isSending(_ kind: ToWatch.Kind) -> Bool {
-        session.outstandingFileTransfers.contains { kind.fits($0.file.metadata, id: nil) }
+    func isSending(_ kind: ToWatch.Kind, id: String?) -> Bool {
+        session.outstandingFileTransfers.contains { kind.fits($0.file.metadata, id: id) }
     }
 }

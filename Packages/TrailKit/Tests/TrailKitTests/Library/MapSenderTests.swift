@@ -42,7 +42,10 @@ private final class Pair: MapEnd {
         onTheWay.append((map, hash))
         sent.append(region(hash))
     }
+    func isSending(map hash: String) -> Bool { onTheWay.contains { $0.hash == hash } }
     func takeBack(map hash: String) { onTheWay.removeAll { $0.hash == hash } }
+    /// The system has lost all that it had, and says nothing about it.
+    func lose() { onTheWay = [] }
 
     func region(_ hash: String) -> String { edition.watchMaps.first { $0.file.sha256 == hash }?.region ?? "?" }
 
@@ -381,6 +384,80 @@ struct MapSenderTests {
             await pair.look()
         }
         #expect(arrivals == 4 && known(pair.sender.state)?.givenUp == 1)
+    }
+
+    /// The watch is away for long. The system brings each there once it is near, so nothing has to be done for that.
+    @Test func whatTheSystemHasIsLeftAlone() async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        let files = pair.onTheWay.map(\.file)
+        for day in 0..<100 {
+            pair.time += 86_400
+            if day == 50 {
+                try await pair.reopen()
+                await pair.offer()
+            }
+            await pair.look()
+        }
+        #expect(pair.onTheWay.map(\.file) == files && pair.sent == ["a", "b"] && pair.asked == ["a", "b"])
+        let state = try #require(known(pair.sender.state))
+        #expect(state.there == 0 && state.givenUp == 0 && state.bytesToFree == nil && pair.copies == 2)
+        // Nobody opens the app until it is there. The watch then has as long as ever to say so.
+        pair.time += 10 * 86_400
+        try await pair.arrive(isTaken: false)
+        pair.time += 80_000
+        await pair.look()
+        #expect(pair.sent == ["a", "b", "c"] && pair.asked == ["a", "b", "c"])
+        // It says nothing, so that was the first of four times.
+        for _ in 0..<100 {
+            while !pair.onTheWay.isEmpty { try await pair.arrive(isTaken: pair.region(pair.onTheWay[0].hash) != "a") }
+            pair.time += 86_400
+            await pair.look()
+        }
+        #expect(pair.sent.count { $0 == "a" } == 4 && known(pair.sender.state)?.givenUp == 1)
+    }
+
+    /// Also with a hike each day: what the system has lost before that has been sent.
+    @Test(arguments: [false, true]) func whatTheSystemLosesGoesFourTimes(hasPauses: Bool) async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        for _ in 0..<200 {
+            pair.lose()
+            if hasPauses {
+                pair.sender.pause = .hike
+                await pair.look()
+                pair.sender.pause = nil
+            }
+            pair.time += 86_400
+            await pair.look()
+        }
+        // None of them holds up the others, and none had to be fetched again for that.
+        #expect(Dictionary(grouping: pair.sent) { $0 }.mapValues(\.count) == ["a": 4, "b": 4, "c": 4, "d": 4, "e": 4])
+        #expect(pair.asked == regions && pair.copies == 0 && known(pair.sender.state)?.givenUp == 5)
+        // Something is new there, so there are as many chances as at first.
+        pair.mapWord?.app = "2"
+        await pair.look()
+        #expect(pair.sent.count == 22 && pair.asked.count == 7)
+    }
+
+    /// What is taken back for a hike or for newer trails has never arrived.
+    @Test func aPauseDoesNotCount() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        for _ in 0..<10 {
+            pair.sender.pause = .hike
+            await pair.look()
+            #expect(pair.onTheWay.isEmpty && pair.copies == 1)
+            pair.sender.pause = nil
+            await pair.look()
+            #expect(pair.onTheWay.count == 1)
+        }
+        for _ in 0..<100 {
+            while !pair.onTheWay.isEmpty { try await pair.arrive(isTaken: false) }
+            pair.time += 86_400
+            await pair.look()
+        }
+        #expect(pair.sent.count == 14 && known(pair.sender.state)?.givenUp == 1)
     }
 
     /// It is still here, so nothing has to be fetched for that.

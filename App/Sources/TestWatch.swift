@@ -52,6 +52,6 @@
         }
 
         func takeBack(_ kind: ToWatch.Kind, id: String?) {}
-        func isSending(_ kind: ToWatch.Kind) -> Bool { false }
+        func isSending(_ kind: ToWatch.Kind, id: String?) -> Bool { false }
     }
 #endif

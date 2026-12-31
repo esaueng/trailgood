@@ -22,7 +22,9 @@ final class FakeFiles: WatchFiles {
     func takeBack(_ kind: ToWatch.Kind, id: String?) {
         onTheWay.removeAll { $0.kind == kind && (id == nil || $0.id == id) }
     }
-    func isSending(_ kind: ToWatch.Kind) -> Bool { onTheWay.contains { $0.kind == kind } }
+    func isSending(_ kind: ToWatch.Kind, id: String?) -> Bool {
+        onTheWay.contains { $0.kind == kind && (id == nil || $0.id == id) }
+    }
 }
 
 /// Has no maps.
