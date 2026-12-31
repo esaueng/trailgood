@@ -39,10 +39,8 @@ struct MapRow<Words: View, Flags: View>: View {
 /// Of a trail, a route or a place. Two or three words stay on one line, a little smaller where they have to. More rather
 /// take two lines than letters smaller than usual, unless a word has no room on a line: none is broken in two.
 struct Name: View {
+    /// Nothing else is kept, or SwiftUI would take the name for a new one each time the list is made again.
     private let text: String
-    /// So many stay on one line.
-    private let isShort: Bool
-    private let longest: Substring
     @Environment(\.font) private var font
     @Environment(\.room) private var room
     @Environment(\.dynamicTypeSize) private var textSize
@@ -51,11 +49,10 @@ struct Name: View {
         @Environment(\.tally) private var tally
     #endif
 
-    init(_ text: String) {
-        let words = text.split(separator: " ")
-        (self.text, isShort) = (text, words.count <= 3)
-        longest = words.max { $0.count < $1.count } ?? ""
-    }
+    init(_ text: String) { self.text = text }
+
+    /// None is broken in two. The one with the most letters is not always the widest.
+    private var words: [Substring] { text.split(separator: " ") }
 
     private struct Look: Hashable {
         let size: DynamicTypeSize
@@ -64,7 +61,10 @@ struct Name: View {
     /// What it is tried in, one after the other. The last one is taken where none has room.
     private var looks: [Look] {
         let sizes = OneLine<Text>.sizes
-        return textSize.different(sizes, least: isShort ? .xSmall : .large).map { Look(size: $0, isOneLine: true) }
+        // So many words stay on one line.
+        return textSize.different(sizes, least: words.count <= 3 ? .xSmall : .large).map {
+            Look(size: $0, isOneLine: true)
+        }
             + textSize.different(sizes).map { Look(size: $0, isOneLine: false) }
     }
 
@@ -73,7 +73,10 @@ struct Name: View {
     private var known: (look: Look, least: Double)? {
         guard let room, let font else { return nil }
         let width = WordWidth(font: font, legibility: legibility)
-        if let look = looks.first(where: { width.of($0.isOneLine ? text[...] : longest, at: $0.size) <= room }) {
+        let (whole, words) = ([text[...]], words)
+        if let look = looks.first(where: { look in
+            (look.isOneLine ? whole : words).allSatisfy { width.of($0, at: look.size) <= room }
+        }) {
             return (look, 0)
         }
         return looks.last.map { look in (look, parts.map { width.of($0, at: look.size) }.max() ?? 0) }
@@ -81,7 +84,7 @@ struct Name: View {
 
     /// What stays together on a line.
     private var parts: [Substring] {
-        text.split(separator: " ").flatMap { word in
+        words.flatMap { word in
             let ends = word.indices.filter {
                 let next = word.index(after: $0)
                 return "-/".contains(word[$0]) && next < word.endIndex && word[next].isLetter
@@ -117,8 +120,8 @@ struct Name: View {
                     if look.isOneLine {
                         Text(text).lineLimit(1)
                     } else {
-                        // It alone says how wide this has to be.
-                        Text(longest).lineLimit(1).fixedSize().frame(height: 0).hidden()
+                        // They alone say how wide this has to be.
+                        ForEach(words.once, id: \.self) { Text($0).lineLimit(1).fixedSize().frame(height: 0).hidden() }
                         Text(text).fixedSize(horizontal: false, vertical: true)
                             .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }

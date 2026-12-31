@@ -103,6 +103,25 @@ struct RowTests {
         return found
     }
 
+    /// "Millersville" has more letters than "Meadowbrook", and is a quarter narrower.
+    @Test func theWidestWordHasRoomNotOnlyTheLongest() throws {
+        for (name, longest, widest) in [
+            ("Millersville Meadowbrook Loop", "Millersville", "Meadowbrook"),
+            ("The Hillcrest Mammoth Trail", "Hillcrest", "Mammoth"), ("Illinois Wyoming Path", "Illinois", "Wyoming"),
+        ] {
+            let width = WordWidth(font: .heading, legibility: nil)
+            // Of the usual size only the longest has room, and of the next one both.
+            let room = (width.of(widest, at: .small) + width.of(widest, at: .large)) / 2
+            #expect(longest.count > widest.count && width.of(longest, at: .large) < room, "\(name)")
+            #expect(width.of(widest, at: .small) < room && room < width.of(widest, at: .large), "\(name)")
+            let right = Text(name).font(.heading).tightLines().fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).dynamicTypeSize(...DynamicTypeSize.small)
+            let row = Name(name).font(.heading).tightLines()
+            #expect(try picture(row.environment(\.room, room), .large, room) == picture(right, .large, room), "\(name)")
+            #expect(try picture(row, .large, room) == picture(right, .large, room), "\(name), tried")
+        }
+    }
+
     /// Where even the smallest letters have no room on a line.
     @Test func noNameIsBrokenInAWordOrCutOff() async throws {
         let room = 80.0
