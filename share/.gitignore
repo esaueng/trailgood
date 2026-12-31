@@ -1,3 +1,7 @@
 node_modules/
 .wrangler/
 waiting/
+# The page for looking at hikes that wait: maps it has fetched, what was drawn, and pictures of it.
+/.maps/
+/drafts/
+/.pictures/

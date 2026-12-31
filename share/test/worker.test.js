@@ -160,6 +160,7 @@ test("a line that was looked at doesn't come back either", async () => {
   // The storage as wrangler has it on this computer, and the command as in README.md.
   const storage = mkdtempSync(`${tmpdir()}/storage-`);
   const [mine, theirs] = [newKey(), newKey()];
+  const file = ({ name }) => `${storage}/${name}.json`;
   const looked = (...files) => spawnSync(process.execPath, [`${folder}looked.js`, "--in", storage, ...files], { encoding: "utf8" });
   const withStorage = async (work) => {
     const service = start({ HIKES: "trailgood-shared-hikes" }, `${storage}/v3`);
@@ -180,7 +181,13 @@ test("a line that was looked at doesn't come back either", async () => {
       // Taken back after somebody has fetched it to look at.
       assert.equal(await send("DELETE", theirs), 204);
     });
-    assert.equal(looked(`waiting/${mine.name}.json`, `waiting/${theirs.name}.json`).status, 0);
+    // Not what is there: somebody has looked at another line.
+    writeFileSync(file(mine), rebuild(example.replace("44.51234", "44.51235")));
+    const refused = looked(file(mine));
+    assert.deepEqual([refused.status, /isn't what was looked at/.test(refused.stderr)], [1, true]);
+    writeFileSync(file(mine), rebuild(example));
+    writeFileSync(file(theirs), rebuild(example));
+    assert.equal(looked(file(mine), file(theirs)).status, 0);
     await withStorage(async (send, hikes) => {
       const text = async ({ name }) => (await hikes.get(`v1/${name}.json`)).text();
       // One that comes late, or again as the phone didn't hear the answer.
@@ -194,7 +201,7 @@ test("a line that was looked at doesn't come back either", async () => {
       assert.equal(await send("PUT", mine), 410);
     });
     // Nothing else can be meant by mistake.
-    for (const files of [[], ["waiting/hikes.geojson"], [`waiting/${mine.name}.json`, "waiting/*.json"]]) assert.equal(looked(...files).status, 2);
+    for (const files of [[], ["waiting/hikes.geojson"], [file(mine), "waiting/*.json"], [`waiting/${mine.name}.json`]]) assert.equal(looked(...files).status, 2);
   } finally {
     rmSync(storage, { recursive: true });
   }

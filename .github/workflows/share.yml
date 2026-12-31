@@ -5,11 +5,13 @@ on:
   pull_request:
     paths:
       - "share/**"
+      - "Packages/TrailKit/Sources/TrailKit/Library/LibraryInApp.swift"
       - ".github/workflows/share.yml"
   push:
     branches: [main]
     paths:
       - "share/**"
+      - "Packages/TrailKit/Sources/TrailKit/Library/LibraryInApp.swift"
       - ".github/workflows/share.yml"
   workflow_dispatch:
 
@@ -29,7 +31,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: share
+          # The page for looking at hikes uses the map style, the letters and the public key of the app.
+          sparse-checkout: |
+            share
+            App/Resources/MapAssets
+            Packages/TrailKit/Sources/TrailKit/Library
+            site/public/fonts
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: share/package.json

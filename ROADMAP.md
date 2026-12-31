@@ -242,6 +242,8 @@ This is what stands between the app and all of Michigan.
 - [x] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
 - [x] Data: make the project public, so that every phone can get the files without an account.
+- [x] App: make the project public too, after checking its history for anything private. The website and the About screen
+      lead to the code. Pull requests come from the owner and collaborators only.
 - [x] App: get trails and closures by itself whenever it is opened with a connection.
 - [ ] App: try that in the background too. iOS decides whether it runs, so never count on it. Not for now: opening the
       app is enough.
@@ -570,7 +572,9 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 - [x] Remove the start and end near a home, and all times, on the phone, before sending.
 - [x] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
 - [x] The path itself stays private evidence, for a year at most. Only the trail line that a person approved is published.
-- [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
+- [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers. The [review
+      page](share/README.md#looking-at-hikes-that-wait) compares and lets a person draw. Still open: a first trail from real
+      lines. Several lines can be from one person, so it asks for more than one line, not for several hikers.
 
 **Publish a route**
 
@@ -605,8 +609,8 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 
 **Behind it**
 
-- [ ] A small upload service and a private review page. Published data stays plain files, so the app never depends on
-      it.
+- [x] A small upload service and a private review page. Published data stays plain files, so the app never depends on
+      it. The page runs only on the owner's computer, and has been tried with invented lines so far.
 - [ ] Accounts and photos are kept apart from the open trail data, and only the people who review can see what is
       waiting. Say how long things stay in backups after they are deleted.
 - [ ] Update the privacy policy and the privacy details in the App Store before the first hiker can sign in.
@@ -681,7 +685,6 @@ The large cost is people's time to review, not servers. Spend effort there.
 - Hike with it: a real phone, real trees, real cold.
 - Find five hikers for the five-task test, and watch them without helping.
 - Approve hikes, and later the routes and photos of others, until there are other trusted reviewers.
-- Make the app's project public too, after checking its history for anything private. The data project already is.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 
 ## Ideas to try later
