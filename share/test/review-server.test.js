@@ -157,11 +157,11 @@ test("nothing is kept, and nothing comes from outside", async () => {
 
 test("finishes what it was told, and what one line shows elsewhere goes too", async () => {
   const { places: [shared], nothingNew } = await get("/api/overview");
-  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: nothingNew })).text), { finished: 2, left: 0, problems: [] });
+  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: nothingNew })).text), { finished: 2, unsure: 0, left: 0, problems: [] });
   assert.deepEqual([2, 3].map((number) => storage.texts.get(nameOf(number))), [LOOKED_AT, LOOKED_AT]);
   // A mark that came in between stays.
   storage.texts.set(nameOf(0), MARK);
-  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 2, left: 0, problems: [] });
+  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 2, unsure: 0, left: 0, problems: [] });
   assert.deepEqual([0, 1].map((number) => storage.texts.get(nameOf(number))), [MARK, LOOKED_AT]);
   const now = await get("/api/overview");
   assert.deepEqual([now.waiting, now.places, now.nothingNew], [0, [], []]);
@@ -175,10 +175,72 @@ test("says what is still there when only some could be finished", async () => {
     await put.call(storage, name, text);
   };
   const { places: [shared] } = await get("/api/overview");
-  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 1, left: 1, problems: ["Something went wrong here."] });
+  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 1, unsure: 0, left: 1, problems: ["Something went wrong here."] });
   const now = await get("/api/overview");
   assert.equal(now.waiting, 3);
   assert.deepEqual(now.places.map(({ same }) => same), [1, 1]);
+});
+
+test("what nobody knows is neither finished nor left, until it is asked again", async () => {
+  const { get: read, put } = storage;
+  let isSilent = false;
+  storage.put = async (name, text) => {
+    await put.call(storage, name, text);
+    isSilent = name === nameOf(1);
+    throw new Error("lost");
+  };
+  storage.get = async (name) => {
+    if (isSilent && name === nameOf(1)) throw new Error("lost");
+    return read.call(storage, name);
+  };
+  const { places: [shared] } = await get("/api/overview");
+  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 1, unsure: 1, left: 0, problems: [] });
+  const now = await get("/api/overview");
+  assert.deepEqual([now.waiting, now.unsure.length, now.places], [2, 1, []]);
+  isSilent = false;
+  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: now.unsure })).text), { finished: 1, unsure: 0, left: 0, problems: [] });
+  assert.deepEqual((await get("/api/overview")).unsure, []);
+});
+
+test("places have a number of their own, and keep it when other lines are finished", async () => {
+  // One hike with two paths from the same place, one that shares the first of them, and one elsewhere.
+  const [north, south] = [way([0, 0], [0, 900]), way([0, 0], [700, -700])];
+  const hikes = [inStorage(noisy(north, 1), noisy(south, 2)), inStorage(noisy(north, 3)), inStorage(noisy(lonely, 4))];
+  // They begin at the same place to the last decimal.
+  const [first] = JSON.parse(hikes[0]).pieces[0];
+  hikes[0] = JSON.stringify({ format: 1, pieces: JSON.parse(hikes[0]).pieces.map((piece) => [first, ...piece.slice(1)]) });
+  const some = new Session({ storage: new InMemory(Object.fromEntries(hikes.map((text, number) => [nameOf(number), text]))), maps, drafts: `${cache}/drafts` });
+  await some.start();
+  const before = some.overview().places;
+  assert.equal(before.length, 3);
+  assert.equal(new Set(before.map(({ id }) => id)).size, 3);
+  const box = ({ bbox }) => bbox.map((side) => side.toFixed(3)).join();
+  const [shared] = before;
+  const [alone] = before.filter(({ lines }) => lines.length === 1 && !shared.lines.includes(lines[0]));
+  const twin = before.find((place) => place !== shared && place !== alone);
+  await some.finish(alone.lines);
+  assert.deepEqual(some.overview().places.map(({ id }) => id).toSorted(), [shared.id, twin.id].toSorted());
+  // The one that only the first hike shows keeps its number, and so does the shared one, with one line less.
+  await some.finish(shared.lines.filter((line) => !twin.lines.includes(line)));
+  const after = some.overview().places;
+  assert.deepEqual(after.map(({ id }) => id).toSorted(), [shared.id, twin.id].toSorted());
+  assert.equal(box(after.find(({ id }) => id === twin.id)), box(twin));
+});
+
+test("a file that is fetched later doesn't look like a start that never ends", async () => {
+  const { name } = world.payload.attribution;
+  const file = world.files.get(name);
+  rmSync(`${cache}/${name}`, { force: true });
+  world.files.delete(name);
+  try {
+    assert.equal((await ask("/api/attribution", { headers: mine() })).status, 400);
+    assert.equal((await get("/api/overview")).places.length, 2);
+  } finally {
+    world.files.set(name, file);
+  }
+  assert.equal((await ask("/api/attribution", { headers: mine() })).text, "Invented");
+  const { doing, places } = await get("/api/overview");
+  assert.deepEqual([doing, places.length], [null, 2]);
 });
 
 test("a drawing has nothing of the lines, and only the drawing is written", async () => {

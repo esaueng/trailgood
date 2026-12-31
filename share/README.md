@@ -84,10 +84,13 @@ Lines are where people walked, so this runs only on your own computer (`review/`
 - **The maps** come from data.trailgood.app and stay in `.maps/`: the trails of all regions, and the base map of a region (5 to 161 MB) once a line is
   there. Always whole files, as a tile would tell the server where a line is. So `.maps/` does show in which regions lines were.
 
-**What it says by itself.** Every 10 m of a line are compared with our trails and with the paths and roads of the base map: how far off, and whether
-they lead the same way. What is left for 200 m or more is "on no map we have". It is also pointed out when a line runs beside one of our trails for 300 m or
-more, but 20 to 80 m off: our line can be wrong there. All of that is about, as GPS is off by 5 to 25 m. A path that runs closer than that to one we
-have isn't found. Lines with nothing new are only counted, and can be finished together: nobody needs to look at them.
+**What it says by itself.** Every 10 m of a line are compared with our trails and with the paths and roads of the base map: how far off, and
+whether they lead the same way. What a line follows has to hang together: whoever crosses one trail after another, or hops between them, is
+on none of them. What is left for 150 m or more is "on no map we have", which finds most paths from 200 m on. When GPS is very poor, a known
+trail can come out as unknown too: better that than the other way round. It is also pointed out when a line runs beside one of our trails
+for 300 m or more, but 20 to 80 m off: our line can be wrong there. All of that is about, as GPS is off by 5 to 25 m. A path that runs
+closer than that to one we have isn't found. Lines with nothing new are only counted, and can be finished together: nobody needs to look at
+them.
 
 **What you do with a place:**
 
@@ -95,9 +98,10 @@ have isn't found. Lines with nothing new are only counted, and can be finished t
   leads to a house or over private land. A trail that we don't have needs more than one line, or the link of another public source: one hike
   alone doesn't show that a trail is there or that it is allowed. Several lines can still all be from one person, and nobody can know.
   The drawing is saved in `drafts/`, with nothing of the lines in it. Take it to `surveys/` in trailgood-data with a pull request, which a person reviews.
-- **Nothing to use** finishes the lines, and so do the buttons after a drawing and for lines with nothing new. A mark takes the place of each. That can't be undone. A mark
-  that is there already stays. If the hiker takes the line back in the second after the page has looked, the mark says "looked at" instead of "taken
-  back". The line is gone either way.
+- **Nothing to use** finishes the lines, and so do the buttons after a drawing and for lines with nothing new. A mark takes the place of
+  each. That can't be undone. A mark that is there already stays, and so does a line that is no longer the one that was looked at. When
+  Cloudflare's answer is lost, the page looks again, and says so when it still can't know. If the hiker takes the line back in the second
+  after the page has looked, the mark says "looked at" instead of "taken back". The line is gone either way.
 - **Leave it for now** changes nothing.
 
 **Never delete a line or a mark by hand**, in the dashboard or with `wrangler`. The name would be free again, and a line that

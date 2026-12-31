@@ -134,7 +134,7 @@ test("wrangler is asked for the sign-in, and writes none of it down", () => {
 
 test("finishing puts the mark there, asks again before and looks after", async () => {
   put(1, line);
-  assert.equal(await finish(nameOf(1), cloudflare({ account: MINE })), "finished");
+  assert.equal(await finish(nameOf(1), line, cloudflare({ account: MINE })), "finished");
   assert.equal(there(1), LOOKED_AT);
   assert.deepEqual(asked.map(({ method }) => method), ["GET", "PUT", "GET"]);
   // Nothing but the mark is stored: a type would be kept with it.
@@ -147,11 +147,11 @@ test("a mark that came in between stays", async () => {
   const storage = cloudflare({ account: MINE });
   await fetchLines(storage);
   put(1, MARK);
-  assert.equal(await finish(nameOf(1), storage), "marked");
+  assert.equal(await finish(nameOf(1), line, storage), "marked");
   assert.equal(there(1), MARK);
   put(2, LOOKED_AT);
-  assert.equal(await finish(nameOf(2), storage), "marked");
-  assert.equal(await finish(nameOf(3), storage), "gone");
+  assert.equal(await finish(nameOf(2), line, storage), "marked");
+  assert.equal(await finish(nameOf(3), line, storage), "gone");
   assert.equal(there(3), undefined);
   assert.equal(asked.some(({ method }) => method === "PUT"), false);
 });
@@ -160,15 +160,49 @@ test("one that is taken back right after it was looked at is finished too", asyn
   const storage = new InMemory({ [nameOf(1)]: line });
   const { put } = storage;
   storage.put = async (name) => put.call(storage, name, MARK);
-  assert.equal(await finish(nameOf(1), storage), "finished");
+  assert.equal(await finish(nameOf(1), line, storage), "finished");
+});
+
+test("leaves a line alone that is no longer the one that was looked at", async () => {
+  const other = inStorage(sent(way([0, 0], [0, 700])));
+  put(1, line);
+  const storage = cloudflare({ account: MINE });
+  const { lines } = await fetchLines(storage);
+  assert.equal(lines.get(nameOf(1)), line);
+  put(1, other);
+  assert.deepEqual(await finishAll(lines, storage), { done: [], unsure: [], problems: ["What is there now isn't what was looked at, so it was left alone."] });
+  assert.equal(there(1), other);
+  assert.equal(asked.some(({ method }) => method === "PUT"), false);
+});
+
+test("looks again when the answer to the mark was lost, before it says anything", async () => {
+  for (const number of [1, 2, 3, 4]) put(number, line);
+  const storage = cloudflare({ account: MINE });
+  const { lines } = await fetchLines(storage);
+  // 1 got through, but not its answer. 2 didn't get through. Of 3 and 4 nothing can be heard afterwards, whether the mark was taken or not.
+  const [lost, failed, silent, quiet] = [1, 2, 3, 4].map((number) => `v1/${nameOf(number)}.json`);
+  asked.length = 0;
+  wrong = (method, key, times) => {
+    if (method === "PUT" && [lost, silent].includes(key)) objects.set(key, LOOKED_AT);
+    if (method === "PUT") return key === quiet ? 0 : 502;
+    return [silent, quiet].includes(key) && times > 1 ? 503 : 0;
+  };
+  const { done, unsure, problems } = await finishAll(lines, storage);
+  assert.deepEqual([done, unsure.toSorted()], [[nameOf(1)], [nameOf(3), nameOf(4)].sort()]);
+  assert.deepEqual(problems, ["Cloudflare answered with an error (502)."]);
+  assert.equal(objects.get(failed), line);
+  // Asked again, it says what is so.
+  wrong = () => 0;
+  assert.equal((await finishAll(lines, storage)).done.length, 4);
 });
 
 test("touches nothing that isn't a line", async () => {
   const storage = cloudflare({ account: MINE });
-  put(1, '{"format":2,"what":"something else"}');
-  await assert.rejects(finish(nameOf(1), storage), /isn't a line/);
+  const strange = '{"format":2,"what":"something else"}';
+  put(1, strange);
+  await assert.rejects(finish(nameOf(1), strange, storage), /isn't a line/);
   for (const name of ["", "notes", `../${nameOf(1)}`, nameOf(1).toUpperCase(), `${nameOf(1)}.json`]) {
-    await assert.rejects(finish(name, storage), Plain);
+    await assert.rejects(finish(name, line, storage), Plain);
   }
   assert.equal(asked.some(({ method }) => method !== "GET"), false);
   const { lines, unreadable } = await fetchLines(storage);
@@ -178,21 +212,21 @@ test("touches nothing that isn't a line", async () => {
 test("says so when the mark isn't there after all", async () => {
   const storage = new InMemory({ [nameOf(1)]: line });
   storage.put = async () => {};
-  await assert.rejects(finish(nameOf(1), storage), /isn't there/);
+  await assert.rejects(finish(nameOf(1), line, storage), /isn't there/);
 });
 
 test("of many lines, those that work are finished and the others stay", async () => {
   for (let number = 0; number < 40; number += 1) put(number, line);
-  const names = Array.from({ length: 40 }, (_, number) => nameOf(number));
+  const seen = Array.from({ length: 40 }, (_, number) => [nameOf(number), line]);
   const bad = new Set([3, 17, 39].map((number) => `v1/${nameOf(number)}.json`));
   wrong = (method, key) => method === "PUT" && bad.has(key) && 500;
   const storage = cloudflare({ account: MINE });
-  const { done, problems } = await finishAll(names, storage);
+  const { done, problems } = await finishAll(seen, storage);
   assert.equal(done.length, 37);
   assert.deepEqual(problems, ["Cloudflare answered with an error (500)."]);
   for (let number = 0; number < 40; number += 1) assert.equal(isMark(there(number)), ![3, 17, 39].includes(number));
   wrong = () => 0;
-  assert.equal((await finishAll([3, 17, 39].map(nameOf), storage)).done.length, 3);
+  assert.equal((await finishAll([3, 17, 39].map((number) => seen[number]), storage)).done.length, 3);
   assert.equal(asked.some(({ method }) => method !== "GET" && method !== "PUT"), false);
 });
 

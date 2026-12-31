@@ -21,6 +21,10 @@ export class Session {
   #lines = new Map();
   #results = new Map();
   #places = [];
+  /** The number of the place that a stretch is in, by the stretch. */
+  #placeOf = new Map();
+  /** What the comparison said about lines that may be finished or not, as Cloudflare didn't answer. */
+  #unsure = new Map();
   #uncompared = new Map();
   #unreadable = 0;
   #more = 0;
@@ -29,6 +33,10 @@ export class Session {
     this.invented = invented;
     this.#storage = storage;
     this.#maps = maps;
+    // Only while it starts. The page can also ask for a file later, and nothing would end that again.
+    maps.tell = (text) => {
+      if (this.doing !== null) this.doing = text;
+    };
     this.#drafts = drafts;
   }
 
@@ -42,7 +50,7 @@ export class Session {
       // Not in the order of the storage, which says nothing, but neither should the page.
       for (let number = 1; names.length; number += 1) {
         const [name] = names.splice(randomInt(names.length), 1);
-        this.#lines.set(number, { name, pieces: lines.get(name) });
+        this.#lines.set(number, { name, text: lines.get(name), pieces: JSON.parse(lines.get(name)).pieces });
       }
       if (this.#lines.size) await this.#compareAll();
     } catch (error) {
@@ -56,8 +64,8 @@ export class Session {
     await this.#maps.open();
     this.#trails = (await this.#maps.trails()).map((hike) => ({ ...hike, bbox: around(hike.lines.flat()) }));
     const cells = cellsOf([...this.#lines.values()].map(({ pieces }) => pieces));
-    const [trails, base] = [new Ways(cells), new Ways(cells)];
-    for (const { id, name, lines } of this.#trails) for (const line of lines) trails.add(line, { id, name });
+    const ways = new Ways(cells);
+    for (const { id, name, lines } of this.#trails) for (const line of lines) ways.add(line, { id, name });
 
     const byRegion = new Map();
     for (const [number, line] of this.#lines) {
@@ -72,7 +80,7 @@ export class Session {
       this.doing = `Getting the map of ${region.name}`;
       try {
         await this.#maps.openMap(region);
-        for await (const way of this.#maps.ways(region.id, wanted.flatMap(([, places]) => places))) base.add(way, "base");
+        for await (const way of this.#maps.ways(region.id, wanted.flatMap(([, places]) => places))) ways.add(way);
       } catch (error) {
         // Without it, nobody can say that something is on no map. The other regions go on.
         for (const [number] of wanted) this.#uncompared.set(number, inWords(error));
@@ -81,7 +89,7 @@ export class Session {
     this.doing = "Comparing";
     for (const [number, { pieces, regions }] of this.#lines) {
       if (this.#uncompared.has(number)) continue;
-      const result = compare(pieces, trails, base);
+      const result = compare(pieces, ways);
       const isOutside = ({ places }) => places.some(({ at }) => !regions.some(({ bbox }) => isIn(unproject(at), bbox)));
       this.#results.set(number, { ...result, outside: result.stretches.some(isOutside) });
       // So that the page can load meanwhile.
@@ -90,14 +98,23 @@ export class Session {
     this.#group();
   }
 
-  /** Again after lines are finished: what several showed may be shown by one now. */
+  /**
+   * Again after lines are finished: what several showed may be shown by one now. A place keeps its number while any of its
+   * stretches is there. When it falls into several, the first of them does.
+   */
   #group() {
-    const before = new Map(this.#places.map((place) => [key(place), place.id]));
-    let next = Math.max(0, ...before.values());
+    const taken = new Set();
+    let next = Math.max(0, ...this.#placeOf.values());
+    const number = (stretches) => {
+      const id = stretches.map(({ shown }) => this.#placeOf.get(shown)).find((one) => one && !taken.has(one)) ?? (next += 1);
+      taken.add(id);
+      for (const { shown } of stretches) this.#placeOf.set(shown, id);
+      return id;
+    };
     this.#places = placesIn(this.#results).map((place) => {
       const all = place.stretches.flatMap(({ shown }) => shown);
       const outside = place.lines.some((number) => this.#results.get(number).outside);
-      return { ...place, id: before.get(key(place)) ?? (next += 1), bbox: around(all), near: this.#nearest(all), outside };
+      return { ...place, id: number(place.stretches), bbox: around(all), near: this.#nearest(all), outside };
     });
   }
 
@@ -134,7 +151,9 @@ export class Session {
       doing: null,
       problem: null,
       invented: this.invented,
-      waiting: this.#lines.size,
+      // Those that nobody knows of are neither here nor finished.
+      waiting: this.#lines.size - this.#unsure.size,
+      unsure: [...this.#unsure.keys()],
       more: this.#more,
       unreadable: this.#unreadable,
       offline: Boolean(this.#maps.offline),
@@ -165,17 +184,21 @@ export class Session {
 
   /** Finishes exactly these lines. */
   async finish(numbers) {
-    if (!Array.isArray(numbers) || !numbers.length || numbers.some((number) => !this.#results.has(number))) {
+    if (!Array.isArray(numbers) || !numbers.length || numbers.some((number) => !this.#results.has(number) && !this.#unsure.has(number))) {
       throw new Plain("The lines have changed. Look again.");
     }
     const byName = new Map(numbers.map((number) => [this.#lines.get(number).name, number]));
-    const { done, problems } = await finishAll([...byName.keys()], this.#storage);
-    for (const name of done) {
-      this.#lines.delete(byName.get(name));
-      this.#results.delete(byName.get(name));
+    const seen = [...byName].map(([name, number]) => [name, this.#lines.get(number).text]);
+    const { done, unsure, problems } = await finishAll(seen, this.#storage);
+    for (const [name, number] of byName) {
+      const result = this.#results.get(number) ?? this.#unsure.get(number);
+      this.#results.delete(number);
+      this.#unsure.delete(number);
+      if (done.includes(name)) this.#lines.delete(number);
+      else (unsure.includes(name) ? this.#unsure : this.#results).set(number, result);
     }
     this.#group();
-    return { finished: done.length, left: byName.size - done.length, problems };
+    return { finished: done.length, unsure: unsure.length, left: byName.size - done.length - unsure.length, problems };
   }
 
   async saveDraft(id, drawn) {
@@ -189,9 +212,6 @@ export class Session {
   hasMap = (id) => this.#maps.hasMap(id);
   tile = (...which) => this.#maps.tile(...which);
 }
-
-/** A place is the same one while the same lines show it there. */
-const key = ({ lines, stretches }) => `${lines.join()} ${stretches[0].shown[0].join()}`;
 
 function around(places) {
   const box = [Infinity, Infinity, -Infinity, -Infinity];

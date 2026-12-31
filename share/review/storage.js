@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { finish, isLine } from "../finish.js";
 import { isMark, LIMITS, LOOKED_AT, MARK } from "../hike.js";
-import { inWords, Plain } from "../plain.js";
+import { inWords, Plain, Unsure } from "../plain.js";
 
 const BUCKET = "trailgood-shared-hikes";
 const KEY = /^v1\/([0-9a-f]{64})\.json$/;
@@ -162,7 +162,7 @@ export async function waiting(storage) {
   return names.sort();
 }
 
-/** What waits, in memory: `lines` by name, how many `more` there are, and how many are `unreadable` and stay as they are. */
+/** What waits, in memory: the texts of the `lines` by name, how many `more` there are, and how many are `unreadable` and stay as they are. */
 export async function fetchLines(storage, tell = () => {}) {
   const names = await waiting(storage);
   const now = names.slice(0, AT_ONCE);
@@ -173,25 +173,30 @@ export async function fetchLines(storage, tell = () => {}) {
     const text = await storage.get(name);
     tell((done += 1), now.length);
     if (text === null || isMark(text)) return;
-    if (isLine(text)) lines.set(name, JSON.parse(text).pieces);
+    if (isLine(text)) lines.set(name, text);
     else unreadable += 1;
   });
   return { lines, unreadable, more: names.length - now.length };
 }
 
-/** Finishes these lines, as many as it can. `done` are the names whose line is gone, and `problems` say why others are still there. */
-export async function finishAll(names, storage) {
+/**
+ * Finishes these lines, as many as it can. `seen` has the text that was looked at, by name.
+ * `done` are the names whose line is gone, `unsure` those of which nobody knows, and `problems` say why others are still there.
+ */
+export async function finishAll(seen, storage) {
   const done = [];
+  const unsure = [];
   const problems = new Set();
-  await each(names, async (name) => {
+  await each(seen, async ([name, text]) => {
     try {
-      await finish(name, storage);
+      await finish(name, text, storage);
       done.push(name);
     } catch (error) {
-      problems.add(inWords(error));
+      if (error instanceof Unsure) unsure.push(name);
+      else problems.add(inWords(error));
     }
   });
-  return { done, problems: [...problems] };
+  return { done, unsure, problems: [...problems] };
 }
 
 /** A few at a time. Stops at the first that throws. */

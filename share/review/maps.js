@@ -58,22 +58,21 @@ export class Maps {
   #folder;
   #server;
   #keys;
-  #tell;
   #tiles = new Map();
 
   /**
    * @param {object} setup
    * @param {string} setup.folder The cache.
-   * @param {(text: string) => void} [setup.tell] What is being fetched, for the page.
    * @param {string} [setup.server] For tests, as `keys`.
    */
-  constructor({ folder, tell = () => {}, server = SERVER, keys = KEYS }) {
+  constructor({ folder, server = SERVER, keys = KEYS }) {
     this.#folder = folder;
     this.#server = server;
     this.#keys = keys;
-    this.#tell = tell;
   }
 
+  /** Told what is being fetched. For the page. */
+  tell = () => {};
   #path = (name) => `${this.#folder}/${name}`;
 
   /** Reads the newest index, or without a connection the one from last time. */
@@ -120,7 +119,7 @@ export class Maps {
           if (size > bytes) break;
           hash.update(chunk);
           await file.write(chunk);
-          this.#tell(`Getting ${what[0].toLowerCase()}${what.slice(1)}: ${Math.floor(size / 1e6)} of ${Math.ceil(bytes / 1e6)} MB`);
+          this.tell(`Getting ${what[0].toLowerCase()}${what.slice(1)}: ${Math.floor(size / 1e6)} of ${Math.ceil(bytes / 1e6)} MB`);
         }
       } catch {
         throw new Plain(`The connection was lost while getting ${what[0].toLowerCase()}${what.slice(1)}.`);

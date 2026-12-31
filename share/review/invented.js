@@ -100,11 +100,10 @@ export async function invent(maps) {
   const random = dice(8);
 
   const shows = async (pieces) => {
-    const cells = cellsOf([pieces]);
-    const [trails, base] = [new Ways(cells), new Ways(cells)];
-    for (const { id, name, lines } of hikes) for (const line of lines) trails.add(line, { id, name });
-    for await (const way of maps.ways(region.id, placesOf(pieces))) base.add(way, "base");
-    return compare(pieces, trails, base);
+    const ways = new Ways(cellsOf([pieces]));
+    for (const { id, name, lines } of hikes) for (const line of lines) ways.add(line, { id, name });
+    for await (const way of maps.ways(region.id, placesOf(pieces))) ways.add(way);
+    return compare(pieces, ways);
   };
   /** So that nobody walks into a lake. */
   const isDry = async (way) => {

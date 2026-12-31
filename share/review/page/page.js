@@ -70,7 +70,7 @@ const credit = () =>
 // The list
 
 function showList(note) {
-  const { places, nothingNew, uncompared, unreadable, more, offline, waiting, invented } = overview;
+  const { places, nothingNew, uncompared, unreadable, more, offline, waiting, unsure, invented } = overview;
   map?.showAll(places, showPlace);
   const several = places.filter(({ same }) => same > 1);
   const single = places.filter(({ same }) => same === 1);
@@ -87,6 +87,10 @@ function showList(note) {
     invented && text("These are invented, to try the page.", "care"),
     waiting > 1 && text(oneHiker, "soft"),
     offline && text("No connection. These are the maps from last time.", "care"),
+    unsure.length > 0 && [
+      text(`For ${count(unsure.length, "more line")}, Cloudflare didn't say whether ${unsure.length === 1 ? "it is" : "they are"} finished. Finishing again does no harm.`, "care"),
+      button(`Finish ${count(unsure.length, "line")} again`, () => finish(unsure), "stop"),
+    ],
     list("On no map we have, several lines", several),
     list("On no map we have, one line", single),
     nothingNew.length > 0 && [
@@ -97,7 +101,7 @@ function showList(note) {
     uncompared.map(({ why, lines }) => text(`${count(lines, "line")} can't be compared. ${why}`, "care")),
     unreadable > 0 && text(`${count(unreadable, "file isn't a line", "files aren't lines")} that we can read. ${unreadable === 1 ? "It stays" : "They stay"} as ${unreadable === 1 ? "it is" : "they are"}.`, "care"),
     more > 0 && text(`${count(more, "more line waits", "more lines wait")}. Finish some of these, then run pnpm review again.`),
-    waiting > 0 && credit(),
+    waiting + unsure.length > 0 && credit(),
   );
 }
 
@@ -165,10 +169,15 @@ function finish(lines, elsewhere = 0) {
       return;
     }
     dialog.close();
-    const { finished, left: still, problems } = result;
-    await refresh(still
-      ? { care: true, words: `${finished ? `${count(finished, "line is", "lines are")} finished, but ` : ""}${count(still, "line is", "lines are")} still there. ${problems.join(" ")} Try again.` }
-      : { words: `${count(finished, "line is", "lines are")} finished.` });
+    const { finished, left: still, unsure, problems } = result;
+    await refresh({
+      care: still + unsure > 0,
+      words: [
+        finished > 0 && `${count(finished, "line is", "lines are")} finished.`,
+        still > 0 && `${count(still, "line is", "lines are")} still there. ${problems.join(" ")} Try again.`,
+        unsure > 0 && `We don't know about ${count(unsure, "line")}.`,
+      ].filter(Boolean).join(" "),
+    });
   }, "stop main");
   const keep = button(`Keep ${them}`, () => dialog.close());
   dialog.replaceChildren(

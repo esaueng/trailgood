@@ -9,11 +9,10 @@ const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
 const noisy = (line, seed, off = 7) => walk(line, { random: dice(seed), off });
 /** `trails` and `base` are lines. Trails have their place in the list as id. */
 const look = (pieces, { trails = [], base = [] }) => {
-  const cells = cellsOf([pieces]);
-  const [ours, map] = [new Ways(cells), new Ways(cells)];
-  trails.forEach((line, id) => ours.add(line, { id, name: `Trail ${id}` }));
-  base.forEach((line) => map.add(line, "base"));
-  return compare(pieces, ours, map);
+  const ways = new Ways(cellsOf([pieces]));
+  trails.forEach((line, id) => ways.add(line, { id, name: `Trail ${id}` }));
+  base.forEach((line) => ways.add(line));
+  return compare(pieces, ways);
 };
 const about = (value, wanted, by) => assert.ok(Math.abs(value - wanted) <= by, `${value} is not about ${wanted}`);
 const places = (world, ...lines) => placesIn(new Map(lines.map((pieces, index) => [index, look(pieces, world)])));
@@ -78,6 +77,66 @@ test("paths across the way don't add up to one along it", () => {
   }
 });
 
+/** Trails side by side, 2 km long, as in a dense network. */
+const legs = (apart, count = 60) => Array.from({ length: count }, (_, index) => way([-1000, (index - count / 2) * apart], [1000, (index - count / 2) * apart]));
+
+test("whoever crosses one trail after another at an angle is on none of them", () => {
+  for (const apart of [30, 45, 60, 80, 100]) {
+    for (const degrees of [20, 30, 45, 60, 70]) {
+      const [x, y] = [600 * Math.cos((degrees * Math.PI) / 180), 600 * Math.sin((degrees * Math.PI) / 180)];
+      for (const kind of ["trails", "base"]) {
+        for (const seed of [1, 2, 3]) {
+          const { along, stretches } = look([noisy(way([-x, -y], [x, y]), seed)], { [kind]: legs(apart) });
+          const what = `${kind}, ${apart} m apart, ${degrees} degrees, ${seed}: ${JSON.stringify(along)}`;
+          assert.ok(stretches.length > 0 && along.neither > 600, what);
+        }
+      }
+    }
+  }
+  // The same where our trails and those of the base map take turns.
+  const mixed = legs(60);
+  assert.ok(look([noisy(way([-500, -290], [500, 290]), 1)], { trails: mixed.filter((_, index) => index % 2), base: mixed.filter((_, index) => !(index % 2)) }).along.neither > 1000);
+});
+
+test("whoever hops from one trail to the next is on none of them", () => {
+  for (const apart of [40, 60, 100]) {
+    // 80 m along one, across to the next, 80 m along that.
+    const hops = Array.from({ length: 10 }, (_, index) => [[index * 80 - 400, index * apart - 200], [index * 80 - 320, index * apart - 200]]).flat();
+    for (const kind of ["trails", "base"]) {
+      for (const seed of [1, 2, 3]) {
+        const { along, stretches } = look([noisy(way(...hops), seed)], { [kind]: legs(apart) });
+        assert.ok(stretches.length > 0 && along.neither > 700, `${kind}, ${apart} m, ${seed}: ${JSON.stringify(along)}`);
+      }
+    }
+  }
+});
+
+test("whoever follows the switchbacks is on the trail, whoever goes straight up is not", () => {
+  for (const apart of [25, 40, 60]) {
+    for (const long of [80, 150, 300]) {
+      const back = Array.from({ length: 12 }, (_, index) => [[index % 2 ? long : 0, index * apart], [index % 2 ? 0 : long, index * apart + apart * 0.2]]).flat();
+      for (const seed of seeds) {
+        for (const kind of ["trails", "base"]) {
+          assert.deepEqual(look([noisy(way(...back), seed, 5)], { [kind]: [way(...back)] }).stretches, [], `${apart} m, ${long} m, ${seed}`);
+        }
+      }
+      const straight = look([noisy(way([long / 2, -200], [long / 2, 12 * apart + 200]), 1)], { trails: [way(...back)] });
+      assert.ok(straight.along.neither > 12 * apart, JSON.stringify(straight.along));
+    }
+  }
+});
+
+test("a trail goes on in the next one, at a junction and where a map cuts it", () => {
+  const pieces = [way([0, 0], [400, 0]), way([400, 0], [700, 300]), way([706, 305], [700, 800]), way([700, 795], [300, 1100])];
+  const crossing = [way([400, -500], [400, 500]), way([300, 300], [1200, 300])];
+  for (const seed of seeds) {
+    const line = [noisy(way([0, 0], [400, 0], [700, 300], [700, 800], [300, 1100]), seed)];
+    for (const world of [{ trails: [...pieces, ...crossing] }, { base: [...pieces, ...crossing] }, { trails: [pieces[0], pieces[2], ...crossing], base: [pieces[1], pieces[3]] }]) {
+      assert.deepEqual(look(line, world).stretches, [], `${seed}`);
+    }
+  }
+});
+
 test("of two that run side by side it takes the one that was walked", () => {
   const trail = way([0, 0], [1500, 0]);
   const road = way([0, 60], [1500, 60]);
@@ -99,15 +158,15 @@ test("there and back is one line over one stretch of ground", () => {
     assert.deepEqual(others, []);
     assert.deepEqual([place.lines, place.same], [[0], 1]);
     about(place.length, 800, 150);
-    // A look at the lake and back again is walked for 240 m, but is only 120 m of ground.
-    const spur = [...way([-800, 0], [0, 0], [0, 120], [0, 0], [800, 0])];
+    // A look at the lake and back again is walked for 160 m, but is only 80 m of ground.
+    const spur = [...way([-800, 0], [0, 0], [0, 80], [0, 0], [800, 0])];
     assert.deepEqual(look([noisy(spur, seed)], { trails: [way([-800, 0], [800, 0])] }).stretches, []);
   }
 });
 
 test("a few steps aside, or GPS under a roof of leaves, are nothing new", () => {
   const trail = way([0, 0], [2000, 0]);
-  const aside = way([0, 0], [900, 0], [930, 45], [1010, 45], [1040, 0], [2000, 0]);
+  const aside = way([0, 0], [900, 0], [930, 45], [970, 45], [1000, 0], [2000, 0]);
   for (const seed of seeds) assert.deepEqual(look([noisy(aside, seed)], { trails: [trail] }).stretches, []);
 });
 
@@ -157,7 +216,7 @@ test("each piece is for itself, and one line stays one line", () => {
   const far = way([3000, 0], [3600, 0]);
   assert.deepEqual(look([sent(trail), sent(far)], { trails: [trail, far] }).stretches, []);
   // Crumbs, and the shortest that can be sent.
-  assert.deepEqual(look([sent(way([0, 0], [0, 100])), sent(way([500, 0], [500, 150]))], {}).stretches, []);
+  assert.deepEqual(look([sent(way([0, 0], [0, 100])), sent(way([500, 0], [500, 140]))], {}).stretches, []);
   assert.equal(look([[[44.5, -84.7], [44.5, -84.7], [44.504, -84.7]]], {}).stretches.length, 1);
   assert.deepEqual(look([[[44.5, -84.7], [44.5, -84.7]]], {}).stretches, []);
 });

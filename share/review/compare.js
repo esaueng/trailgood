@@ -2,9 +2,11 @@
 // neither. Works on plain numbers and knows nothing of where they are from. All of it is about: GPS is off by 5 to 25 m, more
 // under trees.
 //
-// Every 10 m of a line are compared with what is near and leads the same way. What a stretch follows is then chosen for the
-// whole line at once: being off costs, and so does changing from one to the other. So a line that only crosses a trail isn't
-// on it, and one that is off for a few steps hasn't left it.
+// Our trails and the paths of the base map are one net of places, each joined to those next to it. Every 10 m of a line are
+// compared with the places near it that lead the same way, and what the line follows is chosen for all of it at once. Being off
+// costs. So does moving along the net by more or less than the walker did, and getting onto the net or off it costs the most.
+// So what a line follows hangs together: whoever crosses one trail after another is on none of them, although one is always
+// near, and whoever is off for a few steps hasn't left it.
 
 const EARTH = 6_378_137;
 const TURN = Math.PI / 180;
@@ -13,18 +15,29 @@ const TURN = Math.PI / 180;
 const STEP = 10;
 /** m, ahead and behind, for the direction. Shorter, and GPS decides it. */
 const REACH = 30;
-/** Off by this many m, or by this many degrees, costs a half. */
-const [OFF, TURNED] = [15, 30];
-/** What following nothing costs, for each step. As much as being 25 m off a trail that leads the same way. */
-const NOTHING = 1.4;
-/** Nothing costs more. */
+/** Off by this many m, or by this many degrees, costs a half. So does moving this many m more or less than the walker. */
+const [OFF, TURNED, SLIPPED] = [15, 30, 12];
+/** What following nothing costs, for each step. As much as being 23 m off a trail that leads the same way. */
+const NOTHING = 1.15;
+/** The wrong direction never costs more: in a sharp bend it is wrong for a few steps. */
 const MOST = 4;
-/** What a change costs, to or from nothing, and between a trail and a road. */
-const [CHANGE, SWAP] = [8, 4];
+/** m. Further off, nobody follows it. */
+const FAR = 42;
+/** What it costs to get onto a trail or off it, and to go on from our trail on the base map or back. */
+const [CHANGE, SWAP] = [13, 0.5];
 /** Where a trail of ours is on the base map too, the line is on ours. */
 const NOT_OURS = 0.3;
-/** m. A shorter stretch along nothing is GPS, or a few steps aside. */
-export const SHORTEST = 200;
+/** m, between two places of the net along a trail. Places of two trails this near to each other are one, if both lead the same way. */
+const [MESH, ONE] = [8, 4];
+/** m. Places of the net this near to each other are joined: at a junction, or where a map cuts a path. */
+const JOINED = 12;
+/** m. Nobody gets further along the net in one step: that would cost more than leaving it. */
+const FURTHEST = 80;
+/**
+ * m. A shorter stretch along nothing is GPS, or a few steps aside. The first steps away from a trail still count as on it, so
+ * a path has to be about 50 m longer to be found.
+ */
+export const SHORTEST = 150;
 /** m. Two lines this close to each other that lead the same way are on the same path: both are off. */
 const SAME = 40;
 /** m, that two lines have to share to be in one place. For a short stretch, half of it. */
@@ -40,9 +53,12 @@ export const metres = (y) => 1 / Math.cosh(y / EARTH);
 
 /** Units. More than the largest distance that is looked for, 80 m, anywhere in Michigan. */
 const CELL = 200;
-const cell = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
-function* around(x, y) {
-  for (let dx = -1; dx <= 1; dx += 1) for (let dy = -1; dy <= 1; dy += 1) yield cell(x + dx * CELL, y + dy * CELL);
+/** The same for the net, where most of what is looked for is much nearer. */
+const FINE = 40;
+/** A number for a square, as there are many. `size` is how wide it is. */
+const cell = (x, y, size = CELL) => (Math.floor(x / size) + 2 ** 21) * 2 ** 22 + Math.floor(y / size) + 2 ** 21;
+function* around(x, y, size = CELL, rings = 1) {
+  for (let dx = -rings; dx <= rings; dx += 1) for (let dy = -rings; dy <= rings; dy += 1) yield cell(x + dx * size, y + dy * size, size);
 }
 
 /** Degrees between two directions, whichever way each is walked: 0 to 90. */
@@ -52,54 +68,104 @@ function between(a, b) {
 }
 const direction = ([x1, y1], [x2, y2]) => Math.atan2(y2 - y1, x2 - x1) / TURN;
 
-/** Trails, or the paths and roads of a map, to find what is near. Only those in `cells` are kept, as a region has a million. */
+/** Our trails and the paths and roads of the base map, as one net. Only what is in `cells` is kept, as a region has a million. */
 export class Ways {
   #cells;
+  #box = [Infinity, Infinity, -Infinity, -Infinity];
   #found = new Map();
+  #reached = new Map();
 
   constructor(cells) {
     this.#cells = cells;
+    for (const id of cells) {
+      const [x, y] = [Math.floor(id / 2 ** 22) - 2 ** 21, (id % 2 ** 22) - 2 ** 21];
+      this.#box = [Math.min(this.#box[0], x), Math.min(this.#box[1], y), Math.max(this.#box[2], x + 1), Math.max(this.#box[3], y + 1)];
+    }
+    this.#box = this.#box.map((side) => side * CELL);
   }
 
-  /** `line` is `[lon, lat]`s, and `what` comes back with whatever is found of it. */
-  add(line, what) {
+  /** `line` is `[lon, lat]`s. `trail` has the `id` and `name` of one of ours, and is left out for the base map. */
+  add(line, trail) {
     const points = line.map(project);
-    let along;
-    for (let index = 1; index < points.length; index += 1) {
-      const [a, b] = [points[index - 1], points[index]];
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (!length) continue;
-      let segment;
-      const pieces = Math.ceil(length / (CELL / 2));
-      let last;
-      for (let piece = 0; piece <= pieces; piece += 1) {
-        const id = cell(a[0] + ((b[0] - a[0]) * piece) / pieces, a[1] + ((b[1] - a[1]) * piece) / pieces);
-        if (id === last || !this.#cells.has(id)) continue;
-        last = id;
-        if (!segment) {
-          along ??= lengths(points);
-          const reach = REACH / metres(a[1]);
-          const middle = (along[index - 1] + along[index]) / 2;
-          segment = { a, b, length, what, direction: direction(at(points, along, middle - reach), at(points, along, middle + reach)) };
-        }
-        if (!this.#found.has(id)) this.#found.set(id, []);
-        this.#found.get(id).push(segment);
+    const [west, south, east, north] = this.#box;
+    if (points.every(([x]) => x < west) || points.every(([x]) => x > east) || points.every(([, y]) => y < south) || points.every(([, y]) => y > north)) return;
+    const along = lengths(points);
+    const unit = metres(points[0][1]);
+    const count = Math.max(1, Math.ceil((along.at(-1) * unit) / MESH));
+    let before = null;
+    for (let index = 0; index <= count; index += 1) {
+      const here = (along.at(-1) * index) / count;
+      const place = at(points, along, here);
+      if (!this.#cells.has(cell(...place))) {
+        before = null;
+        continue;
+      }
+      const heading = direction(at(points, along, here - REACH / unit), at(points, along, here + REACH / unit));
+      const node = this.#node(place, heading);
+      if (trail && !node.trails.some(({ id }) => id === trail.id)) node.trails.push(trail);
+      if (before && before !== node) join(before, node);
+      before = node;
+    }
+  }
+
+  #node(place, heading) {
+    const near = [...this.#within(place, JOINED)];
+    const [same] = near.filter(({ node, off }) => off <= ONE && between(node.heading, heading) <= 20).sort((a, b) => a.off - b.off);
+    if (same) return same.node;
+    const node = { at: place, heading, trails: [], joined: new Map() };
+    for (const { node: other } of near) join(node, other);
+    const id = cell(...place, FINE);
+    if (!this.#found.has(id)) this.#found.set(id, []);
+    this.#found.get(id).push(node);
+    return node;
+  }
+
+  *#within([x, y], most) {
+    const unit = metres(y);
+    for (const id of around(x, y, FINE, Math.ceil(most / unit / FINE))) {
+      for (const node of this.#found.get(id) ?? []) {
+        const off = Math.hypot(node.at[0] - x, node.at[1] - y) * unit;
+        if (off <= most) yield { node, off };
       }
     }
   }
 
-  /** What each stretch near this place is: how far off, in m, on which side of `heading`, and how many degrees it is turned. */
-  *near([x, y], heading) {
-    const unit = metres(y);
-    for (const id of around(x, y)) {
-      for (const { a, b, length, what, direction } of this.#found.get(id) ?? []) {
-        const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / length ** 2));
-        const [dx, dy] = [a[0] + t * (b[0] - a[0]) - x, a[1] + t * (b[1] - a[1]) - y];
-        const side = Math.sign(Math.cos(heading * TURN) * dy - Math.sin(heading * TURN) * dx);
-        yield { what, side, off: Math.hypot(dx, dy) * unit, turned: between(direction, heading) };
-      }
+  /** The places of the net near this one: how far off, in m, on which side of `heading`, and how many degrees they are turned. */
+  *near(place, heading, most) {
+    for (const { node, off } of this.#within(place, most)) {
+      const side = Math.sign(Math.cos(heading * TURN) * (node.at[1] - place[1]) - Math.sin(heading * TURN) * (node.at[0] - place[0]));
+      yield { node, off, side, turned: between(node.heading, heading) };
     }
   }
+
+  /** Where one can get from here along the net, and how many m that is. */
+  reached(from) {
+    const known = this.#reached.get(from);
+    if (known) return known;
+    const reached = new Map([[from, 0]]);
+    // The nearest first. There are few, so a sorted list is enough.
+    const left = [[0, from]];
+    while (left.length) {
+      const [far, node] = left.shift();
+      if (far > reached.get(node)) continue;
+      for (const [next, length] of node.joined) {
+        const sum = far + length;
+        if (sum > FURTHEST || sum >= (reached.get(next) ?? Infinity)) continue;
+        reached.set(next, sum);
+        let index = left.length;
+        while (index && left[index - 1][0] > sum) index -= 1;
+        left.splice(index, 0, [sum, next]);
+      }
+    }
+    this.#reached.set(from, reached);
+    return reached;
+  }
+}
+
+function join(a, b) {
+  const length = Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) * metres(a.at[1]);
+  a.joined.set(b, length);
+  b.joined.set(a, length);
 }
 
 function lengths(points) {
@@ -161,25 +227,40 @@ export function cellsOf(lines) {
 export const placesOf = (pieces) => pieces.flatMap((piece) => steps(piece).places.map(({ at }) => unproject(at)));
 export const unproject = ([x, y]) => [x / EARTH / TURN, Math.atan(Math.sinh(y / EARTH)) / TURN];
 
-const cost = ({ off, turned }) => Math.min(MOST, ((off / OFF) ** 2 + (turned / TURNED) ** 2) / 2);
-const cheapest = (found) => {
-  let least = MOST;
-  for (const one of found) least = Math.min(least, cost(one));
-  return least;
-};
+const square = (number) => number ** 2 / 2;
 
-/** For each step 0 for one of our trails, 1 for the base map and 2 for nothing, by what costs the least along the whole piece. */
-function follow(costs) {
-  const change = (from, to) => (from === to ? 0 : from === 2 || to === 2 ? CHANGE : SWAP);
-  let sums = costs[0];
-  const came = [];
-  for (const here of costs.slice(1)) {
-    const from = here.map((_, to) => [0, 1, 2].reduce((best, state) => (sums[state] + change(state, to) < sums[best] + change(best, to) ? state : best), to));
-    came.push(from);
-    sums = here.map((own, to) => own + sums[from[to]] + change(from[to], to));
-  }
-  const states = [sums.indexOf(Math.min(...sums))];
-  for (const from of came.reverse()) states.push(from[states.at(-1)]);
+/** For each step the place of the net that the line follows there, or null for nothing, by what costs the least along the whole piece. */
+function follow(places, ways, step) {
+  // What it has cost so far to be there, and the step before.
+  let nothing = { sum: 0, node: null, before: null };
+  let on = [];
+  places.forEach(({ at, heading }, index) => {
+    const costs = new Map();
+    for (const { node, off, turned } of ways.near(at, heading, FAR)) {
+      costs.set(node, square(off / OFF) + Math.min(MOST, square(turned / TURNED)) + (node.trails.length ? 0 : NOT_OURS));
+    }
+    const best = on.reduce((least, one) => (one.sum < least.sum ? one : least), nothing);
+    const next = new Map();
+    const consider = (node, sum, before) => {
+      if (!(next.get(node)?.sum <= sum)) next.set(node, { sum, node, before });
+    };
+    for (const [node, own] of costs) consider(node, nothing.sum + (index ? CHANGE : 0) + own, index ? nothing : null);
+    for (const one of on) {
+      // Leaving it and coming back is less.
+      if (one.sum > best.sum + 2 * CHANGE + NOTHING) continue;
+      for (const [node, far] of ways.reached(one.node)) {
+        const own = costs.get(node);
+        if (own === undefined) continue;
+        const swap = Boolean(node.trails.length) === Boolean(one.node.trails.length) ? 0 : SWAP;
+        consider(node, one.sum + own + swap + square((far - step) / SLIPPED), one);
+      }
+    }
+    const left = nothing.sum <= best.sum + CHANGE ? nothing : best;
+    nothing = { sum: left.sum + (left === nothing ? 0 : CHANGE) + NOTHING, node: null, before: index ? left : null };
+    on = [...next.values()];
+  });
+  const states = [];
+  for (let one = on.reduce((least, other) => (other.sum < least.sum ? other : least), nothing); one; one = one.before) states.push(one.node);
   return states.reverse();
 }
 
@@ -187,27 +268,26 @@ function follow(costs) {
  * What one line shows.
  *
  * @param {[number, number][][]} pieces As sent, `[lat, lon]`.
- * @param {Ways} trails Ours, each with an `id` and a `name`.
- * @param {Ways} base The paths and roads of the base map.
+ * @param {Ways} ways Our trails, and the paths and roads of the base map.
  * @returns How many metres go along our trails, along the base map and along neither, and the `stretches` along neither.
  */
-export function compare(pieces, trails, base) {
+export function compare(pieces, ways) {
   const along = { trails: 0, base: 0, neither: 0 };
   const stretches = [];
   for (const piece of pieces) {
     const { places, along: lengthsOf, step } = steps(piece);
-    const states = follow(places.map(({ at, heading }) => [cheapest(trails.near(at, heading)), cheapest(base.near(at, heading)) + NOT_OURS, NOTHING]));
+    const states = follow(places, ways, step).map((node) => (node ? (node.trails.length ? "trails" : "base") : "neither"));
     for (let begin = 0; begin < states.length; ) {
       let end = begin;
       while (states[end + 1] === states[begin]) end += 1;
       const length = (end - begin) * step;
-      if (states[begin] !== 2) along[states[begin] ? "base" : "trails"] += length;
+      if (states[begin] !== "neither") along[states[begin]] += length;
       else {
         const own = places.slice(begin, end + 1);
         // There and back is one stretch of ground.
         if (length >= SHORTEST && ground([own]).length * step >= SHORTEST) {
           along.neither += length;
-          stretches.push({ places: own, step, beside: beside(own, step, trails), shown: cut(piece, lengthsOf, own, step) });
+          stretches.push({ places: own, step, beside: beside(own, step, ways), shown: cut(piece, lengthsOf, own, step) });
         }
       }
       begin = end + 1;
@@ -224,16 +304,18 @@ function cut(piece, along, places, step) {
 }
 
 /** One of our trails that runs along on the same side all the way, but clearly off. Null when there is none. */
-function beside(places, step, trails) {
+function beside(places, step, ways) {
   // By trail and side: since when, until when, and how far off.
   const running = new Map();
   let longest = null;
   places.forEach(({ at, heading }, index) => {
     const here = new Map();
-    for (const { what, side, off, turned } of trails.near(at, heading)) {
-      if (off < BESIDE.from || off > BESIDE.to || turned > TURNED) continue;
-      const key = `${what.id} ${side}`;
-      if (!(here.get(key)?.off <= off)) here.set(key, { what, off });
+    for (const { node, side, off, turned } of ways.near(at, heading, BESIDE.to)) {
+      if (off < BESIDE.from || turned > TURNED) continue;
+      for (const trail of node.trails) {
+        const key = `${trail.id} ${side}`;
+        if (!(here.get(key)?.off <= off)) here.set(key, { what: trail, off });
+      }
     }
     for (const [key, { what, off }] of here) {
       let run = running.get(key);
