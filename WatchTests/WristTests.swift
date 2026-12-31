@@ -192,8 +192,14 @@ struct WristTests {
         if workout.isRunning {
             await workout.begin { hikes[1] }
             #expect(workout.hike == hikes[0].id)
+            // The next one can be over, or dropped, before that is saved.
+            #expect(workout.isOf(hikes[0]) && !workout.isOf(hikes[1]))
+            #expect(await workout.finish(hikes[1], track: []) == nil)
+            workout.discard(hikes[1])
+            workout.discard(nil)
+            #expect(workout.hike == hikes[0].id)
         }
-        workout.discard()
+        workout.discard(hikes[0])
         #expect(workout.hike == nil && !workout.isRunning)
     }
 

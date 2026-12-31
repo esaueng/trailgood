@@ -474,18 +474,20 @@ final class WatchModel {
     private func settleWorkout() async {
         let looking = Task { await workout.recover() }
         await waitForHealth { _ = await looking.value }
-        let start = await looking.value
-        Self.log.notice("Workout to take back: \(start != nil)")
+        let isThere = await looking.value != nil
+        Self.log.notice("Workout to take back: \(isThere)")
         // Health can have taken long enough for the next hike to be under way.
-        if let session, !session.isEnded, start.map({ abs($0 - session.recording.startedAt) < 1 }) ?? true {
-            await accompany(session)
-        } else if forgotten == nil, let start {
-            // Cut off between saving the hike and saving its workout.
-            let ended = withoutWorkout().first { abs($0.startedAt - start) < 1 }
-            // The hike can also be on the iPhone by now, which has saved it in Health itself if it may.
-            if let ended { await saveWorkout(of: ended) } else { workout.discard() }
-            if let session, !session.isEnded, !workout.isRunning { await accompany(session) }
+        let isOpen = session.map { !$0.isEnded && workout.isOf($0.recording) } ?? false
+        if isThere, !isOpen, !(forgotten.map(workout.isOf) ?? false) {
+            // Cut off between saving the hike and saving its workout. The hike can also be on the iPhone by now, which has saved it
+            // in Health itself if it may.
+            if let ended = withoutWorkout().first(where: workout.isOf) {
+                await saveWorkout(of: ended)
+            } else {
+                workout.discard(nil)
+            }
         }
+        if let session, !session.isEnded { await accompany(session) }
     }
 
     /// The heart rate as last measured during this hike, which can be a while ago. Nil without a workout or a measurement.
@@ -561,6 +563,8 @@ final class WatchModel {
         await release()
         if let closed = store.saved(recording.id), closed.endedAt != nil { await saveWorkout(of: closed) }
         sender.send()
+        // One from the iPhone can be under way by now.
+        await accompanyNext()
     }
 
     /// False when it could not be saved.
@@ -1023,8 +1027,9 @@ final class WatchModel {
     /// The workout has the same breaks as the hike.
     func hasChanged() {
         guard let session, !session.isEnded else { return }
-        if session.recording.isPaused { workout.pause() } else { workout.goOn() }
-        companion.has(workout: workout.isRunning)
+        let isAccompanied = workout.isOf(session.recording)
+        if isAccompanied { if session.recording.isPaused { workout.pause() } else { workout.goOn() } }
+        companion.has(workout: isAccompanied)
     }
 
     /// Saves the hike first. Its workout comes after, and only then is it sent to the iPhone.
@@ -1041,15 +1046,19 @@ final class WatchModel {
         sender.hold(recording.id)
         Task {
             await saveWorkout(of: recording)
-            // It can go on again, or the next one have begun, while Health still had this workout.
-            if let session = self.session, !session.isEnded, !workout.isRunning { await accompany(session) }
+            await accompanyNext()
         }
         releasing = Task { await release() }
     }
 
+    /// A hike can go on again, or the next one have begun, while Health still had the workout of the last one.
+    private func accompanyNext() async {
+        if let session, !session.isEnded, !workout.isRunning { await accompany(session) }
+    }
+
     private func saveWorkout(of recording: HikeRecording) async {
         sender.hold(recording.id)
-        if workout.isRunning {
+        if workout.isOf(recording) {
             let track = (try? await Self.track(of: recording, in: store)) ?? []
             if let saved = await workout.finish(recording, track: track) {
                 do {
@@ -1087,7 +1096,7 @@ final class WatchModel {
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
-        workout.discard()
+        workout.discard(session.recording)
         self.session = nil
         if ask?.id == "follow" { ask = nil }
         releasing = Task { await release() }
@@ -1191,7 +1200,7 @@ extension WatchModel: HikeHost {
         } else {
             // On a full watch. What is on it is saved when the app opens next.
             problem = session.saveProblem
-            workout.discard()
+            workout.discard(session.recording)
             releasing = Task { await release() }
         }
         self.session = nil

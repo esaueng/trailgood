@@ -117,7 +117,7 @@ final class WristWorkout: NSObject {
         // Another call can have been quicker.
         guard session == nil else {
             // One that was taken back is of the hike that began with it.
-            if hike == nil, let startedAt, abs(startedAt - recording.startedAt) < 1 { hike = recording.id }
+            if isOf(recording) { hike = recording.id }
             return
         }
         guard isAllowed else { return problem = .notAllowed }
@@ -138,9 +138,9 @@ final class WristWorkout: NSObject {
             if !breaks.isEmpty { try await builder.addWorkoutEvents(breaks) }
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
-            begun?.end()
-            // Its hike can be over by now, and this be the workout of the next one.
+            // Its hike can be over by now, which has ended it, and this be the workout of the next one.
             guard session === begun else { return }
+            begun?.end()
             if begun != nil { ActionButton.leadsBack(false) }
             (session, builder, hike, problem) = (nil, nil, nil, .notAllowed)
         }
@@ -173,7 +173,15 @@ final class WristWorkout: NSObject {
         else { return nil }
         take(found, of: nil)
         ActionButton.leadsBack(true)
+        // Nobody could tell what it is of.
+        if startedAt == nil { discard(nil) }
         return startedAt
+    }
+
+    /// Whether the workout that runs is of this hike. One that was taken back is of the hike that began with it.
+    func isOf(_ recording: HikeRecording) -> Bool {
+        if let hike { return hike == recording.id }
+        return startedAt.map { abs($0 - recording.startedAt) < 1 } ?? false
     }
 
     @discardableResult
@@ -192,9 +200,10 @@ final class WristWorkout: NSObject {
     func goOn() { if session?.state == .paused { session?.resume() } }
 
     /// Ends the workout and saves it with the way the hiker went.
-    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch.
+    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch, and when the one
+    /// that runs is of another hike.
     func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
-        guard let session, let builder else { return nil }
+        guard isOf(recording), let session, let builder else { return nil }
         (self.session, self.builder, hike) = (nil, nil, nil)
         // Not at the end: the next hike can begin before that.
         ActionButton.leadsBack(false)
@@ -257,8 +266,10 @@ final class WristWorkout: NSObject {
         }
     }
 
-    /// Ends it without saving anything.
-    func discard() {
+    /// Ends it without saving anything. The workout of another hike goes on.
+    /// - Parameter recording: Nil for one that was taken back and is of no hike.
+    func discard(_ recording: HikeRecording?) {
+        guard recording.map(isOf) ?? (hike == nil) else { return }
         if session != nil { ActionButton.leadsBack(false) }
         session?.end()
         builder?.discardWorkout()
