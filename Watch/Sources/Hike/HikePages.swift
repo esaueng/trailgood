@@ -156,7 +156,7 @@ private struct HikeUnderWay: View {
         }
         .frame(width: screen.width, height: screen.height)
         .disabled(model.companion.isWaiting)
-        .onChange(of: text.title) { if !isPaused { AccessibilityNotification.Announcement(text.spoken).post() } }
+        .onChange(of: text.saidAgain) { if !isPaused { say(text) } }
         // The next thing to know is on the hike screen.
         .onChange(of: isPaused) { goToTheHike() }
         .onChange(of: wrong, initial: true) { old, wrong in
@@ -168,7 +168,7 @@ private struct HikeUnderWay: View {
             goToTheHike()
             question = nil
             // The title is the same as before.
-            if !isNew { AccessibilityNotification.Announcement(text.spoken).post() }
+            if !isNew { say(text) }
         }
         .onChange(of: isDimmed) { note() }
         .onChange(of: isCovered) { note() }
@@ -228,6 +228,10 @@ private struct HikeUnderWay: View {
                 Button("Keep hiking") { session.farAway = nil }.buttonStyle(.outline)
             }
         }
+    }
+
+    private func say(_ text: WristText) {
+        AccessibilityNotification.Announcement(Units.spoken(text.spoken)).post()
     }
 
     private func note() { loud = noted(at: now) }

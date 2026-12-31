@@ -54,7 +54,9 @@ struct HikeWords: Equatable {
             closed = closedIn.map { "Closed in \(Units.short($0))" } ?? "Partly closed"
         }
         closedInShort = shortly(guidance)
-        isCalm = BandText.isCalm(guidance) && guidance.caution == nil && Self.calm.contains(text.title)
+        isCalm = BandText.isCalm(guidance) && guidance.caution == nil && (text.isTurn || Self.calm.contains(text.title))
+        // The time is for all of the walk, and the number isn't.
+        guard !text.isTurn else { return }
         guard guidance.caution == nil || !BandText.isCalm(guidance), let estimate else { return }
         // Else it is one for level ground, which takes more words than there is room for in two columns.
         guard guidance.forecast?.isClimbKnown == true else { return }

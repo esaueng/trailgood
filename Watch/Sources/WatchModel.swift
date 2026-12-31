@@ -82,6 +82,10 @@ final class WatchModel {
                 // Less than on the phone, as the watch works slower and shows less at once.
                 return try? await edition.surroundings(of: place, within: 3000, along: path)
             }
+            session.findTurns = { [weak self] course, closed in
+                guard let self, case .ready(let edition) = state else { return nil }
+                return try? await edition.turns(along: course, closed: closed)
+            }
         }
     }
     /// A hike that was never ended, from too long ago to go on without asking.

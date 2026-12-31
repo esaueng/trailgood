@@ -204,10 +204,14 @@ struct HikeHeader: View {
 
     var body: some View {
         HStack(spacing: Self.gap) {
-            let header = words.isCalm ? nil : words.header
-            if let sign = words.text.sign {
-                let side = header == nil ? 20 : Self.size(on: screen) + 1
-                sign.image.scaledToFit().frame(width: side, height: side).rotationEffect(.degrees(words.text.turn))
+            // An arrow and a distance say it all, in less room than any word.
+            let ahead = words.isCalm ? words.text.ahead : nil
+            let header = ahead?.distance ?? (words.isCalm ? nil : words.header)
+            // Close to a turn its arrow is large, next to the number or under it.
+            if let sign = ahead != nil ? .arrow : words.text.isTurn ? .tick : words.text.sign {
+                let side = header == nil ? 20 : Self.size(on: screen) + (ahead == nil ? 1 : 5)
+                sign.image.scaledToFit().frame(width: side, height: side)
+                    .rotationEffect(.degrees(ahead?.arrow ?? (words.text.isTurn ? 0 : words.text.turn)))
             }
             if let header {
                 Text(header).font(.own(.bold, Self.size(on: screen))).lineLimit(1).minimumScaleFactor(Self.least)
@@ -397,7 +401,7 @@ struct HikeWordsView: View {
             if let first = words.number {
                 HStack(spacing: 6) {
                     // Where the header has it, it is small there.
-                    if let turn, isInTwo || words.text.way != nil {
+                    if let turn, isInTwo || words.text.way != nil || words.text.isTurn {
                         Sign.arrow.image.frame(width: number * 0.7, height: number * 0.7).rotationEffect(.degrees(turn))
                     }
                     Text(first).font(.own(.heavy, number, like: .title)).tightLines().monospacedDigit()

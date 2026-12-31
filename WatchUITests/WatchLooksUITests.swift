@@ -151,6 +151,32 @@ final class WatchLooksUITests: XCTestCase {
         endAnyHike(app)
     }
 
+    /// Far off a turn is next to the clock, and close to it it has the number, on all three.
+    func testATurnOnEveryScreen() { turnTour(largeText: false) }
+    func testATurnOnEveryScreenWithLargeText() { turnTour(largeText: true) }
+
+    private func turnTour(largeText: Bool) {
+        let way = Self.turningOff
+        let app = start(at: way[0], largeText: largeText)
+        stand(at: way[0], untilFaceSays: "On the trail", in: app)
+        var from = 0
+        for (moment, to, words) in [
+            ("far", 6, "Left in "), ("near", 12, "turn left"), ("here", Self.turnHere, "Turn left"),
+        ] {
+            walk(Array(way[from...to]))
+            from = to
+            for name in ["map", "number", "ring"] {
+                pick(name, in: app)
+                stand(at: way[to], untilFaceSays: words, in: app)
+                picture("turn-\(moment)-\(name)\(largeText ? "-large" : "")")
+            }
+        }
+        walk(Array(way[from...]))
+        XCTAssertFalse(face(app).label.localizedCaseInsensitiveContains("turn left"), face(app).label)
+        stand(at: way[way.count - 1], untilFaceSays: "On the trail", in: app)
+        endAnyHike(app)
+    }
+
     /// The same picture as with the wrist up, only dark. A warning is there at once.
     func testEveryScreenWithTheWristDown() {
         for name in ["ring", "map", "number"] {

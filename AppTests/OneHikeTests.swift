@@ -39,6 +39,8 @@ private final class TestHost: HikeHost {
     private(set) var saved = 0
     /// Warnings of something closed.
     private(set) var closed: [String] = []
+    /// Turns.
+    private(set) var turns: [String] = []
     var trails: Edition?
 
     init(store: HikeStore) { self.store = store }
@@ -80,6 +82,7 @@ private final class TestHost: HikeHost {
     func say(_ text: String) { said.append(text) }
     func announce(_ warning: Warning, given: @escaping @MainActor () -> Void) {
         if warning.event == .offTrail { announced += 1 }
+        if warning.isTurn { turns.append(warning.notification?.content.title ?? "") }
         if warning.isClosure { closed.append(warning.notification?.content.title ?? "") }
         if givesWarnings { given() } else { ungiven.append(given) }
     }
@@ -952,6 +955,78 @@ struct OneHikeTests {
         for given in host.ungiven { given() }
         await there.tick()
         #expect(there.pair.hasTold(what, at: time, within: 10))
+    }
+
+    // MARK: Turns
+
+    /// 170 m up it turns off to the right, and another trail goes on.
+    private static let withTurn = {
+        var hike = Self.hike
+        let corner = Coordinate(latitude: 45 + 170 / 111_195, longitude: -83.5)
+        hike.lines = [[Self.line[0], corner, Coordinate(latitude: corner.latitude, longitude: -83.49)]]
+        hike.route = Route(name: "Mine", savedAt: 0, line: hike.lines[0])
+        return hike
+    }()
+
+    private func startWithTurn() async throws -> HikeSession {
+        let session = try await startHere(Self.withTurn)
+        var other = Self.hike
+        other.id = "other"
+        let (hike, all) = (Self.withTurn, [Self.withTurn, other])
+        #expect(hike.course != nil)
+        session.findTurns = { course, closed in Turns(along: course, among: all, closed: closed) }
+        try await Task.sleep(for: .milliseconds(200))
+        return session
+    }
+
+    /// Only one of the two devices taps, by the rule of the warnings.
+    @Test(arguments: [true, false]) func aTurnIsToldOnce(isToldThere: Bool) async throws {
+        let session = try await startWithTurn()
+        walkHere(0...60)
+        await pass(3)
+        #expect(host.turns.isEmpty)
+        // It was told that this is the trail a moment ago, as fast as this test walks.
+        session.quietBeforeTurn = 0
+        if isToldThere { there.tell("turn", at: fix(100).ts) }
+        walkHere(61...105)
+        await there.tick()
+        try await Task.sleep(for: .seconds(1))
+        if ThisDevice.side == .phone {
+            #expect(host.turns.isEmpty)
+            clock.pass(6)
+            try await Task.sleep(for: .seconds(1))
+        }
+        #expect(host.turns.count == (ThisDevice.side == .phone && isToldThere ? 0 : 1))
+        #expect(host.turns.allSatisfy { $0.hasPrefix("Right in ") } && session.guidance.turn?.way == .right)
+        walkHere(106...115)
+        #expect(host.turns.count <= 1 && host.announced == 0)
+    }
+
+    /// A warning just before it has the wrist for itself, and the turn is still told after that, if there is time.
+    @Test func aTurnNeverComesWithAWarning() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn()
+        session.quietBeforeTurn = 0
+        walkHere(0...40)
+        session.quietBeforeTurn = 10
+        // Off the trail and back on it.
+        walkHere(41...70, aside: 60)
+        #expect(host.announced == 1)
+        walkHere(71...105)
+        #expect(session.guidance.turn?.way == .right, "The screen says it")
+        #expect(host.turns.isEmpty)
+    }
+
+    @Test func turnedOffItIsOnlyOnTheScreen() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn()
+        // Nothing waits from here on, so no other test runs with this choice.
+        let before = WarningChoices.choice.value
+        defer { WarningChoices.choice.value = before }
+        WarningChoices.choice.value.turns = false
+        session.quietBeforeTurn = 0
+        walkHere(0...110)
+        #expect(session.guidance.turn?.way == .right && host.turns.isEmpty)
     }
 
     // MARK: Closed since the hike began

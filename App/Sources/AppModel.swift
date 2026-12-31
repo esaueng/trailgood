@@ -47,6 +47,10 @@ final class AppModel {
                 guard let self, case .ready(let edition) = state else { return nil }
                 return try? await edition.surroundings(of: place, along: path)
             }
+            session.findTurns = { [weak self] course, closed in
+                guard let self, case .ready(let edition) = state else { return nil }
+                return try? await edition.turns(along: course, closed: closed)
+            }
         }
     }
     /// A hike begins, and `session` isn't there yet.

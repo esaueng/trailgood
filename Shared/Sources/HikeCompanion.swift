@@ -258,7 +258,10 @@ final class HikeCompanion: HikePartner {
                     if pair.hasTold(what, at: time, within: margin) { return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                self?.host?.announce(warning) {}
+                guard let host = self?.host else { return }
+                // What was told meanwhile goes before a turn, and the hiker may have taken it.
+                if warning.isTurn, host.session?.isTurnAwaited != true { return }
+                host.announce(warning) {}
             }
         } else {
             host.announce(warning) { [weak self] in

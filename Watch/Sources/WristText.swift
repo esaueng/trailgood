@@ -15,6 +15,23 @@ struct WristText: Equatable {
     private(set) var way: Double?
     /// A closed part that something else goes before. It is never left out.
     private(set) var closed: String?
+    /// The next turn, while something else is what the number says.
+    private(set) var ahead: Ahead?
+    /// The number and the arrow are about the next turn.
+    private(set) var isTurn = false
+    /// What of a turn is worth saying aloud again.
+    private var news: String?
+    /// VoiceOver says it all again when this is another one.
+    var saidAgain: String { news ?? title }
+
+    struct Ahead: Equatable {
+        /// Degrees from straight on.
+        var arrow: Double
+        /// "0.4 mi"
+        var distance: String
+        /// "Left in 0.4 mi"
+        var spoken: String
+    }
 
     init(_ issue: HikeSession.Issue) {
         let band = BandText(issue)
@@ -29,6 +46,8 @@ struct WristText: Equatable {
         if let caution = guidance.caution, BandText.isCalm(guidance) {
             (title, number) = caution.brief
             note = number == nil ? caution.line : caution.wayBack
+            // What to do next goes before how long the way back would be.
+            if let next = guidance.turn, next.isNear { note = TurnWords(next).title }
             return
         }
 
@@ -92,6 +111,16 @@ struct WristText: Equatable {
             let time = estimate.map { ", about \(Units.duration(hours: $0.time / 3600))" }
             let ground = place.isClimbKnown || time == nil ? "" : " on level ground"
             (number, note) = (Units.short(place.left), "left\(time ?? "")\(ground)")
+            if let next = guidance.turn {
+                let words = TurnWords(next)
+                news = words.news
+                if next.isNear {
+                    (title, number, note, isTurn) = (words.word, words.distance, words.brief, true)
+                } else {
+                    (sign, turn, title) = (.tick, 0, guidance.isOwnRoute ? "On your route" : "On the trail")
+                    ahead = words.arrow.map { Ahead(arrow: $0, distance: words.distance, spoken: words.title) }
+                }
+            }
         case .offRoute: note = band.line
         }
         if let later = BandText.later(guidance) {
@@ -119,6 +148,7 @@ struct WristText: Equatable {
 
     /// For VoiceOver. An arrow says what it shows, when the words don't.
     var spoken: String {
+        if isTurn { return [title, number, note, closed].compactMap(\.self).joined(separator: ", ") }
         let direction = sign == .arrow ? turn : way
         let side: String? =
             switch direction {
@@ -131,7 +161,7 @@ struct WristText: Equatable {
         // The sign alone says it to those who see it.
         let isClosedSaid = [title, note, closed].contains { $0?.localizedCaseInsensitiveContains("closed") == true }
         let signed = sign == .closed && !isClosedSaid ? "The trail is listed as closed." : nil
-        return [title, number, note, isSaid || title == "Off the trail" ? nil : side, closed, signed]
+        return [ahead?.spoken, title, number, note, isSaid || title == "Off the trail" ? nil : side, closed, signed]
             .compactMap(\.self).joined(separator: ", ")
     }
 }

@@ -33,7 +33,7 @@ struct HikeBand: View {
         ZStack(alignment: .topLeading) {
             // Whatever goes is gone at once: two of them would say two things.
             if let small = says.small {
-                // With only the numbers on the screen it stays while it leads back.
+                // With only the numbers on the screen it stays while it leads the hiker.
                 if !frame.isPutAway || small.leads {
                     SmallBand(sign: small, line: says.band.line)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { tell(tops.status + 4 + $0, false) }
@@ -50,10 +50,10 @@ struct HikeBand: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.36), value: says.small == nil)
-        .onChange(of: says.band.title) {
+        .onChange(of: says.band.news ?? says.band.title) {
             // A warning brings back what the hiker has put away.
             if says.small == nil { frame.isPutAway = false }
-            AccessibilityNotification.Announcement("\(says.band.title). \(says.band.line ?? "")").post()
+            AccessibilityNotification.Announcement(Units.spoken("\(says.band.title). \(says.band.line ?? "")")).post()
         }
         .onChange(of: says.small == nil ? says.band.tone : nil, initial: true) { _, tone in clock.use(tone) }
         .onDisappear { clock.use(nil) }
