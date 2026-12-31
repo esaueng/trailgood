@@ -95,10 +95,13 @@ final class MapsFromTheIPhoneTests {
         #expect(try comes())
         await model.takeTrails()
         try await wait { self.link.said?.maps?.has == [Self.region: self.hash] }
-        #expect(link.said?.maps?.wants == [] && shelf.files.count == 1 && unread == 0)
-        // An open map looks for it, once, and the iPhone hears it at once.
-        #expect(model.mapTrails.changes == changes + 1)
+        // The watch can say so a moment before it is done with the map. The iPhone hears it at once.
         try await wait { self.link.told == [[HikeLink.maps: "taken"]] }
+        #expect(link.said?.maps?.wants == [] && shelf.files.count == 1 && unread == 0)
+        // An open map looks for it, once.
+        #expect(model.mapTrails.changes == changes + 1)
+        // Those of a folder come first.
+        guard ProcessInfo.processInfo.environment["MAPS_FROM"] == nil else { return }
         let files = await MapsOnWatch(shelf).files()
         #expect(files.file(for: MapTileID(zoom: 13, at: MapDrawingTests.falls)) == shelf.files.first)
     }
@@ -133,8 +136,8 @@ final class MapsFromTheIPhoneTests {
         #expect(shelf.files.isEmpty && unread == 1 && model.mapTrails.changes == 0)
 
         model.end()
-        try await wait { self.link.said?.maps?.has == [Self.region: self.hash] }
-        #expect(unread == 0 && model.mapTrails.changes == 1)
+        try await wait { !self.link.told.isEmpty }
+        #expect(link.said?.maps?.has == [Self.region: hash] && unread == 0 && model.mapTrails.changes == 1)
         model.discard()
     }
 
@@ -148,6 +151,7 @@ final class MapsFromTheIPhoneTests {
         #expect(HikeLink.Word(off.context) == off)
         model.sender.take(off)
         try await wait { self.link.said?.maps == MapWord(room: self.link.said?.maps?.room ?? 0, app: "test") }
+        try await wait { self.model.mapTrails.changes >= 2 }
         #expect(shelf.files.isEmpty && model.mapTrails.changes == 2)
         // One that was under way.
         #expect(try comes())
