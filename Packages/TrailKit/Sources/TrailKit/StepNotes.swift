@@ -126,7 +126,8 @@ public final class StepNotes: Sendable {
     }
 
     private let folder: URL
-    private let build: String
+    /// The version of the app.
+    let build: String
     private let disk: Disk
     /// Counts the launches that have left notes.
     private let launch: Int

@@ -10,22 +10,24 @@ public struct MapWord: Sendable, Hashable {
     /// How much more it has room for, MB. No more than `most`, or it would be another word each time. Below zero it is what has to be free
     /// before there is any.
     public var room: Int
+    /// The version of the app there.
+    public var app: String
 
     /// More than all maps of the state take.
     static let most = 200
 
-    init(has: [Region.ID: String] = [:], wants: Set<String> = [], room: Int = most) {
-        (self.has, self.wants, self.room) = (has, wants, room)
+    init(has: [Region.ID: String] = [:], wants: Set<String> = [], room: Int = most, app: String = "") {
+        (self.has, self.wants, self.room, self.app) = (has, wants, room, app)
     }
 
     /// For WatchConnectivity.
-    public var message: [String: Any] { ["has": has, "wants": wants.sorted(), "room": room] }
+    public var message: [String: Any] { ["has": has, "wants": wants.sorted(), "room": room, "app": app] }
 
     public init?(message: [String: Any]?) {
         guard let has = message?["has"] as? [Region.ID: String], let wants = message?["wants"] as? [String],
             let room = message?["room"] as? Int
         else { return nil }
-        self.init(has: has, wants: Set(wants), room: room)
+        self.init(has: has, wants: Set(wants), room: room, app: message?["app"] as? String ?? "")
     }
 }
 
@@ -100,7 +102,8 @@ public struct MapShelf: Sendable {
         let free = Double(space.bytes(folder) ?? .max)
         return MapWord(
             has: has, wants: Set(wants.map(\.file.sha256)),
-            room: Int(min(Double(MapWord.most), ((free - Double(FreeSpace.keptOnWatch)) / 1e6).rounded(.down))))
+            room: Int(min(Double(MapWord.most), ((free - Double(FreeSpace.keptOnWatch)) / 1e6).rounded(.down))),
+            app: notes?.build ?? "")
     }
 
     /// Something has come that nobody has looked at yet.

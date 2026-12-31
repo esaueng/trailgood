@@ -185,6 +185,14 @@ final class WatchMapsTests {
         #expect(full.text?.contains("too full") == true && full.text?.contains("35\u{00A0}MB") == true)
         #expect(words(some(11) { $0.aside = 2 }).text?.contains("couldn’t open") == true)
         #expect(words(some(10) { $0.aside = 2 }).text?.contains("couldn’t open") == false)
+        // Sent often enough, so nobody can say any more that they come.
+        for (there, givenUp, which) in [(0, 13, "them"), (11, 2, "the rest"), (5, 2, "some")] {
+            #expect(
+                words(some(there) { $0.givenUp = givenUp }).text
+                    == "This iPhone has sent \(which) 4 times. Your watch hasn’t said that it has them.")
+        }
+        #expect(words(some(13) { ($0.older, $0.givenUp) = (2, 2) }).text?.contains("sent the rest") == true)
+        #expect(words(some(5) { ($0.givenUp, $0.bytesToFree) = (2, 1_000_000) }).text?.contains("too full") == true)
         // Turned off, only what is still there is left to say.
         #expect(words(some(5), isOn: false).text == "They go once your watch is near.")
         #expect(words(some(0), isOn: false).text == nil)

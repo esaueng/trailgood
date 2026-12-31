@@ -19,6 +19,8 @@ private final class Pair: MapEnd {
     private(set) var library: Library
     private(set) var sender: MapSender!
     private(set) var edition: Edition
+    /// The version of the app on the phone.
+    var app = "1"
     var time = 1_800_000_000.0
     var shelf: MapShelf
 
@@ -28,7 +30,9 @@ private final class Pair: MapEnd {
         edition = try await library.open(isHiking: false)
         folder = try temporaryFolder()
         shelf = MapShelf(folder: try temporaryFolder().appending(path: "Maps"))
-        sender = MapSender(link: self, source: library) { [unowned self] in Date(timeIntervalSince1970: time) }
+        sender = MapSender(link: self, source: library, app: app) { [unowned self] in
+            Date(timeIntervalSince1970: time)
+        }
         say()
     }
 
@@ -99,7 +103,7 @@ private final class Pair: MapEnd {
         try await Task.sleep(for: .milliseconds(20))
         library = phone.library()
         edition = try await library.open(isHiking: false)
-        sender = MapSender(link: self, source: library, isOn: sender.isOn) { [unowned self] in
+        sender = MapSender(link: self, source: library, isOn: sender.isOn, app: app) { [unowned self] in
             Date(timeIntervalSince1970: time)
         }
     }
@@ -281,13 +285,13 @@ struct MapSenderTests {
 
     // MARK: What goes wrong
 
-    /// The watch may be off, or in the middle of a hike. Each time the phone waits longer.
+    /// The watch may be off, or in the middle of a hike. Each time the phone waits longer, and four times are all.
     @Test func theSameIsNotSentOverAndOver() async throws {
         let pair = try await Pair(.make { ($0.watch, $0.number) = (["east": 1], 1) })
         await pair.offer()
         try await pair.arrive(isTaken: false)
         let day = 86_400.0
-        for (days, times) in [(0.9, 1), (0.2, 2), (2.8, 2), (0.3, 3), (6.8, 3), (0.3, 4), (6.8, 4), (0.3, 5)] {
+        for (days, times) in [(0.9, 1), (0.2, 2), (2.8, 2), (0.3, 3)] {
             pair.time += days * day
             for _ in 0..<2 { await pair.look() }
             #expect(pair.sent.count == times, "\(days)")
@@ -296,11 +300,87 @@ struct MapSenderTests {
         // A clock that was set back doesn't hold it up for ever.
         pair.time -= 1000 * day
         await pair.look()
-        #expect(pair.sent.count == 6)
+        #expect(pair.sent.count == 4)
         try await pair.arrive()
         pair.time += 1000 * day
         await pair.look()
-        #expect(pair.sent.count == 6 && known(pair.sender.state)?.isWhole == true)
+        #expect(pair.sent.count == 4 && known(pair.sender.state)?.isWhole == true)
+    }
+
+    /// Whatever is wrong there, it isn't fetched and sent every week for ever. Only something new is a reason to try again.
+    @Test func afterTheFourthTimeItStops() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        pair.mapWord?.room = 100
+        /// How often it goes in 100 days, and the watch never says that it has it.
+        func goes(_ what: (Pair) async throws -> Void = { _ in }) async throws -> Int {
+            try await what(pair)
+            let before = (pair.sent.count, pair.asked.count)
+            await pair.offer()
+            for _ in 0..<100 {
+                while !pair.onTheWay.isEmpty { try await pair.arrive(isTaken: false) }
+                pair.time += 86_400
+                await pair.look()
+            }
+            #expect(pair.sent.count - before.0 == pair.asked.count - before.1)
+            return pair.sent.count - before.0
+        }
+        #expect(try await goes() == 4)
+        let state = try #require(known(pair.sender.state))
+        #expect(state.givenUp == 1 && state.there == 0 && state.bytesToFree == nil)
+        #expect(try await goes { try await $0.reopen() } == 0)
+        #expect(try await goes { $0.mapWord?.room = 90 } == 0)
+        #expect(try await goes { $0.mapWord?.room = 110 } == 4)
+        #expect(
+            try await goes {
+                $0.mapWord?.room = 105
+                $0.mapWord?.has = ["west": "other"]
+            } == 4)
+        // Room that comes and goes is nothing new.
+        for room in [110, 105, 110] { #expect(try await goes { $0.mapWord?.room = room } == 0) }
+        #expect(try await goes { $0.mapWord?.app = "2" } == 4)
+        #expect(
+            try await goes {
+                $0.app = "2"
+                try await $0.reopen()
+            } == 4)
+        // Another watch.
+        #expect(try await goes { $0.folder = try temporaryFolder() } == 4)
+        // Another map.
+        #expect(
+            try await goes {
+                try await $0.publish { ($0.number, $0.watch) = (2, ["east": 2]) }
+                $0.say()
+            } == 4)
+        #expect(known(pair.sender.state)?.givenUp == 1)
+        // The watch has it after all.
+        pair.mapWord?.has = ["east": pair.edition.watchMaps[0].file.sha256]
+        pair.mapWord?.wants = []
+        await pair.look()
+        #expect(known(pair.sender.state)?.isWhole == true && known(pair.sender.state)?.givenUp == 0)
+    }
+
+    /// The system couldn't bring it there, so the watch had no chance to take it.
+    @Test func whatNeverArrivedDoesNotCount() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        for _ in 0..<8 {
+            try await pair.fail()
+            pair.time += 3601
+            await pair.look()
+            #expect(known(pair.sender.state)?.givenUp == 0)
+        }
+        #expect(pair.onTheWay.count == 1 && pair.asked == ["east"])
+        // Now it is there, and has all its chances.
+        var arrivals = 0
+        for _ in 0..<100 {
+            while !pair.onTheWay.isEmpty {
+                try await pair.arrive(isTaken: false)
+                arrivals += 1
+            }
+            pair.time += 86_400
+            await pair.look()
+        }
+        #expect(arrivals == 4 && known(pair.sender.state)?.givenUp == 1)
     }
 
     /// It is still here, so nothing has to be fetched for that.

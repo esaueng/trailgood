@@ -110,7 +110,7 @@ struct MapShelfTests {
     }
 
     @Test func theWordGoesOverAndComesBack() throws {
-        let word = MapWord(has: ["east": "a"], wants: ["b", "c"], room: -20)
+        let word = MapWord(has: ["east": "a"], wants: ["b", "c"], room: -20, app: "1.0-7")
         #expect(MapWord(message: word.message) == word)
         // Of an older app, or of a later one that says it in another way.
         #expect(MapWord(message: nil) == nil && MapWord(message: ["has": ["a"], "wants": ["b"], "room": 1]) == nil)

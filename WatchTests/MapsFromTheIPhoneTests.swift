@@ -147,7 +147,7 @@ final class MapsFromTheIPhoneTests {
         let off = HikeLink.Word(units: Units.choice.value, maps: false)
         #expect(HikeLink.Word(off.context) == off)
         model.sender.take(off)
-        try await wait { self.link.said?.maps == MapWord(room: self.link.said?.maps?.room ?? 0) }
+        try await wait { self.link.said?.maps == MapWord(room: self.link.said?.maps?.room ?? 0, app: "test") }
         #expect(shelf.files.isEmpty && model.mapTrails.changes == 2)
         // One that was under way.
         #expect(try comes())

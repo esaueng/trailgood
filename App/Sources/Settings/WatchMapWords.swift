@@ -41,12 +41,20 @@ struct WatchMapWords: Equatable {
         _ known: MapSender.State.Known, _ pause: MapSender.Pause?, _ connection: Connection.Kind
     ) -> String? {
         if known.isWhole { return nil }
-        if known.aside > 0, known.aside == known.regions - known.there + known.older {
+        let missing = known.regions - known.there + known.older
+        if known.aside > 0, known.aside == missing {
             return known.older > 0 || known.there > 0
                 ? "Your watch couldn’t open the rest. It goes on with what it has." : "Your watch couldn’t open them."
         }
         if let bytes = known.bytesToFree {
             return "Your watch is too full. The next one needs \(Units.size(bytes)) more there."
+        }
+        if known.givenUp > 0 {
+            // Others can still come, but nobody can say that the rest does.
+            let which =
+                known.givenUp < missing ? "some" : missing < known.regions || known.older > 0 ? "the rest" : "them"
+            return
+                "This iPhone has sent \(which) \(MapSender.mostTimes) times. Your watch hasn’t said that it has them."
         }
         switch pause {
         case .hike?: return "The rest comes after the hike."

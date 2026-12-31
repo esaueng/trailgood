@@ -43,8 +43,11 @@ public final class MapSender {
         var file: HikeOutbox.Sent
         /// The system has it, or has brought it there.
         var isHandedOver = false
-        /// How often that was.
+        /// How often that was, and the system has said nothing against it.
         var times = 0
+        /// What `said` was the last time, and the most room the watch has said it had by then, MB.
+        var said: String?
+        var room: Int?
 
         /// How long to wait for the watch to say that it has it, s. It can be off, in the middle of a hike, or have had no room. Each time
         /// longer, as a map takes some battery on both.
@@ -72,6 +75,8 @@ public final class MapSender {
             public var bytes: Int
             /// The watch has stopped with these, and leaves them aside.
             public var aside = 0
+            /// These were sent `mostTimes`, and the watch hasn't said that it has them. They aren't sent again until something changes.
+            public var givenUp = 0
             /// How much has to be free there for the next one, bytes. Nil when there is room.
             public var bytesToFree: Int?
             /// Nothing is missing, and nothing is older.
@@ -83,9 +88,13 @@ public final class MapSender {
     private static let kind = "map"
     /// Copies on this iPhone at the same time: one is on its way to the watch while the next one comes.
     private static let mostCopies = 2
+    /// So often a map is sent that the watch never says it has. Whatever is wrong there, one more doesn't help.
+    public nonisolated static let mostTimes = 4
 
     @ObservationIgnored private let link: any MapEnd
     @ObservationIgnored private let source: any MapSource
+    /// The version of this app.
+    @ObservationIgnored private let app: String
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var edition: Edition?
     /// The hash of the one that is on its way to this iPhone.
@@ -101,8 +110,11 @@ public final class MapSender {
     public private(set) var state = State.unknown
 
     /// Whoever changes `isOn`, `pause` or `here` calls `look` after that.
-    public init(link: any MapEnd, source: any MapSource, isOn: Bool = true, now: @escaping () -> Date = { .now }) {
-        (self.link, self.source, self.isOn, self.now) = (link, source, isOn, now)
+    public init(
+        link: any MapEnd, source: any MapSource, isOn: Bool = true, app: String = "",
+        now: @escaping () -> Date = { .now }
+    ) {
+        (self.link, self.source, self.isOn, self.app, self.now) = (link, source, isOn, app, now)
     }
 
     /// `edition` is the one the phone uses now.
@@ -117,14 +129,14 @@ public final class MapSender {
     /// The next map to get. Nil when nothing is due now.
     static func next(
         _ maps: [(region: Region.ID, file: AppFile)], here: Set<Region.ID>, for word: MapWord,
-        after sent: [String: Sent], now: Double
+        after sent: [String: Sent], givenUp: Set<String> = [], now: Double
     ) -> AppFile? {
         // What the watch hasn't counted yet.
         let underWay = maps.filter { sent[$0.file.sha256].map { isWaiting($0, now) } ?? false }
         let room = word.room * 1_000_000 - underWay.reduce(0) { $0 + $1.file.bytes }
         return (maps.filter { here.contains($0.region) } + maps.filter { !here.contains($0.region) }).map(\.file)
             .first { file in
-                word.wants.contains(file.sha256) && file.bytes <= room
+                word.wants.contains(file.sha256) && file.bytes <= room && !givenUp.contains(file.sha256)
                     && sent[file.sha256].map { !isWaiting($0, now) } ?? true
             }
     }
@@ -135,8 +147,23 @@ public final class MapSender {
         return abs(now - sent.file.at) < wait
     }
 
+    /// What can keep a map from arriving, but for the room: the maps that the watch says it has and wants, and the app on both sides. For
+    /// another watch there is another folder, and another map has another hash.
+    private func said(_ word: MapWord) -> String {
+        var hash = ShortHash()
+        let has = word.has.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+        hash.add((has + ["wants"] + word.wants.sorted()).joined(separator: " ").utf8)
+        return "\(app) \(word.app) \(hash.text)"
+    }
+
+    /// The watch had its chances, and nothing has changed since the last one. Less room than then is no reason to try again.
+    private func isGivenUp(_ sent: Sent, _ word: MapWord, _ now: Double) -> Bool {
+        sent.times >= Self.mostTimes && !Self.isWaiting(sent, now) && sent.said == said(word)
+            && word.room <= sent.room ?? word.room
+    }
+
     static func state(
-        _ maps: [(region: Region.ID, file: AppFile)], word: MapWord?, aside: AsideWord
+        _ maps: [(region: Region.ID, file: AppFile)], word: MapWord?, aside: AsideWord, givenUp: Set<String> = []
     ) -> State {
         guard !maps.isEmpty else { return .notPublished }
         guard let word else { return .unknown }
@@ -145,6 +172,7 @@ public final class MapSender {
         var known = State.Known(regions: maps.count, there: there.count, bytes: maps.reduce(0) { $0 + $1.file.bytes })
         known.older = there.count { word.has[$0.region] != $0.file.sha256 }
         known.aside = missing.count { aside.maps.contains($0.file.sha256) }
+        known.givenUp = missing.count { givenUp.contains($0.file.sha256) }
         let wanted = missing.filter { word.wants.contains($0.file.sha256) }
         if let least = wanted.map(\.file.bytes).min(), least > word.room * 1_000_000 {
             known.bytesToFree = least - word.room * 1_000_000
@@ -158,8 +186,15 @@ public final class MapSender {
     /// goes by. It waits for nothing.
     public func look() {
         let maps = edition?.watchMaps ?? []
+        let time = now().timeIntervalSince1970
+        var sent = link.folder.map(readSent) ?? [:]
+        var givenUp: Set<String> = []
+        if let folder = link.folder, let word = link.mapWord {
+            // One that the system still has can arrive any time.
+            givenUp = Set(sent.filter { isGivenUp($0.value, word, time) && !isHere($0.value, in: folder) }.keys)
+        }
         if edition != nil {
-            let new = Self.state(maps, word: link.mapWord, aside: link.aside)
+            let new = Self.state(maps, word: link.mapWord, aside: link.aside, givenUp: givenUp)
             if new != state { state = new }
         }
         guard edition != nil, let folder = link.folder else { return }
@@ -168,7 +203,6 @@ public final class MapSender {
             stopFetching(isForGood: true)
             return takeBackAll(in: folder)
         }
-        var sent = readSent(in: folder)
         let wanted = word.wants.intersection(maps.map(\.file.sha256))
         for (hash, one) in sent where !wanted.contains(hash) {
             // The watch has it, or there is a newer one.
@@ -185,11 +219,11 @@ public final class MapSender {
             _ = save(sent, in: folder)
             return
         }
-        let time = now().timeIntervalSince1970
         for (hash, one) in sent where isHere(one, in: folder) && fetching != hash && !Self.isWaiting(one, time) {
             var one = one.isHandedOver ? putBack(hash, one, in: folder) : one
             one.file = HikeOutbox.Sent(one.file.file, at: time, after: one.file)
             (one.isHandedOver, one.times) = (true, one.times + 1)
+            (one.said, one.room) = (said(word), max(word.room, one.room ?? word.room))
             sent[hash] = one
             // Where this can't be noted, nothing is sent: it would be sent again and again.
             guard save(sent, in: folder) else { return }
@@ -198,7 +232,7 @@ public final class MapSender {
         _ = save(sent, in: folder)
         removeFiles(except: sent.values, in: folder)
         if fetching == nil, sent.values.count(where: { isHere($0, in: folder) }) < Self.mostCopies,
-            let file = Self.next(maps, here: here, for: word, after: sent, now: time)
+            let file = Self.next(maps, here: here, for: word, after: sent, givenUp: givenUp, now: time)
         {
             get(file, sent, to: folder, at: time)
         }
@@ -207,9 +241,12 @@ public final class MapSender {
     private func get(_ file: AppFile, _ sent: [String: Sent], to folder: URL, at time: Double) {
         let (hash, place) = (file.sha256, folder.appending(path: "\(UUID().uuidString).\(Self.kind)"))
         var sent = sent
-        sent[hash] = Sent(
-            file: HikeOutbox.Sent(place.lastPathComponent, at: time, after: sent[hash]?.file),
-            times: sent[hash]?.times ?? 0)
+        let before = sent[hash]
+        var one = Sent(file: HikeOutbox.Sent(place.lastPathComponent, at: time, after: before?.file))
+        // Something has changed, so it has as many chances as at first.
+        if let before, before.times < Self.mostTimes { one.times = before.times }
+        (one.said, one.room) = (before?.said, before?.room)
+        sent[hash] = one
         guard save(sent, in: folder) else { return }
         fetching = hash
         fetch = Task { [source, stopping] in
@@ -258,6 +295,8 @@ public final class MapSender {
         var sent = readSent(in: folder)
         guard let hash = sent.first(where: { $0.value.file.file == file })?.key else { return }
         sent[hash]?.file.fail(file, at: now().timeIntervalSince1970)
+        // It was never there, so the watch had no chance to take it.
+        if let one = sent[hash], one.isHandedOver { sent[hash]?.times = max(0, one.times - 1) }
         sent[hash]?.isHandedOver = false
         _ = save(sent, in: folder)
     }

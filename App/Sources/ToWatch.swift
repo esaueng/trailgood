@@ -62,7 +62,10 @@ final class ToWatch {
     ) {
         let watch = PairedWatch(files: files)
         (trails, own) = (EditionSender(link: watch), OwnListSender(link: watch, read: list))
-        (maps, wish) = (MapSender(link: watch, source: source, isOn: wantsMaps.value), wantsMaps)
+        let info = Bundle.main.infoDictionary ?? [:]
+        let app = ["CFBundleShortVersionString", "CFBundleVersion"].map { info[$0] as? String ?? "" }
+        maps = MapSender(link: watch, source: source, isOn: wantsMaps.value, app: app.joined(separator: "-"))
+        wish = wantsMaps
     }
 
     /// `edition` is in use on this iPhone now.
