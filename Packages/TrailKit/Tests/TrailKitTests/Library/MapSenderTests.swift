@@ -105,8 +105,10 @@ private final class Pair: MapEnd {
     }
 
     /// The same edition with a higher number, or another one.
-    func publish(_ change: (inout MadeUpEdition) -> Void) async throws {
-        let next = try MadeUpEdition.make(change)
+    func publish(
+        _ change: (inout MadeUpEdition) -> Void, payload: (inout [String: Any]) -> Void = { _ in }
+    ) async throws {
+        let next = try MadeUpEdition.make(change, payload: payload)
         phone.server.set { $0.edition = next }
         guard case .new(let new) = try await library.update() else { throw LibraryProblem.nothing }
         edition = new
@@ -368,6 +370,39 @@ struct MapSenderTests {
             await pair.offer()
         }
         #expect(pair.sent == regions && pair.copies == 0 && pair.shelf.files.count == 5)
+    }
+
+    // MARK: Files of the library
+
+    /// The index is wrong, and signed all the same: what it calls the watch's map is another file of its own.
+    @Test func noOtherFileGoesToTheWatch() async throws {
+        let pair = try await Pair(.make())
+        try await pair.publish {
+            ($0.number, $0.length) = (2, 900)
+        } payload: { payload in
+            var regions = payload["regions"] as! [[String: Any]]
+            regions[0]["watch"] = regions[0]["trails"]
+            payload["regions"] = regions
+        }
+        pair.say()
+        await pair.offer()
+        #expect(pair.sent.isEmpty && pair.sender.state == .notPublished)
+        // All of it is still here.
+        try await pair.reopen()
+        #expect(pair.edition.number == 2)
+    }
+
+    /// Files are kept by their hash, so one with its own name can still be the same as another.
+    @Test func aMapThatIsHereForTheHikerStays() async throws {
+        let made = try MadeUpEdition.make()
+        let basemap = try #require(made.files[made.name("basemap-east")])
+        let pair = try await Pair(.make { ($0.watch, $0.watchFiles) = (["east": 1], ["east": basemap]) })
+        try await pair.library.getMap(of: "east")
+        #expect(await pair.library.rest()["east"]?.files != nil)
+        await pair.offer()
+        #expect(pair.sent == ["east"] && pair.copies == 1)
+        try await pair.reopen()
+        #expect(await pair.library.map(of: "east")?.files != nil)
     }
 
     // MARK: Other watches, other editions, other wishes

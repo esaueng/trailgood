@@ -33,12 +33,18 @@ struct MapsInTheIndexTests {
 
     /// Nothing about a map holds up newer trails and closures.
     @Test func whatIsWrongWithOneCostsNothingElse() async throws {
-        let (name, hash) = ("watch-east.pmtiles", String(repeating: "a", count: 64))
+        let (name, hash) = ("watch-east-aaaaaaaaaaaaaaaa.pmtiles", String(repeating: "a", count: 64))
         let entries: [Any] = [
             NSNull(), "later", 7, [String](), [String: Any](),
             ["name": "../\(name)", "bytes": 5, "sha256": hash], ["name": name, "bytes": 0, "sha256": hash],
             ["name": name, "bytes": 1 << 40, "sha256": hash], ["name": name, "bytes": 5, "sha256": "../a"],
             ["name": name, "bytes": "5", "sha256": hash], ["name": name, "sha256": hash],
+            // Any name but its own.
+            ["name": "watch-east.pmtiles", "bytes": 5, "sha256": hash],
+            ["name": "watch-aaaaaaaaaaaaaaaa.pmtiles", "bytes": 5, "sha256": hash],
+            ["name": "watch-west-aaaaaaaaaaaaaaaa.pmtiles", "bytes": 5, "sha256": hash],
+            ["name": "watch-east-bbbbbbbbbbbbbbbb.pmtiles", "bytes": 5, "sha256": hash],
+            ["name": "watch-east-aaaaaaaaaaaaaaaa.json.gz", "bytes": 5, "sha256": hash],
         ]
         for entry in entries {
             let edition = try MadeUpEdition.make({ ($0.number, $0.watch) = (2, ["east": 1, "west": 1]) }) { payload in

@@ -39,7 +39,8 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     /// The height lines. Nil in an edition from before there were any, when they could not be made, or when what it says
     /// about them can't be used.
     let contours: AppFile?
-    /// The watch's map of it from close up. Nil for the same reasons.
+    /// The watch's map of it from close up. Nil for the same reasons, and when it goes by any other name than its own: whatever else the
+    /// index names, no other file is ever taken for one.
     let watch: AppFile?
 
     /// What its map takes to download, and on the phone.
@@ -82,7 +83,8 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
         basemap = try values.decode(AppFile.self, forKey: .basemap)
         terrain = try values.decode(AppFile.self, forKey: .terrain)
         contours = try values.decodeIfPresent(AppFile.Extra.self, forKey: .contours)?.file
-        watch = try values.decodeIfPresent(AppFile.Extra.self, forKey: .watch)?.file
+        let watch = try values.decodeIfPresent(AppFile.Extra.self, forKey: .watch)?.file
+        self.watch = if let watch, watch.name == "watch-\(id)-\(watch.sha256.prefix(16)).pmtiles" { watch } else { nil }
     }
 }
 

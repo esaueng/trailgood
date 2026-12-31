@@ -60,10 +60,13 @@ fi
 if [ -z "$watchmap" ]; then
     # Only a map with the very hash of the index is taken, wherever it comes from.
     named=$("$python" -I - "$new/Trails/index-1.json" <<'PY'
-import base64, json, sys
+import base64, json, re, sys
 body = json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))
-if "watch" in body:
-    print(body["watch"]["name"], body["watch"]["sha256"])
+watch = body.get("watch")
+name, hash = (str(watch.get(key)) for key in ("name", "sha256")) if isinstance(watch, dict) else ("", "")
+# As in the app: only under its own name, so no other file is ever taken for it.
+if re.fullmatch("[0-9a-f]{64}", hash) and name == f"watch-{hash[:16]}.pmtiles":
+    print(name, hash)
 PY
     )
     if [ -n "$named" ]; then
@@ -80,7 +83,7 @@ PY
         fi
     elif [ -f "$lastmap" ]; then
         watchmap=$lastmap
-        echo "The published trails name no map for the watch. The one from the last time stays." >&2
+        echo "The published trails name no map for the watch that can be used. The one from the last time stays." >&2
     fi
 fi
 # The app on the iPhone has no use for them.

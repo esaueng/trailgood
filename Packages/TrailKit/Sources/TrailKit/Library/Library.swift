@@ -841,8 +841,8 @@ public actor Library {
         FileFetch(file: file, owner: "watch", pieceSize: store.pieceSize)
     }
 
-    /// Gets the map of a region for the watch, checks it and puts it at `place`. It isn't here any more then: this phone has no
-    /// use for it. Only one at a time, and only over Wi-Fi, whatever the hiker allows for their own maps: nobody waits for it. It goes on
+    /// Gets the map of a region for the watch, checks it and puts it at `place`. It never is among the files of the library: this phone
+    /// has no use for it. Only one at a time, and only over Wi-Fi, whatever the hiker allows for their own maps: nobody waits for it. It goes on
     /// after the app was closed, once it is asked for again. During a hike it throws, and one on its way stops.
     ///
     /// Which one is asked for next is not decided here, as the server sees that. See `MapSender`.
@@ -862,9 +862,9 @@ public actor Library {
             let missing = fetch.file.bytes - fetch.received(in: store)
             // It is put together from its pieces while they are still there.
             try space.check(for: missing + store.pieceSize, keeping: FreeSpace.kept, at: store.root)
-            try await fetch.run(in: store, from: slow, mayUseCellular: { false }) { _ in }
+            let whole = try await fetch.get(in: store, from: slow, mayUseCellular: { false }) { _ in }
             try Task.checkCancellation()
-            try store.hand(file, to: place)
+            try store.disk.take(whole, to: place)
         }
         forWatch = (fetch, id, task)
         try? store.saveForWatch(file)

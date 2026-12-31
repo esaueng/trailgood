@@ -215,9 +215,6 @@ struct LibraryStore: Sendable {
         try disk.write(JSONEncoder().encode(file), to: forWatch)
     }
 
-    /// A whole file goes to somebody else, and isn't here any more.
-    func hand(_ file: AppFile, to url: URL) throws { try disk.take(place(of: file), to: url) }
-
     private func read<Value: Decodable>(_ url: URL) -> [String: Value] {
         (try? JSONDecoder().decode([String: Value].self, from: Data(contentsOf: url))) ?? [:]
     }

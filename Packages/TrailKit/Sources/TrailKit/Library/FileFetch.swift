@@ -135,14 +135,24 @@ struct FileFetch: Sendable, Hashable {
         }
     }
 
-    /// Gets what is missing, checks the whole file and adds it to the others. What was damaged is fetched once more from
-    /// the beginning.
+    /// Gets what is missing, checks the whole file and adds it to the others.
     func run(
         in store: LibraryStore, from source: some AssetSource,
         mayUseCellular: @escaping @Sendable () -> Bool = { true },
         received: @escaping @Sendable (Int) -> Void
     ) async throws {
         guard store.url(of: file) == nil else { return received(file.bytes) }
+        try await store.add(
+            file, from: get(in: store, from: source, mayUseCellular: mayUseCellular, received: received))
+    }
+
+    /// The same without the others, and without a look at whether it is among them. What was damaged is fetched once more from the
+    /// beginning.
+    /// - Returns: Where the whole file is, among the parts.
+    func get(
+        in store: LibraryStore, from source: some AssetSource, mayUseCellular: @escaping @Sendable () -> Bool,
+        received: @escaping @Sendable (Int) -> Void
+    ) async throws -> URL {
         for isLast in [false, true] {
             do {
                 try await getPieces(in: store, from: source, mayUseCellular, received: received)
@@ -151,12 +161,13 @@ struct FileFetch: Sendable, Hashable {
                 guard store.disk.size(of: whole) == file.bytes, try store.disk.sha256(of: whole) == file.sha256 else {
                     throw LibraryProblem.damaged(file.name)
                 }
-                return try store.add(file, from: whole)
+                return whole
             } catch LibraryProblem.damaged(let name) {
                 try removeParts(in: store)
                 if isLast { throw LibraryProblem.damaged(name) }
             }
         }
+        throw LibraryProblem.damaged(file.name)
     }
 
     private func getPieces(
