@@ -354,10 +354,9 @@ struct MapSenderTests {
         let pair = try await Pair(.make(five))
         pair.phone.server.set { $0.isStuck = true }
         await pair.offer()
-        let key = "watch-\(pair.edition.watchMaps[0].file.sha256)"
         try await pair.reopen()
-        // iOS goes on with it, and never over cellular.
-        #expect(pair.phone.server.state.withLock(\.goesOnWith) == [key: false])
+        // It stops, and goes on once it is asked for again.
+        #expect(pair.phone.server.state.withLock(\.goesOnWith) == [:])
         pair.phone.server.set { $0.isStuck = false }
         await pair.offer()
         #expect(pair.onTheWay.count == 2)
@@ -370,6 +369,37 @@ struct MapSenderTests {
             await pair.offer()
         }
         #expect(pair.sent == regions && pair.copies == 0 && pair.shelf.files.count == 5)
+    }
+
+    /// iOS goes on with downloads while the app is closed. When it is opened again with a reason against this one, that stops, and the
+    /// hiker's own go on.
+    @Test(arguments: ["low power", "hike", "off", "no watch"])
+    func whatWentOnWithoutTheAppStops(why: String) async throws {
+        let pair = try await Pair(.make(five))
+        pair.phone.server.set { $0.isStuck = true }
+        await pair.offer()
+        try await pair.library.getMap(of: "e")
+        func owners(_ keys: [String]) -> Set<String> { Set(keys.map { String($0.prefix { $0 != "-" }) }) }
+        while owners(pair.phone.server.state.withLock { Array($0.underWay.keys) }) != ["watch", "e"] {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        // The app is gone, and with it all that it did by itself.
+        await pair.library.hikeBegan(in: [])
+        try await pair.reopen()
+        switch why {
+        case "low power": pair.sender.pause = .lowPower
+        case "hike": pair.sender.pause = .hike
+        case "off": pair.sender.isOn = false
+        default: pair.folder = nil
+        }
+        await pair.offer()
+        let (goesOn, stops) = pair.phone.server.state.withLock { ($0.goesOnWith ?? [:], $0.stopsOfUnwaited) }
+        #expect(owners(Array(goesOn.keys)) == ["e"] && stops == 0)
+        pair.phone.server.set { $0.isStuck = false }
+        _ = await pair.library.rest()
+        await pair.look()
+        #expect(pair.asked.isEmpty && pair.sent.isEmpty)
+        #expect(await pair.library.map(of: "e")?.files != nil)
     }
 
     // MARK: Files of the library

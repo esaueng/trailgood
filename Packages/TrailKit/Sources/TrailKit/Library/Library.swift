@@ -190,10 +190,11 @@ public actor Library {
         }
         cleanUp()
         if hold == nil {
-            // What the hiker allows can have changed since, and a map that waits for its turn asks for nothing yet.
-            let wanted =
-                downloads.keys.flatMap { region in fetches(of: region).map { ($0.key, usesCellular(region)) } }
-                + [forWatch.map { ($0.fetch.key, false) }].compactMap(\.self)
+            // What the hiker allows can have changed since, and a map that waits for its turn asks for nothing yet. The one for the
+            // watch always stops: nobody knows here whether it may go on. Whoever asks for it again goes on with what has come.
+            let wanted = downloads.keys.flatMap { region in
+                fetches(of: region).map { ($0.key, usesCellular(region)) }
+            }
             await slow.stop(except: Dictionary(wanted) { first, _ in first })
         } else {
             // Of what iOS has gone on with, a hike stops all, and before the hike goes on.
@@ -895,8 +896,6 @@ public actor Library {
         if forWatch?.id == before.id { forWatch = (before.fetch, nil, nil) }
         guard forWatch?.fetch == before.fetch, forWatch?.task == nil, before.fetch.file != file else { return }
         forgetWatchMap()
-        // iOS can still have it from before the app was closed.
-        if before.task == nil { await slow.stopUnwaited() }
     }
 
     private func forgetWatchMap() {
