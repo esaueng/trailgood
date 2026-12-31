@@ -2,7 +2,8 @@ import Foundation
 import Synchronization
 import WaterKit
 
-/// A file with the tiles of a map (PMTiles, version 3), read by place: only its list of tiles stays in memory.
+/// A file with the tiles of a map (PMTiles, version 3), read by place: only its list of tiles is in memory, from the first tile
+/// that is looked for where the file has any. So one of a region far away costs no more than its head.
 ///
 /// Whatever is in the file, nothing here stops the app. It can be cut off, damaged or made to do harm, and then a tile that can't be
 /// read isn't there. All places in the file have 64 bits, as an `Int` has only 32 on some watches.
@@ -19,15 +20,23 @@ public final class MapArchive: Sendable {
     private static let keptLists = 2
 
     public let zooms: ClosedRange<Int>
+    public let url: URL
+    /// Stays open. So a file that another one takes the place of, or that is removed, can be read to the end of the map.
     private let file: FileHandle
     private let size: UInt64
     private let lists: UInt64
     private let tiles: UInt64
-    private let first: List
+    /// Where there are tiles, from the upper left corner to the lower right one. Nil when the file doesn't say.
+    private let area: (least: WorldPoint, most: WorldPoint)?
+    /// Where the first list is.
+    private let start: (offset: UInt64, length: UInt64)
+    private enum First { case unread, read(List), damaged }
+    private let first = Mutex(First.unread)
     private let others = Mutex<[(offset: UInt64, list: List)]>([])
 
     /// Nil when it isn't there, or isn't such a file.
-    public init?(_ url: URL) {
+    /// - Parameter readsLater: The list is only looked at when it is needed. One that is damaged is then a file without tiles.
+    public init?(_ url: URL, readsLater: Bool = false) {
         guard let file = try? FileHandle(forReadingFrom: url), let size = try? file.seekToEnd(),
             let head = Self.read(file, size: size, at: 0, 127), head.prefix(8) == Data("PMTiles\u{3}".utf8),
             // Both the lists and the tiles in gzip, and vector tiles. All that our maps have.
@@ -35,16 +44,56 @@ public final class MapArchive: Sendable {
         else { return nil }
         func number(_ start: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(head[start + $1]) << UInt64(8 * $1) } }
         let (least, most) = (Int(head[100]), Int(head[101]))
-        guard least <= most, most <= MapTileID.closest,
-            let first = Self.list(file, size: size, at: number(8), number(16))
-        else { return nil }
-        (self.file, self.size, self.first, zooms) = (file, size, first, least...most)
-        (lists, tiles) = (number(40), number(56))
+        guard least <= most, most <= MapTileID.closest else { return nil }
+        (self.url, self.file, self.size, zooms) = (url, file, size, least...most)
+        (lists, tiles, start) = (number(40), number(56), (number(8), number(16)))
+        func degrees(_ start: Int) -> Double {
+            let bits = (0..<4).reduce(UInt32(0)) { $0 | UInt32(head[start + $1]) << UInt32(8 * $1) }
+            return Double(Int32(bitPattern: bits)) / 1e7
+        }
+        area = Self.area(west: degrees(102), south: degrees(106), east: degrees(110), north: degrees(114))
+        if !readsLater, list() == nil { return nil }
+    }
+
+    /// A little more than the file says, 40 m, as its numbers are rounded.
+    private static func area(
+        west: Double, south: Double, east: Double, north: Double
+    ) -> (least: WorldPoint, most: WorldPoint)? {
+        guard west < east, south < north, west >= -180, east <= 180, south >= -90, north <= 90 else { return nil }
+        let least = WorldPoint(Coordinate(latitude: north, longitude: west))
+        let most = WorldPoint(Coordinate(latitude: south, longitude: east))
+        return (WorldPoint(x: least.x - 1e-6, y: least.y - 1e-6), WorldPoint(x: most.x + 1e-6, y: most.y + 1e-6))
+    }
+
+    /// Whether it can have the tile, by its zooms and where it is. That reads nothing.
+    func mayHave(_ tile: MapTileID) -> Bool {
+        guard zooms.contains(tile.zoom) else { return false }
+        guard let area else { return true }
+        let (corner, width) = (tile.corner, tile.width)
+        return corner.x <= area.most.x && corner.x + width >= area.least.x && corner.y <= area.most.y
+            && corner.y + width >= area.least.y
+    }
+
+    /// The first list. Nil when it can't be read, and then it isn't tried again.
+    private func list() -> List? {
+        first.withLock { first in
+            if case .unread = first {
+                first = Self.list(file, size: size, at: start.offset, start.length).map(First.read) ?? .damaged
+            }
+            if case .read(let list) = first { return list }
+            return nil
+        }
+    }
+
+    /// Lets go of the lists. They are read again when they are needed.
+    func forget() {
+        first.withLock { if case .read = $0 { $0 = .unread } }
+        others.withLock { $0 = [] }
     }
 
     /// A tile, unpacked. Nil when it isn't in the file or can't be read.
     public func data(of tile: MapTileID) -> Data? {
-        guard zooms.contains(tile.zoom), let place = place(of: tile.number) else { return nil }
+        guard mayHave(tile), let place = place(of: tile.number) else { return nil }
         let (start, isTooFar) = tiles.addingReportingOverflow(place.offset)
         guard !isTooFar, place.length <= UInt32(Self.largestTile.packed),
             let packed = Self.read(file, size: size, at: start, Int(place.length))
@@ -53,10 +102,10 @@ public final class MapArchive: Sendable {
     }
 
     /// Whether the file lists it. It can still be damaged.
-    public func has(_ tile: MapTileID) -> Bool { zooms.contains(tile.zoom) && place(of: tile.number) != nil }
+    public func has(_ tile: MapTileID) -> Bool { mayHave(tile) && place(of: tile.number) != nil }
 
     private func place(of number: UInt64) -> (offset: UInt64, length: UInt32)? {
-        var list = first
+        guard var list = list() else { return nil }
         for _ in 0..<Self.deepest {
             guard let index = list.last(upTo: number) else { return nil }
             let entry = list.entries[index]
