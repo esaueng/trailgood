@@ -475,7 +475,7 @@ struct HikeScreenTests {
         typealias Limits = FaceWords<Button<Text>>.Limits
         for text in all {
             func chosen(_ size: DynamicTypeSize) throws -> Limits {
-                try Limits.all.first { limits in
+                try Limits.all(at: size).first { limits in
                     let words = FaceWords(text: text, isDimmed: false, height: screen.height, limits: limits) {
                         Button("Way back") {}
                     }
