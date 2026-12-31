@@ -3,9 +3,9 @@ import TrailKit
 import WatchConnectivity
 
 /// Takes in the hikes that the watch has finished, and tells it once they are saved here. Hands it the newest trails and
-/// closures, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
-/// usually is, the units they read, the warnings they want, the hike screen they picked, their routes and favorites, what of all that the watch has, and a
-/// hike under way (`HikeCompanion`), nothing else goes either way.
+/// closures and the maps from close up, as it can't get them itself. Apart from the workout of a hike in Apple Health, how fast the hiker
+/// usually is, the units they read, the warnings they want, the hike screen they picked, whether they want those maps, their routes and
+/// favorites, what of all that the watch has, and a hike under way (`HikeCompanion`), nothing else goes either way.
 final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     private let store: HikeStore
     private let onHike: @MainActor () -> Void
@@ -14,8 +14,10 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// Something about the hike under way.
     var onWord: (@MainActor (Data) async -> Void)?
     var onReach: (@MainActor () -> Void)?
+    /// The watch has taken in a map. It wakes the app for that, to get the next one.
+    var onMap: (@MainActor () async -> Void)?
     /// Decides when the watch gets which files.
-    private let files: ToWatch
+    let files: ToWatch
     /// Sent once that is possible. From here and from the system's own thread, and the watch must not end up with an older
     /// one, such as after "Forget".
     private let word = LastWord<HikeLink.Word> { word in
@@ -24,11 +26,8 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         try? WCSession.default.updateApplicationContext(word.context)
     }
 
-    @MainActor init(
-        store: HikeStore, ownList: @escaping @Sendable () throws -> OwnList, onHike: @escaping @MainActor () -> Void
-    ) {
-        (self.store, self.onHike) = (store, onHike)
-        files = ToWatch(list: ownList)
+    @MainActor init(store: HikeStore, files: ToWatch, onHike: @escaping @MainActor () -> Void) {
+        (self.store, self.files, self.onHike) = (store, files, onHike)
     }
 
     /// `edition` is in use on this iPhone now.
@@ -57,6 +56,10 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         @Sendable func sendScreen(_ pick: HikeScreenPick) { word.change(from: .init()) { $0.screen = pick } }
         HikeScreen.choice.onChange(sendScreen)
         if HikeScreen.choice.isChosen { sendScreen(HikeScreen.choice.value) }
+        // Also when nobody has changed it here: the app can be new on this iPhone, and the watch not.
+        @Sendable func sendWish(_ wantsMaps: Bool) { word.change(from: .init()) { $0.maps = wantsMaps } }
+        ToWatch.wantsMaps.onChange(sendWish)
+        sendWish(ToWatch.wantsMaps.value)
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -104,8 +107,9 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         Task { [onWord] in await onWord?(word) }
     }
 
-    /// The hike is here already, and its workout took longer.
+    /// The hike is here already, and its workout took longer. Or the watch has taken in a map.
     func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
+        if info[HikeLink.maps] != nil { Task { [onMap] in await onMap?() } }
         guard let hike = HikeLink.id(HikeLink.hike, in: info), let workout = HikeLink.id(HikeLink.workout, in: info)
         else { return }
         _ = try? store.note(workoutOfWatch: workout, of: hike)

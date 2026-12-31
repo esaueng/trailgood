@@ -57,6 +57,14 @@ struct WatchView: View {
                             aside.contains(edition.number)
                                 ? "Your watch couldn’t open the newest ones. It goes on with those from before."
                                 : "For all of Michigan. This iPhone hands them over.")
+                        FactLine("Detailed maps", maps.value, maps.text)
+                        SwitchLine(
+                            "Keep detailed maps on my watch", maps.wish,
+                            isOn: Binding {
+                                ToWatch.wantsMaps.value
+                            } set: {
+                                model.toWatch.set(wantsMaps: $0)
+                            })
                         FactLine("Favorites and routes", ownList, "So you can start one there without this iPhone.")
                         FactLine("Pace, units and warnings", "As here")
                     }
@@ -80,6 +88,12 @@ struct WatchView: View {
         .onMap(MapScene())
         .onChange(of: phase) { watch = .read() }
         .onAppear { watch = .read() }
+    }
+
+    private var maps: WatchMapWords {
+        let maps = model.toWatch.maps
+        return WatchMapWords(
+            maps.state, isOn: maps.isOn, pause: maps.pause, connection: model.maps.connection.kind)
     }
 
     private var ownList: String {

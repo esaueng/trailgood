@@ -874,6 +874,12 @@ long for there stands over the number.
   other trails. At worst a red line is beside the one of the hike. Only of its own trail does a hike that is known to be
   from newer trails know more itself.
 - Newer closures from the iPhone come onto the open map, which stays where it is. The card stays with its trail.
+- **The detailed maps come by themselves,** all of Michigan, and nothing on the watch speaks of them. Where one is missing the map
+  from close up is drawn from farther out, with fewer roads. Once it is there the map gets better where it is, also an open
+  one. How it stands is in Settings on the iPhone, under "Apple Watch": "All of Michigan" or "5 of 13 regions", and under that
+  the one thing it waits for, "Waiting for Wi-Fi" or "Your watch is too full. The next one needs 35 MB more there." What the
+  watch has is only what it has said, and before that "Not known yet". A switch takes them away again, and says how much room
+  they take.
 - The card's words grow with the text size as long as some of the map is in sight above it.
 - A warning comes to the front over the full map too, whatever it shows.
 - With the wrist down the same picture stays, dark and with thinner lines. A warning is then black with its sign and words

@@ -219,6 +219,13 @@ struct TestEdition {
         try JSONSerialization.data(withJSONObject: signed).write(to: index)
     }
 
+    /// The regions in the published trails.
+    static func regions() throws -> [String] {
+        let envelope = try object(Data(contentsOf: pack.appending(path: "Trails/index-1.json")))
+        let payload = try XCTUnwrap((envelope["payload"] as? String).flatMap { Data(base64Encoded: $0) })
+        return try XCTUnwrap(object(payload)["regions"] as? [[String: Any]]).compactMap { $0["id"] as? String }
+    }
+
     /// Puts a file with what is new among the published ones, and says what the index has to.
     private static func add(
         _ data: Data, named name: String, as kind: String = "json", to folder: URL

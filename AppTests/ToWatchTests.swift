@@ -4,25 +4,34 @@ import TrailKit
 
 /// The system between the iPhone and a watch, and what the watch app does with what comes.
 @MainActor
-private final class FakeFiles: WatchFiles {
+final class FakeFiles: WatchFiles {
     var folder: URL?
     var context: [String: Any] = [:]
-    var onTheWay: [(file: URL, kind: ToWatch.Kind)] = []
+    var onTheWay: [(file: URL, kind: ToWatch.Kind, id: String)] = []
     var sent: [ToWatch.Kind] = []
-    /// What the last one was sent as.
-    var id: String?
+    /// What each was sent as.
+    var ids: [String] = []
 
     init() throws { folder = try temporaryFolder() }
 
     func send(_ file: URL, as kind: ToWatch.Kind, id: String) {
-        self.id = id
-        onTheWay.append((file, kind))
+        ids.append(id)
+        onTheWay.append((file, kind, id))
         sent.append(kind)
     }
-    func takeBack(_ kind: ToWatch.Kind) { onTheWay.removeAll { $0.kind == kind } }
+    func takeBack(_ kind: ToWatch.Kind, id: String?) {
+        onTheWay.removeAll { $0.kind == kind && (id == nil || $0.id == id) }
+    }
+    func isSending(_ kind: ToWatch.Kind) -> Bool { onTheWay.contains { $0.kind == kind } }
 }
 
-private func temporaryFolder() throws -> URL {
+/// Has no maps.
+private struct NoMaps: MapSource {
+    func getWatchMap(_ hash: String, to place: URL) async throws { throw CancellationError() }
+    func stopWatchMap() async {}
+}
+
+func temporaryFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return folder
@@ -44,7 +53,7 @@ struct ToWatchTests {
         onWatch = OwnListStore(root: try temporaryFolder())
         files = try FakeFiles()
         let (routes, favorites) = (routes, favorites)
-        toWatch = ToWatch(files: files) { try OwnList(routes: routes, favorites: favorites) }
+        toWatch = ToWatch(files: files, maps: NoMaps()) { try OwnList(routes: routes, favorites: favorites) }
         try say()
     }
 
@@ -55,7 +64,7 @@ struct ToWatchTests {
 
     private func arrive() async throws {
         let last = files.onTheWay.popLast()
-        let (file, kind) = try #require(last)
+        let (file, kind, _) = try #require(last)
         let copy = try temporaryFolder().appending(path: "copy")
         try FileManager.default.copyItem(at: file, to: copy)
         try onWatch.keep(parcel: copy)
@@ -86,7 +95,7 @@ struct ToWatchTests {
     /// Each only takes back its own: new closures on their way must not go because a star was given.
     @Test func aRouteDoesNotTakeBackTheTrails() async throws {
         let trails = try temporaryFolder().appending(path: "trails.parcel")
-        files.onTheWay = [(trails, .edition)]
+        files.onTheWay = [(trails, .edition, "7")]
         for name in ["One", "Two"] {
             try routes.save(Route(name: name, savedAt: 1, line: line))
             await toWatch.ownListHasChanged()
@@ -109,6 +118,10 @@ struct ToWatchTests {
         #expect(ToWatch.Kind(nil) == nil && ToWatch.Kind(["later": true]) == nil)
         // The names that go over the air, and that an app already out there knows.
         #expect(ToWatch.Kind.edition.rawValue == HikeLink.edition && ToWatch.Kind.own.rawValue == HikeLink.own)
+        #expect(ToWatch.Kind.map.rawValue == HikeLink.map)
+        let map = ToWatch.Kind.map.metadata("ab")
+        #expect(ToWatch.Kind.map.fits(map, id: "ab") && ToWatch.Kind.map.fits(map, id: nil))
+        #expect(!ToWatch.Kind.map.fits(map, id: "cd") && !ToWatch.Kind.own.fits(map, id: nil))
     }
 
     /// What has stopped the watch app isn't sent for ever, but once more to the next build of it.
@@ -116,7 +129,7 @@ struct ToWatchTests {
         try routes.save(Route(name: "One", savedAt: 1, line: line))
         await toWatch.ownListHasChanged()
         let sent = files.onTheWay.removeLast()
-        let state = try #require(files.id)
+        let state = try #require(files.ids.last)
         #expect(!state.isEmpty)
         let before = files.context
         files.context[HikeLink.aside] = AsideWord([.init(.own, state)]).message
