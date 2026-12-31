@@ -452,10 +452,18 @@ final class OpensAnywayOnTheWatchTests {
         let before = WristWorkout()
         await before.begin { last }
         guard before.isRunning else { return }
+        // It has just begun. Until it runs in Health too, that still gives back the one of the test before.
+        var ran: HKWorkoutSession?
+        for _ in 0..<50 where ran == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            ran = try? await HKHealthStore().recoverActiveWorkoutSession()
+            if abs((ran?.startDate?.timeIntervalSince1970 ?? 0) - last.startedAt) > 0.05 { ran = nil }
+        }
+        let found = try #require(ran)
         let (answers, answer) = AsyncStream.makeStream(of: Void.self)
         let workout = WristWorkout(last: {
             for await _ in answers { break }
-            return try? await HKHealthStore().recoverActiveWorkoutSession()
+            return found
         })
         let model = await opened(workout: workout)
         let (next, hike) = try await next(after: last, on: model)

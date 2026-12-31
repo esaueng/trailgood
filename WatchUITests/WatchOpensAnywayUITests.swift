@@ -124,7 +124,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
         allow(in: app, standingAt: trailhead) { start.exists }
         XCTAssertEqual(sentence.count, 1, app.debugDescription)
         let said = sentence.firstMatch
-        XCTAssertTrue(said.label.contains(Self.notOpened) && said.label.contains("were read on"), said.label)
+        XCTAssertTrue(said.label.contains(Self.notOpened) && said.label.contains("These are from"), said.label)
         XCTAssertLessThanOrEqual(said.frame.maxY, start.frame.minY, "The button comes first")
         // As VoiceOver goes over them.
         let order = app.descendants(matching: .any).allElementsBoundByIndex

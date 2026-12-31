@@ -167,6 +167,9 @@ final class WatchMapUITests: XCTestCase {
             wait(app, for: "All of Michigan")
             // Around Traverse City, where there are many trails. The middle of the state is in Lake Michigan.
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+            sleep(2)
+            // That is as far as the trails can be told apart. A bit closer they are listed too.
+            XCUIDevice.shared.rotateDigitalCrown(delta: 0.1)
             XCTAssertTrue(trails(app).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
             sleep(2)
             // Not one at the edge, where the buttons are.

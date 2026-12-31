@@ -139,17 +139,21 @@ extension XCTestCase {
         ["-hikeScreen", "<\("\"\(name)\"".utf8.map { String(format: "%02x", $0) }.joined())>"]
     }
 
-    /// What a double tap of the fingers does is a button that nobody sees, in the middle of the screen. watchOS 26 lists it all the
-    /// same, before the one with the same words that can be seen. It is only as high as its words.
-    private func isOnlyForTheDoubleTap(_ element: XCUIElement) -> Bool {
-        element.elementType == .button && element.frame.height < 26
+    /// What a double tap of the fingers does is a button that nobody sees, right in the middle of the screen. watchOS 26 lists it all
+    /// the same, before the one with the same words that can be seen. Its height is no sign of it: that of the buttons of an alert is
+    /// only that of their words too.
+    private func isOnlyForTheDoubleTap(_ element: XCUIElement, on screen: CGRect) -> Bool {
+        guard element.elementType == .button else { return false }
+        let frame = element.frame
+        return abs(frame.midX - screen.midX) < 1 && abs(frame.midY - screen.midY) < 1
     }
 
     /// Whether a button is on the screen. The page of the buttons has the same ones, next to it.
     func shows(_ button: String, in app: XCUIApplication) -> Bool {
         let window = app.windows.firstMatch.frame
         return app.buttons.matching(identifier: button).allElementsBoundByIndex.contains {
-            $0.exists && !isOnlyForTheDoubleTap($0) && window.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+            $0.exists && !isOnlyForTheDoubleTap($0, on: window)
+                && window.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
         }
     }
 
@@ -191,7 +195,7 @@ extension XCTestCase {
         for _ in 0..<20 {
             // One that is outside the screen, or goes away at that moment, can't be asked if it can be tapped.
             let found = elements.allElementsBoundByIndex.first {
-                $0.exists && !isOnlyForTheDoubleTap($0) && $0.frame.intersects(screen)
+                $0.exists && !isOnlyForTheDoubleTap($0, on: screen) && $0.frame.intersects(screen)
                     && $0.frame.midY < screen.maxY - 20 && $0.isHittable
             }
             if let found { return found }
@@ -262,6 +266,8 @@ extension XCTestCase {
             _ = trails.firstMatch.waitForExistence(timeout: 20)
         }
         guard face(app).exists else { return }
+        // What it had to say about that hike lies over it.
+        if app.buttons["OK"].waitForExistence(timeout: 1) { tap("OK", in: app) }
         let hardly = app.staticTexts["Too short to save"]
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
         if !hardly.exists, !face(app).label.hasPrefix("Paused") {
