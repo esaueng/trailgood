@@ -242,6 +242,8 @@ This is what stands between the app and all of Michigan.
 - [x] Data: one index file with every region, its version, size and hash. Sign it, as a changed closure is a safety
       problem.
 - [x] Data: make the project public, so that every phone can get the files without an account.
+- [x] App: make the project public too, after checking its history for anything private. The website and the About screen
+      lead to the code. Pull requests come from the owner and collaborators only.
 - [x] App: get trails and closures by itself whenever it is opened with a connection.
 - [ ] App: try that in the background too. iOS decides whether it runs, so never count on it. Not for now: opening the
       app is enough.
@@ -681,7 +683,6 @@ The large cost is people's time to review, not servers. Spend effort there.
 - Hike with it: a real phone, real trees, real cold.
 - Find five hikers for the five-task test, and watch them without helping.
 - Approve hikes, and later the routes and photos of others, until there are other trusted reviewers.
-- Make the app's project public too, after checking its history for anything private. The data project already is.
 - Ask the Michigan DNR and larger parks for permission and data files. One yes is worth more than many photos.
 
 ## Ideas to try later

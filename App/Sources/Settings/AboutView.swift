@@ -36,6 +36,9 @@ struct AboutView: View {
             SettingsList {
                 FactLine("Version", Self.version)
                 PageLine("Licenses and thanks", page: .licenses)
+                AwayLine(
+                    "Source code", "TrailGood is open source. Opens on github.com.",
+                    to: "https://github.com/esaueng/trailgood")
             }
         }
         .onMap(MapScene())
@@ -60,7 +63,8 @@ struct LicensesView: View {
         ("MadeGood", "Copyright 2026 The MadeGood Authors. Apache License 2.0.", "LICENSE"),
         ("MapLibre Native", "Draws the map. BSD 2-Clause License.", "MapLibre.txt"),
         (
-            "National Park", "The letters. Copyright 2025 The National Park Project Authors. SIL Open Font License 1.1.",
+            "National Park",
+            "The letters. Copyright 2025 The National Park Project Authors. SIL Open Font License 1.1.",
             "OFL.txt"
         ),
         ("Noto Sans", "The names on the map. SIL Open Font License 1.1.", "MapAssets/fonts/OFL.txt"),

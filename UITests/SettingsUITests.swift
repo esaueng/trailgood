@@ -230,6 +230,10 @@ final class SettingsUITests: XCTestCase {
 
         app.buttons["Back to Settings"].tap()
         press("About and sources", in: app)
+        let code = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Source code'")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        scroll(to: code, in: app)
+        XCTAssertTrue(code.isHittable)
         press("Licenses and thanks", in: app)
         let parts = [
             ("MadeGood", "Apache License"), ("MapLibre Native", "Redistribution"),
