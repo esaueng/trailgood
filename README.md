@@ -1,7 +1,7 @@
 # TrailGood
 
 An open-source hiking app for iPhone that needs no connection on the trail. It has the trails and closures of all of
-Michigan, over 2,800 of them, from the [TrailGood Data](https://github.com/esaueng/trailgood-data) project, and the
+Michigan, over 3,400 of them, from the [TrailGood Data](https://github.com/esaueng/trailgood-data) project, and the
 detailed map of each region in one tap. This is an early prototype. What is missing for the first public version is in
 the [roadmap](ROADMAP.md).
 
@@ -89,6 +89,12 @@ time. The watch checks their signature itself, and never uses them in the middle
 iPhone ever make the app close, it leaves that aside the next time it opens and goes on with what it had before. Where
 it speaks of closures it then says that newer ones couldn't be opened.
 
+A map of all Michigan is in the watch app, drawn from far away. The detailed ones, with the small roads and paths, come by
+themselves: the iPhone gets those of all 13 regions, about 104 MB, one after the other and only on Wi-Fi, and hands them
+over. Nobody has to pick an area. Trails, closures and your routes always go first, and nothing of it happens during a hike. The
+watch only uses a map that the signed list of its trails names, and keeps 1 GB free. Settings > Apple Watch says how it
+stands, and turns it off.
+
 Your saved routes and your favorites come from the iPhone by themselves too, straight and over no server. So you can open a
 route on the watch and start it there. The watch lays it on its own newest trails and closures, by the same rules as the
 iPhone, each time it is opened or started. One that can't be walked any more stays in the list and says why. Routes are
@@ -123,8 +129,9 @@ scripts/get-pack.sh --maps       # the published trails, 18 MB, 9 MB for the wat
 tuist install && tuist generate
 ```
 
-The full map of the watch is not published with the trails yet. `scripts/get-pack.sh --watch-map <watch-michigan.pmtiles>`
-puts one into the app, and it stays there the next time. Without it the watch has its trails on plain land.
+The watch app gets the map of all Michigan that the published trails name. While they name none, the one from the last time
+stays, and `scripts/get-pack.sh --watch-map <watch-michigan.pmtiles>` puts one into the app by hand. Without any the watch has
+its trails on plain land.
 
 To run it on your iPhone, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`, set your team, and generate
 again.
@@ -141,8 +148,8 @@ No test needs a connection. The UI tests make their own edition of the trails, w
 only a debug build accepts (`UITests/TestEdition.swift`), and their own weather with the same key
 (`UITests/TestWeather.swift`): `edition.set(TestWeather())` before the app starts.
 
-The regions of the watch's map from close up come from outside the app. A debug build takes them from the folder in
-`MAPS_FROM`, and tests from `TEST_RUNNER_MAPS_FROM=<folder> xcodebuild test …`. Then `MapMeasureTests` also prints how much
+The detailed maps of the watch come from the iPhone. A debug build takes them from the folder in `MAPS_FROM` instead, and
+tests from `TEST_RUNNER_MAPS_FROM=<folder> xcodebuild test …`. Then `MapMeasureTests` also prints how much
 memory and time the map takes.
 
 Simulators can't lose contact on time, so tests of a hike on both devices have a stand-in for the other one
@@ -219,13 +226,16 @@ warn once) are the model for the off-trail warning.
 - Trails and closures are not renewed while the app is closed, only the maps you asked for go on downloading. The watch gets
   newer ones only from the iPhone, so they are never newer than those. After 7 days it says that its closures are old.
 - A trail that goes on in the next region is listed once for each region, with its part there. A route can go over both.
-- The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes, routes
-  and new closures get from one device to the other still have to be seen on a real watch.
+- The watch app has only been tried in the simulator. How long the battery lasts, how the taps feel, and how hikes, routes,
+  new closures and detailed maps get from one device to the other still have to be seen on a real watch.
 - When you delete a hike that the watch saved in Apple Health, the iPhone tries to remove it there too, and tells you if it
   can't. Apple doesn't say whether it may.
 - The warnings for the dark, the weather and the battery have only been tried in tests and the simulator, which has no
   battery and doesn't vibrate. The watch has no weather, so it doesn't tell of rain or storms.
-- The watch has no search yet, and can't make or change a route. Its map only has the trails, no roads or water.
+- The watch has no search yet, and can't make or change a route.
+- The detailed maps of the watch are not published yet. Until they are, and until all of them are on the watch, its map from
+  close up has fewer roads and no small paths where one is missing. How long it takes until all 13 have come over has to be
+  seen on real devices.
 - A new route or star is on the watch once watchOS has handed it over. How soon that is has to be seen on a real one. During a
   hike on the watch it waits until that is over.
 - A hike on both devices has only been tried in tests and on paired simulators. How fast one follows the other, what it
