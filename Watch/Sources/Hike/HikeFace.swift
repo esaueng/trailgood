@@ -239,6 +239,9 @@ struct TextLimits: Hashable {
         .init(large: .large, small: .xxLarge), .init(large: .large, small: .large), smallest,
     ]
     static let smallest = TextLimits(large: .xSmall, small: .xSmall)
+
+    /// The same where the hiker has set this size.
+    func at(_ size: DynamicTypeSize) -> TextLimits { TextLimits(large: min(large, size), small: min(small, size)) }
 }
 
 /// The number and what it counts, with what matters more over it.
@@ -251,6 +254,7 @@ struct WordsAtTheBottom: View {
     /// Its corners take some of the room.
     let isRinged: Bool
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// Under the arrow of the hiker, as large as there is room for. Only what doesn't even fit there in the usual size begins
     /// under the clock.
@@ -258,9 +262,13 @@ struct WordsAtTheBottom: View {
         let limits: TextLimits
         var isUnderTheHiker = false
 
-        static let all =
-            TextLimits.all.filter { $0.small >= .large }.map { Room(limits: $0, isUnderTheHiker: true) }
-            + TextLimits.all.map { Room(limits: $0) }
+        /// Those that differ where the hiker has set this size.
+        static func all(at size: DynamicTypeSize, hasHiker: Bool) -> [Room] {
+            let under = hasHiker ? TextLimits.all.filter { $0.small >= .large } : []
+            return
+                (under.map { Room(limits: $0.at(size), isUnderTheHiker: true) }
+                + TextLimits.all.map { Room(limits: $0.at(size)) }).once
+        }
     }
 
     private static func bottom(on screen: WatchScreen, isRinged: Bool) -> Double {
@@ -273,7 +281,7 @@ struct WordsAtTheBottom: View {
     var body: some View {
         let top = face.map.me == nil ? 0 : max(screen.height * hiker + 20 - screen.clock.maxY, 0)
         ViewThatFits(in: .vertical) {
-            ForEach(Room.all, id: \.self) { room in
+            ForEach(Room.all(at: textSize, hasHiker: top > 0), id: \.self) { room in
                 HikeWordsView(
                     words: words, problems: face.problems, isInTwo: isInTwo, turn: face.turn, limits: room.limits
                 )
@@ -360,9 +368,10 @@ struct HikeWordsView: View {
             }
             // They can't grow next to each other, so large text has one of them, and larger.
             if isInTwo, !textSize.isAccessibilitySize, let first = words.number, let time = words.aboutTime {
+                let largest = min(textSize, max(limits.large, limits.small))
                 // Both names on one line, in one size: rather a shorter one than smaller letters.
                 ViewThatFits(in: .horizontal) {
-                    ForEach(Self.pairSizes, id: \.self) { size in
+                    ForEach(largest.different(Self.pairSizes), id: \.self) { size in
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             pair(first, words.short ?? "", .leading, size)
                             Spacer(minLength: 8)
@@ -437,12 +446,13 @@ private struct BigNumber: View {
     let face: HikeFace
     let words: HikeWords
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let isRinged = face.edge != nil
         VStack(spacing: 4) {
             ViewThatFits(in: .vertical) {
-                ForEach(TextLimits.all, id: \.self) { limits in
+                ForEach(TextLimits.all.map { $0.at(textSize) }.once, id: \.self) { limits in
                     HikeWordsView(
                         words: words, problems: face.problems, limits: limits,
                         sizes: (screen.between(45, 57), screen.between(15, 17)))

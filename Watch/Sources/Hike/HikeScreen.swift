@@ -19,6 +19,14 @@ struct WatchScreen: Equatable {
         return known.min { abs($0.width - width) < abs($1.width - width) }?.corner ?? 40
     }
 
+    /// How wide a row of a list is inside, as seen on the simulators: watchOS only tells once it lays one out (`RowRoom`).
+    var rowInside: Double {
+        let known: [(width: Double, side: Double)] = [
+            (162, 9.5), (176, 11.5), (184, 10.5), (187, 13), (198, 12.5), (205, 15.5), (208, 15),
+        ]
+        return width - 2 * (known.min { abs($0.width - width) < abs($1.width - width) }?.side ?? 15)
+    }
+
     /// Between the small watch and the large ones.
     func between(_ small: Double, _ large: Double) -> Double {
         small + (large - small) * min(max((width - 162) / (205 - 162), 0), 1)

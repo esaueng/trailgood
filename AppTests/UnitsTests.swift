@@ -151,6 +151,22 @@ struct UnitsTests {
         #expect(heard.all.withLock { $0 } == [Self.kilometers, Self.miles])
     }
 
+    /// Every number asks for them, and the system takes long to say it.
+    @Test func theDeviceIsAskedOnce() {
+        let units = UnitChoice.ofThisDevice
+        let asked = UnitChoice.timesAsked.load(ordering: .relaxed)
+        for _ in 0..<100 { #expect(UnitChoice.ofThisDevice == units) }
+        #expect(UnitChoice.timesAsked.load(ordering: .relaxed) == asked)
+        // Each is what its Language & Region says.
+        for (name, length, heat) in [
+            ("en_US", UnitChoice.Length.miles, UnitChoice.Temperature.fahrenheit), ("de_DE", .kilometers, .celsius),
+            ("en_US@measure=metric", .kilometers, .celsius), ("en_US@mu=celsius", .miles, .celsius),
+        ] {
+            let units = UnitChoice(of: Locale(identifier: name))
+            #expect(units.length == length && units.temperature == heat && units.pace == .minutes, "\(name)")
+        }
+    }
+
     /// Another version of the app can have a unit that this one doesn't know.
     @Test func whatComesFromAnotherVersionIsRead() throws {
         let read = try JSONDecoder().decode(
