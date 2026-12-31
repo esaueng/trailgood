@@ -165,11 +165,15 @@ final class WatchMapUITests: XCTestCase {
             reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
             XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
             wait(app, for: "All of Michigan")
-            // Around Grayling. The middle of the state is in Lake Michigan.
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
+            // Around Traverse City, where there are many trails. The middle of the state is in Lake Michigan.
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
             XCTAssertTrue(trails(app).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
             sleep(2)
-            trails(app).firstMatch.tap()
+            // Not one at the edge, where the buttons are.
+            let free = app.windows.firstMatch.frame.insetBy(dx: 30, dy: 55)
+            let trail = trails(app).allElementsBoundByIndex.first { free.contains($0.frame) }
+            XCTAssertNotNil(trail, app.debugDescription)
+            trail?.tap()
             XCTAssertTrue(card(app).waitForExistence(timeout: 5), app.debugDescription)
             sleep(1)
             app.buttons["Find you on the map"].firstMatch.tap()
