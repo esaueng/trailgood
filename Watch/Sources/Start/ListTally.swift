@@ -1,8 +1,10 @@
 #if DEBUG
-    import Synchronization
+    import SwiftUI
 
-    /// How often a list did what takes long, for the tests that count it. The same as `MapTally` for the full map.
-    enum ListTally {
+    /// How often a list did what takes long, for the tests that count it, as `MapTally` does for the full map. A screen counts in the
+    /// one that it was given: next to a test the app shows a screen of its own.
+    @MainActor
+    final class ListTally {
         enum Work: CaseIterable {
             /// All of the first list was looked at again.
             case list
@@ -10,15 +12,17 @@
             case tries
         }
 
-        private static let counts = Mutex<[Work: Int]>([:])
+        private var counts: [Work: Int] = [:]
 
-        static func count(_ work: Work) { counts.withLock { $0[work, default: 0] += 1 } }
+        func count(_ work: Work) { counts[work, default: 0] += 1 }
         /// Since the last time.
-        static func take() -> [Work: Int] {
-            counts.withLock {
-                defer { $0 = [:] }
-                return $0
-            }
+        func take() -> [Work: Int] {
+            defer { counts = [:] }
+            return counts
         }
+    }
+
+    extension EnvironmentValues {
+        @Entry var tally: ListTally?
     }
 #endif

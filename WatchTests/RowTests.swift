@@ -125,16 +125,19 @@ struct RowTests {
     @Test(arguments: sizes) func noRowTriesSizes(size: DynamicTypeSize) async throws {
         let model = try #require(ActionButton.model)
         let hikes = try await Self.some()
+        let tally = ListTally()
         for screen in Self.screens {
-            _ = ListTally.take()
             for hike in hikes {
                 let row = HikeRow(hike: hike, away: 12_345, edition: 1).environment(model).environment(\.screen, screen)
-                _ = try picture(row, size, screen.rowInside)
+                _ = try picture(row.environment(\.tally, tally), size, screen.rowInside)
                 let count = CountRow(name: hike.place, count: 1234).environment(\.screen, screen)
-                _ = try picture(count, size, screen.rowInside)
+                _ = try picture(count.environment(\.tally, tally), size, screen.rowInside)
             }
-            #expect(ListTally.take()[.tries] == nil, "\(screen.width)")
+            #expect(tally.take()[.tries] == nil, "\(screen.width)")
         }
+        // It does count.
+        _ = try picture(OneLine { Text("Closed") }.environment(\.tally, tally), size, 100)
+        #expect(tally.take()[.tries] != nil)
     }
 
     /// Of a watch that nobody has measured yet.

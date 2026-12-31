@@ -75,6 +75,9 @@ struct OneLine<Words: View>: View {
     var least = DynamicTypeSize.large
     @ViewBuilder var words: Words
     @Environment(\.dynamicTypeSize) private var textSize
+    #if DEBUG
+        @Environment(\.tally) private var tally
+    #endif
 
     static var sizes: [DynamicTypeSize] {
         [.accessibility5, .accessibility3, .accessibility1, .xxxLarge, .xLarge, .large, .small, .xSmall]
@@ -82,7 +85,7 @@ struct OneLine<Words: View>: View {
 
     var body: some View {
         #if DEBUG
-            let _ = ListTally.count(.tries)
+            let _ = tally?.count(.tries)
         #endif
         ViewThatFits(in: .horizontal) {
             ForEach(textSize.different(Self.sizes, least: least), id: \.self) { size in

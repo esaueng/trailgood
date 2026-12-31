@@ -47,6 +47,9 @@ struct Name: View {
     @Environment(\.room) private var room
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.legibilityWeight) private var legibility
+    #if DEBUG
+        @Environment(\.tally) private var tally
+    #endif
 
     init(_ text: String) {
         let words = text.split(separator: " ")
@@ -106,7 +109,7 @@ struct Name: View {
 
     @ViewBuilder private var tried: some View {
         #if DEBUG
-            let _ = ListTally.count(.tries)
+            let _ = tally?.count(.tries)
         #endif
         ViewThatFits(in: .horizontal) {
             ForEach(looks, id: \.self) { look in

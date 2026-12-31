@@ -27,6 +27,9 @@ struct StartView: View {
     /// Which list that is.
     @State private var word: OwnWord?
     @State private var path: [Step] = []
+    #if DEBUG
+        @Environment(\.tally) private var tally
+    #endif
 
     init(edition: Edition, nearby: WatchModel.Order, own: OwnList, word: OwnWord?) {
         self.edition = edition
@@ -37,7 +40,7 @@ struct StartView: View {
 
     var body: some View {
         #if DEBUG
-            let _ = ListTally.count(.list)
+            let _ = tally?.count(.list)
         #endif
         let whereabouts = model.whereabouts
         let near = Array(list.hikes.prefix(max(Self.most, list.hikes.prefix { $0.isThere }.count)))
