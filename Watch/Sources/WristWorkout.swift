@@ -55,6 +55,8 @@ final class WristWorkout: NSObject {
     /// The hike that the workout is of. The next one can begin while Health still has this one. Nil for one taken back, until it is
     /// known.
     private(set) var hike: HikeRecording.ID?
+    /// Of which hike one that was taken back is, as noted when it began.
+    private var noted: HikeRecording.ID?
     /// How many beginnings wait for Health right now.
     private var beginnings = 0
     private var session: HKWorkoutSession?
@@ -132,6 +134,7 @@ final class WristWorkout: NSObject {
             // In the past for a hike that goes on after an empty battery.
             let date = Date(timeIntervalSince1970: recording.startedAt)
             session.startActivity(with: date)
+            Self.note(recording)
             ActionButton.leadsBack(true)
             try await builder.beginCollection(at: date)
             let breaks = Self.breaks(of: recording)
@@ -174,14 +177,32 @@ final class WristWorkout: NSObject {
         take(found, of: nil)
         ActionButton.leadsBack(true)
         // Nobody could tell what it is of.
-        if startedAt == nil { discard(nil) }
+        guard let startedAt else {
+            discard(nil)
+            return nil
+        }
+        noted = Self.noted(at: startedAt)
         return startedAt
     }
 
-    /// Whether the workout that runs is of this hike. One that was taken back is of the hike that began with it.
+    /// Whether the workout that runs is of this hike. For one that was taken back that was noted when it began. An older version of
+    /// the app didn't do that: then it is of the hike that began with it.
     func isOf(_ recording: HikeRecording) -> Bool {
-        if let hike { return hike == recording.id }
+        guard session != nil else { return false }
+        if let hike = hike ?? noted { return hike == recording.id }
         return startedAt.map { abs($0 - recording.startedAt) < 1 } ?? false
+    }
+
+    // Health gives a workout back without what it was begun for, and another hike can have begun on the iPhone in the same second.
+    private static let note = "workoutHike"
+    static func note(_ recording: HikeRecording, in defaults: UserDefaults = .standard) {
+        defaults.set(["hike": recording.id.uuidString, "startedAt": recording.startedAt], forKey: note)
+    }
+    static func noted(at startedAt: Double, in defaults: UserDefaults = .standard) -> HikeRecording.ID? {
+        guard let last = defaults.dictionary(forKey: note), let hike = last["hike"] as? String,
+            let began = last["startedAt"] as? Double, abs(began - startedAt) < 1
+        else { return nil }
+        return UUID(uuidString: hike)
     }
 
     @discardableResult
@@ -191,7 +212,7 @@ final class WristWorkout: NSObject {
             healthStore: store, workoutConfiguration: session.workoutConfiguration)
         session.delegate = self
         builder.delegate = self
-        (self.session, self.builder, self.hike, problem) = (session, builder, hike, nil)
+        (self.session, self.builder, self.hike, noted, problem) = (session, builder, hike, nil, nil)
         return builder
     }
 
@@ -267,9 +288,9 @@ final class WristWorkout: NSObject {
     }
 
     /// Ends it without saving anything. The workout of another hike goes on.
-    /// - Parameter recording: Nil for one that was taken back and is of no hike.
+    /// - Parameter recording: Nil for the one that runs, whatever it is of.
     func discard(_ recording: HikeRecording?) {
-        guard recording.map(isOf) ?? (hike == nil) else { return }
+        guard recording.map(isOf) ?? true else { return }
         if session != nil { ActionButton.leadsBack(false) }
         session?.end()
         builder?.discardWorkout()

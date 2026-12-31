@@ -352,6 +352,35 @@ final class OpensAnywayOnTheWatchTests {
         twice.discard()
     }
 
+    /// The iPhone starts the next hike while the hiker is still to be asked about the last one. That is over then, and its workout
+    /// isn't in the way.
+    @Test func theNextHikeEndsTheOneThatWasNeverEnded() async throws {
+        let last = try await cutOff(by: .phone)
+        for _ in 0..<2 { stop(at: StepNotes.Thing(.hike, last.id.uuidString)) }
+        // Not on a watch where Health isn't allowed.
+        let workout = WristWorkout.shared
+        workout.discard(nil)
+        await workout.begin { last }
+        let isAllowed = workout.isRunning
+        let model = await opened()
+        #expect(model.session == nil && model.forgotten?.id == last.id)
+        #expect(workout.isRunning == isAllowed)
+
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        var next = HikeRecording(
+            hike: hike, startedAt: last.startedAt + 0.5, edition: try edition(model).number)
+        next.beginStretch(by: .phone, after: 0)
+        try await model.follow(HikeCopy(next, lines: []), on: HandedHike(hike, next))
+        #expect(model.session?.id == next.id && model.forgotten == nil)
+        #expect(HikeStore(root: root.appending(path: "Hikes")).saved(last.id)?.endedAt != nil)
+        try await wait { workout.hike == (isAllowed ? next.id : nil) }
+        // Too late to go on with it.
+        await model.goOn(with: last)
+        #expect(model.session?.id == next.id)
+        model.leave(isDeleted: true)
+        #expect(!workout.isRunning)
+    }
+
     /// The list from before is just being watched when a long hike comes from the iPhone, and opening that takes longer.
     @Test func aHikeIsWatchedForAsLongAsItIsOpened() async throws {
         let model = await opened(moment: .milliseconds(100))

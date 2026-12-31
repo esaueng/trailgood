@@ -196,11 +196,23 @@ struct WristTests {
             #expect(workout.isOf(hikes[0]) && !workout.isOf(hikes[1]))
             #expect(await workout.finish(hikes[1], track: []) == nil)
             workout.discard(hikes[1])
-            workout.discard(nil)
             #expect(workout.hike == hikes[0].id)
         }
         workout.discard(hikes[0])
         #expect(workout.hike == nil && !workout.isRunning)
+        #expect(!workout.isOf(hikes[0]))
+    }
+
+    /// Health gives a workout back without its hike. iPhone and watch can each have begun one in the same second.
+    @Test func aWorkoutTakenBackIsOfTheHikeThatWasNoted() throws {
+        let defaults = try #require(UserDefaults(suiteName: "app.trailgood.tests"))
+        defer { defaults.removePersistentDomain(forName: "app.trailgood.tests") }
+        #expect(WristWorkout.noted(at: 1000, in: defaults) == nil)
+        let hike = HikeRecording(hike: .withoutTrail(named: ""), startedAt: 1000)
+        WristWorkout.note(hike, in: defaults)
+        #expect(WristWorkout.noted(at: 1000.4, in: defaults) == hike.id)
+        // Of an older version of the app, which noted nothing.
+        #expect(WristWorkout.noted(at: 5000, in: defaults) == nil)
     }
 
     /// Health can take minutes to say what is allowed. Nothing waits for that on the main thread, and no workout begins for a

@@ -476,18 +476,32 @@ final class WatchModel {
         await waitForHealth { _ = await looking.value }
         let isThere = await looking.value != nil
         Self.log.notice("Workout to take back: \(isThere)")
-        // Health can have taken long enough for the next hike to be under way.
-        let isOpen = session.map { !$0.isEnded && workout.isOf($0.recording) } ?? false
-        if isThere, !isOpen, !(forgotten.map(workout.isOf) ?? false) {
-            // Cut off between saving the hike and saving its workout. The hike can also be on the iPhone by now, which has saved it
-            // in Health itself if it may.
-            if let ended = withoutWorkout().first(where: workout.isOf) {
-                await saveWorkout(of: ended)
-            } else {
-                workout.discard(nil)
-            }
+        if let session, !session.isEnded {
+            // Health can have taken long enough for the next hike to be under way.
+            await accompany(session)
+        } else if isThere {
+            let hike = store.all().first(where: workout.isOf)
+            // One that was never ended waits for the hiker, or is just about to go on.
+            if let hike, hike.endedAt == nil, forgotten?.id == hike.id || isBeginning { return }
+            await endWorkout(of: hike)
         }
-        if let session, !session.isEnded { await accompany(session) }
+    }
+
+    /// Ends the workout that runs, which can be cut off between saving the hike and saving its workout.
+    /// - Parameter hike: What it is of. Nil when that is on the iPhone by now, which has saved it in Health itself if it may.
+    private func endWorkout(of hike: HikeRecording?) async {
+        if let hike, hike.endedAt != nil { await saveWorkout(of: hike) } else { workout.discard(nil) }
+    }
+
+    /// Health has one workout at a time. The one of another hike is saved first, and that hike is over.
+    private func makeWay(for session: HikeSession) async {
+        // By now that can be the one of a hike that began even later.
+        guard workout.isRunning,
+            ![session, self.session].contains(where: { $0.map { workout.isOf($0.recording) } ?? false })
+        else { return }
+        let other = store.all().first(where: workout.isOf)
+        if let other, other.endedAt == nil { close(other) }
+        await endWorkout(of: other.flatMap { store.saved($0.id) })
     }
 
     /// The heart rate as last measured during this hike, which can be a while ago. Nil without a workout or a measurement.
@@ -497,6 +511,7 @@ final class WatchModel {
     private func accompany(_ session: HikeSession) async {
         workout.onHeart = { [weak self] in self?.companion.measured($0, of: $1) }
         let beginning = Task {
+            await makeWay(for: session)
             await workout.begin { self.session === session && !session.isEnded ? session.recording : nil }
             hasChanged()
         }
@@ -541,7 +556,9 @@ final class WatchModel {
     func goOn(with recording: HikeRecording) async {
         // It is open all along, as the iPhone had recorded it.
         if session?.id == recording.id { return companion.goOnAlone() }
-        guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
+        // One from the iPhone is just coming. It closes this one, or the hiker is asked again.
+        if session == nil, isBeginning { return forgotten = recording }
+        guard session == nil, case .ready(let edition) = state else { return }
         isBeginning = true
         defer { isBeginning = false }
         await releasing?.value
@@ -560,7 +577,8 @@ final class WatchModel {
             return
         }
         close(recording)
-        await release()
+        // The next one can be under way.
+        if session?.isEnded != false { await release() }
         if let closed = store.saved(recording.id), closed.endedAt != nil { await saveWorkout(of: closed) }
         sender.send()
         // One from the iPhone can be under way by now.
@@ -1156,6 +1174,11 @@ extension WatchModel: HikeHost {
             let new = try await HikeSession.follow(copy, on: handed, store: store, places: source())
             guard session == nil else { throw CancellationError() }
             session = new
+            // Only one goes on, as when the app opens.
+            if let left = forgotten {
+                forgotten = nil
+                close(left)
+            }
             willBeSeen(step, on: .hike)
         } catch {
             step?.end()
