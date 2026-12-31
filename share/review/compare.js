@@ -7,6 +7,10 @@
 // costs. So does moving along the net by more or less than the walker did, and getting onto the net or off it costs the most.
 // So what a line follows hangs together: whoever crosses one trail after another is on none of them, although one is always
 // near, and whoever is off for a few steps hasn't left it.
+//
+// Where many trails cross, a match can zigzag from one to the next under somebody who walks straight on. So the direction is
+// looked at over a longer stretch too. This has a limit: where ways are so close that one is always within reach of GPS, and
+// lead less than about 20 to 25 degrees away from the walk, nobody can tell, and it counts as along them.
 
 const EARTH = 6_378_137;
 const TURN = Math.PI / 180;
@@ -15,6 +19,10 @@ const TURN = Math.PI / 180;
 const STEP = 10;
 /** m, ahead and behind, for the direction. Shorter, and GPS decides it. */
 const REACH = 30;
+/** m, the same for a longer look, in which GPS weighs less. In a bend the shorter one is right, so a step is only turned if both say so. */
+const FURTHER = 60;
+/** Whoever is turned by more than so many degrees for more than half of so many m isn't following it, however near it is. */
+const [ACROSS, WINDOW] = [20, 200];
 /** Off by this many m, or by this many degrees, costs a half. So does moving this many m more or less than the walker. */
 const [OFF, TURNED, SLIPPED] = [15, 30, 12];
 /** What following nothing costs, for each step. As much as being 23 m off a trail that leads the same way. */
@@ -197,14 +205,14 @@ function steps(piece) {
   const unit = metres(points[0][1]);
   const count = Math.max(1, Math.round((along.at(-1) * unit) / STEP));
   const step = along.at(-1) / count;
-  const reach = REACH / unit;
   return {
     along,
     // m
     step: step * unit,
     places: Array.from({ length: count + 1 }, (_, index) => {
       const here = index * step;
-      return { at: at(points, along, here), along: here, heading: direction(at(points, along, here - reach), at(points, along, here + reach)) };
+      const over = (reach) => direction(at(points, along, here - reach / unit), at(points, along, here + reach / unit));
+      return { at: at(points, along, here), along: here, heading: over(REACH), further: over(FURTHER) };
     }),
   };
 }
@@ -264,6 +272,21 @@ function follow(places, ways, step) {
   return states.reverse();
 }
 
+/** The same without the stretches that are walked at an angle to what they are said to follow. */
+function steady(nodes, places, step) {
+  const across = nodes.map((node, index) => node !== null && Math.min(between(node.heading, places[index].heading), between(node.heading, places[index].further)) > ACROSS);
+  const window = Math.min(nodes.length, Math.round(WINDOW / step));
+  const kept = [...nodes];
+  let count = 0;
+  across.forEach((isAcross, last) => {
+    count += isAcross - (across[last - window] ?? false);
+    if (last < window - 1 || count <= window / 2) return;
+    // From the first that is turned to the last, so that what comes before and after stays.
+    kept.fill(null, across.indexOf(true, last - window + 1), across.lastIndexOf(true, last) + 1);
+  });
+  return kept;
+}
+
 /**
  * What one line shows.
  *
@@ -276,7 +299,7 @@ export function compare(pieces, ways) {
   const stretches = [];
   for (const piece of pieces) {
     const { places, along: lengthsOf, step } = steps(piece);
-    const states = follow(places, ways, step).map((node) => (node ? (node.trails.length ? "trails" : "base") : "neither"));
+    const states = steady(follow(places, ways, step), places, step).map((node) => (node ? (node.trails.length ? "trails" : "base") : "neither"));
     for (let begin = 0; begin < states.length; ) {
       let end = begin;
       while (states[end + 1] === states[begin]) end += 1;

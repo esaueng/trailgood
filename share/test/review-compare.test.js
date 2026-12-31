@@ -98,6 +98,50 @@ test("whoever crosses one trail after another at an angle is on none of them", (
   assert.ok(look([noisy(way([-500, -290], [500, 290]), 1)], { trails: mixed.filter((_, index) => index % 2), base: mixed.filter((_, index) => !(index % 2)) }).along.neither > 1000);
 });
 
+/** 2 km long trails side by side, `apart` m from each other and `degrees` to the north of east, over a strip 1 km wide. */
+const sloping = (degrees, apart) => {
+  const count = Math.round(1000 / apart);
+  const [x, y] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+  return Array.from({ length: count }, (_, index) => {
+    const off = (index - count / 2) * apart;
+    return way([-1000 * x - off * y, -1000 * y + off * x], [1000 * x - off * y, 1000 * y + off * x]);
+  });
+};
+const straight = way([-600, 0], [600, 0]);
+
+test("whoever walks straight through a net of trails is on none, however near they are", () => {
+  // The match could go zigzag, from one crossing to the next. Both at once, or only trails that lead the same way.
+  const nets = [20, 30, 40, 60].flatMap((apart) => [30, 40].map((degrees) => [`${apart} m, ${degrees} degrees, crossing`, [...sloping(degrees, apart), ...sloping(-degrees, apart)]]));
+  for (const degrees of [30, 45]) nets.push([`10 m, ${degrees} degrees`, sloping(degrees, 10)]);
+  for (const [what, net] of nets) {
+    for (const [kind, off] of [["trails", 0], ["trails", 2], ["trails", 5], ["base", 2]]) {
+      const { along } = look([noisy(straight, 1, off)], { [kind]: net });
+      assert.ok(along.neither > 1100, `${what}, ${kind}, ${off} m: ${JSON.stringify(along)}`);
+    }
+  }
+  // Also a short line, and only as far as the net goes: the trail that leads there stays known.
+  assert.equal(look([noisy(way([-90, 0], [90, 0]), 1, 2)], { trails: [...sloping(30, 40), ...sloping(-30, 40)] }).stretches.length, 1);
+  const net = [...sloping(30, 40), ...sloping(-30, 40)];
+  const { along } = look([noisy(way([-2600, 0], [600, 0]), 1, 2)], { trails: [way([-2600, 0], [-1000, 0]), ...net] });
+  assert.ok(along.trails > 1500 && along.neither > 1100, JSON.stringify(along));
+});
+
+test("whoever turns with the trails of a net is on them", () => {
+  const net = [...sloping(30, 40), ...sloping(-30, 40)];
+  const [x, y] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+  // 200 m along one, then 200 m along the one that crosses it there. Every 40 m of it there is another one.
+  const zigzag = Array.from({ length: 7 }, (_, index) => [index * 200 * x - 600 * x, index % 2 ? 200 * y : 0]);
+  for (const seed of seeds) {
+    for (const kind of ["trails", "base"]) assert.deepEqual(look([noisy(way(...zigzag), seed, 5)], { [kind]: net }).stretches, [], `${seed}`);
+  }
+});
+
+test("where trails are close and lead nearly the same way, GPS can't tell, and it is a known one", () => {
+  for (const seed of seeds) {
+    for (const net of [sloping(10, 10), [...sloping(10, 30), ...sloping(-10, 30)]]) assert.deepEqual(look([noisy(straight, seed, 5)], { trails: net }).stretches, []);
+  }
+});
+
 test("whoever hops from one trail to the next is on none of them", () => {
   for (const apart of [40, 60, 100]) {
     // 80 m along one, across to the next, 80 m along that.

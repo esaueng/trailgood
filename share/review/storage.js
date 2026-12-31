@@ -180,16 +180,17 @@ export async function fetchLines(storage, tell = () => {}) {
 }
 
 /**
- * Finishes these lines, as many as it can. `seen` has the text that was looked at, by name.
+ * Finishes these lines, as many as it can. `seen` has the text that was looked at, by name, and `before` the names of which
+ * nobody knows since an earlier try.
  * `done` are the names whose line is gone, `unsure` those of which nobody knows, and `problems` say why others are still there.
  */
-export async function finishAll(seen, storage) {
+export async function finishAll(seen, storage, before = new Set()) {
   const done = [];
   const unsure = [];
   const problems = new Set();
   await each(seen, async ([name, text]) => {
     try {
-      await finish(name, text, storage);
+      await finish(name, text, storage, before.has(name));
       done.push(name);
     } catch (error) {
       if (error instanceof Unsure) unsure.push(name);

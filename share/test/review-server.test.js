@@ -181,25 +181,125 @@ test("says what is still there when only some could be finished", async () => {
   assert.deepEqual(now.places.map(({ same }) => same), [1, 1]);
 });
 
-test("what nobody knows is neither finished nor left, until it is asked again", async () => {
+/**
+ * A storage that says nothing any more about line 1 once it was asked to put a mark there. `isTaken` is whether the mark is there
+ * all the same. Everything goes by the name, as several lines are finished at the same time.
+ */
+function losesLine1(isTaken) {
   const { get: read, put } = storage;
-  let isSilent = false;
+  const state = { isSilent: false };
   storage.put = async (name, text) => {
-    await put.call(storage, name, text);
-    isSilent = name === nameOf(1);
+    if (name !== nameOf(1)) return put.call(storage, name, text);
+    if (isTaken) await put.call(storage, name, text);
+    state.isSilent = true;
     throw new Error("lost");
   };
   storage.get = async (name) => {
-    if (isSilent && name === nameOf(1)) throw new Error("lost");
+    if (name === nameOf(1) && state.isSilent) throw new Error("lost");
     return read.call(storage, name);
   };
+  state.comeBack = () => Object.assign(storage, { get: read, put });
+  return state;
+}
+const finishing = async (lines) => JSON.parse((await post("/api/finish", { lines })).text);
+/** Finishes the two lines of the shared place, and nobody knows of one of them. */
+async function untilUnsure() {
   const { places: [shared] } = await get("/api/overview");
-  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: shared.lines })).text), { finished: 1, unsure: 1, left: 0, problems: [] });
+  assert.deepEqual(await finishing(shared.lines), { finished: 1, unsure: 1, left: 0, problems: [] });
+  const { waiting, unsure, places } = await get("/api/overview");
+  assert.deepEqual([waiting, unsure.length, places], [2, 1, []]);
+  return unsure;
+}
+
+test("what nobody knows stays so while the storage says nothing, also when the page is loaded again", async () => {
+  for (const isTaken of [true, false]) {
+    storage = new InMemory(texts());
+    session = new Session({ storage, maps, drafts: `${cache}/drafts` });
+    await session.start();
+    const state = losesLine1(isTaken);
+    const lines = session.overview().places[0].lines;
+    assert.deepEqual(await session.finish(lines), { finished: 1, unsure: 1, left: 0, problems: [] });
+    const { unsure } = session.overview();
+    for (let again = 0; again < 2; again += 1) {
+      assert.deepEqual(await session.finish(unsure), { finished: 0, unsure: 1, left: 0, problems: [] });
+      const now = session.overview();
+      assert.deepEqual([now.waiting, now.unsure, now.places], [2, unsure, []]);
+    }
+    state.comeBack();
+    assert.deepEqual(await session.finish(unsure), { finished: 1, unsure: 0, left: 0, problems: [] });
+    const now = session.overview();
+    assert.deepEqual([now.waiting, now.unsure, now.places], [2, [], []]);
+    assert.equal(storage.texts.get(nameOf(1)), LOOKED_AT);
+  }
+});
+
+test("what nobody knows is finished when any mark is there, or nothing", async () => {
+  for (const [what, leave] of [["the mark", () => {}], ["the hiker's", () => storage.texts.set(nameOf(1), MARK)], ["nothing", () => storage.texts.delete(nameOf(1))]]) {
+    storage.texts = new Map(Object.entries(texts()));
+    session = new Session({ storage, maps, drafts: `${cache}/drafts` });
+    await session.start();
+    const state = losesLine1(true);
+    await session.finish(session.overview().places[0].lines);
+    const { unsure } = session.overview();
+    assert.equal(unsure.length, 1, what);
+    state.comeBack();
+    leave();
+    const there = storage.texts.get(nameOf(1));
+    assert.deepEqual(await session.finish(unsure), { finished: 1, unsure: 0, left: 0, problems: [] }, what);
+    assert.deepEqual([session.overview().waiting, session.overview().unsure], [2, []], what);
+    assert.equal(storage.texts.get(nameOf(1)), there, what);
+  }
+});
+
+test("what nobody knows waits again once the storage says that it is still there", async () => {
+  const state = losesLine1(false);
+  const unsure = await untilUnsure();
+  // It can be read again, but takes no mark.
+  state.comeBack();
+  const { put } = storage;
+  storage.put = async () => {
+    throw new Error("words about 44.5");
+  };
+  assert.deepEqual(await finishing(unsure), { finished: 0, unsure: 0, left: 1, problems: ["Something went wrong here."] });
   const now = await get("/api/overview");
-  assert.deepEqual([now.waiting, now.unsure.length, now.places], [2, 1, []]);
-  isSilent = false;
-  assert.deepEqual(JSON.parse((await post("/api/finish", { lines: now.unsure })).text), { finished: 1, unsure: 0, left: 0, problems: [] });
-  assert.deepEqual((await get("/api/overview")).unsure, []);
+  assert.deepEqual([now.waiting, now.unsure, now.places.flatMap(({ lines }) => [...new Set(lines)])], [3, [], [unsure[0], unsure[0]]]);
+  storage.put = put;
+  assert.deepEqual(await finishing(unsure), { finished: 1, unsure: 0, left: 0, problems: [] });
+});
+
+test("what nobody knows is left alone when something else is there", async () => {
+  const state = losesLine1(false);
+  const unsure = await untilUnsure();
+  state.comeBack();
+  const other = inStorage(noisy(lonely, 9));
+  storage.texts.set(nameOf(1), other);
+  assert.deepEqual(await finishing(unsure), { finished: 0, unsure: 0, left: 1, problems: ["What is there now isn't what was looked at, so it was left alone."] });
+  assert.equal(storage.texts.get(nameOf(1)), other);
+  assert.deepEqual([(await get("/api/overview")).waiting, (await get("/api/overview")).unsure], [3, []]);
+});
+
+test("a page that is loaded again finishes nothing at the same time as the one before", async () => {
+  const { places: [shared] } = await get("/api/overview");
+  const { put } = storage;
+  let go;
+  const held = new Promise((done) => (go = done));
+  let isAsked;
+  const asked = new Promise((done) => (isAsked = done));
+  storage.put = async (name, text) => {
+    isAsked();
+    await held;
+    await put.call(storage, name, text);
+  };
+  const first = post("/api/finish", { lines: shared.lines });
+  await asked;
+  // The page as it is now still has these lines, but not when it is their turn.
+  assert.equal((await get("/api/overview")).waiting, 4);
+  // Asked for right here, and not through the server, so that it surely comes before the first one is done.
+  const second = assert.rejects(session.finish(shared.lines), /The lines have changed\. Look again\./);
+  go();
+  assert.deepEqual(JSON.parse((await first).text), { finished: 2, unsure: 0, left: 0, problems: [] });
+  await second;
+  assert.equal((await get("/api/overview")).waiting, 2);
 });
 
 test("places have a number of their own, and keep it when other lines are finished", async () => {

@@ -26,6 +26,8 @@ export class Session {
   /** What the comparison said about lines that may be finished or not, as Cloudflare didn't answer. */
   #unsure = new Map();
   #uncompared = new Map();
+  /** The finishing that was asked for last. */
+  #finishing = Promise.resolve();
   #unreadable = 0;
   #more = 0;
 
@@ -182,14 +184,21 @@ export class Session {
   /** How many other places these lines show. They go from there too when they are finished. */
   #elsewhere = (lines, id) => this.#places.filter((place) => place.id !== id && place.lines.some((number) => lines.includes(number))).length;
 
-  /** Finishes exactly these lines. */
-  async finish(numbers) {
+  /** Finishes exactly these lines. One after the other: a page that was loaded again can ask while the first is still on its way. */
+  finish(numbers) {
+    const own = this.#finishing.then(() => this.#finish(numbers));
+    this.#finishing = own.catch(() => {});
+    return own;
+  }
+
+  async #finish(numbers) {
     if (!Array.isArray(numbers) || !numbers.length || numbers.some((number) => !this.#results.has(number) && !this.#unsure.has(number))) {
       throw new Plain("The lines have changed. Look again.");
     }
     const byName = new Map(numbers.map((number) => [this.#lines.get(number).name, number]));
     const seen = [...byName].map(([name, number]) => [name, this.#lines.get(number).text]);
-    const { done, unsure, problems } = await finishAll(seen, this.#storage);
+    const before = new Set([...byName].filter(([, number]) => this.#unsure.has(number)).map(([name]) => name));
+    const { done, unsure, problems } = await finishAll(seen, this.#storage, before);
     for (const [name, number] of byName) {
       const result = this.#results.get(number) ?? this.#unsure.get(number);
       this.#results.delete(number);

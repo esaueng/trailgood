@@ -6,19 +6,26 @@ import { isMark, LOOKED_AT, rebuild } from "./hike.js";
 import { Plain, Unsure } from "./plain.js";
 
 export const NAME = /^[0-9a-f]{64}$/;
+const UNKNOWN = "Cloudflare didn't say whether the mark is there.";
 
 /**
  * @param {string} name The name of a line, without folder and ending.
  * @param {string} seen The text that was looked at. Nothing else is ever replaced.
  * @param {{ get(name: string): Promise<string | null>, put(name: string, text: string): Promise<void> }} storage
+ * @param {boolean} [isUnsure] Whether nobody knows since an earlier try if it is finished. Then only an answer about what is there changes that.
  * @returns {Promise<"finished" | "marked" | "gone">} "marked" had a mark already, and "gone" has nothing any more, such as after a year.
  *   Throws when the line is still there, and `Unsure` when nobody knows.
  */
-export async function finish(name, seen, storage) {
+export async function finish(name, seen, storage, isUnsure = false) {
   if (!NAME.test(name)) throw new Plain("That isn't the name of a line.");
   // The hiker may have taken it back since it was fetched, and then that mark stays. If they do it in the second between this
   // and the next step, "looked at" is written over "taken back". The line is gone and its name taken all the same.
-  const there = await storage.get(name);
+  let there;
+  try {
+    there = await storage.get(name);
+  } catch (error) {
+    throw isUnsure ? new Unsure(UNKNOWN) : error;
+  }
   if (there === null) return "gone";
   if (isMark(there)) return "marked";
   if (there !== seen) throw new Plain("What is there now isn't what was looked at, so it was left alone.");
@@ -35,7 +42,7 @@ export async function finish(name, seen, storage) {
   try {
     now = await storage.get(name);
   } catch {
-    throw new Unsure("Cloudflare didn't say whether the mark is there.");
+    throw new Unsure(UNKNOWN);
   }
   // Either mark will do, as the hiker may have taken it back since.
   if (now !== null && isMark(now)) return "finished";
