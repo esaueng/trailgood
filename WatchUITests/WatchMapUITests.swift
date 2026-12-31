@@ -41,7 +41,10 @@ final class WatchMapUITests: XCTestCase {
 
     private func drag(_ app: XCUIApplication, by way: CGVector) {
         let window = app.windows.firstMatch
-        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // On a small watch the card is over the middle, and what begins on it is for the card.
+        let isCovered = card(app).exists && card(app).frame.minY < window.frame.midY + 10
+        let y = isCovered ? card(app).frame.minY / 2 / window.frame.height : 0.5
+        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(way), withVelocity: .default, thenHoldForDuration: 0)
         sleep(2)
     }
