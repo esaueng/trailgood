@@ -233,9 +233,8 @@ warn once) are the model for the off-trail warning.
 - The warnings for the dark, the weather and the battery have only been tried in tests and the simulator, which has no
   battery and doesn't vibrate. The watch has no weather, so it doesn't tell of rain or storms.
 - The watch has no search yet, and can't make or change a route.
-- The detailed maps of the watch are not published yet. Until they are, and until all of them are on the watch, its map from
-  close up has fewer roads and no small paths where one is missing. How long it takes until all 13 have come over has to be
-  seen on real devices.
+- Until all of the detailed maps are on the watch, its map from close up has fewer roads and no small paths where one is
+  missing. How long it takes until all 13 have come over has to be seen on real devices.
 - A new route or star is on the watch once watchOS has handed it over. How soon that is has to be seen on a real one. During a
   hike on the watch it waits until that is over.
 - A hike on both devices has only been tried in tests and on paired simulators. How fast one follows the other, what it

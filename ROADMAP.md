@@ -149,8 +149,8 @@ Wishes from using the app, sorted on December 28, 2026:
 5. **One trail file on the watch that is searched by place** ([step 4](#4-apple-watch)), before
    [the whole US](#10-the-whole-us).
 6. **The detailed map of all Michigan on the watch** ([step 4](#4-apple-watch)). Nobody picks an area: the iPhone gets the
-   maps of all regions on Wi-Fi and hands them over. Built, but the maps are not published yet, and it was not tried on
-   a real iPhone and watch.
+   maps of all regions on Wi-Fi and hands them over. Built, and the maps are published since December 31, but it was not
+   tried on a real iPhone and watch.
 7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
 8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
@@ -325,7 +325,7 @@ recommend most for the watch alone, and the one to beat.
       simulator.
 - [ ] That map from close up, of the whole state: the iPhone gets the detailed maps of all 13 regions by itself, about
       104 MB, and hands them to the watch one by one, after trails, closures and routes and not while it knows of a hike.
-      Built and tested with made-up editions. It still needs the published maps, and a real iPhone and watch show how long
+      Built and tested with made-up editions, and the maps are published. A real iPhone and watch still have to show how long
       it takes. Where a map is missing, the view is drawn from farther out, with fewer roads.
 - [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
