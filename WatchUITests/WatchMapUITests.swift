@@ -165,7 +165,8 @@ final class WatchMapUITests: XCTestCase {
             reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
             XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
             wait(app, for: "All of Michigan")
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            // Around Grayling. The middle of the state is in Lake Michigan.
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
             XCTAssertTrue(trails(app).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
             sleep(2)
             trails(app).firstMatch.tap()
