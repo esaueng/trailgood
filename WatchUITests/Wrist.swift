@@ -149,7 +149,9 @@ extension XCTestCase {
 
     /// The list knows where the hiker is.
     func isSorted(_ app: XCUIApplication) -> Bool {
-        app.buttons["start-anywhere"].exists && !app.buttons["Show the nearest first"].exists
+        // With large text the trail the hiker is at fills the screen, and the rows below it aren't made yet.
+        (app.buttons["start-anywhere"].exists || app.buttons["trailhead"].exists)
+            && !app.buttons["Show the nearest first"].exists
             && !app.buttons["Finding you"].exists
     }
 
