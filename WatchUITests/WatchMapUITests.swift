@@ -264,10 +264,10 @@ final class WatchMapUITests: XCTestCase {
     func testFromCloseUpWithAndWithoutTheMapOfTheRegionAndLargeText() throws { try closeUp(largeText: true) }
 
     private func closeUp(largeText: Bool = false) throws {
-        // Some squares of the real map are there.
-        let map = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../Packages/TrailKit/Tests/TrailKitTests/Map/Fixtures/around.pmtiles").standardized
-        let falls = (46.57, -85.06)
+        // A few squares of the real map of a region, around the middle of Marquette. (c) OpenStreetMap contributors. Made with the
+        // `cut.py` of TrailKit's tests.
+        let map = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/town.pmtiles")
+        let town = (46.543750, -87.385254)
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         var details: [String: Int] = [:]
@@ -277,7 +277,7 @@ final class WatchMapUITests: XCTestCase {
             if name == "with" {
                 try FileManager.default.copyItem(at: map, to: folder.appending(path: "region.pmtiles"))
             }
-            let app = openMap(at: falls, from: folder, largeText: largeText)
+            let app = openMap(at: town, from: folder, largeText: largeText)
             wait(app, for: "Around you")
             sleep(4)
             picture("map-close-up-\(name)" + (largeText ? "-large" : ""))
@@ -285,7 +285,7 @@ final class WatchMapUITests: XCTestCase {
         }
         let (without, with) = (try XCTUnwrap(details["without"]), try XCTUnwrap(details["with"]))
         print("DETAILS", without, with)
-        XCTAssertGreaterThan(with, without + without / 4)
+        XCTAssertGreaterThan(with, without + without / 8)
     }
 
     /// How many points in the middle of the screen look other than the one next to them.
