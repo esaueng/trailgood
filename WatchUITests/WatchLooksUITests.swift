@@ -222,6 +222,8 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
         swipe(left: true, app)
         XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+        // A busy Mac takes long for all that, and without a new fix it would be the signal that is lost.
+        stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
         turnTheCrown(1)
         XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
