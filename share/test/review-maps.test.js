@@ -162,7 +162,7 @@ test("one line alone is no trail, unless another public source shows it", () => 
 test("refuses a drawing that can't be right", () => {
   const { west, north } = LIMITS;
   for (const wrong of [
-    { name: "" }, { name: "x".repeat(101) }, { name: "a\nb" }, { name: 5 }, { accuracy: 9 }, { accuracy: 15.5 }, { accuracy: "15" }, { corrects: "no-trail" }, { corrects: undefined },
+    { name: "" }, { name: "x".repeat(101) }, { name: "a\nb" }, { name: 5 }, { accuracy: 9 }, { accuracy: 51 }, { accuracy: 15.5 }, { accuracy: "15" }, { corrects: "no-trail" }, { corrects: undefined },
     { alsoShown: "http://example.org" }, { alsoShown: "javascript:alert(1)" }, { alsoShown: "https://me:secret@example.org" }, { parts: [] }, { parts: [[]] }, { parts: "x" }, { parts: [null] },
     { parts: [[[-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [west - 1, north]]] }, { parts: [[[44.5, -84.7], [44.6, -84.7]]] },
     { parts: [[["-84.7", "44.5"], [-84.7, 44.6]]] }, { parts: [[[-84.7, 44.5, 200], [-84.7, 44.6, 200]]] }, { parts: [Array(5001).fill([-84.7, 44.5])] },

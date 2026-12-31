@@ -21,7 +21,7 @@ export function makeDraft({ name, parts, accuracy, alsoShown, corrects }, { hike
   };
   const title = typeof name === "string" ? name.trim() : "";
   if (!title || title.length > 100 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(title)) wrong("Give it a name of up to 100 letters.");
-  if (!Number.isInteger(accuracy) || accuracy < 10 || accuracy > 100) wrong("How exact it is has to be 10 to 100 m.");
+  if (!Number.isInteger(accuracy) || accuracy < 10 || accuracy > 50) wrong("How far off it can be has to be 10 to 50 m.");
   if (corrects !== null && !hikes.has(corrects)) wrong("Choose which of our trails it corrects.");
   const link = typeof alsoShown === "string" && alsoShown.trim() ? webAddress(alsoShown.trim()) : null;
   if (link === undefined) wrong("The link has to be a full address that begins with https://");

@@ -257,7 +257,7 @@ function showDrawing(place, detail) {
         detail.near.length > 0 && [kind(true, "A better line for"), which]),
       input("name", "Name", null, { maxLength: 100 }),
       input("alsoShown", "Link of a public source that shows it", linkHint, { type: "url", placeholder: "https://" }),
-      input("accuracy", "How far off it can be, in meters", null, { type: "number", min: 10, max: 100, step: 1 }),
+      input("accuracy", "How far off it can be, in meters", null, { type: "number", min: 10, max: 50, step: 1 }),
       problem, save),
   );
   choose(drawing.corrects !== null && detail.near.some(({ id }) => id === drawing.corrects));
