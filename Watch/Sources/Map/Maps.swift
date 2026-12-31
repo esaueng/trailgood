@@ -73,8 +73,16 @@ final class MapsOnWatch: Sendable {
 
 extension MapShelf {
     /// The maps from close up that the iPhone has sent.
-    static let ofTheApp = MapShelf(
-        folder: URL.applicationSupportDirectory.appending(path: "Maps", directoryHint: .isDirectory), notes: .ofTheApp)
+    static let ofTheApp: MapShelf = {
+        var folder = URL.applicationSupportDirectory.appending(path: "Maps", directoryHint: .isDirectory)
+        #if DEBUG
+            // Each UI test has its own.
+            if let root = ProcessInfo.processInfo.environment["TRAILS_ROOT"] {
+                folder = URL(filePath: root + "-maps", directoryHint: .isDirectory)
+            }
+        #endif
+        return MapShelf(folder: folder, notes: .ofTheApp)
+    }()
     /// Until the iPhone says otherwise.
     static let isWanted = Setting<Bool>("wantsMaps") { true }
 }

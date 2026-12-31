@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 /// The full map: moved with a finger, closer and farther with the crown, and a tap on a trail. The trails and the map are those
@@ -20,6 +21,13 @@ final class WatchMapUITests: XCTestCase {
         self.place(place)
         endAnyHike(launch())
         let app = launchWithMaps(from: folder, largeText: largeText)
+        tapTheMap(in: app, at: place, largeText: largeText)
+        XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
+        return app
+    }
+
+    /// From the opening of the app until its sign of the map was tapped.
+    private func tapTheMap(in app: XCUIApplication, at place: Place, largeText: Bool = false) {
         XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         let nearest = app.buttons["Show the nearest first"]
         if nearest.exists { nearest.tap() }
@@ -30,8 +38,6 @@ final class WatchMapUITests: XCTestCase {
         picture("start-with-map" + (largeText ? "-large" : ""))
         // With large text a trailhead takes all of the screen.
         reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
-        XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
-        return app
     }
 
     /// Until VoiceOver says so of the map.
@@ -259,15 +265,17 @@ final class WatchMapUITests: XCTestCase {
 
     // MARK: From close up
 
+    /// A few squares of the real map of a region, around the middle of Marquette. (c) OpenStreetMap contributors. Made with the `cut.py`
+    /// of TrailKit's tests.
+    private static let townMap = URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "Fixtures/town.pmtiles")
+    private static let town = (46.543750, -87.385254)
+
     /// With the map of the region there are more roads and paths, and without it the same view still opens.
     func testFromCloseUpWithAndWithoutTheMapOfTheRegion() throws { try closeUp() }
     func testFromCloseUpWithAndWithoutTheMapOfTheRegionAndLargeText() throws { try closeUp(largeText: true) }
 
     private func closeUp(largeText: Bool = false) throws {
-        // A few squares of the real map of a region, around the middle of Marquette. (c) OpenStreetMap contributors. Made with the
-        // `cut.py` of TrailKit's tests.
-        let map = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/town.pmtiles")
-        let town = (46.543750, -87.385254)
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         var details: [String: Int] = [:]
@@ -275,9 +283,9 @@ final class WatchMapUITests: XCTestCase {
             let folder = root.appending(path: name, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if name == "with" {
-                try FileManager.default.copyItem(at: map, to: folder.appending(path: "region.pmtiles"))
+                try FileManager.default.copyItem(at: Self.townMap, to: folder.appending(path: "region.pmtiles"))
             }
-            let app = openMap(at: town, from: folder, largeText: largeText)
+            let app = openMap(at: Self.town, from: folder, largeText: largeText)
             wait(app, for: "Around you")
             sleep(4)
             picture("map-close-up-\(name)" + (largeText ? "-large" : ""))
@@ -286,6 +294,44 @@ final class WatchMapUITests: XCTestCase {
         let (without, with) = (try XCTUnwrap(details["without"]), try XCTUnwrap(details["with"]))
         print("DETAILS", without, with)
         XCTAssertGreaterThan(with, without + without / 8)
+    }
+
+    /// A map has come from the iPhone, and the signed trails name it. It closes the app where it is drawn, for real. Opened again, the app
+    /// goes on without it, and the map opens at the same place.
+    func testAMapThatClosesTheAppIsLeftAside() throws {
+        let region = "central-upper-peninsula"
+        let edition = try TestEdition(watchMaps: [region: Self.townMap])
+        addTeardownBlock { @MainActor in edition.remove() }
+        let hash = SHA256.hash(data: try Data(contentsOf: Self.townMap)).map { String(format: "%02x", $0) }.joined()
+        place(Self.town)
+        endAnyHike(launch())
+        func open(_ prepare: (XCUIApplication) -> Void = { _ in }) -> XCUIApplication {
+            launch(with: edition) {
+                $0.launchEnvironment["TRAILGOOD_STOP_AT"] = "drawMap"
+                prepare($0)
+            }
+        }
+        var shelf = URL.temporaryDirectory
+        var app = open {
+            // Where the app puts what the iPhone sends until it has looked at it.
+            shelf = URL(filePath: ($0.launchEnvironment["TRAILS_ROOT"] ?? "") + "-maps", directoryHint: .isDirectory)
+            let new = shelf.appending(path: "new", directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+            try? FileManager.default.copyItem(at: Self.townMap, to: new.appending(path: "\(hash).test"))
+        }
+        let map = shelf.appending(path: "\(region).\(hash).pmtiles").path
+        for _ in 0..<40 where !FileManager.default.fileExists(atPath: map) { usleep(500_000) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: map), "It was never taken in")
+        tapTheMap(in: app, at: Self.town)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "It didn’t close")
+
+        app = open()
+        tapTheMap(in: app, at: Self.town)
+        wait(app, for: "Around you")
+        sleep(4)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: map))
+        picture("map-close-up-aside")
     }
 
     /// How many points in the middle of the screen look other than the one next to them.
