@@ -36,6 +36,9 @@ struct StartView: View {
     }
 
     var body: some View {
+        #if DEBUG
+            let _ = ListTally.count(.list)
+        #endif
         let whereabouts = model.whereabouts
         let near = Array(list.hikes.prefix(max(Self.most, list.hikes.prefix { $0.isThere }.count)))
         let here = near.first.flatMap { $0.isThere ? $0 : nil }
@@ -147,7 +150,7 @@ struct StartView: View {
         // Not in the list: under another page that hears of nothing.
         .onChange(of: model.listCalls) { path = [] }
         .task(id: phase) { if phase == .active { await whereabouts.keepLooking() } }
-        .task(id: whereabouts.place) { await model.sortTrails() }
+        .modifier(SortsTrails())
     }
 
     private func trailhead(_ near: Nearby) -> some View {
@@ -195,6 +198,15 @@ struct StartView: View {
             .accessibilityLabel(whereabouts.isLooking ? "Finding you" : "Show the nearest first")
             .disabled(whereabouts.isLooking)
         }
+    }
+}
+
+/// From where the hiker is now. It alone hears of every new place: the list only has to be made again once the trails are sorted.
+private struct SortsTrails: ViewModifier {
+    @Environment(WatchModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.task(id: model.whereabouts.place) { await model.sortTrails() }
     }
 }
 

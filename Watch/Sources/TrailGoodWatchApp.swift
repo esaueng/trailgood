@@ -63,7 +63,7 @@ struct TrailGoodWatchApp: App {
     }
 }
 
-private struct RootView: View {
+struct RootView: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
@@ -86,7 +86,8 @@ private struct RootView: View {
                 } else if let step = model.firstStep {
                     FirstOpening(step: step)
                 } else {
-                    StartView(edition: edition, nearby: model.nearby, own: model.own.list, word: model.own.word)
+                    StartView(
+                        edition: edition, nearby: model.nearbyAtFirst, own: model.own.list, word: model.own.word)
                 }
             }
         }

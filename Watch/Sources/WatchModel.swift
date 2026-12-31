@@ -55,6 +55,8 @@ final class WatchModel {
         var edition = 0
     }
     private(set) var nearby = Order()
+    /// The same for the start of a screen that follows it from there by itself. What makes that screen isn't made again for each place.
+    var nearbyAtFirst: Order { _nearby }
     /// The way to a trail by region and park or county.
     private(set) var places: [Region.ID: [TrailPlace]] = [:]
     /// Which edition those are from.
