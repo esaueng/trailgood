@@ -127,7 +127,11 @@ struct FileFetch: Sendable, Hashable {
 
     /// How much of the file is on the phone, bytes.
     func received(in store: LibraryStore) -> Int {
-        if store.url(of: file) != nil { return file.bytes }
+        store.url(of: file) != nil ? file.bytes : receivedPieces(in: store)
+    }
+
+    /// The same without the others, as for `get`.
+    func receivedPieces(in store: LibraryStore) -> Int {
         let joined = joined(in: store)
         return (joined..<count).reduce(min(joined * pieceSize, file.bytes)) { sum, number in
             let piece = piece(number)
@@ -174,7 +178,7 @@ struct FileFetch: Sendable, Hashable {
         in store: LibraryStore, from source: some AssetSource, _ mayUseCellular: @escaping @Sendable () -> Bool,
         received: @escaping @Sendable (Int) -> Void
     ) async throws {
-        let counter = Counter(self.received(in: store), tell: received)
+        let counter = Counter(receivedPieces(in: store), tell: received)
         let missing = (joined(in: store)..<count).map { piece($0, mayUseCellular: mayUseCellular) }.filter {
             store.disk.size(of: url(of: $0, in: store)) != $0.range.count
         }

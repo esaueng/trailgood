@@ -860,7 +860,8 @@ public actor Library {
             await stopping?.value
             // The hiker waits for their own maps.
             while !self.jobs.isEmpty { try await Task.sleep(for: .seconds(1)) }
-            let missing = fetch.file.bytes - fetch.received(in: store)
+            // One of the library with the same bytes is no help: this is another copy.
+            let missing = fetch.file.bytes - fetch.receivedPieces(in: store)
             // It is put together from its pieces while they are still there.
             try space.check(for: missing + store.pieceSize, keeping: FreeSpace.kept, at: store.root)
             let whole = try await fetch.get(in: store, from: slow, mayUseCellular: { false }) { _ in }
@@ -907,7 +908,7 @@ public actor Library {
     /// A map for the watch that has come whole while the app was closed is put away, or nobody asks for it.
     func settleWatchMap() async {
         for _ in 0..<1000 where !Task.isCancelled {
-            guard let fetch = forWatch?.fetch, fetch.received(in: store) >= fetch.file.bytes else { return }
+            guard let fetch = forWatch?.fetch, fetch.receivedPieces(in: store) >= fetch.file.bytes else { return }
             try? await Task.sleep(for: .milliseconds(10))
         }
     }

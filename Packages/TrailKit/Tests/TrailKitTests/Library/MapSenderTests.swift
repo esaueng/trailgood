@@ -515,6 +515,36 @@ struct MapSenderTests {
         #expect(await pair.library.map(of: "east")?.files != nil)
     }
 
+    /// It is fetched all the same, so the room for it has to be there.
+    @Test func aMapThatIsHereForTheHikerSavesNoRoom() async throws {
+        let made = try MadeUpEdition.make()
+        let basemap = try #require(made.files[made.name("basemap-east")])
+        var phone = try Phone(.make { ($0.watch, $0.watchFiles) = (["east": 1], ["east": basemap]) })
+        let before = phone.library()
+        _ = try await before.open(isHiking: false)
+        try await before.getMap(of: "east")
+        #expect(await before.rest()["east"]?.files != nil)
+        _ = phone.server.asked()
+
+        let place = try temporaryFolder().appending(path: "map")
+        let needed = basemap.count + phone.store.pieceSize + FreeSpace.kept
+        phone.free = needed - 1
+        let full = phone.library()
+        let hash = try #require(try await full.open(isHiking: false).watchMaps.first).file.sha256
+        await #expect(throws: LibraryProblem.noSpace(1)) { try await full.getWatchMap(hash, to: place) }
+        #expect(phone.server.asked().isEmpty)
+        // Nor is there anything of it to wait for when iOS opens the app.
+        let start = ContinuousClock.now
+        await full.settleWatchMap()
+        #expect(ContinuousClock.now - start < .seconds(5))
+
+        phone.free = needed
+        let library = phone.library()
+        _ = try await library.open(isHiking: false)
+        try await library.getWatchMap(hash, to: place)
+        #expect(try Data(contentsOf: place) == basemap)
+    }
+
     // MARK: Other watches, other editions, other wishes
 
     @Test func anOlderWatchAppGetsNone() async throws {
