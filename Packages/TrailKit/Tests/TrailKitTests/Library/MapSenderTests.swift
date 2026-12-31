@@ -1,0 +1,460 @@
+import Foundation
+import Testing
+
+@testable import TrailKit
+
+/// A phone, and a watch that takes in what it gets. Its clock only moves when a test says so.
+@MainActor
+private final class Pair: MapEnd {
+    var folder: URL?
+    /// What the watch has said. Nil from an app that doesn't know maps.
+    var mapWord: MapWord?
+    var aside = AsideWord()
+    var hasOthers = false
+    private(set) var onTheWay: [(file: URL, hash: String)] = []
+    /// By the region that is in the name on the server.
+    private(set) var sent: [String] = []
+
+    let phone: Phone
+    private(set) var library: Library
+    private(set) var sender: MapSender!
+    private(set) var edition: Edition
+    var time = 1_800_000_000.0
+    var shelf: MapShelf
+
+    init(_ made: MadeUpEdition) async throws {
+        phone = try Phone(made)
+        library = phone.library()
+        edition = try await library.open(isHiking: false)
+        folder = try temporaryFolder()
+        shelf = MapShelf(folder: try temporaryFolder().appending(path: "Maps"))
+        sender = MapSender(link: self, source: library) { [unowned self] in Date(timeIntervalSince1970: time) }
+        say()
+    }
+
+    func say() { mapWord = shelf.wordNow(for: edition, isOn: sender.isOn) }
+
+    func send(map: URL, hash: String) {
+        onTheWay.append((map, hash))
+        sent.append(region(hash))
+    }
+    func takeBack(map hash: String) { onTheWay.removeAll { $0.hash == hash } }
+
+    func region(_ hash: String) -> String { edition.watchMaps.first { $0.file.sha256 == hash }?.region ?? "?" }
+
+    /// Until nothing comes by itself any more, or the server doesn't answer.
+    func settle() async {
+        guard phone.server.state.withLock(\.isStuck) else { return await sender.settle() }
+        for _ in 0..<60 { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func offer() async {
+        sender.offer(edition)
+        await settle()
+    }
+
+    func look() async {
+        sender.look()
+        await settle()
+    }
+
+    /// The first one arrives, and the watch takes it in.
+    func arrive(isTaken: Bool = true) async throws {
+        try #require(!onTheWay.isEmpty)
+        let (file, hash) = onTheWay.removeFirst()
+        if isTaken {
+            let copy = try temporaryFolder().appending(path: "copy")
+            try FileManager.default.copyItem(at: file, to: copy)
+            try shelf.keep(copy, as: hash)
+            _ = try await shelf.tidy(for: edition, isOn: true)
+        }
+        sender.isDone(with: file, hasFailed: false)
+        if isTaken { say() }
+        await look()
+    }
+
+    func fail() async throws {
+        try #require(!onTheWay.isEmpty)
+        sender.isDone(with: onTheWay.removeFirst().file, hasFailed: true)
+        await settle()
+    }
+
+    /// The copies that lie on the phone now.
+    var copies: Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder?.path ?? "")) ?? []).count {
+            $0.hasSuffix(".map")
+        }
+    }
+
+    /// What the server was asked for, in that order.
+    var asked: [String] {
+        phone.server.state.withLock(\.asked).filter { $0.hasPrefix("watch-") }
+            .map { String($0.dropFirst(6).prefix { $0 != "-" }) }
+    }
+
+    /// The app is opened anew.
+    func reopen() async throws {
+        // Nothing of the one before goes on.
+        sender.stopFetching()
+        try await Task.sleep(for: .milliseconds(20))
+        library = phone.library()
+        edition = try await library.open(isHiking: false)
+        sender = MapSender(link: self, source: library, isOn: sender.isOn) { [unowned self] in
+            Date(timeIntervalSince1970: time)
+        }
+    }
+
+    /// The same edition with a higher number, or another one.
+    func publish(_ change: (inout MadeUpEdition) -> Void) async throws {
+        let next = try MadeUpEdition.make(change)
+        phone.server.set { $0.edition = next }
+        guard case .new(let new) = try await library.update() else { throw LibraryProblem.nothing }
+        edition = new
+    }
+}
+
+private let regions = ["a", "b", "c", "d", "e"]
+
+/// Five regions, each with a map for the watch.
+private func five(_ edition: inout MadeUpEdition) {
+    edition.hikes = Dictionary(uniqueKeysWithValues: regions.map { ($0, ["x\($0)"]) })
+    edition.maps = Dictionary(uniqueKeysWithValues: regions.map { ($0, 1) })
+    edition.watch = edition.maps
+}
+
+private func known(_ state: MapSender.State) -> MapSender.State.Known? {
+    if case .known(let known) = state { known } else { nil }
+}
+
+@MainActor
+struct MapSenderTests {
+    // MARK: The whole way
+
+    @Test func allOfTheStateGoesOver() async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        #expect(known(pair.sender.state)?.there == 0 && known(pair.sender.state)?.regions == 5)
+        while !pair.onTheWay.isEmpty {
+            #expect(pair.copies <= 2 && pair.onTheWay.count <= 2)
+            try await pair.arrive()
+        }
+        #expect(pair.sent == regions && pair.asked == regions && pair.copies == 0)
+        #expect(known(pair.sender.state)?.isWhole == true && pair.shelf.files.count == 5)
+        #expect(known(pair.sender.state)?.bytes == pair.edition.watchMaps.reduce(0) { $0 + $1.file.bytes })
+        // However often the phone looks, and whatever it is given again.
+        for _ in 0..<3 { await pair.offer() }
+        try await pair.reopen()
+        await pair.offer()
+        #expect(pair.sent.count == 5 && pair.asked.count == 5)
+        // It keeps nothing for itself.
+        #expect(!pair.phone.files("files").contains { $0.hasSuffix(".pmtiles") } && pair.phone.files("parts").isEmpty)
+    }
+
+    /// Neither where the hiker is nor where they hiked can be told from the order. What is here already the server was asked for before.
+    @Test func theOrderSaysNothingAboutTheHiker() async throws {
+        let maps = try await Pair(.make(five)).edition.watchMaps
+        let word = MapWord(wants: Set(maps.map(\.file.sha256)))
+        func order(_ here: Set<Region.ID>) -> [Region.ID] {
+            var sent: [String: MapSender.Sent] = [:]
+            var order: [Region.ID] = []
+            while let next = MapSender.next(maps, here: here, for: word, after: sent, now: 1000) {
+                order.append(maps.first { $0.file == next }!.region)
+                sent[next.sha256] = .init(file: .init("x", at: 1000, after: nil), isHandedOver: true)
+            }
+            return order
+        }
+        #expect(order([]) == regions)
+        #expect(order(["d", "b"]) == ["b", "d", "a", "c", "e"])
+    }
+
+    @Test func onlyOverWiFiWhateverElseIsAllowed() async throws {
+        let pair = try await Pair(.make(five))
+        pair.phone.server.set { $0.isStuck = true }
+        pair.phone.server.set { $0.rule = CellularRule(onlyOnWiFi: false) }
+        await pair.offer()
+        #expect(pair.phone.server.state.withLock { Array($0.underWay.values) } == [false])
+        pair.phone.server.set { $0.isStuck = false }
+        await pair.settle()
+        #expect(pair.sent == ["a", "b"])
+    }
+
+    // MARK: What it waits for
+
+    @Test func nothingGoesOnDuringAHike() async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        #expect(pair.onTheWay.count == 2)
+        pair.sender.pause = .hike
+        await pair.look()
+        // What hasn't arrived waits here.
+        #expect(pair.onTheWay.isEmpty && pair.copies == 2)
+        try await pair.reopen()
+        pair.sender.pause = .hike
+        for _ in 0..<3 { await pair.offer() }
+        #expect(pair.onTheWay.isEmpty && pair.asked == ["a", "b"])
+        pair.sender.pause = nil
+        await pair.look()
+        // And goes there without being fetched again.
+        #expect(Set(pair.onTheWay.map { pair.region($0.hash) }) == ["a", "b"] && pair.asked == ["a", "b"])
+        try await pair.arrive()
+        #expect(pair.asked == ["a", "b", "c"])
+    }
+
+    @Test func aMapOnItsWayToThePhoneStopsForAHike() async throws {
+        let pair = try await Pair(.make(five))
+        pair.phone.server.set { $0.isStuck = true }
+        await pair.offer()
+        await pair.library.hikeBegan(in: [])
+        pair.sender.pause = .hike
+        await pair.look()
+        pair.phone.server.set { $0.isStuck = false }
+        await pair.look()
+        #expect(pair.asked.isEmpty && pair.sent.isEmpty)
+        await #expect(throws: LibraryProblem.inUse) {
+            try await pair.library.getWatchMap(pair.edition.watchMaps[0].file.sha256, to: URL(filePath: "/none"))
+        }
+        await pair.library.hikeEnded()
+        pair.sender.pause = nil
+        await pair.look()
+        #expect(pair.sent == ["a", "b"])
+    }
+
+    @Test func lowPowerModeIsAPauseToo() async throws {
+        let pair = try await Pair(.make(five))
+        pair.sender.pause = .lowPower
+        await pair.offer()
+        #expect(pair.asked.isEmpty && known(pair.sender.state)?.regions == 5)
+        pair.sender.pause = nil
+        await pair.look()
+        #expect(pair.sent == ["a", "b"])
+    }
+
+    @Test func trailsAndRoutesGoFirst() async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        #expect(pair.onTheWay.count == 2)
+        pair.hasOthers = true
+        await pair.look()
+        #expect(pair.onTheWay.isEmpty && pair.copies == 2)
+        pair.hasOthers = false
+        await pair.look()
+        #expect(pair.onTheWay.count == 2 && pair.asked.count == 2)
+    }
+
+    /// The hiker waits for those, and nobody for these.
+    @Test func theHikersOwnMapsComeFirst() async throws {
+        let pair = try await Pair(.make(five))
+        pair.phone.server.set { $0.isStuck = true }
+        try await pair.library.getMap(of: "e")
+        await pair.offer()
+        #expect(!pair.phone.server.state.withLock { $0.underWay.keys.contains { $0.hasPrefix("watch-") } })
+        pair.phone.server.set { $0.isStuck = false }
+        while pair.sent.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await pair.library.map(of: "e")?.files != nil)
+    }
+
+    /// It is too full, and says so. A smaller one may still fit.
+    @Test func aFullWatchGetsNoMore() async throws {
+        let pair = try await Pair(
+            .make {
+                five(&$0)
+                $0.watchFiles = ["a": Data(count: 3_000_000), "b": Data(count: 1_500_000), "c": Data(count: 2_500_000)]
+                $0.watch = ["a": 1, "b": 1, "c": 1]
+            })
+        pair.mapWord?.room = 2
+        await pair.offer()
+        #expect(pair.sent == ["b"] && known(pair.sender.state)?.bytesToFree == nil)
+        pair.mapWord?.room = 0
+        try await pair.arrive(isTaken: false)
+        await pair.look()
+        #expect(pair.asked == ["b"])
+        // What is said is what has to be free there, also when even that is less than nothing.
+        pair.mapWord?.room = -100
+        await pair.look()
+        #expect(known(pair.sender.state)?.bytesToFree == 101_500_000 && pair.sent == ["b"])
+        pair.mapWord?.room = 200
+        await pair.look()
+        #expect(pair.sent == ["b", "a", "c"] && known(pair.sender.state)?.bytesToFree == nil)
+    }
+
+    // MARK: What goes wrong
+
+    /// The watch may be off, or in the middle of a hike. Each time the phone waits longer.
+    @Test func theSameIsNotSentOverAndOver() async throws {
+        let pair = try await Pair(.make { ($0.watch, $0.number) = (["east": 1], 1) })
+        await pair.offer()
+        try await pair.arrive(isTaken: false)
+        let day = 86_400.0
+        for (days, times) in [(0.9, 1), (0.2, 2), (2.8, 2), (0.3, 3), (6.8, 3), (0.3, 4), (6.8, 4), (0.3, 5)] {
+            pair.time += days * day
+            for _ in 0..<2 { await pair.look() }
+            #expect(pair.sent.count == times, "\(days)")
+            if !pair.onTheWay.isEmpty { try await pair.arrive(isTaken: false) }
+        }
+        // A clock that was set back doesn't hold it up for ever.
+        pair.time -= 1000 * day
+        await pair.look()
+        #expect(pair.sent.count == 6)
+        try await pair.arrive()
+        pair.time += 1000 * day
+        await pair.look()
+        #expect(pair.sent.count == 6 && known(pair.sender.state)?.isWhole == true)
+    }
+
+    /// It is still here, so nothing has to be fetched for that.
+    @Test func whatCouldNotBeSentGoesOnceMore() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        try await pair.fail()
+        #expect(pair.sent == ["east", "east"])
+        try await pair.fail()
+        #expect(pair.sent.count == 2)
+        pair.time += 61
+        await pair.look()
+        #expect(pair.sent.count == 3 && pair.asked == ["east"] && pair.copies == 1)
+        try await pair.arrive()
+        #expect(pair.copies == 0)
+        // What isn't from here changes nothing.
+        pair.sender.isDone(with: URL(filePath: "/none/x.map"), hasFailed: true)
+        await pair.settle()
+        #expect(pair.sent.count == 3)
+    }
+
+    @Test func oneThatTheServerHasLostDoesNotHoldUpTheRest() async throws {
+        let pair = try await Pair(.make(five))
+        let name = try #require(pair.edition.watchMaps.first).file.name
+        pair.phone.server.set { $0.missing = [name] }
+        await pair.offer()
+        while !pair.onTheWay.isEmpty { try await pair.arrive() }
+        #expect(pair.sent == ["b", "c", "d", "e"] && known(pair.sender.state)?.there == 4)
+        #expect(pair.asked.count { $0 == "a" } < 5)
+        pair.phone.server.set { $0.missing = [] }
+        pair.time += 3601
+        await pair.look()
+        #expect(pair.sent.last == "a")
+    }
+
+    /// What comes damaged is never handed over.
+    @Test func theHashOfTheIndexCounts() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        let name = pair.edition.watchMaps[0].file.name
+        pair.phone.server.set { $0.damaged = [name: 100] }
+        await pair.offer()
+        #expect(pair.sent.isEmpty && pair.copies == 0)
+        pair.phone.server.set { $0.damaged = [:] }
+        pair.time += 3601
+        await pair.look()
+        #expect(pair.sent == ["east"])
+    }
+
+    /// Wherever that was: while it came, while it was to be handed over, and while the system had it.
+    @Test func itGoesOnAfterTheAppWasClosed() async throws {
+        let pair = try await Pair(.make(five))
+        pair.phone.server.set { $0.isStuck = true }
+        await pair.offer()
+        let key = "watch-\(pair.edition.watchMaps[0].file.sha256)"
+        try await pair.reopen()
+        // iOS goes on with it, and never over cellular.
+        #expect(pair.phone.server.state.withLock(\.goesOnWith) == [key: false])
+        pair.phone.server.set { $0.isStuck = false }
+        await pair.offer()
+        #expect(pair.onTheWay.count == 2)
+        try await pair.reopen()
+        await pair.offer()
+        #expect(pair.sent == ["a", "b"])
+        while !pair.onTheWay.isEmpty {
+            try await pair.arrive()
+            try await pair.reopen()
+            await pair.offer()
+        }
+        #expect(pair.sent == regions && pair.copies == 0 && pair.shelf.files.count == 5)
+    }
+
+    // MARK: Other watches, other editions, other wishes
+
+    @Test func anOlderWatchAppGetsNone() async throws {
+        let pair = try await Pair(.make(five))
+        pair.mapWord = nil
+        await pair.offer()
+        #expect(pair.asked.isEmpty && pair.sent.isEmpty && pair.sender.state == .unknown)
+        pair.say()
+        await pair.look()
+        #expect(pair.sent == ["a", "b"])
+        // Another watch has another folder, or there is none any more.
+        pair.folder = nil
+        await pair.look()
+        #expect(pair.sent == ["a", "b"])
+    }
+
+    @Test func anEditionWithoutMapsIsAsBefore() async throws {
+        let pair = try await Pair(.make())
+        await pair.offer()
+        #expect(pair.sender.state == .notPublished && pair.asked.isEmpty && pair.sent.isEmpty)
+    }
+
+    @Test func aNewerMapReplacesTheOneOnItsWay() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1, "west": 1] })
+        await pair.offer()
+        try await pair.arrive()
+        #expect(pair.onTheWay.map { pair.region($0.hash) } == ["west"])
+        try await pair.publish { ($0.number, $0.watch) = (2, ["east": 2, "west": 2]) }
+        // The watch has only the older trails yet, so it can't want the new maps.
+        await pair.offer()
+        #expect(pair.onTheWay.isEmpty && pair.asked == ["east", "west"])
+        let state = try #require(known(pair.sender.state))
+        #expect(state.there == 1 && state.older == 1 && !state.isWhole)
+        pair.say()
+        await pair.look()
+        while !pair.onTheWay.isEmpty { try await pair.arrive() }
+        #expect(pair.sent == ["east", "west", "east", "west"] && known(pair.sender.state)?.isWhole == true)
+        #expect(pair.shelf.files.count == 2)
+    }
+
+    @Test func turnedOffNothingIsLeft() async throws {
+        let pair = try await Pair(.make(five))
+        await pair.offer()
+        #expect(pair.onTheWay.count == 2 && pair.copies == 2)
+        pair.sender.isOn = false
+        await pair.look()
+        #expect(pair.onTheWay.isEmpty && pair.copies == 0)
+        pair.say()
+        for _ in 0..<2 { await pair.look() }
+        #expect(pair.asked.count == 2)
+        // Also what was only half here.
+        pair.sender.isOn = true
+        pair.say()
+        pair.phone.server.set { $0.isStuck = true }
+        await pair.look()
+        pair.sender.isOn = false
+        await pair.look()
+        #expect(pair.phone.files("parts").isEmpty && !pair.phone.files("").contains("watch.json"))
+        pair.phone.server.set { $0.isStuck = false }
+        await pair.look()
+        #expect(pair.copies == 0 && pair.sent.count == 2)
+    }
+
+    @Test func whatHasStoppedTheWatchIsNotSentAgain() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1, "west": 1] })
+        let east = pair.edition.watchMaps[0].file.sha256
+        // Its app was stopped with it, and is opened again.
+        let notes = try temporaryFolder()
+        _ = StepNotes(folder: notes, build: "1").begin(.takeMap, [.init(.map, east)])
+        let shelf = MapShelf(folder: pair.shelf.folder, notes: StepNotes(folder: notes, build: "1"))
+        pair.shelf = shelf
+        pair.aside = AsideWord(shelf.notes?.aside ?? [])
+        pair.say()
+        await pair.offer()
+        try await pair.arrive()
+        for _ in 0..<2 { await pair.look() }
+        let state = try #require(known(pair.sender.state))
+        #expect(pair.sent == ["west"] && state.there == 1 && state.aside == 1 && state.bytesToFree == nil)
+    }
+
+    /// Without room for its note a map would be sent again and again.
+    @Test func whatCannotBeNotedIsNotSent() async throws {
+        let pair = try await Pair(.make(five))
+        pair.folder = URL(filePath: "/dev/null/none")
+        await pair.offer()
+        #expect(pair.sent.isEmpty && pair.asked.isEmpty)
+    }
+}

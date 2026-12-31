@@ -124,6 +124,8 @@ public actor Library {
     private var listeners: [UUID: AsyncStream<[RegionMap]>.Continuation] = [:]
     private var followers: [UUID: AsyncStream<Edition>.Continuation] = [:]
     private var ticker: Task<Void, Never>?
+    /// The map for the watch that is on its way, also from before the app was closed, when nobody has asked for it again yet.
+    private var forWatch: (fetch: FileFetch, id: UUID?, task: Task<Void, any Error>?)?
 
     /// - Parameters:
     ///   - quick: Gets the trails while the app is open.
@@ -183,10 +185,15 @@ public actor Library {
         downloads = store.readDownloads().filter { id, download in
             newest?.region(id) != nil && (download.onlyContours != true || maps[id] != nil)
         }
+        if let file = store.readForWatch(), edition.watchMaps.contains(where: { $0.file == file }) {
+            forWatch = (watchFetch(file), nil, nil)
+        }
         cleanUp()
         if hold == nil {
             // What the hiker allows can have changed since, and a map that waits for its turn asks for nothing yet.
-            let wanted = downloads.keys.flatMap { region in fetches(of: region).map { ($0.key, usesCellular(region)) } }
+            let wanted =
+                downloads.keys.flatMap { region in fetches(of: region).map { ($0.key, usesCellular(region)) } }
+                + [forWatch.map { ($0.fetch.key, false) }].compactMap(\.self)
             await slow.stop(except: Dictionary(wanted) { first, _ in first })
         } else {
             // Of what iOS has gone on with, a hike stops all, and before the hike goes on.
@@ -275,8 +282,10 @@ public actor Library {
         try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
     }
 
-    /// The files of all maps the hiker has asked for, and those still on their way.
-    private var mapFetches: [FileFetch] { downloads.keys.flatMap(fetches) + jobs.values.flatMap(\.fetches) }
+    /// The files of all maps the hiker has asked for, and those still on their way. The one for the watch too.
+    private var mapFetches: [FileFetch] {
+        downloads.keys.flatMap(fetches) + jobs.values.flatMap(\.fetches) + [forWatch?.fetch].compactMap(\.self)
+    }
 
     /// The map of a region as it is once what was asked for has come. Nil when the region isn't there any more.
     private func wanted(of region: Region.ID) -> LibraryStore.Map? {
@@ -532,12 +541,14 @@ public actor Library {
 
     /// Stops every download at once, with what has come so far. The hike doesn't wait until iOS has done that.
     private func stopAll() {
-        let (before, tasks) = (stopping, jobs.values.compactMap(\.task))
+        let (before, tasks, watchTask) = (stopping, jobs.values.compactMap(\.task), forWatch?.task)
         for task in tasks { task.cancel() }
+        watchTask?.cancel()
         jobs = [:]
         stopping = Task { [slow] in
             await before?.value
             for task in tasks { await task.value }
+            _ = await watchTask?.result
             // Also those from before the app was closed, which nobody has asked for again yet.
             await slow.stop(except: [:])
         }
@@ -822,6 +833,84 @@ public actor Library {
     private func cleanUpMap() {
         let fetching = store.index(.fetching)
         try? store.removeParts(except: mapFetches + (fetching.map(store.files)?.map(stateFetch) ?? []))
+    }
+
+    // MARK: Maps for the watch
+
+    private func watchFetch(_ file: AppFile) -> FileFetch {
+        FileFetch(file: file, owner: "watch", pieceSize: store.pieceSize)
+    }
+
+    /// Gets the map of a region for the watch, checks it and puts it at `place`. It isn't here any more then: this phone has no
+    /// use for it. Only one at a time, and only over Wi-Fi, whatever the hiker allows for their own maps: nobody waits for it. It goes on
+    /// after the app was closed, once it is asked for again. During a hike it throws, and one on its way stops.
+    ///
+    /// Which one is asked for next is not decided here, as the server sees that. See `MapSender`.
+    /// - Parameter hash: As the edition in use names it.
+    public func getWatchMap(_ hash: String, to place: URL) async throws {
+        guard hold == nil else { throw LibraryProblem.inUse }
+        guard let file = newest?.watchMaps.first(where: { $0.file.sha256 == hash })?.file else {
+            throw LibraryProblem.noRegion
+        }
+        await stopWatchMap(except: file)
+        guard hold == nil, forWatch?.task == nil else { throw CancellationError() }
+        let (fetch, id) = (watchFetch(file), UUID())
+        let task = Task { [stopping] in
+            await stopping?.value
+            // The hiker waits for their own maps.
+            while !self.jobs.isEmpty { try await Task.sleep(for: .seconds(1)) }
+            let missing = fetch.file.bytes - fetch.received(in: store)
+            // It is put together from its pieces while they are still there.
+            try space.check(for: missing + store.pieceSize, keeping: FreeSpace.kept, at: store.root)
+            try await fetch.run(in: store, from: slow, mayUseCellular: { false }) { _ in }
+            try Task.checkCancellation()
+            try store.hand(file, to: place)
+        }
+        forWatch = (fetch, id, task)
+        try? store.saveForWatch(file)
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
+        if forWatch?.id == id {
+            // What has come so far waits for the next time.
+            forWatch = (fetch, nil, nil)
+            if case .success = result { forgetWatchMap() }
+        }
+        do { try result.get() } catch is CancellationError { throw CancellationError() } catch {
+            throw LibraryProblem(error)
+        }
+    }
+
+    /// Nobody needs a map for the watch now. What has come of it goes too.
+    public func stopWatchMap() async { await stopWatchMap(except: nil) }
+
+    /// Waits until nothing of it goes on.
+    private func stopWatchMap(except file: AppFile?) async {
+        guard let before = forWatch else { return }
+        before.task?.cancel()
+        _ = await before.task?.result
+        // Whoever has asked for that one can do this first.
+        if forWatch?.id == before.id { forWatch = (before.fetch, nil, nil) }
+        guard forWatch?.fetch == before.fetch, forWatch?.task == nil, before.fetch.file != file else { return }
+        forgetWatchMap()
+        // iOS can still have it from before the app was closed.
+        if before.task == nil { await slow.stopUnwaited() }
+    }
+
+    private func forgetWatchMap() {
+        forWatch = nil
+        try? store.saveForWatch(nil)
+        cleanUpMap()
+    }
+
+    /// A map for the watch that has come whole while the app was closed is put away, or nobody asks for it.
+    func settleWatchMap() async {
+        for _ in 0..<1000 where !Task.isCancelled {
+            guard let fetch = forWatch?.fetch, fetch.received(in: store) >= fetch.file.bytes else { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     // MARK: For the screens
