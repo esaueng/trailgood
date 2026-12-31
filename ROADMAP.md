@@ -568,7 +568,9 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 - [x] Remove the start and end near a home, and all times, on the phone, before sending.
 - [x] Use only the app's own GPS recording. Nothing that came from Apple Health is ever sent.
 - [x] The path itself stays private evidence, for a year at most. Only the trail line that a person approved is published.
-- [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers.
+- [ ] Compare with known trails: confirm one, correct one, or suggest a new one. A new trail needs several hikers. The [review
+      page](share/README.md#looking-at-hikes-that-wait) compares and lets a person draw. Still open: a first trail from real
+      lines. Several lines can be from one person, so it asks for more than one line, not for several hikers.
 
 **Publish a route**
 
@@ -603,8 +605,8 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 
 **Behind it**
 
-- [ ] A small upload service and a private review page. Published data stays plain files, so the app never depends on
-      it.
+- [x] A small upload service and a private review page. Published data stays plain files, so the app never depends on
+      it. The page runs only on the owner's computer, and has been tried with invented lines so far.
 - [ ] Accounts and photos are kept apart from the open trail data, and only the people who review can see what is
       waiting. Say how long things stay in backups after they are deleted.
 - [ ] Update the privacy policy and the privacy details in the App Store before the first hiker can sign in.

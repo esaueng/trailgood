@@ -1,0 +1,14 @@
+{
+  "name": "@trailgood/review",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.34.9",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@mapbox/vector-tile": "3.0.0",
+    "maplibre-gl": "6.23.1",
+    "pbf": "5.2.1",
+    "pmtiles": "4.5.0"
+  }
+}

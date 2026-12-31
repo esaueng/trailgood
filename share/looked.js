@@ -1,12 +1,13 @@
-// Deletes lines from the storage once a person has looked at them: a mark takes the place of each (README.md). Never delete one
-// by hand. Its name would be free again, and a line that is still on its way could come back after the hiker took it back.
+// Deletes lines from the storage once a person has looked at them: a mark takes the place of each (finish.js). The review page
+// does the same (README.md). Never delete one by hand.
 //
 //   node looked.js waiting/<name>.json ...
 //
 // The tests put `--in <folder>` before that, for a storage on this computer.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { isMark, LOOKED_AT } from "./hike.js";
+import { finish } from "./finish.js";
+import { inWords } from "./plain.js";
 
 const files = process.argv.slice(2);
 const where = files[0] === "--in" ? ["--local", "--persist-to", files.splice(0, 2)[1]] : ["--remote"];
@@ -23,8 +24,12 @@ const ask = (what, name, input) => {
   if (status !== 0) process.exit(1);
   return stdout;
 };
+const storage = { get: async (name) => ask("get", name), put: async (name, text) => void ask("put", name, text) };
 for (const name of names) {
-  // The hiker may have taken it back since it was fetched, and then that mark stays. If they do it in the second between these
-  // two, "looked at" is written over "taken back". The line is gone and its name taken all the same.
-  if (!isMark(ask("get", name))) ask("put", name, LOOKED_AT);
+  try {
+    await finish(name, storage);
+  } catch (error) {
+    console.error(`${inWords(error)} This line and the ones after it are still there.`);
+    process.exit(1);
+  }
 }

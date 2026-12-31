@@ -6,9 +6,11 @@
   "packageManager": "pnpm@10.34.9",
   "engines": { "node": ">=24" },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "pnpm page && node --test test/*.test.js",
     "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "look": "node look.js"
+    "look": "node look.js",
+    "page": "pnpm --dir review install --frozen-lockfile --ignore-scripts --silent",
+    "review": "pnpm page && node review/review.js"
   },
   "devDependencies": {
     "miniflare": "5.20261217.1",
