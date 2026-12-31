@@ -91,9 +91,9 @@ it speaks of closures it then says that newer ones couldn't be opened.
 
 A map of all Michigan is in the watch app, drawn from far away. The detailed ones, with the small roads and paths, come by
 themselves: the iPhone gets those of all 13 regions, about 104 MB, one after the other and only on Wi-Fi, and hands them
-over. Nobody has to pick an area. Trails, closures and your routes always go first, and nothing of it happens during a hike. The
-watch only uses a map that the signed list of its trails names, and keeps 1 GB free. Settings > Apple Watch says how it
-stands, and turns it off.
+over. Nobody has to pick an area. Trails, closures and your routes always go first, and nothing of it goes on while the
+iPhone knows of a hike. The watch only uses a map that the signed list of its trails names, and keeps 1 GB free.
+Settings > Apple Watch says how it stands, and turns it off.
 
 Your saved routes and your favorites come from the iPhone by themselves too, straight and over no server. So you can open a
 route on the watch and start it there. The watch lays it on its own newest trails and closures, by the same rules as the

@@ -324,9 +324,9 @@ recommend most for the watch alone, and the one to beat.
       see what it is and open it. During a hike too, to look at another area. It is built and only tried in the
       simulator.
 - [ ] That map from close up, of the whole state: the iPhone gets the detailed maps of all 13 regions by itself, about
-      104 MB, and hands them to the watch one by one, after trails, closures and routes and never during a hike. Built and
-      tested with made-up editions. It still needs the published maps, and a real iPhone and watch show how long it takes.
-      Where a map is missing, the view is drawn from farther out, with fewer roads.
+      104 MB, and hands them to the watch one by one, after trails, closures and routes and not while it knows of a hike.
+      Built and tested with made-up editions. It still needs the published maps, and a real iPhone and watch show how long
+      it takes. Where a map is missing, the view is drawn from farther out, with fewer roads.
 - [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
 - [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.
