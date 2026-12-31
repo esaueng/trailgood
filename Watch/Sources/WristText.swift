@@ -61,6 +61,8 @@ struct WristText: Equatable {
             if guidance.isAllClosed { (sign, way) = (.closed, turn.map(BandText.eighth)) }
         case .wayBackOnMap: (number, note) = (back.map { Units.short($0.length) }, "\(toStart), on the yellow line")
         case .allClosed:
+            // On one line, as the title of what is closed on the smallest watch.
+            title = "Trail closed"
             (number, note, way) = (back.map { Units.short($0.length) }, "\(toStart). Follow posted signs.", turnBack)
         case .onTrail, .routeEnd:
             if guidance.isAtStart {

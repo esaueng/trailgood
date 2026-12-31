@@ -22,6 +22,8 @@ protocol HikeHost: AnyObject {
     var store: HikeStore { get }
     /// The app may begin to use GPS now.
     var mayLocate: Bool { get }
+    /// The trails on this device. Nil while they aren't open.
+    var trails: Edition? { get }
     /// Shows a hike that the other device records, with everything that comes with a hike. In place of one that is over, when that is
     /// still on the screen. Throws when it isn't on the disk here.
     func follow(_ copy: HikeCopy, on handed: HandedHike) async throws
@@ -151,7 +153,20 @@ final class HikeCompanion: HikePartner {
         // It can be on the screen since before, and the one until now isn't any more.
         isSeen = session.isWatched && !session.isEnded
         pair.isWatched = isSeen
+        lookForClosures(on: session)
         keepTime()
+    }
+
+    /// The hike can have begun with older trails than those here. What these list as closed on its way both devices have to know.
+    private func lookForClosures(on session: HikeSession) {
+        if let known = session.closures { pair.know(known, of: session.id) }
+        guard let edition = host?.trails, !session.isEnded else { return }
+        Task { [weak self] in
+            guard let found = await session.laterClosures(in: edition), let self, !session.isEnded else { return }
+            pair.know(found, of: session.id)
+            run([.learn(found, session.id)])
+            talk()
+        }
     }
 
     /// The hiker didn't want to keep it.
@@ -395,6 +410,9 @@ final class HikeCompanion: HikePartner {
         switch step {
         case .follow(let copy, let handed): await follow(copy, handed)
         case .resume(let recording): await host?.goOn(with: recording)
+        case .learn(let closures, let id):
+            guard let session = host?.session, session.id == id else { return }
+            await session.learn(closures)
         default: doNow(step)
         }
     }
@@ -419,6 +437,7 @@ final class HikeCompanion: HikePartner {
                 pair.hasTaken(id, at: now())
                 session.partner = self
                 session.isPartnerNew()
+                lookForClosures(on: session)
             }
             (hasTakenOver, lateEnd, failed) = (false, nil, nil)
         } catch {
@@ -467,7 +486,7 @@ final class HikeCompanion: HikePartner {
             lateEnd = nil
             host.leave(isDeleted: false)
         case .around(let around, _): session.add(around)
-        case .follow, .resume: break
+        case .follow, .resume, .learn: break
         }
     }
 }
@@ -475,7 +494,7 @@ final class HikeCompanion: HikePartner {
 extension HikePair.Step {
     fileprivate var isShort: Bool {
         switch self {
-        case .follow, .resume: false
+        case .follow, .resume, .learn: false
         default: true
         }
     }

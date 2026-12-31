@@ -281,7 +281,8 @@ recommend most for the watch alone, and the one to beat.
 - [ ] Newer trails and closures come from the iPhone by themselves, never during a hike. The watch checks their signature,
       and says when they are old. Built and tested, except for Apple's part in between, which only works on real devices.
 - [x] At a trailhead it offers that hike. One tap starts it.
-- [x] Start a hike without a trail, from the same list.
+- [x] Start a hike without a trail, or open the map, from the top of the same list. On the page of a trail or a route "Start hike"
+      is in sight too, without scrolling.
 - [ ] Start with the Action button on an Apple Watch Ultra, which opens the way back during a hike. Built and tested, except
       for the button itself: only a real watch has that.
 - [ ] Start from the watch face.

@@ -79,6 +79,9 @@ extension Units {
         chosen.pace == .minutes ? (isMetric ? "a km" : "a mile") : speedName
     }
 
+    /// The same right after the number, where there is little room: "/mi", "/km", "mph" or "km/h".
+    static var paceUnit: String { chosen.pace == .minutes ? (isMetric ? "/km" : "/mi") : speedName }
+
     /// For VoiceOver: "25 minutes 45 seconds a mile", or "2.3 miles an hour".
     static func paceSpoken(_ pace: Double, exactly: Bool = false) -> String {
         guard chosen.pace == .minutes else { return spoken(speed(pace)) }

@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 import Testing
 import TrailKit
@@ -186,14 +187,81 @@ struct WristTests {
         }
         let workout = WristWorkout()
         // Not on a watch where Health isn't allowed.
-        await workout.begin(hikes[0])
+        await workout.begin { hikes[0] }
         #expect(workout.hike == (workout.isRunning ? hikes[0].id : nil))
         if workout.isRunning {
-            await workout.begin(hikes[1])
+            await workout.begin { hikes[1] }
+            #expect(workout.hike == hikes[0].id)
+            // The next one can be over, or dropped, before that is saved.
+            #expect(workout.isOf(hikes[0]) && !workout.isOf(hikes[1]))
+            #expect(await workout.finish(hikes[1], track: []) == nil)
+            workout.discard(hikes[1])
             #expect(workout.hike == hikes[0].id)
         }
-        workout.discard()
+        workout.discard(hikes[0])
         #expect(workout.hike == nil && !workout.isRunning)
+        #expect(!workout.isOf(hikes[0]))
+    }
+
+    /// Health gives a workout back without its hike. iPhone and watch can each have begun one in the same second.
+    @Test func aWorkoutTakenBackIsOfTheHikeThatWasNoted() throws {
+        let defaults = try #require(UserDefaults(suiteName: "app.trailgood.tests"))
+        defer { defaults.removePersistentDomain(forName: "app.trailgood.tests") }
+        #expect(WristWorkout.noted(at: 1000, in: defaults) == nil)
+        let hike = HikeRecording(hike: .withoutTrail(named: ""), startedAt: 1000)
+        WristWorkout.note(hike, in: defaults)
+        #expect(WristWorkout.noted(at: 1000.4, in: defaults) == hike.id)
+        // Of an older version of the app, which noted nothing.
+        #expect(WristWorkout.noted(at: 5000, in: defaults) == nil)
+    }
+
+    /// Health can take minutes to say what is allowed. Nothing waits for that on the main thread, and no workout begins for a
+    /// hike that is over by then.
+    @Test(arguments: [true, false]) func nothingHangsWithHealth(isOver: Bool) async throws {
+        let answer = DispatchSemaphore(value: 0)
+        let workout = WristWorkout { _ in
+            // Not for good, if it is asked on the main thread after all.
+            _ = answer.wait(timeout: .now() + 20)
+            return false
+        }
+        var hike: HikeRecording? = HikeRecording(
+            hike: .withoutTrail(named: ""), startedAt: Date.now.timeIntervalSince1970)
+        let start = ContinuousClock.now
+        let beginning = Task { await workout.begin { hike } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(workout.problem == nil && !workout.isRunning)
+        workout.isLate()
+        #expect(workout.problem == .noAnswer)
+        if isOver { hike = nil }
+        answer.signal()
+        await beginning.value
+        #expect(workout.problem == (isOver ? nil : .notAllowed) && !workout.isRunning)
+    }
+
+    /// The answer for a hike that is over says nothing about the next one, which still waits.
+    @Test func theNextHikeStillSaysThatHealthIsSilent() async {
+        let (first, second) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let workout = WristWorkout { _ in
+            let isFirst = asked.withLock { count in
+                count += 1
+                return count == 1
+            }
+            _ = (isFirst ? first : second).wait(timeout: .now() + 20)
+            return false
+        }
+        let next = HikeRecording(hike: .withoutTrail(named: ""), startedAt: Date.now.timeIntervalSince1970)
+        let over = Task { await workout.begin { nil } }
+        let beginning = Task { await workout.begin { next } }
+        await Task.yield()
+        workout.isLate()
+        first.signal()
+        await over.value
+        #expect(workout.problem == .noAnswer)
+        second.signal()
+        await beginning.value
+        #expect(workout.problem == .notAllowed)
     }
 
     @Test func theTapsCanBeToldApart() {
@@ -299,5 +367,24 @@ struct WristTests {
         add(.arrived)
         while given.last != .arrived { try await Task.sleep(for: .milliseconds(5)) }
         #expect(taps == played + 1 && given.count + shown.count == 5)
+    }
+}
+
+/// Health is asked before a hike, and it doesn't always answer.
+struct SoonTests {
+    @Test func anAnswerIsTaken() async {
+        #expect(await soon(.seconds(60)) { 4 } == 4)
+    }
+
+    /// Work that can't be called off either.
+    @Test func nobodyWaitsForOneThatNeverComes() async {
+        let (never, end) = AsyncStream.makeStream(of: Void.self)
+        let start = ContinuousClock.now
+        let answer = await soon(.milliseconds(200)) {
+            await Task.detached { for await _ in never {} }.value
+            return 4
+        }
+        #expect(answer == nil && ContinuousClock.now - start < .seconds(20))
+        end.finish()
     }
 }

@@ -20,7 +20,8 @@ struct FrameView: View {
             let screen = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
             let bar = max(Bar.edge, space.safeAreaInsets.bottom - 8)
             let tops = Tops(
-                width: space.size.width, screen: screen, status: space.safeAreaInsets.top, home: space.safeAreaInsets.bottom,
+                width: space.size.width, screen: screen, status: space.safeAreaInsets.top,
+                home: space.safeAreaInsets.bottom,
                 bar: isPage ? 0 : bar + Bar.height)
             ZStack(alignment: .bottom) {
                 map(tops)
@@ -150,22 +151,25 @@ struct FrameView: View {
         let whereabouts = model.whereabouts
         return Corner(frame: frame, tops: tops) {
             if let session = model.session, frame.isHiking {
+                let count = hikeButtons(tops)
                 MapCorner(
-                    map: frame.map, isOnTrail: true, kindsRoom: kindsRoom(tops, bottom: frame.lowPage),
-                    kindsFade: FadesUnder(sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + 50),
-                    locate: { frame.map.frameAgain() }, asksWhere: frame.map.isMoved,
+                    map: frame.map, isPutAway: frame.isPutAway, isOnTrail: true, hasCompass: count > 1,
+                    kindsRoom: count > 2 ? kindsRoom(tops, bottom: frame.lowPage) : nil, kindsFade: fade(1, tops),
+                    locate: { frame.map.frameAgain() }, locateFades: fade(count - 1, tops),
+                    isWithMe: frame.map.isWithTheHiker,
                     whole: frame.map.isMoved
                         ? MapArea(
                             around: (session.hike.hasNoTrail ? session.tracker.path : session.hike.lines).joined()
                         ).map { area in { frame.map.go(to: area) } } : nil)
             } else {
                 MapCorner(
-                    map: frame.map,
+                    map: frame.map, isPutAway: frame.isPutAway,
                     rain: isPage || frame.tab != .find ? nil : { frame.open(.rain(nil), at: .low) },
                     kindsRoom: frame.pages.last?.hasOwnMap == true
-                        ? nil : kindsRoom(tops, bottom: max(tops.bar, frame.sheet.heights[min(frame.sheet.stop, .half)])),
-                    locate: locate, isLooking: whereabouts.isLooking,
-                    asksWhere: whereabouts.place == nil || frame.map.isPlaceOutOfSight,
+                        ? nil
+                        : kindsRoom(tops, bottom: max(tops.bar, frame.sheet.heights[min(frame.sheet.stop, .half)])),
+                    locate: locate, isLooking: whereabouts.isLooking && whereabouts.place == nil,
+                    isWithMe: frame.map.isPlaceInTheMiddle,
                     whole: isPage && frame.map.isMoved && ![.free, .here].contains(frame.map.camera)
                         ? { frame.map.frameAgain() } : nil,
                     list: frame.drawing == nil
@@ -184,6 +188,24 @@ struct FrameView: View {
     fileprivate static func hikeRoom(_ frame: Frame, _ tops: Tops) -> Double {
         (frame.band.isWide ? frame.band.bottom : tops.status) + 84
     }
+
+    /// How many of the three buttons there is room for during a hike: the way back to the hiker goes first, then the compass.
+    private func hikeButtons(_ tops: Tops) -> Int {
+        let stop = frame.sheet.stop
+        // As much as before a tap on the map leaves only the numbers, so that nothing moves.
+        let sheet = stop == .low ? frame.lowPage : frame.sheet.heights[stop]
+        let left = tops.screen - sheet - Self.hikeRoom(frame, tops)
+        return min(max(Int(left / Self.button) + 1, 1), 3)
+    }
+
+    /// The buttons go one after the other as the sheet comes up, the lowest first.
+    private func fade(_ place: Int, _ tops: Tops) -> FadesUnder {
+        FadesUnder(
+            sheet: frame.sheet, screen: tops.screen, room: Self.hikeRoom(frame, tops) + Double(place) * Self.button)
+    }
+
+    /// With the space to the next one.
+    private static let button = OnMapCircle.touch + MapCorner.space
 
     private func locate() {
         if model.whereabouts.place != nil { frame.map.goToPlace() }
@@ -287,10 +309,7 @@ private struct Corner<Things: View>: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            if !frame.isPutAway {
-                things.modifier(FadesUnder(sheet: frame.sheet, screen: tops.screen, room: hikeRoom))
-                    .transition(.opacity)
-            }
+            things.modifier(FadesUnder(sheet: frame.isPutAway ? nil : frame.sheet, screen: tops.screen, room: hikeRoom))
         }
         .padding(.top, frame.band.isWide ? frame.band.bottom + 4 : tops.status + 2).padding(.trailing, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -306,7 +325,8 @@ private struct Under: View {
 
     var body: some View {
         let isAway = frame.isPutAway
-        let floor = isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
+        let floor =
+            isAway ? tops.home - 14 : tops.bar + (frame.hasTrailhead || frame.hasOffer ? Trailhead.height + 8 : 0)
         UnderMap(map: frame.map, pace: model.paces.pace, hasScale: !isAway, credit: credit)
             // During a hike the numbers are still there.
             .offset(y: -max(isAway && !frame.isHiking ? 0 : frame.sheet.height, floor) - 10)

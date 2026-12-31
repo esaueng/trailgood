@@ -171,6 +171,44 @@ struct MapEngineTests {
         #expect(isAt(onward(9)) && abs(engine.camera.zoom - 15) < 0.07)
     }
 
+    /// A card at the bottom doesn't hide them, however close the map is.
+    @Test func aboveACardTheHikerIsHigher() async throws {
+        let engine = try await engine()
+        engine.hiker(at: Self.falls)
+        func isRaised(by points: Double) -> Bool {
+            let place = engine.camera.point(Self.falls, in: Self.size)
+            return abs(place.x - Self.size.width / 2) < 1 && abs(Self.size.height / 2 - points - place.y) < 2
+        }
+        engine.follow(zoom: 13.75, lift: 40)
+        run(engine)
+        #expect(isRaised(by: 40) && engine.isFollowing)
+        for zoom in [15.5, 12] {
+            engine.turn(to: zoom)
+            for _ in 0..<4 { engine.step() }
+            #expect(isRaised(by: 40))
+            run(engine)
+            #expect(isRaised(by: 40))
+        }
+        // The card grows while the map is still on its way.
+        engine.follow(zoom: 14.5, lift: 0)
+        engine.step()
+        engine.keep(lift: 55)
+        run(engine)
+        #expect(isRaised(by: 55) && engine.isFollowing && engine.camera.zoom == 14.5)
+        // And back in the middle without it.
+        engine.keep(lift: 0)
+        run(engine)
+        #expect(isRaised(by: 0) && engine.isFollowing)
+        // It doesn't take the hiker back who has moved the map.
+        engine.follow(zoom: 13.75, lift: 40)
+        run(engine)
+        engine.drag(by: CGSize(width: 0, height: 30))
+        engine.endDrag(speed: .zero)
+        let there = engine.camera
+        engine.keep(lift: 0)
+        #expect(!engine.isGliding && engine.camera == there)
+    }
+
     // MARK: Pictures
 
     @Test func theScreenIsCoveredWithSharpPicturesAndNoMore() async throws {
@@ -421,6 +459,266 @@ final class MapWithANewerEditionTests {
         #expect(engine.camera == camera && engine.isFollowing)
     }
 
+    /// Red on what lies over the map now, if it is there.
+    private func red(_ layer: MapLayer) throws -> Int? {
+        try layer.picture.map { picture in try pixels(picture.image).count { $0.red > 200 && $0.green < 180 } }
+    }
+
+    /// Not for a moment is there a line over the map without what the new edition says is closed on it.
+    @Test func nothingOfTheOldOneStaysOverTheMap() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await old.hike(Self.trail))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5).onPixels(2)
+        let engine = MapEngine(keeper.studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+        let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: old.number)
+        func sketch(_ edition: Edition) -> MapSketch {
+            let question = edition.closures(around: hike, from: old.number, reach: MapSketch.reach)
+            return MapScreen.sketch(hiking, keeper.closures(question, in: edition), edition: edition.number)
+        }
+        func picked(_ edition: Edition) async throws -> MapSketch {
+            let lines = try #require(await PickedTrail.lines(of: Self.trail, in: edition))
+            return MapSketch(edition: lines.edition, ground: lines.ground, isPicked: true)
+        }
+        engine.isSeen = true
+        engine.hike.show(sketch(old))
+        #expect(try red(engine.hike) == 0)
+        let (before, after) = (try await picked(old), try await picked(new))
+        engine.picked.show(before)
+        // One that was tapped waits for its picture, and the map is as it was.
+        #expect(engine.picked.picture == nil)
+        try await wait { engine.picked.picture != nil }
+        // Another one of the old edition is being made when the new one comes.
+        engine.drag(by: CGSize(width: 150, height: 0))
+        engine.use(keeper.studio(for: new, scale: 2))
+        #expect(engine.hike.picture == nil && engine.picked.picture == nil)
+        engine.hike.show(sketch(new))
+        #expect(try #require(try red(engine.hike)) > 100)
+        engine.endDrag(speed: .zero)
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(20))
+            #expect(engine.picked.picture == nil && engine.hike.picture?.sketch.edition == new.number)
+        }
+        engine.picked.show(after)
+        try await wait { engine.picked.picture != nil }
+        #expect(try #require(try red(engine.picked)) > 100)
+        #expect(engine.picked.picture?.sketch.edition == new.number)
+    }
+
+    /// A hike from newer trails than those of the watch can have something closed that the map hasn't. However fast the finger is,
+    /// that is on the screen with its place.
+    @Test func whatOnlyTheHikeKnowsIsNeverLate() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await new.hike(Self.trail))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let there = WorldPoint(line[line.count / 2])
+        // Two screens beside it.
+        var camera = MapCamera(middle: there, zoom: 16)
+        camera.middle.x += 2 * Self.size.width / camera.world
+        for (number, isLate) in [(new.number, false), (old.number, true)] {
+            let engine = MapEngine(keeper.studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+            let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: number)
+            engine.isSeen = true
+            engine.hike.show(MapScreen.sketch(hiking, nil, edition: old.number))
+            let before = try #require(engine.hike.picture)
+            // In one step, so that nothing can come from the background meanwhile.
+            engine.drag(by: CGSize(width: 2 * Self.size.width, height: 0))
+            let now = try #require(engine.hike.picture)
+            #expect((now.image === before.image) == isLate)
+            guard !isLate else { continue }
+            #expect(now.camera == engine.camera)
+            #expect(try #require(try red(engine.hike)) > 100)
+        }
+    }
+
+    /// A finger that turns back before a picture is ready: what was drawn for elsewhere doesn't take the place of one that has all
+    /// that is closed here.
+    @Test func whatOnlyTheHikeKnowsStaysWhenTheFingerTurnsBack() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let hike = try #require(try await new.hike(Self.trail))
+        let line = try #require(hike.lines.max { $0.count < $1.count })
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 16)
+        let engine = MapEngine(
+            MapTrailsKeeper(MapsOnWatch { [] }).studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+        // Seen by nobody it draws no map, so only this layer waits for the studio.
+        let hiking = FullMap.Hiking(map: HikeMap(ground: MapGround(hike), ahead: hike.lines), edition: new.number)
+        engine.hike.show(MapScreen.sketch(hiking, nil, edition: old.number))
+        // At rest nothing is left to do.
+        try await Task.sleep(for: .milliseconds(100))
+        let before = try #require(engine.hike.picture)
+        #expect(try #require(try red(engine.hike)) > 100)
+        let gate = Gate()
+        let studio = engine.studio
+        let busy = Task { await studio.wait(at: gate) }
+        try await wait { gate.isReached }
+        engine.drag(by: CGSize(width: -2 * Self.size.width, height: 0))
+        // One for there is asked for now.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(engine.hike.picture?.image === before.image)
+        engine.drag(by: .zero)
+        gate.open()
+        await busy.value
+        let end = ContinuousClock.now + .milliseconds(500)
+        var others = 0
+        while ContinuousClock.now < end {
+            if let picture = engine.hike.picture, picture.camera != before.camera { others += 1 }
+            await Task.yield()
+        }
+        #expect(others == 0)
+        engine.endDrag(speed: .zero)
+        #expect(try #require(try red(engine.hike)) > 100)
+    }
+
+    /// The dimmed map has what the new edition closes, and nothing of the old one before. From close up and from farther out,
+    /// and also when the wrist goes down while the new pictures are being made.
+    @Test(arguments: [12.5, 14], [false, true])
+    func theDimmedMapTakesTheNewClosures(zoom: Double, isSeenThen: Bool) async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: zoom).onPixels(2)
+        let engine = MapEngine(keeper.studio(for: old, scale: 2), camera: camera, size: Self.size, scale: 2)
+        engine.isSeen = true
+        try await wait { !engine.inSight.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        #expect(try red(engine) == 0)
+        let needed = Set(engine.pictures.map(\.id))
+        if !isSeenThen { engine.isSeen = false }
+        engine.use(keeper.studio(for: new, scale: 2))
+        if isSeenThen { engine.isSeen = false }
+        #expect(engine.pictures.allSatisfy { $0.edition == new.number })
+        try await wait { !engine.pictures.isEmpty }
+        // All at once, so the screen changes a single time.
+        let images = engine.pictures.map(\.image)
+        #expect(Set(engine.pictures.map(\.id)) == needed)
+        #expect(engine.pictures.allSatisfy { $0.edition == new.number && !$0.isRough })
+        #expect(try red(engine) > 100)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(engine.pictures.elementsEqual(images) { $0.image === $1 })
+        // And with the wrist up the rest is there too.
+        engine.isSeen = true
+        try await wait { !engine.inSight.isEmpty }
+        #expect(engine.inSight.first { $0.trail.id == Self.trail }?.trail.access.status == .closed)
+    }
+
+    /// Up and down again before the new pictures are there.
+    @Test func theDimmedMapIsNotLeftEmpty() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let place = WorldPoint(try #require(old.outline(Self.trail)?.lines.first?.first))
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: place, zoom: 12.5), size: Self.size, scale: 2)
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let count = engine.pictures.count
+        engine.isSeen = false
+        engine.use(keeper.studio(for: new, scale: 2))
+        engine.isSeen = true
+        engine.isSeen = false
+        try await wait { engine.pictures.count == count }
+        #expect(engine.pictures.allSatisfy { $0.edition == new.number && !$0.isRough })
+    }
+
+    /// The first pictures of the new edition are on the map already, but without the trails, which are still being worked out.
+    @Test func theDimmedMapGetsTheTrailsThatWereOnTheirWay() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let gate = Gate()
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] }) { edition, before in
+            TrailsOnMap(edition, after: before) { edition, places, boxes in
+                if edition === new, !gate.isReached { gate.pass() }
+                return TrailsOnMap.make(edition, places, boxes)
+            }
+        }
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5),
+            size: Self.size, scale: 2)
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let count = engine.pictures.count
+        engine.use(keeper.studio(for: new, scale: 2))
+        try await wait {
+            gate.isReached && engine.pictures.count == count
+                && engine.pictures.allSatisfy { $0.edition == new.number && $0.isRough }
+        }
+        // Until nothing is being drawn any more.
+        try await Task.sleep(for: .milliseconds(200))
+        engine.isSeen = false
+        gate.open()
+        try await wait { engine.pictures.count == count && engine.pictures.allSatisfy { !$0.isRough } }
+        #expect(try red(engine) > 100)
+    }
+
+    /// The wrist goes down right after the crown, when all that is on the map is from another distance.
+    @Test func theDimmedMapIsNotLeftEmptyAfterTheCrown() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5),
+            size: Self.size, scale: 2)
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let before = Set(engine.pictures.map(\.id))
+        engine.isCalm = true
+        engine.turn(to: 14)
+        engine.isSeen = false
+        #expect(Set(engine.pictures.map(\.id)).isSubset(of: before))
+        engine.use(keeper.studio(for: new, scale: 2))
+        #expect(engine.pictures.isEmpty)
+        try await wait { !engine.pictures.isEmpty }
+        #expect(engine.pictures.allSatisfy { $0.edition == new.number && !$0.isRough && !before.contains($0.id) })
+        #expect(try red(engine) > 100)
+    }
+
+    /// With the crown to another distance and back, just while a picture of the old edition is being replaced.
+    @Test func whatTheCrownInterruptsIsStillReplaced() async throws {
+        let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
+        let line = try #require(old.outline(Self.trail)?.lines.max { $0.count < $1.count })
+        let keeper = MapTrailsKeeper(MapsOnWatch { [] })
+        let engine = MapEngine(
+            keeper.studio(for: old, scale: 2), camera: MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 12.5),
+            size: Self.size, scale: 2)
+        engine.isCalm = true
+        engine.isSeen = true
+        try await wait { !engine.pictures.isEmpty && engine.pictures.allSatisfy { !$0.isRough } }
+        let count = engine.pictures.count
+        let first = try #require(
+            MapPictureID.covering(
+                engine.camera, step: MapPictureID.step(engine.camera.zoom), size: Self.size, margin: 24
+            ).first)
+        let studio = keeper.studio(for: new, scale: 2)
+        let gate = Gate()
+        let hold = Task { await studio.wait(at: gate) }
+        try await wait { gate.isReached }
+        // The first new picture is asked for, and nobody wants it once it is there.
+        engine.use(studio)
+        for _ in 0..<20 { await Task.yield() }
+        engine.turn(to: 14)
+        gate.open()
+        await hold.value
+        // They are made one after another: with one of the next zoom there, the first has come and was put aside.
+        let start = ContinuousClock.now
+        while engine.pictures.allSatisfy({ $0.id.step == first.step }), ContinuousClock.now - start < .seconds(30) {
+            await Task.yield()
+        }
+        #expect(engine.pictures.contains { $0.id.step != first.step })
+        #expect(engine.pictures.contains { $0.id == first && $0.edition == old.number })
+        engine.turn(to: 12.5)
+        try await wait {
+            engine.pictures.count == count
+                && engine.pictures.allSatisfy { $0.edition == new.number && !$0.isRough }
+        }
+        #expect(try red(engine) > 100)
+    }
+
+    private func red(_ engine: MapEngine) throws -> Int {
+        try engine.pictures.reduce(0) { sum, picture in
+            sum + (try pixels(picture.image).count { $0.red > 200 && $0.green < 180 && $0.blue < 170 })
+        }
+    }
+
     /// Nobody looks while it comes. Once somebody does the old pictures go.
     @Test func whatComesWithTheWristDownIsThereWhenItIsUp() async throws {
         let (old, new) = (try await edition(published.inApp), try await edition(published.folder))
@@ -556,6 +854,35 @@ struct MapFilesInTheBackgroundTests {
     }
 }
 
+/// Points are left out where nobody can see the difference, and nowhere else.
+@MainActor
+struct FewerPointsTests {
+    /// The end of a way there and back is where it began, or so near that it makes no difference.
+    @Test(arguments: [0, 1e-9, 0.001, 0.1])
+    func aWayThereAndBackStays(apart: Double) {
+        for end in [CGPoint(x: 90, y: 50), CGPoint(x: 50, y: 90), CGPoint(x: 80, y: 20)] {
+            let line = [CGPoint(x: 50, y: 50), end, CGPoint(x: 50 + apart, y: 50)]
+            let strokes = MapGround.Lines([line]).strokes(
+                in: .identity, size: CGSize(width: 200, height: 200), isWhole: true)
+            let box = strokes.reduce(CGRect.null) { $0.union($1.path.boundingBox) }
+            // Out to its end, both ways.
+            #expect(abs(box.width - abs(end.x - 50)) <= 0.15, "\(apart) \(end) \(box)")
+            #expect(abs(box.height - abs(end.y - 50)) <= 0.15, "\(apart) \(end) \(box)")
+        }
+    }
+
+    @Test func aClosedSpurIsRed() throws {
+        let place = Coordinate(latitude: 45, longitude: -84)
+        let end = Coordinate(latitude: 45.002, longitude: -84.001)
+        let sketch = MapSketch(edition: 0, ground: MapGround(nil, from: place), closedByOthers: [[place, end, place]])
+        let picture = try #require(
+            MapPainter(scale: 1).picture(
+                of: sketch, at: MapCamera(middle: WorldPoint(place), zoom: 15), CGSize(width: 200, height: 240),
+                margin: 0))
+        #expect(try pixels(picture).count { $0.red > 200 && $0.green < 180 } > 100)
+    }
+}
+
 @MainActor
 struct PickedTrailTests {
     private func isDrawn(_ lines: MapGround.Lines, _ ground: MapGround) -> Bool {
@@ -633,8 +960,10 @@ struct PickedTrailTests {
     ) throws -> [(red: UInt8, green: UInt8, blue: UInt8)] {
         let line = try #require(ground.hike?.lines.max { $0.count < $1.count })
         let camera = MapCamera(middle: WorldPoint(line[line.count / 2]), zoom: 14)
-        let map = DrawnMap(ground: ground, closedByOthers: closed, sight: .over(camera), isPicked: isPicked)
-        return try pixels(#require(ImageRenderer(content: map.frame(width: 200, height: 240)).cgImage))
+        let map = MapSketch(edition: 0, ground: ground, isPicked: isPicked, closedByOthers: closed)
+        return try pixels(
+            #require(
+                MapPainter(scale: 1).picture(of: map, at: camera, CGSize(width: 200, height: 240), margin: 0)))
     }
 
     private func red(_ ground: MapGround, _ closed: [[Coordinate]]) throws -> Int {
@@ -734,9 +1063,8 @@ struct MapCardTests {
 
 struct MapWordsTests {
     @Test func nobodyIsTenFeetAway() {
-        #expect(MapWords.away(12) == "You’re here")
-        #expect(MapWords.away(29.9) == "You’re here")
-        #expect(MapWords.away(3000).hasSuffix(" away"))
+        #expect(MapWords.away(12) == MapWords.away(29.9) && MapWords.away(31) != MapWords.away(29.9))
+        #expect(MapWords.away(3000) == Units.far(3000))
     }
 
     @Test func whatVoiceOverSaysOfTheMap() {
@@ -753,8 +1081,13 @@ struct MapWordsTests {
     @Test func theCardSaysHowLongATrailIs() async throws {
         let edition = try await Library.inTheApp().open(isHiking: false)
         let hike = edition.hikes[0]
-        #expect(MapCardText(hike, away: nil).summary == hike.summary && MapCardText(hike, away: nil).away == nil)
-        #expect(MapCardText(hike, away: 5).away == "You’re here")
+        let walk = try #require(hike.walk)
+        #expect(
+            MapCardText(hike).length.hasPrefix("~") && MapCardText(hike).length.hasSuffix(Units.long(miles: walk.miles))
+        )
+        // A trail system's total never reads as the length of a hike.
+        let system = try #require(edition.hikes.first { $0.walk == nil && $0.shape != .oneWay })
+        #expect(MapCardText(system).length.hasSuffix(" of trails"))
         let shut = try #require(edition.hikes.first { $0.access.status == .closed })
         #expect(MapTrailName(shut).note != nil)
     }

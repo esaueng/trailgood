@@ -12,9 +12,19 @@ import TrailKit
 final class MapEngine {
     // MARK: What the view shows
 
-    private(set) var camera: MapCamera
+    private(set) var camera: MapCamera { didSet { lookHowFarOut() } }
+    /// Where the map last came to rest. What only has to be right then, such as the words for VoiceOver, doesn't change in every
+    /// frame of a move.
+    private(set) var rested: MapCamera
+    /// Farther out than `tellsPlaces`.
+    private(set) var isFarOut = false
     /// Those that are needed now lie over what is left from before.
     private(set) var pictures: [MapStudio.Picture] = []
+    /// The trail that was tapped.
+    let picked: MapLayer
+    /// The hike under way. It lies over the one that was tapped, as nothing may cover what is closed on it. Whoever opens the
+    /// map during a hike wants to see that way, so it waits for nothing.
+    let hike: MapLayer
     private(set) var names: [MapName] = []
     /// The trails in sight, and a place on each. The nearest to the middle first.
     private(set) var inSight: [(trail: Hike, place: WorldPoint)] = []
@@ -33,13 +43,23 @@ final class MapEngine {
     @ObservationIgnored var clear: [CGRect] = [] { didSet { if clear != oldValue { renewNames() } } }
     /// Trails whose name is said elsewhere.
     @ObservationIgnored var unnamed: Set<Hike.ID> = [] { didSet { if unnamed != oldValue { renewNames() } } }
+    /// From farther out nobody can tell where the hiker is.
+    @ObservationIgnored var tellsPlaces = 0.0 { didSet { lookHowFarOut() } }
     /// With Reduce Motion the map goes where it is told to at once, and stops where the finger does.
     @ObservationIgnored var isCalm = false
     /// Nothing is drawn while nobody looks. The view says when somebody does, also at first.
     @ObservationIgnored var isSeen = false {
         didSet {
             guard isSeen != oldValue else { return }
-            if isSeen { moved() } else { stop() }
+            guard isSeen else { return stop() }
+            // What was drawn for the dimmed screen stays, and the rest comes in the usual way.
+            if isRenewing {
+                work?.cancel()
+                work = nil
+            }
+            moved()
+            // Such as the outlines, which a dimmed map from close up did without.
+            if work == nil { improve() }
         }
     }
 
@@ -50,6 +70,8 @@ final class MapEngine {
     @ObservationIgnored private let scale: Double
     /// Where the hiker is.
     @ObservationIgnored private var me: WorldPoint?
+    /// How far above the middle of the screen the map keeps them, points: over a card at the bottom.
+    private(set) var lift = 0.0
     /// The zoom that pictures are made for now.
     @ObservationIgnored private var drawn: Int32
     @ObservationIgnored private var wanted: [MapPictureID] = []
@@ -62,6 +84,8 @@ final class MapEngine {
     @ObservationIgnored private var hasLand = false
     /// Pictures from before the trails were there as they are now.
     @ObservationIgnored private var outdated: Set<MapPictureID> = []
+    /// Another edition has come, and not all of the map is from it yet, with its trails.
+    @ObservationIgnored private var isRenewing = false
     @ObservationIgnored private var naming: Task<Void, Never>?
     /// Something changed while names were set.
     @ObservationIgnored private var areNamesOld = false
@@ -88,8 +112,11 @@ final class MapEngine {
     init(_ studio: MapStudio, camera: MapCamera, size: CGSize, scale: Double) {
         (self.studio, self.size, self.scale) = (studio, size, scale)
         let camera = camera.limited(size).onPixels(scale)
-        self.camera = camera
+        (self.camera, rested) = (camera, camera)
         drawn = MapPictureID.step(camera.zoom)
+        let sight = MapLayer.Sight(camera: camera, size: size)
+        picked = MapLayer(studio, sight, isNeededAtOnce: false)
+        hike = MapLayer(studio, sight, isNeededAtOnce: true)
     }
 
     /// The zoom the crown stands at.
@@ -109,16 +136,20 @@ final class MapEngine {
     }
 
     /// Another edition takes the place of the one on the map, which stays where it is. Nothing that was worked out for the old
-    /// one is used any more: its pictures only until there are new ones.
+    /// one is used any more: its pictures only until there are new ones, and not at all on a dimmed screen.
     func use(_ studio: MapStudio) {
         for task in [work, reading, naming, opening] { task?.cancel() }
         (work, reading, naming, opening) = (nil, nil, nil, nil)
         (hasOutlines, hasLand, asked) = (false, false, [])
         self.studio = studio
+        for layer in [picked, hike] { layer.use(studio) }
         (names, named, inSight) = ([], nil, [])
         pictures.removeAll { !wanted.contains($0.id) }
         outdated = Set(wanted)
+        // Also when none is left: those that were on their way have been given up.
+        isRenewing = true
         moved()
+        if !isSeen { renewUnseen() }
     }
 
     // MARK: The finger and the crown
@@ -150,11 +181,17 @@ final class MapEngine {
         let zoom = min(max(zoom, zooms.lowerBound), zooms.upperBound)
         guard abs(zoom - self.zoom) > 0.0001 else { return }
         if aim == nil { aim = camera.middle }
-        if isCalm { set(MapCamera(middle: center, zoom: zoom)) } else { begin(.zoom(to: zoom)) }
+        if isCalm { set(MapCamera(middle: middle(at: zoom), zoom: zoom)) } else { begin(.zoom(to: zoom)) }
     }
 
-    /// While the map follows the hiker they are the middle.
-    private var center: WorldPoint { isFollowing ? me ?? camera.middle : aim ?? camera.middle }
+    /// While the map follows the hiker it is around them.
+    private func middle(at zoom: Double) -> WorldPoint {
+        if isFollowing, let me { around(me, at: zoom).middle } else { aim ?? camera.middle }
+    }
+
+    private func around(_ me: WorldPoint, at zoom: Double) -> MapCamera {
+        MapCamera(middle: WorldPoint(x: me.x, y: me.y + lift / MapCamera.world(at: zoom)), zoom: zoom)
+    }
 
     /// Twice as close, around a place on the screen that stays where it is.
     func comeCloser(around point: CGPoint, by steps: Double = 1) {
@@ -179,18 +216,28 @@ final class MapEngine {
     func hiker(at place: WorldPoint?) {
         me = place
         if isFollowing, held == nil, let place, motion == nil || isZooming {
-            set(MapCamera(middle: place, zoom: camera.zoom))
+            set(around(place, at: camera.zoom))
         }
     }
 
     private var isZooming: Bool { if case .zoom = motion { true } else { false } }
 
     /// Back to the hiker, and along with them from then on.
-    /// - Parameter zoom: As close as this at least. From closer up it stays.
-    func follow(zoom: Double) {
+    /// - Parameters:
+    ///   - zoom: As close as this at least. From closer up it stays.
+    ///   - lift: How far above the middle of the screen they are, points.
+    func follow(zoom: Double, lift: Double = 0) {
         isFollowing = true
+        self.lift = lift
         guard let me else { return }
-        glide(to: MapCamera(middle: me, zoom: max(zoom, camera.zoom)))
+        glide(to: around(me, at: max(zoom, camera.zoom)))
+    }
+
+    /// More or less of the bottom of the map is covered now. As long as the map follows the hiker they stay in sight.
+    func keep(lift: Double) {
+        guard lift != self.lift else { return }
+        self.lift = lift
+        if isFollowing, held == nil, let me { glide(to: around(me, at: zoom)) }
     }
 
     // MARK: Motion
@@ -232,7 +279,8 @@ final class MapEngine {
         case .zoom(let target):
             let left = (target - camera.zoom) * exp(-passed * 16)
             motion = abs(left) > 0.002 ? .zoom(to: target) : nil
-            set(MapCamera(middle: center, zoom: abs(left) > 0.002 ? target - left : target))
+            let zoom = abs(left) > 0.002 ? target - left : target
+            set(MapCamera(middle: middle(at: zoom), zoom: zoom))
         case .glide(let from, let to, let point, let start, let time0):
             let share = min(max((time - start) / time0, 0), 1)
             let eased = share * share * (3 - 2 * share)
@@ -290,7 +338,9 @@ final class MapEngine {
         // Pictures are only made for some zooms, so the map goes to the nearest of them: at most 4% closer or farther.
         let step = MapPictureID.step(camera.zoom)
         let zoom = min(max(Double(step) / MapPictureID.steps, zooms.lowerBound), zooms.upperBound)
-        camera = MapCamera(middle: camera.middle, zoom: zoom).onPixels(scale)
+        let new = MapCamera(middle: camera.middle, zoom: zoom).onPixels(scale)
+        if new != camera { camera = new }
+        if new != rested { rested = new }
         moved()
     }
 
@@ -298,6 +348,7 @@ final class MapEngine {
 
     /// Looks what is missing now.
     private func moved() {
+        moveLayers()
         guard isSeen else { return }
         let step = MapPictureID.step(camera.zoom)
         // A new zoom waits until the crown rests, unless what is there would be stretched too much.
@@ -314,6 +365,16 @@ final class MapEngine {
         {
             renewNames()
         }
+    }
+
+    private func moveLayers() {
+        let sight = MapLayer.Sight(camera: camera, size: size, isResting: camera == rested, isSeen: isSeen)
+        for layer in [picked, hike] { layer.look(sight) }
+    }
+
+    private func lookHowFarOut() {
+        let isFar = camera.zoom < tellsPlaces
+        if isFar != isFarOut { isFarOut = isFar }
     }
 
     /// Points
@@ -357,9 +418,14 @@ final class MapEngine {
                 // One that can't be made is not asked for again.
                 guard let picture else {
                     wanted.removeAll { $0 == id }
+                    pictures.removeAll { $0.id == id && $0.edition != edition.number }
                     continue
                 }
-                guard wanted.contains(id) else { continue }
+                guard wanted.contains(id) else {
+                    // The one from before can still be there, and be wanted again.
+                    if wasOld { outdated.insert(id) }
+                    continue
+                }
                 pictures.removeAll { $0.id == id }
                 pictures.append(picture)
                 arrange()
@@ -367,7 +433,35 @@ final class MapEngine {
             // Otherwise there may be a new one already.
             guard let self, !Task.isCancelled else { return }
             work = nil
+            lookWhatIsRenewed()
             improve()
+        }
+    }
+
+    /// The first pictures of a new edition can be without its trails, and so without what it has closed.
+    private func lookWhatIsRenewed() {
+        if hasOutlines, work == nil, missing == nil, pictures.allSatisfy({ $0.edition == edition.number }) {
+            isRenewing = false
+        }
+    }
+
+    /// With the wrist down the map stays on the screen, and nothing is drawn but this: once another edition has come, each
+    /// picture is made a single time. Those of the old one go before, as something on them can be closed now.
+    private func renewUnseen() {
+        guard isRenewing else { return }
+        work?.cancel()
+        pictures.removeAll { $0.edition != edition.number }
+        outdated = []
+        drawn = MapPictureID.step(camera.zoom)
+        wanted = MapPictureID.covering(camera, step: drawn, size: size, margin: 24)
+        work = Task { [weak self, studio, wanted] in
+            var new: [MapStudio.Picture] = []
+            for id in wanted {
+                guard self != nil, !Task.isCancelled else { return }
+                if let picture = await studio.finished(id) { new.append(picture) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            (work, isRenewing, pictures) = (nil, false, new)
         }
     }
 
@@ -396,6 +490,7 @@ final class MapEngine {
                 guard let self, !Task.isCancelled else { return }
                 (reading, hasOutlines) = (nil, true)
                 drawAgain()
+                lookWhatIsRenewed()
                 improve()
             }
             return
@@ -457,6 +552,9 @@ final class MapEngine {
         (motion, isGliding, held) = (nil, false, nil)
         named = nil
         asked = []
+        // The last picture stays, so it is as sharp as it can be.
+        settle()
+        renewUnseen()
     }
 
     /// What is under a finger: all trails on the path within so many points, and no others.

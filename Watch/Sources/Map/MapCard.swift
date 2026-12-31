@@ -22,7 +22,7 @@ struct MapButton: View {
 
 /// What there is to know of a trail on the map, at the bottom of the screen. During a hike it can't be opened: only one hike is
 /// under way at a time.
-struct MapCard: View {
+struct MapCard: View, Equatable {
     let hike: Hike
     /// m. Nil when nobody knows.
     let away: Double?
@@ -35,12 +35,24 @@ struct MapCard: View {
     let close: () -> Void
     @Environment(\.screen) private var screen
 
+    /// Finding the size of its words takes long, so it is only done again when they are others. What the buttons do is the same as
+    /// long as that is.
+    static nonisolated func == (a: MapCard, b: MapCard) -> Bool {
+        MainActor.assumeIsolated {
+            a.hike == b.hike && a.away.map(MapWords.away) == b.away.map(MapWords.away) && a.index == b.index
+                && a.count == b.count && a.corner == b.corner && (a.open == nil) == (b.open == nil)
+        }
+    }
+
     /// The largest text at which some of the map is still in sight above the card, and nothing comes near the clock.
     private static let sizes = [DynamicTypeSize.accessibility1, .xxxLarge, .xxLarge, .xLarge, .large]
     /// Over the first line and under the last.
     private static let high = 9.0
 
     var body: some View {
+        #if DEBUG
+            let _ = MapTally.count(.card)
+        #endif
         AtMost(height: screen.height - screen.clock.maxY - screen.between(44, 62)) {
             ViewThatFits(in: .vertical) {
                 ForEach(Self.sizes, id: \.self) { size in card.dynamicTypeSize(...size) }
@@ -50,7 +62,7 @@ struct MapCard: View {
     }
 
     private var card: some View {
-        let text = MapCardText(hike, away: away)
+        let text = MapCardText(hike)
         return VStack(alignment: .leading, spacing: 0) {
             if let open {
                 Button(action: open) { words(text) }.buttonStyle(.plain).accessibilityIdentifier("map-card")
@@ -76,7 +88,7 @@ struct MapCard: View {
                 .frame(minWidth: 62, minHeight: 48, alignment: .bottomTrailing).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(MapWords.next), \(MapWords.number(index, of: count))")
+        .accessibilityLabel("\(MapWords.next), \(index + 1) of \(count)")
         .accessibilityIdentifier("map-card-next")
     }
 
@@ -92,13 +104,14 @@ struct MapCard: View {
         let notice = NoticeText(hike)
         return VStack(alignment: .leading, spacing: 1) {
             // Never cut off: many names only differ at the end.
-            OneLine { Text(text.name) }.font(.own(.bold, 16)).lineHeight(.tight).foregroundStyle(.ink)
-            OneLine { Text(text.summary) }.lineHeight(.tight).foregroundStyle(.ink)
+            OneLine { Text(text.name) }.font(.own(.bold, 16)).tightLines().foregroundStyle(.ink)
+            OneLine { Text(text.length) }.tightLines().foregroundStyle(.ink)
+                .accessibilityElement().accessibilityLabel(hike.summary)
             if notice.brief != nil { OneLine { NoticeFlag(notice: notice) } }
             if hike.mayBePrivate != nil { OneLine { LandTitle(font: .own(.semibold, 13)) } }
-            if text.away != nil || count > 1 {
+            if away != nil || count > 1 {
                 HStack(spacing: 8) {
-                    OneLine(least: .xSmall) { Text(text.away ?? "") }.foregroundStyle(.soft)
+                    if let away { OneLine(least: .xSmall) { AwayLine(away, there: MapWords.there) } }
                     Spacer(minLength: 0)
                     // Where the button for the next trail is.
                     if count > 1 { nextWords.hidden() }

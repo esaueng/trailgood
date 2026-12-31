@@ -53,7 +53,6 @@ struct HikeScreenPicker: View {
             Color.black
             ZStack {
                 gallery
-                PageTitle(name: "Hike screen").allowsHitTesting(false)
                 caption
             }
             .opacity(picked == nil ? 1 : 0)
@@ -133,7 +132,7 @@ struct HikeScreenPicker: View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
                 if middle == chosen { Sign.tick.image.frame(width: 17, height: 17).foregroundStyle(.go) }
-                Text(middle.name).font(.own(.heavy, screen.between(17, 20))).lineHeight(.tight).foregroundStyle(.ink)
+                Text(middle.name).font(.own(.heavy, screen.between(17, 20))).tightLines().foregroundStyle(.ink)
             }
             if isFirst {
                 Text("Swipe, then tap one").font(.system(size: screen.between(12.5, 15)))
@@ -263,7 +262,7 @@ struct SmallLook: View, Equatable {
 
     /// Where watchOS draws the time on the large one.
     private var clock: some View {
-        Text(time.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
+        Text(Units.clockFace(time.timeIntervalSince1970))
             .font(.system(size: screen.between(15, 17), weight: .medium)).monospacedDigit()
             .foregroundStyle(face.isDimmed ? Color(hex: 0x9FB0B2) : .white)
             .lineLimit(1).fixedSize()

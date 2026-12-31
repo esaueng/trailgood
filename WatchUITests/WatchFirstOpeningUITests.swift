@@ -41,9 +41,8 @@ final class WatchFirstOpeningUITests: XCTestCase {
     /// The list of trails, or what comes before it.
     private func goToTheList(_ app: XCUIApplication, near: Bool = false) {
         let next = app.buttons[near ? "Show the nearest" : "All of Michigan"].firstMatch
-        if app.staticTexts["Find trails near you"].waitForExistence(timeout: 4) { next.tap() }
-        let list = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label IN {'Trails', 'Trails near you', 'Other trails', 'Start hike'}"))
+        if app.staticTexts["Trails near you"].waitForExistence(timeout: 4) { next.tap() }
+        let list = app.buttons.matching(NSPredicate(format: "identifier == 'start-anywhere' OR label == 'Start hike'"))
         XCTAssertTrue(list.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(look("ring", app).exists)
     }
@@ -238,7 +237,7 @@ final class WatchFirstOpeningUITests: XCTestCase {
         let app = openAsNew()
         pick("ring", app)
         try XCTSkipUnless(
-            app.staticTexts["Find trails near you"].waitForExistence(timeout: 5), "This watch was asked already")
+            app.staticTexts["Trails near you"].waitForExistence(timeout: 5), "This watch was asked already")
         picture("near-you")
         isInSight("Show the nearest", app)
         app.buttons["Show the nearest"].firstMatch.tap()
@@ -261,7 +260,7 @@ final class WatchFirstOpeningUITests: XCTestCase {
         let app = openAsNew()
         pick("ring", app)
         try XCTSkipUnless(
-            app.staticTexts["Find trails near you"].waitForExistence(timeout: 5), "This watch was asked already")
+            app.staticTexts["Trails near you"].waitForExistence(timeout: 5), "This watch was asked already")
         picture("near-you")
         isInSight("Show the nearest", app)
         peeksIn("All of Michigan", app)
@@ -273,7 +272,7 @@ final class WatchFirstOpeningUITests: XCTestCase {
     func testTheList() { readTheList() }
     func testTheListWithLargeText() { readTheList(largeText: true) }
 
-    /// The trail right here, the nearest ones, a hike without a trail, all of Michigan, and the hike screen last.
+    /// The trail right here, a hike without a trail, the nearest ones, all of Michigan, the hike screen, and what the data is last.
     private func readTheList(largeText: Bool = false) {
         place(Self.onTrail)
         endAnyHike(launch())
@@ -285,23 +284,24 @@ final class WatchFirstOpeningUITests: XCTestCase {
         picture("trailhead\(end)")
         isInSight("Start hike", app)
         reach(app.buttons.matching(identifier: "Start hike"), in: app)
+        reach(app.buttons.matching(identifier: "start-anywhere"), in: app)
+        picture("list-anywhere\(end)")
         reach(app.buttons.matching(NSPredicate(format: "label CONTAINS 'mi away'")), in: app)
         turnPage(app, down: true)
         picture("list-near\(end)")
         // From the end, as a fast swipe goes past the ones before.
-        for name in ["hike-screen", "About the data", "All of Michigan", "start-anywhere"] {
+        for name in ["About the data", "hike-screen", "All of Michigan"] {
             let named = NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", name, name)
-            reach(app.buttons.matching(named), in: app, isFar: name == "hike-screen", up: name != "hike-screen")
-            if name == "hike-screen" { picture("list-end\(end)") }
+            reach(app.buttons.matching(named), in: app, isFar: name == "About the data", up: name != "About the data")
+            if name == "About the data" { picture("list-end\(end)") }
         }
-        picture("list-anywhere\(end)")
     }
 
     func testLargeText() {
         let app = openAsNew(largeText: true)
         picture("first-ring-large")
         look("ring", app).tap()
-        if app.staticTexts["Find trails near you"].waitForExistence(timeout: 4) {
+        if app.staticTexts["Trails near you"].waitForExistence(timeout: 4) {
             picture("near-you-large")
             isInSight("Show the nearest", app)
             peeksIn("All of Michigan", app)

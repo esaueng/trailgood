@@ -14,7 +14,7 @@ final class WristWorkout: NSObject {
 
     /// What the hiker is missing.
     enum Problem {
-        case notAllowed, stopped
+        case notAllowed, stopped, noAnswer
 
         /// - Parameter mayNotify: Notifications can still warn with the screen off.
         func text(mayNotify: Bool) -> String {
@@ -27,6 +27,10 @@ final class WristWorkout: NSObject {
                 "The workout has stopped, as when another app starts one. Warnings can come late with the screen off."
             case (.stopped, false):
                 "The workout has stopped, as when another app starts one. TrailGood can’t warn you with the screen off, as its notifications are off."
+            case (.noAnswer, true):
+                "Apple Health isn’t answering. Your watch may not save this hike there, and warnings can come late with the screen off."
+            case (.noAnswer, false):
+                "Apple Health isn’t answering. Your watch may not save this hike there. TrailGood can’t warn you with the screen off, as its notifications are off."
             }
         }
     }
@@ -41,12 +45,20 @@ final class WristWorkout: NSObject {
     private nonisolated static let log = Logger(subsystem: "app.trailgood", category: "workout")
 
     private let store = HKHealthStore()
+    /// What the hiker has allowed. Health says so on the spot or, when it hangs, not for minutes, and whoever asks stands still
+    /// until then. So it is asked on a thread of its own, and never on the main one: the whole app would hang with it.
+    private let mayShare: @Sendable (HKSampleType) -> Bool
+    private nonisolated static let desk = DispatchQueue(label: "app.trailgood.health")
     /// Gets each heart rate that is measured during the hike, every few seconds. Never when there is none, or when it may not be
     /// read: Apple doesn't tell which of these it is.
     @ObservationIgnored var onHeart: ((HeartRate, HikeRecording.ID) -> Void)?
     /// The hike that the workout is of. The next one can begin while Health still has this one. Nil for one taken back, until it is
     /// known.
     private(set) var hike: HikeRecording.ID?
+    /// Of which hike one that was taken back is, as noted when it began.
+    private var noted: HikeRecording.ID?
+    /// How many beginnings wait for Health right now.
+    private var beginnings = 0
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
@@ -58,13 +70,36 @@ final class WristWorkout: NSObject {
         return HKHealthStore.isHealthDataAvailable()
     }
 
-    private var isAllowed: Bool { store.authorizationStatus(for: .workoutType()) == .sharingAuthorized }
+    /// What Health still has from before the app stopped.
+    private let last: () async -> HKWorkoutSession?
+
+    /// Both are for tests, instead of Health.
+    init(mayShare: (@Sendable (HKSampleType) -> Bool)? = nil, last: (() async -> HKWorkoutSession?)? = nil) {
+        self.last = last ?? { [store] in try? await store.recoverActiveWorkoutSession() }
+        self.mayShare =
+            mayShare ?? { [store] type in
+                #if DEBUG
+                    // For UI tests of a Health that hangs.
+                    if UserDefaults.standard.bool(forKey: "healthHangs") { Thread.sleep(forTimeInterval: 600) }
+                #endif
+                return store.authorizationStatus(for: type) == .sharingAuthorized
+            }
+    }
+
+    private func isAllowed(_ type: HKSampleType = .workoutType()) async -> Bool {
+        await withCheckedContinuation { next in
+            Self.desk.async { [mayShare] in next.resume(returning: mayShare(type)) }
+        }
+    }
 
     /// Whether the hiker still has to be asked.
     func hasToAsk() async -> Bool {
         guard Self.isAvailable else { return false }
-        let status = try? await store.statusForAuthorizationRequest(toShare: Self.saved, read: Self.kept)
-        return status == .shouldRequest
+        // Nobody stands at the trailhead until Health says something. If it doesn't, it is asked before the next hike.
+        let status = await soon(.seconds(5)) { [store] in
+            try? await store.statusForAuthorizationRequest(toShare: Self.saved, read: Self.kept)
+        }
+        return (status ?? nil) == .shouldRequest
     }
 
     func ask() async {
@@ -73,33 +108,53 @@ final class WristWorkout: NSObject {
     }
 
     /// Without it the hike is still recorded and guided.
-    func begin(_ recording: HikeRecording) async {
-        guard session == nil else {
-            // One that was taken back is of the hike that began with it.
-            if hike == nil, let startedAt, abs(startedAt - recording.startedAt) < 1 { hike = recording.id }
+    /// - Parameter latest: The hike as it is once Health has answered. Nil when it is over by then.
+    func begin(_ latest: () -> HikeRecording?) async {
+        guard Self.isAvailable else { return problem = .notAllowed }
+        beginnings += 1
+        // The one that runs was allowed.
+        let isAllowed = if session == nil { await isAllowed() } else { true }
+        beginnings -= 1
+        guard let recording = latest() else {
+            // The next hike can be waiting too.
+            if problem == .noAnswer, beginnings == 0 { problem = nil }
             return
         }
-        guard Self.isAvailable, isAllowed else { return problem = .notAllowed }
+        // Another call can have been quicker.
+        guard session == nil else {
+            // One that was taken back is of the hike that began with it.
+            if isOf(recording) { hike = recording.id }
+            return
+        }
+        guard isAllowed else { return problem = .notAllowed }
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .hiking
         configuration.locationType = .outdoor
+        var begun: HKWorkoutSession?
         do {
             let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
-            take(session, of: recording.id)
+            begun = session
+            let builder = take(session, of: recording.id)
             // In the past for a hike that goes on after an empty battery.
             let date = Date(timeIntervalSince1970: recording.startedAt)
             session.startActivity(with: date)
+            Self.note(recording)
             ActionButton.leadsBack(true)
-            try await builder?.beginCollection(at: date)
+            try await builder.beginCollection(at: date)
             let breaks = Self.breaks(of: recording)
-            if !breaks.isEmpty { try await builder?.addWorkoutEvents(breaks) }
+            if !breaks.isEmpty { try await builder.addWorkoutEvents(breaks) }
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
-            if session != nil { ActionButton.leadsBack(false) }
-            session?.end()
+            // Its hike can be over by now, which has ended it, and this be the workout of the next one.
+            guard session === begun else { return }
+            begun?.end()
+            if begun != nil { ActionButton.leadsBack(false) }
             (session, builder, hike, problem) = (nil, nil, nil, .notAllowed)
         }
     }
+
+    /// The hike goes on without it for now.
+    func isLate() { if session == nil { problem = .noAnswer } }
 
     private var startedAt: Double? { (builder?.startDate ?? session?.startDate)?.timeIntervalSince1970 }
 
@@ -118,23 +173,51 @@ final class WristWorkout: NSObject {
     /// Takes back the workout that went on when the app stopped. Nil when there is none.
     /// - Returns: When it started, Unix seconds.
     func recover() async -> Double? {
-        guard session == nil, Self.isAvailable, isAllowed,
-            let found = try? await store.recoverActiveWorkoutSession(), found.state != .ended,
-            // Another hike can have started while Health was looking.
+        guard session == nil, Self.isAvailable, await isAllowed(),
+            let found = await last(), found.state != .ended,
+            // Another hike can have started while Health was looking for very long. That has ended this one.
             session == nil
         else { return nil }
         take(found, of: nil)
         ActionButton.leadsBack(true)
+        // Nobody could tell what it is of.
+        guard let startedAt else {
+            discard(nil)
+            return nil
+        }
+        noted = Self.noted(at: startedAt)
         return startedAt
     }
 
-    private func take(_ session: HKWorkoutSession, of hike: HikeRecording.ID?) {
+    /// Whether the workout that runs is of this hike. For one that was taken back that was noted when it began. An older version of
+    /// the app didn't do that: then it is of the hike that began with it.
+    func isOf(_ recording: HikeRecording) -> Bool {
+        guard session != nil else { return false }
+        if let hike = hike ?? noted { return hike == recording.id }
+        return startedAt.map { abs($0 - recording.startedAt) < 1 } ?? false
+    }
+
+    // Health gives a workout back without what it was begun for, and another hike can have begun on the iPhone in the same second.
+    private static let note = "workoutHike"
+    static func note(_ recording: HikeRecording, in defaults: UserDefaults = .standard) {
+        defaults.set(["hike": recording.id.uuidString, "startedAt": recording.startedAt], forKey: note)
+    }
+    static func noted(at startedAt: Double, in defaults: UserDefaults = .standard) -> HikeRecording.ID? {
+        guard let last = defaults.dictionary(forKey: note), let hike = last["hike"] as? String,
+            let began = last["startedAt"] as? Double, abs(began - startedAt) < 1
+        else { return nil }
+        return UUID(uuidString: hike)
+    }
+
+    @discardableResult
+    private func take(_ session: HKWorkoutSession, of hike: HikeRecording.ID?) -> HKLiveWorkoutBuilder {
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(
             healthStore: store, workoutConfiguration: session.workoutConfiguration)
         session.delegate = self
         builder.delegate = self
-        (self.session, self.builder, self.hike, problem) = (session, builder, hike, nil)
+        (self.session, self.builder, self.hike, noted, problem) = (session, builder, hike, nil, nil)
+        return builder
     }
 
     // Health takes it for an error to pause what is paused, or to go on with what runs.
@@ -142,16 +225,25 @@ final class WristWorkout: NSObject {
     func goOn() { if session?.state == .paused { session?.resume() } }
 
     /// Ends the workout and saves it with the way the hiker went.
-    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch.
+    /// - Returns: The workout in Health. Nil when it isn't there, or Health doesn't tell, as on a locked watch, and when the one
+    /// that runs is of another hike.
     func finish(_ recording: HikeRecording, track: [GPSFix]) async -> UUID? {
-        guard let session, let builder else { return nil }
+        guard isOf(recording), let session, let builder else { return nil }
         (self.session, self.builder, hike) = (nil, nil, nil)
         // Not at the end: the next hike can begin before that.
         ActionButton.leadsBack(false)
-        // Until then the app keeps running with the wrist down.
-        defer { session.end() }
         let end = Date(timeIntervalSince1970: recording.endedAt ?? Date.now.timeIntervalSince1970)
         session.stopActivity(with: end)
+        let saving = Task { await save(recording, until: end, track: track, by: builder) }
+        // Until then the app keeps running with the wrist down, but not for a Health that hangs. It can still save it after that.
+        _ = await soon(.seconds(60)) { await saving.value }
+        session.end()
+        return await saving.value
+    }
+
+    private func save(
+        _ recording: HikeRecording, until end: Date, track: [GPSFix], by builder: HKLiveWorkoutBuilder
+    ) async -> UUID? {
         do {
             try await builder.endCollection(at: end)
             // Health keeps only one with the same name, whichever device saves it: the one with the greater version.
@@ -160,7 +252,8 @@ final class WristWorkout: NSObject {
                 HKMetadataKeySyncVersion: Self.version(of: recording),
             ])
             guard let workout = try await builder.finishWorkout() else { return nil }
-            await save(track, in: workout)
+            // The workout is there, whatever becomes of its route.
+            _ = await soon(.seconds(30)) { await self.save(track, in: workout) }
             return workout.uuid
         } catch {
             Self.log.error("Workout not saved: \(error.localizedDescription, privacy: .public)")
@@ -176,7 +269,7 @@ final class WristWorkout: NSObject {
     /// What a hike was already saved as, if anything. Health shows an app what it saved itself. Throws while Health can't
     /// tell, as on a locked watch.
     func saved(as hike: HikeRecording.ID) async throws -> UUID? {
-        guard Self.isAvailable, isAllowed else { return nil }
+        guard Self.isAvailable, await isAllowed() else { return nil }
         let ours = HKQuery.predicateForObjects(
             withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
         return try await HKSampleQueryDescriptor(predicates: [.workout(ours)], sortDescriptors: [], limit: 1)
@@ -185,8 +278,7 @@ final class WristWorkout: NSObject {
 
     /// The hike is saved without it too, so a route that fails is no reason to lose the workout.
     private func save(_ track: [GPSFix], in workout: HKWorkout) async {
-        guard !track.isEmpty, store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized
-        else { return }
+        guard !track.isEmpty, await isAllowed(HKSeriesType.workoutRoute()) else { return }
         let route = HKWorkoutRouteBuilder(healthStore: store, device: nil)
         do {
             for start in stride(from: 0, to: track.count, by: 500) {
@@ -199,8 +291,10 @@ final class WristWorkout: NSObject {
         }
     }
 
-    /// Ends it without saving anything.
-    func discard() {
+    /// Ends it without saving anything. The workout of another hike goes on.
+    /// - Parameter recording: Nil for the one that runs, whatever it is of.
+    func discard(_ recording: HikeRecording?) {
+        guard recording.map(isOf) ?? true else { return }
         if session != nil { ActionButton.leadsBack(false) }
         session?.end()
         builder?.discardWorkout()
@@ -255,4 +349,20 @@ extension CLLocation {
             courseAccuracy: fix.courseAccuracy ?? -1, speed: fix.speed ?? -1, speedAccuracy: fix.speedAccuracy ?? -1,
             timestamp: Date(timeIntervalSince1970: fix.t))
     }
+}
+
+/// What `work` finds, if it does so in time. It can go on after that, as not everything can be called off.
+func soon<Found: Sendable>(_ most: Duration, _ work: @escaping @Sendable () async -> Found) async -> Found? {
+    let (answers, answer) = AsyncStream.makeStream(of: Found?.self)
+    let search = Task { answer.yield(await work()) }
+    let clock = Task {
+        try? await Task.sleep(for: most)
+        answer.yield(nil)
+    }
+    defer {
+        search.cancel()
+        clock.cancel()
+    }
+    for await first in answers { return first }
+    return nil
 }

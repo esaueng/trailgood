@@ -73,7 +73,7 @@ final class WatchHikeUITests: XCTestCase {
         // Ending takes two taps, without a break.
         openButtons(app)
         tap("End", in: app)
-        XCTAssertTrue(app.staticTexts["End this hike?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["End hike?"].waitForExistence(timeout: 5))
         picture("end")
         tap("End and save", in: app)
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))
@@ -160,7 +160,7 @@ final class WatchHikeUITests: XCTestCase {
         endAnyHike(launch())
         let app = launch(largeText: true)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
-        allow(in: app, standingAt: Self.onTrail) { app.staticTexts["Trails"].exists == false }
+        allow(in: app, standingAt: Self.onTrail) { isSorted(app) }
         sleep(1)
         picture("at-the-trailhead-large")
         let button = reach(app.buttons.matching(identifier: "Start hike"), in: app)
@@ -202,8 +202,17 @@ final class WatchHikeUITests: XCTestCase {
 
     /// Without a workout the hike is recorded and guided too, and the watch says what is missing.
     func testAHikeWithoutHealthThatHardlyBegan() {
+        hardlyBegin("-withoutHealth", saying: "won’t save this hike in Apple Health", picture: "without-health")
+    }
+
+    /// It answers no question for minutes. The hike begins all the same, and everything can be tapped.
+    func testAHikeWhileHealthHangs() {
+        hardlyBegin("-healthHangs", saying: "Apple Health isn’t answering", picture: "health-hangs")
+    }
+
+    private func hardlyBegin(_ argument: String, saying words: String, picture name: String) {
         place(Self.onTrail)
-        let app = launch(["-withoutHealth", "YES"])
+        let app = launch([argument, "YES"])
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         let start = app.buttons["Start hike"].firstMatch
@@ -215,13 +224,13 @@ final class WatchHikeUITests: XCTestCase {
         walk(Array(Self.trail.prefix(3)))
         openButtons(app)
         let missing = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'won’t save this hike in Apple Health'"))
-        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        picture("without-health")
+            NSPredicate(format: "label CONTAINS %@", words))
+        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        picture(name)
 
         reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         tap("End hike", in: app)
-        XCTAssertTrue(app.buttons["Stop without saving"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Too short to save"].waitForExistence(timeout: 5))
         picture("hardly-left")
         tap("Keep hiking", in: app)
         stand(at: Self.trail[2], untilFaceSays: "On the trail", in: app)

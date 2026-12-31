@@ -81,8 +81,9 @@ on the iPhone: the walk as a ring around the screen with a map in it, the map al
 to the climb and to your numbers. The hike is recorded on the watch, saved in Apple Health as a hiking workout if you
 allow that, and goes to Hikes on the iPhone by itself. Health only puts the heart rate and distance into a workout that
 the app may read, so on the watch TrailGood asks for those two. The numbers show your heart rate, once there is one. It is
-in no saved hike and no file, and only goes straight to your own iPhone while you look at the hike there. The list has a
-small map in every row, your favorites first, then the nearest trails, and all others by region and park or county. Newer trails and
+in no saved hike and no file, and only goes straight to your own iPhone while you look at the hike there. "Start a hike" and
+the map are on top of the list. Below them are your favorites, then the nearest trails, and all others by region and park or
+county, with a small map in every row. Newer trails and
 closures come from the iPhone, only the files that the watch doesn't have, once the watch app was opened for the first
 time. The watch checks their signature itself, and never uses them in the middle of a hike. Should something from the
 iPhone ever make the app close, it leaves that aside the next time it opens and goes on with what it had before. Where

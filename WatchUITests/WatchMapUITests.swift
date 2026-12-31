@@ -41,7 +41,10 @@ final class WatchMapUITests: XCTestCase {
 
     private func drag(_ app: XCUIApplication, by way: CGVector) {
         let window = app.windows.firstMatch
-        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // On a small watch the card is over the middle, and what begins on it is for the card.
+        let isCovered = card(app).exists && card(app).frame.minY < window.frame.midY + 10
+        let y = isCovered ? card(app).frame.minY / 2 / window.frame.height : 0.5
+        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(way), withVelocity: .default, thenHoldForDuration: 0)
         sleep(2)
     }
@@ -52,6 +55,14 @@ final class WatchMapUITests: XCTestCase {
 
     private func card(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["map-card"].firstMatch
+    }
+
+    /// The way back to the hiker, which is always on the map and can always be tapped.
+    private func toMe(_ app: XCUIApplication) -> XCUIElement { app.buttons["Show where you are"].firstMatch }
+
+    private func checkTheWayBack(_ app: XCUIApplication, isThere: Bool, line: UInt = #line) {
+        XCTAssertTrue(toMe(app).isHittable, app.debugDescription, line: line)
+        XCTAssertEqual(toMe(app).value as? String == "In the middle", isThere, sight(app), line: line)
     }
 
     // MARK: Before a hike
@@ -65,17 +76,18 @@ final class WatchMapUITests: XCTestCase {
         wait(app, for: "Around you")
         sleep(3)
         picture("map-around-you")
-        let back = app.buttons["Show where you are"].firstMatch
-        XCTAssertFalse(back.exists)
+        checkTheWayBack(app, isThere: true)
 
         // Moved, and back.
         let before = sight(app)
         drag(app, by: CGVector(dx: -70, dy: -40))
         XCTAssertFalse(sight(app).contains("Around you"), sight(app))
+        checkTheWayBack(app, isThere: false)
         picture("map-moved")
-        back.tap()
+        toMe(app).tap()
         wait(app, for: "Around you")
         XCTAssertEqual(sight(app), before)
+        checkTheWayBack(app, isThere: true)
 
         // Farther and closer.
         XCUIDevice.shared.rotateDigitalCrown(delta: 0.5)
@@ -84,8 +96,9 @@ final class WatchMapUITests: XCTestCase {
         picture("map-closer")
         seeAll(app)
         sleep(2)
+        checkTheWayBack(app, isThere: false)
         picture("map-all")
-        back.tap()
+        toMe(app).tap()
         sleep(3)
 
         // The trail under the hiker, and its page.
@@ -99,6 +112,16 @@ final class WatchMapUITests: XCTestCase {
         // The card is over the middle of a small watch, so the map has made room for what was tapped.
         let window = app.windows.firstMatch.frame
         XCTAssertEqual(sight(app).contains("Around you"), card(app).frame.minY > window.midY + 16, sight(app))
+        // The way back is above the card, also after a look elsewhere.
+        XCTAssertLessThan(toMe(app).frame.midY, card(app).frame.minY)
+        drag(app, by: CGVector(dx: -60, dy: 0))
+        checkTheWayBack(app, isThere: false)
+        toMe(app).tap()
+        wait(app, for: "Around you")
+        sleep(2)
+        checkTheWayBack(app, isThere: true)
+        XCTAssertTrue(card(app).exists)
+        picture("map-card-around-you")
         card(app).tap()
         XCTAssertTrue(app.buttons["Start hike"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         picture("map-to-the-trail")
@@ -126,6 +149,54 @@ final class WatchMapUITests: XCTestCase {
         picture("map-came-closer")
         app.buttons["Close the map"].tap()
         XCTAssertTrue(app.buttons.matching(identifier: "open-map").firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// The hiker asks where they are only once the card of a trail lies over the middle of the map.
+    func testWhereYouAreWithACardOpen() { whereWithACard() }
+    func testWhereYouAreWithACardOpenAndLargeText() { whereWithACard(largeText: true) }
+
+    private func whereWithACard(largeText: Bool = false) {
+        func picture(_ name: String) { self.picture(name + (largeText ? "-large" : "")) }
+        place(Self.onTrail)
+        endAnyHike(launch())
+        for mayKnow in [true, false] {
+            let app = launchWithMaps([mayKnow ? "-withoutLocation" : "-locationDenied", "YES"], largeText: largeText)
+            XCTAssertTrue(app.buttons["open-map"].waitForExistence(timeout: 20), app.debugDescription)
+            reach(app.buttons.matching(identifier: "open-map"), in: app).tap()
+            XCTAssertTrue(map(app).waitForExistence(timeout: 10), app.debugDescription)
+            wait(app, for: "All of Michigan")
+            // Around Traverse City, where there are many trails. The middle of the state is in Lake Michigan.
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+            sleep(2)
+            // That is as far as the trails can be told apart. A bit closer they are listed too.
+            XCUIDevice.shared.rotateDigitalCrown(delta: 0.1)
+            XCTAssertTrue(trails(app).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+            sleep(2)
+            // Not one at the edge, where the buttons are.
+            let free = app.windows.firstMatch.frame.insetBy(dx: 30, dy: 55)
+            let trail = trails(app).allElementsBoundByIndex.first { free.contains($0.frame) }
+            XCTAssertNotNil(trail, app.debugDescription)
+            trail?.tap()
+            XCTAssertTrue(card(app).waitForExistence(timeout: 5), app.debugDescription)
+            sleep(1)
+            app.buttons["Find you on the map"].firstMatch.tap()
+            if mayKnow {
+                XCTAssertTrue(toMe(app).waitForExistence(timeout: 15), app.debugDescription)
+                wait(app, for: "Around you")
+                sleep(3)
+                // Above the card, which lies over the middle of a small watch, and not under it.
+                let window = app.windows.firstMatch.frame
+                if window.height < 230 { XCTAssertLessThan(card(app).frame.minY - 16, window.midY) }
+                checkTheWayBack(app, isThere: true)
+                XCTAssertTrue(card(app).exists)
+                picture("map-first-place-with-card")
+            } else {
+                let why = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Allow it in Settings'"))
+                XCTAssertTrue(why.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+                XCTAssertFalse(card(app).exists)
+                picture("map-location-denied")
+            }
+        }
     }
 
     // MARK: During one
@@ -160,9 +231,9 @@ final class WatchMapUITests: XCTestCase {
         picture("hike-full-map")
         seeAll(app)
         picture("hike-full-map-all")
-        let back = app.buttons["Show where you are"].firstMatch
-        back.tap()
+        toMe(app).tap()
         sleep(2)
+        checkTheWayBack(app, isThere: true)
         drag(app, by: CGVector(dx: 60, dy: 60))
         XCTAssertFalse(sight(app).contains("Around you"), sight(app))
         picture("hike-full-map-elsewhere")
@@ -171,6 +242,9 @@ final class WatchMapUITests: XCTestCase {
         XCTAssertTrue(card(app).waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons.matching(identifier: "map-card").firstMatch.exists)
         picture("hike-full-map-card")
+        toMe(app).tap()
+        wait(app, for: "Around you")
+        checkTheWayBack(app, isThere: true)
 
         // A warning comes to the front, wherever the map is.
         walk(Self.towardsDeadEnd)

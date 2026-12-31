@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 import Testing
 import WaterKit
 
@@ -51,7 +52,9 @@ final class OpensAnywayOnTheWatchTests {
 
     /// The app opens, with whatever an earlier one has left on the disk.
     /// - Parameter moment: How long what is new is watched.
-    private func opened(isInFront: Bool = true, moment: Duration = .seconds(2)) async -> WatchModel {
+    private func opened(
+        isInFront: Bool = true, moment: Duration = .seconds(2), workout: WristWorkout = .shared
+    ) async -> WatchModel {
         let notes = notes()
         let library = Library.onWatch(
             root: root.appending(path: "Trails"), bundle: published.inApp, notes: notes, key: key)
@@ -59,7 +62,7 @@ final class OpensAnywayOnTheWatchTests {
         let model = WatchModel(
             root: root.appending(path: "Hikes"), library: library,
             own: OwnListStore(root: root.appending(path: "Own"), notes: notes), link: link, wire: NoPhone(),
-            places: { [places] in if let places { places } else { SystemPlaces() } })
+            workout: workout, places: { [places] in if let places { places } else { SystemPlaces() } })
         model.moment = moment
         model.app(isInFront: isInFront)
         await model.open()
@@ -321,14 +324,23 @@ final class OpensAnywayOnTheWatchTests {
 
     // MARK: Hikes
 
-    private func cutOff(by side: HikeSide) async throws -> HikeRecording {
+    private func cutOff(by side: HikeSide, ago: Double = 100) async throws -> HikeRecording {
         let edition = try await Library.onWatch(root: root.appending(path: "X"), bundle: published.inApp, key: key)
             .open(isHiking: false)
         let hike = try #require(try await edition.hike("cedar-run-nature-trail"))
-        var recording = HikeRecording(
-            hike: hike, startedAt: Date.now.timeIntervalSince1970 - 100, edition: edition.number)
+        let start = Date.now.timeIntervalSince1970 - ago
+        var recording = HikeRecording(hike: hike, startedAt: start, edition: edition.number)
         recording.beginStretch(by: side, after: 0)
-        try HikeStore(root: root.appending(path: "Hikes")).save(recording)
+        let store = HikeStore(root: root.appending(path: "Hikes"))
+        try store.save(recording)
+        let writer = try store.writer(for: recording)
+        for (i, place) in hike.lines[0].prefix(5).enumerated() {
+            writer.append(
+                RawFormat.GPSLine(
+                    ts: start + Double(i + 1) * 10, lat: place.latitude, lon: place.longitude, alt: 180, hacc: 5, spd: 1
+                ))
+        }
+        #expect(writer.flushAndWait())
         return recording
     }
 
@@ -350,6 +362,121 @@ final class OpensAnywayOnTheWatchTests {
         await twice.goOn(with: recording)
         #expect(twice.session?.id == recording.id)
         twice.discard()
+    }
+
+    /// The iPhone starts the next hike while the hiker is still to be asked about the last one. That is over then, and its workout
+    /// isn't in the way.
+    @Test func theNextHikeEndsTheOneThatWasNeverEnded() async throws {
+        let last = try await askedAbout()
+        // Not on a watch where Health isn't allowed.
+        let workout = WristWorkout.shared
+        workout.discard(nil)
+        await workout.begin { last }
+        let isAllowed = workout.isRunning
+        let model = await opened()
+        #expect(model.session == nil && model.forgotten?.id == last.id)
+        #expect(workout.isRunning == isAllowed)
+
+        let (next, hike) = try await next(after: last, on: model)
+        try await model.follow(HikeCopy(next, lines: []), on: HandedHike(hike, next))
+        #expect(model.session?.id == next.id && model.forgotten == nil)
+        #expect(HikeStore(root: root.appending(path: "Hikes")).saved(last.id)?.endedAt != nil)
+        try await wait { workout.hike == (isAllowed ? next.id : nil) }
+        // Too late to go on with it.
+        await model.goOn(with: last)
+        #expect(model.session?.id == next.id)
+        model.leave(isDeleted: true)
+        #expect(!workout.isRunning)
+    }
+
+    /// The iPhone's, about which the hiker is asked when the app opens.
+    private func askedAbout() async throws -> HikeRecording {
+        let recording = try await cutOff(by: .phone)
+        for _ in 0..<2 { stop(at: StepNotes.Thing(.hike, recording.id.uuidString)) }
+        return recording
+    }
+
+    /// The iPhone's next one, which began in the same second.
+    private func next(after last: HikeRecording, on model: WatchModel) async throws -> (HikeRecording, Hike) {
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        var next = HikeRecording(hike: hike, startedAt: last.startedAt + 0.5, edition: try edition(model).number)
+        next.beginStretch(by: .phone, after: 0)
+        return (next, hike)
+    }
+
+    /// The hiker says that it goes on just while the iPhone brings it back.
+    @Test func aHikeThatComesBackIsNotClosed() async throws {
+        // Too long ago to go on by itself.
+        let recording = try await cutOff(by: .watch, ago: 18_000)
+        let model = await opened()
+        #expect(model.session == nil && model.forgotten?.id == recording.id)
+        let hike = try #require(try await edition(model).hike("cedar-run-nature-trail"))
+        let following = Task { try await model.follow(HikeCopy(recording, lines: []), on: HandedHike(hike, recording)) }
+        for _ in 0..<1000 where !model.isBeginning { await Task.yield() }
+        #expect(model.isBeginning && model.session == nil)
+        // As its alert does it.
+        model.forgotten = nil
+        await model.goOn(with: recording)
+        try await following.value
+        #expect(model.session?.id == recording.id && model.session?.isEnded == false && model.forgotten == nil)
+        let saved = try #require(HikeStore(root: root.appending(path: "Hikes")).saved(recording.id))
+        #expect(saved.endedAt == nil)
+        model.leave(isDeleted: true)
+    }
+
+    /// The iPhone has deleted the hike while the hiker was asked about it. The next one doesn't bring it back.
+    @Test func aDeletedHikeStaysDeleted() async throws {
+        let last = try await cutOff(by: .phone)
+        let model = await opened()
+        #expect(model.session?.id == last.id)
+        model.askIfStillHiking()
+        #expect(model.forgotten?.id == last.id)
+        model.leave(isDeleted: true)
+        #expect(model.session == nil && model.forgotten == nil)
+        // The answer to the alert can still come.
+        await model.finish(last)
+        model.forgotten = last
+        let (next, hike) = try await next(after: last, on: model)
+        try await model.follow(HikeCopy(next, lines: []), on: HandedHike(hike, next))
+        #expect(model.session?.id == next.id && model.forgotten == nil)
+        #expect(HikeStore(root: root.appending(path: "Hikes")).all().map(\.id) == [next.id])
+        model.leave(isDeleted: true)
+    }
+
+    /// Health takes a while to give back the workout of the last hike, and the iPhone starts the next one meanwhile. Two can't run at
+    /// once, so that would be lost.
+    @Test func theNextWorkoutWaitsForTheLastOne() async throws {
+        let last = try await askedAbout()
+        WristWorkout.shared.discard(nil)
+        // Of the app before it was cut off. Not on a watch where Health isn't allowed.
+        let before = WristWorkout()
+        await before.begin { last }
+        guard before.isRunning else { return }
+        // It has just begun. Until it runs in Health too, that still gives back the one of the test before.
+        var ran: HKWorkoutSession?
+        for _ in 0..<50 where ran == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            ran = try? await HKHealthStore().recoverActiveWorkoutSession()
+            if abs((ran?.startDate?.timeIntervalSince1970 ?? 0) - last.startedAt) > 0.05 { ran = nil }
+        }
+        let found = try #require(ran)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let workout = WristWorkout(last: {
+            for await _ in answers { break }
+            return found
+        })
+        let model = await opened(workout: workout)
+        let (next, hike) = try await next(after: last, on: model)
+        let following = Task { try await model.follow(HikeCopy(next, lines: []), on: HandedHike(hike, next)) }
+        try await wait { model.session?.id == next.id }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!workout.isRunning)
+        answer.yield()
+        try await following.value
+        try await wait { workout.hike == next.id }
+        #expect(HikeStore(root: root.appending(path: "Hikes")).saved(last.id)?.healthWorkout != nil)
+        model.leave(isDeleted: true)
+        #expect(!workout.isRunning)
     }
 
     /// The list from before is just being watched when a long hike comes from the iPhone, and opening that takes longer.

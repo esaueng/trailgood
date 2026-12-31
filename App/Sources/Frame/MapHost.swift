@@ -541,9 +541,10 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
             guard let self, let pose else { return }
             tellScale()
             keepQuiet()
-            let sight = MapSight(view: pose.moved(by: shift), size: seen.size)
-            let isOut = map.place.map { !sight.shows($0) } ?? false
-            if isOut != map.isPlaceOutOfSight { map.isPlaceOutOfSight = isOut }
+            let view = pose.moved(by: shift)
+            let sight = MapSight(view: view, size: seen.size)
+            let isMiddle = map.place.map { view.offset(to: $0) }.map { hypot($0.x, $0.y) < 12 } ?? false
+            if isMiddle != map.isPlaceInTheMiddle { map.isPlaceInTheMiddle = isMiddle }
             if map.now.map({ !$0.isAsGoodAs(sight) }) ?? true { map.now = sight }
             // While a route is changed there is still a place to go back to.
             guard map.camera == .free || map.camera == .here && kept == nil, !isReturning,

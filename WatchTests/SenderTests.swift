@@ -232,7 +232,7 @@ struct PermissionTests {
     }
 
     @Test @MainActor func saysWhenNothingCanWarnWithTheScreenOff() {
-        for problem in [WristWorkout.Problem.notAllowed, .stopped] {
+        for problem in [WristWorkout.Problem.notAllowed, .stopped, .noAnswer] {
             #expect(problem.text(mayNotify: true).contains("can come late"))
             #expect(problem.text(mayNotify: false).contains("can’t warn you with the screen off"))
         }

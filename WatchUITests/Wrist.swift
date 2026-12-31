@@ -38,13 +38,19 @@ extension XCTestCase {
         // This also kills the one that runs. During a hike watchOS starts it again by itself, as after a crash.
         // Only the tests of the first opening want to see that.
         app.launchArguments =
-            (isFirstOpening ? [] : ["-withoutFirstSteps", "YES"]) + extra
+            (isFirstOpening ? [] : ["-withoutFirstSteps", "YES"]) + Self.withoutDark + extra
             + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
         app.launch()
         return app
     }
 
     func face(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["face"].firstMatch }
+
+    /// Without the warnings of what comes later: it gets dark at another time every day.
+    private static let withoutDark = [
+        "-warnings",
+        "<" + #"{"dark":false,"rain":false,"battery":false}"#.utf8.map { String(format: "%02x", $0) }.joined() + ">",
+    ]
 
     /// Sends a fix a second from around `place` until the watch says `words`.
     func stand(at place: Place, untilFaceSays words: String, in app: XCUIApplication, seconds: Int = 45) {
@@ -133,12 +139,30 @@ extension XCTestCase {
         ["-hikeScreen", "<\("\"\(name)\"".utf8.map { String(format: "%02x", $0) }.joined())>"]
     }
 
+    /// What a double tap of the fingers does is a button that nobody sees, right in the middle of the screen. watchOS 26 lists it all
+    /// the same, before the one with the same words that can be seen. Its height is no sign of it: that of the buttons of an alert is
+    /// only that of their words too.
+    private func isOnlyForTheDoubleTap(_ element: XCUIElement, on screen: CGRect) -> Bool {
+        guard element.elementType == .button else { return false }
+        let frame = element.frame
+        return abs(frame.midX - screen.midX) < 1 && abs(frame.midY - screen.midY) < 1
+    }
+
     /// Whether a button is on the screen. The page of the buttons has the same ones, next to it.
     func shows(_ button: String, in app: XCUIApplication) -> Bool {
         let window = app.windows.firstMatch.frame
         return app.buttons.matching(identifier: button).allElementsBoundByIndex.contains {
-            $0.exists && window.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+            $0.exists && !isOnlyForTheDoubleTap($0, on: window)
+                && window.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
         }
+    }
+
+    /// The list knows where the hiker is.
+    func isSorted(_ app: XCUIApplication) -> Bool {
+        // With large text the trail the hiker is at fills the screen, and the rows below it aren't made yet.
+        (app.buttons["start-anywhere"].exists || app.buttons["trailhead"].exists)
+            && !app.buttons["Show the nearest first"].exists
+            && !app.buttons["Finding you"].exists
     }
 
     func map(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["map"].firstMatch }
@@ -171,7 +195,8 @@ extension XCTestCase {
         for _ in 0..<20 {
             // One that is outside the screen, or goes away at that moment, can't be asked if it can be tapped.
             let found = elements.allElementsBoundByIndex.first {
-                $0.exists && $0.frame.intersects(screen) && $0.frame.midY < screen.maxY - 20 && $0.isHittable
+                $0.exists && !isOnlyForTheDoubleTap($0, on: screen) && $0.frame.intersects(screen)
+                    && $0.frame.midY < screen.maxY - 20 && $0.isHittable
             }
             if let found { return found }
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.35 : 0.75)).press(
@@ -241,14 +266,18 @@ extension XCTestCase {
             _ = trails.firstMatch.waitForExistence(timeout: 20)
         }
         guard face(app).exists else { return }
+        // What it had to say about that hike lies over it.
+        if app.buttons["OK"].waitForExistence(timeout: 1) { tap("OK", in: app) }
+        let hardly = app.staticTexts["Too short to save"]
         // Its face can offer to end the hike before the break too, but only until GPS says something else.
-        if !face(app).label.hasPrefix("Paused") {
+        if !hardly.exists, !face(app).label.hasPrefix("Paused") {
             openButtons(app)
             tap("Pause", in: app)
         }
-        tap("End hike", in: app)
-        if app.buttons["Stop without saving"].waitForExistence(timeout: 3) {
-            tap("Stop without saving", in: app)
+        if !hardly.exists { tap("End hike", in: app) }
+        if hardly.waitForExistence(timeout: 3) {
+            // The one of the question, which lies over the one before.
+            tap("End hike", in: app)
         } else {
             tap("Done", in: app)
         }

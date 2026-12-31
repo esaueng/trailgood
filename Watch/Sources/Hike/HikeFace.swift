@@ -195,7 +195,7 @@ struct HikeHeader: View {
 
     /// Whether the word has room between the edge and the clock.
     static func fits(_ words: HikeWords, on screen: WatchScreen, isRinged: Bool, at time: Date = .now) -> Bool {
-        guard let header = words.header else { return true }
+        guard let header = words.header, !words.isCalm else { return true }
         let size = size(on: screen)
         let font = UIFont(name: "NationalPark-Bold", size: size) ?? .boldSystemFont(ofSize: size)
         let width = (header as NSString).size(withAttributes: [.font: font]).width
@@ -204,11 +204,12 @@ struct HikeHeader: View {
 
     var body: some View {
         HStack(spacing: Self.gap) {
+            let header = words.isCalm ? nil : words.header
             if let sign = words.text.sign {
-                let side = words.header == nil ? 20 : Self.size(on: screen) + 1
+                let side = header == nil ? 20 : Self.size(on: screen) + 1
                 sign.image.scaledToFit().frame(width: side, height: side).rotationEffect(.degrees(words.text.turn))
             }
-            if let header = words.header {
+            if let header {
                 Text(header).font(.own(.bold, Self.size(on: screen))).lineLimit(1).minimumScaleFactor(Self.least)
                     .frame(
                         width: Self.room(words, on: screen, isRinged: isRinged, at: .now), height: 20,
@@ -348,26 +349,24 @@ struct HikeWordsView: View {
                 }
                 .foregroundStyle(isDimmed ? WalkLine.Piece.Kind.closed.color(.dimmed) : .stop)
             }
-            if let title = words.title {
+            if let title = words.title, !words.isCalm || words.note == nil && words.number == nil {
                 // One line of a few words, however large they are.
                 let isShort = title.count <= 14
-                Text(title).font(.own(.heavy, words.number == nil ? 22 : 18, like: .title3)).lineHeight(.tight)
+                Text(title).font(.own(.heavy, words.number == nil ? 22 : 18, like: .title3)).tightLines()
                     .lineLimit(isShort ? 1 : nil).minimumScaleFactor(isShort ? 0.5 : 0.75)
                     .fixedSize(horizontal: false, vertical: true)
                     .dynamicTypeSize(...limits.small)
                     .foregroundStyle(words.text.tone == .ink ? plain : words.color(isDimmed: isDimmed))
             }
             // They can't grow next to each other, so large text has one of them, and larger.
-            if isInTwo, !textSize.isAccessibilitySize, let first = words.number, let time = words.time {
+            if isInTwo, !textSize.isAccessibilitySize, let first = words.number, let time = words.aboutTime {
                 // Both names on one line, in one size: rather a shorter one than smaller letters.
                 ViewThatFits(in: .horizontal) {
-                    ForEach(PairLook.all, id: \.self) { look in
+                    ForEach(Self.pairSizes, id: \.self) { size in
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            pair(first, words.short ?? "", .leading, look.size)
+                            pair(first, words.short ?? "", .leading, size)
                             Spacer(minLength: 8)
-                            pair(
-                                time, (look.isShort ? words.timeNameInShort : words.timeName) ?? "", .trailing,
-                                look.size)
+                            pair(time, words.timeName ?? "", .trailing, size)
                         }
                     }
                     // "To the parking" has no room next to a time on any watch.
@@ -392,22 +391,24 @@ struct HikeWordsView: View {
                     if let turn, isInTwo || words.text.way != nil {
                         Sign.arrow.image.frame(width: number * 0.7, height: number * 0.7).rotationEffect(.degrees(turn))
                     }
-                    Text(first).font(.own(.heavy, number, like: .title)).lineHeight(.tight).monospacedDigit()
+                    Text(first).font(.own(.heavy, number, like: .title)).tightLines().monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6).dynamicTypeSize(...limits.large)
                 }
+                // Made smaller to have room, its last letter reaches a little over its own edge.
+                .padding(.horizontal, 1)
             }
             if let note {
                 // Without a number it is what there is to read.
-                line(note, isLarge: words.number == nil && words.title == nil)
+                line(note, isLarge: words.number == nil && (words.title == nil || words.isCalm))
             }
         }
     }
 
     @ViewBuilder private func line(_ text: String, isLarge: Bool = false) -> some View {
-        let line = Text(text).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).lineHeight(.tight)
+        let line = Text(text.inShort).font(.own(isLarge ? .bold : .semibold, isLarge ? small + 3 : small)).tightLines()
             .monospacedDigit().fixedSize(horizontal: false, vertical: true)
         // A few words stay together, however large they are.
-        if text.count <= 20 {
+        if text.inShort.count <= 20 {
             OneLine(least: .xSmall) { line }.dynamicTypeSize(...limits.small)
         } else {
             line.dynamicTypeSize(...limits.small)
@@ -415,23 +416,16 @@ struct HikeWordsView: View {
     }
 
     /// Of two numbers next to each other.
-    private struct PairLook: Hashable {
-        let size: DynamicTypeSize
-        let isShort: Bool
-
-        static let all = [DynamicTypeSize.xxxLarge, .xLarge, .large, .small, .xSmall].flatMap { size in
-            [false, true].map { PairLook(size: size, isShort: $0) }
-        }
-    }
+    private static let pairSizes: [DynamicTypeSize] = [.xxxLarge, .xLarge, .large, .small, .xSmall]
 
     /// The names are small as it is, so only the numbers get smaller than usual.
     private func pair(
         _ number: String, _ name: String, _ side: HorizontalAlignment, _ size: DynamicTypeSize
     ) -> some View {
         VStack(alignment: side, spacing: 0) {
-            Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).lineHeight(.tight).monospacedDigit()
+            Text(number).font(.own(.heavy, screen.between(20, 24), like: .title3)).tightLines().monospacedDigit()
                 .dynamicTypeSize(...min(limits.large, size))
-            Text(name).font(.own(.semibold, small)).lineHeight(.tight)
+            Text(name).font(.own(.semibold, small)).tightLines()
                 .dynamicTypeSize(...min(limits.small, max(size, .large)))
         }
         .lineLimit(1).fixedSize()

@@ -35,7 +35,8 @@ final class WatchOpensAnywayUITests: XCTestCase {
         app = open()
         // With favorites, or with what couldn't be opened above them, the trails can be below the edge.
         let list = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label IN {'Trails', 'Favorites'} OR identifier IN {'not-opened', 'old-closures'}")
+            NSPredicate(
+                format: "label == 'Favorites' OR identifier IN {'start-anywhere', 'not-opened', 'old-closures'}")
         ).firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 20), app.debugDescription)
         // For longer than anything new is watched.
@@ -123,7 +124,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
         allow(in: app, standingAt: trailhead) { start.exists }
         XCTAssertEqual(sentence.count, 1, app.debugDescription)
         let said = sentence.firstMatch
-        XCTAssertTrue(said.label.contains(Self.notOpened) && said.label.contains("were read on"), said.label)
+        XCTAssertTrue(said.label.contains(Self.notOpened) && said.label.contains("These are from"), said.label)
         XCTAssertLessThanOrEqual(said.frame.maxY, start.frame.minY, "The button comes first")
         // As VoiceOver goes over them.
         let order = app.descendants(matching: .any).allElementsBoundByIndex
@@ -140,7 +141,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
     func testTheSameFileIsUsedOtherwise() throws {
         let edition = try edition()
         let app = launch(["-withoutLocation", "YES"], with: edition, and: comes)
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["start-anywhere"].waitForExistence(timeout: 20), app.debugDescription)
         sleep(4)
         XCTAssertFalse(app.descendants(matching: .any)["not-opened"].exists)
         reach(app.buttons.matching(identifier: "About the data"), in: app, isFar: true).tap()
@@ -161,7 +162,7 @@ final class WatchOpensAnywayUITests: XCTestCase {
             trails: ["norway-ridge-pathway"], starred: [("Morning walk", Self.trail)], walked: [])
         addTeardownBlock { @MainActor in own.remove() }
         let app = openAgain(after: place, with: edition, own.use)
-        XCTAssertFalse(app.staticTexts["Favorites"].exists, app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["Favorites"].exists, app.debugDescription)
         XCTAssertFalse(app.descendants(matching: .any)["not-opened"].exists)
         picture("opens-anyway-\(place)")
         reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Northeast Michigan'")), in: app)

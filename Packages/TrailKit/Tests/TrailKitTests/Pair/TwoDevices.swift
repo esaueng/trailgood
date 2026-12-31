@@ -21,6 +21,11 @@ final class TwoDevices {
         var notes: [String] = []
         var way: HikeWord.Way?
         var around: Surroundings?
+        /// What the trails of this device list as closed on the way, if they are newer than the hike.
+        var newer: LaterClosures?
+        /// What it has for the hike, on its disk, and how often it was told of any.
+        var closures: LaterClosures?
+        var learned = 0
         /// Where it is, apart from the hiker.
         var isLeftBehind = false
         var mayLocate = true
@@ -43,6 +48,16 @@ final class TwoDevices {
             shown = HikeCopy(recording, lines: [])
             isLocating = true
             pair.begin(shown!, papers: [paper!], at: now)
+            look()
+        }
+
+        /// What the app does when a hike is open.
+        private func look() {
+            guard let shown else { return }
+            for found in [closures, newer].compactMap(\.self) {
+                if found.adds(to: closures) { (closures, learned) = (found, learned + 1) }
+                pair.know(found, of: shown.recording.id)
+            }
         }
 
         func take(_ line: RawFormat.GPSLine) {
@@ -140,6 +155,7 @@ final class TwoDevices {
                     if let shown { saved[shown.recording.id] = shown }
                     close()
                 case .around(let around, _): self.around = around
+                case .learn(let found, _): (closures, learned) = (found, learned + 1)
                 case .follow, .resume: break
                 }
             }
@@ -158,6 +174,7 @@ final class TwoDevices {
             asksIfStillHiking = false
             if copy.isOver { question = nil }
             pair.hasTaken(id, at: now)
+            look()
         }
 
         /// The app is closed, and what isn't on the disk is gone.
@@ -177,6 +194,7 @@ final class TwoDevices {
             }
             shown = copy
             pair.begin(copy, papers: [paper].compactMap(\.self), at: now)
+            look()
         }
 
         func known(_ id: UUID) -> HikePair.Known? {

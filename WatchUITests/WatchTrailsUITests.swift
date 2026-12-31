@@ -49,7 +49,7 @@ final class WatchTrailsUITests: XCTestCase {
         let edition = try TestEdition(doubted: ["canada-creek-nature-trail": why])
         addTeardownBlock { @MainActor in edition.remove() }
         let app = launch(["-withoutLocation", "YES"], with: edition)
-        XCTAssertTrue(app.staticTexts["Trails"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["start-anywhere"].waitForExistence(timeout: 20), app.debugDescription)
         for step in ["Northeast Michigan", "Clear Lake State Park"] {
             reach(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", step)), in: app).tap()
             sleep(1)
@@ -106,7 +106,7 @@ final class WatchTrailsUITests: XCTestCase {
         let app = launch(with: edition)
         XCTAssertTrue(app.staticTexts.firstMatch.waitForExistence(timeout: 20))
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
-        allow(in: app, standingAt: detroit) { app.staticTexts["Trails"].exists == false }
+        allow(in: app, standingAt: detroit) { isSorted(app) }
         sleep(1)
         picture("near-many")
         let all = reach(

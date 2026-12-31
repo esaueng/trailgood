@@ -43,6 +43,13 @@ enum Units {
         Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened)
     }
 
+    /// The same without "AM" or "PM", as the clock of a watch has it. watchOS 26 writes "05:01" when asked for that itself.
+    static func clockFace(_ time: Double) -> String {
+        [Calendar.current.amSymbol, Calendar.current.pmSymbol]
+            .reduce(clock(time)) { $0.replacing($1, with: "") }
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// A full hour, such as "3 PM", and anything else as `clock` has it.
     static func hour(_ time: Date) -> String {
         let hasMinutes = Calendar.current.component(.minute, from: time) != 0
@@ -183,7 +190,12 @@ extension Hike {
             return pace.forecast(for: walk).map { "About \(Units.duration(hours: $0.time / 3600)) · \(length)" }
                 ?? length
         }
-        return shape == .oneWay
+        return totalLine
+    }
+
+    /// The same where the data marks no walk.
+    var totalLine: String {
+        shape == .oneWay
             ? "\(Units.long(miles: walkMiles ?? trailMiles)) one way" : "\(Units.long(miles: trailMiles)) of trails"
     }
 

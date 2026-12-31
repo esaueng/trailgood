@@ -91,7 +91,7 @@ final class WatchWarningUITests: XCTestCase {
         let app = launch()
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
-        allow(in: app, standingAt: (44.0, -84.0)) { app.staticTexts["Trails near you"].exists }
+        allow(in: app, standingAt: (44.0, -84.0)) { isSorted(app) }
         // On the smallest watch the first one can be below the screen.
         reach(app.buttons.matching(NSPredicate(format: "label CONTAINS ' away'")), in: app).tap()
         let start = app.buttons["Start hike"].firstMatch
@@ -111,7 +111,7 @@ final class WatchWarningUITests: XCTestCase {
         let app = launch()
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
-        allow(in: app, standingAt: closed) { app.staticTexts["Trails"].exists == false }
+        allow(in: app, standingAt: closed) { isSorted(app) }
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chippewa Hills Pathway'"))
         reach(row, in: app).tap()
         XCTAssertTrue(app.buttons["Find another trail"].waitForExistence(timeout: 10))

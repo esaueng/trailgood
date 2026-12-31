@@ -32,6 +32,15 @@ public struct ClosedWalk: Sendable {
         heights = hike.elevation(along: course)
     }
 
+    /// Goes on from where the hiker is, once a part turns out to be closed during the hike.
+    ///
+    /// - Parameters:
+    ///   - tracker: It has followed the walk until now, unless a part of that was closed before.
+    ///   - before: Then this has.
+    public mutating func goOn(from tracker: HikeTracker, or before: ClosedWalk?) {
+        if let known = tracker.progress ?? before?.progress { progress = known }
+    }
+
     /// The same line, though perhaps not to the last bit, m.
     private static let width = 3.0
 

@@ -211,6 +211,37 @@ public struct TrailLine: Sendable, Hashable {
         return parts.flatMap { own.rest(of: $0, beside: 3, along: 12, step: 6) }.filter { $0.count >= 2 }
     }
 
+    /// The same for closed lines of whichever trails.
+    static func closed(on hike: Hike, along closed: [[Coordinate]]) -> [[Coordinate]] {
+        // Without lines of its own, so that a part right beside the path of the hike is laid on that.
+        var others = Hike.withoutTrail(named: "")
+        (others.access.status, others.sections) = (.partlyClosed, [Hike.Section(kind: .closed, lines: closed)])
+        return self.closed(on: hike, by: [others])
+    }
+
+    /// Whether something closed goes on beside a path, but too far from it to say where on it that is: a trail can have been measured
+    /// anew. Two sources of one trail are up to 25 m apart.
+    ///
+    /// - Parameters:
+    ///   - known: What of it is known already.
+    ///   - reach: How far beside it can be, m, and beside what is known. An outline is only up to 10 m beside its own trail, and
+    ///     another trail that is known to be closed can be a little farther away.
+    static func isClosed(
+        beside path: [[Coordinate]], by closed: [[Coordinate]], but known: [[Coordinate]], within reach: Double = 25
+    ) -> Bool {
+        guard !closed.isEmpty else { return false }
+        var (near, done) = (NearLines(), NearLines())
+        for line in path { near.add(line) }
+        for line in known { done.add(line) }
+        return closed.contains { line in
+            done.rest(of: line, beside: reach, along: 12, step: 6).contains { part in
+                let length = Route.length(of: part)
+                return length > 1
+                    && near.split(part, beside: reach, along: min(60, 0.9 * length), step: 6).contains { $0.isBeside }
+            }
+        }
+    }
+
     /// The same for lines of which nobody asks whose they are.
     static func once(_ lines: [[Coordinate]]) -> [[Coordinate]] {
         var drawn = Set<Piece>()

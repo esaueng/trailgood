@@ -4,22 +4,22 @@ import TrailKit
 /// All that the full map says. Nothing in here moves or draws anything.
 enum MapWords {
     static let title = "Map"
-    static let entry = "Look around"
     static let close = "Close the map"
     static let toMe = "Show where you are"
     static let findMe = "Find you on the map"
+    /// What VoiceOver says of that button while the map goes along with the hiker.
+    static let isWithMe = "In the middle"
     static let closeCard = "Close"
     static let next = "Next trail"
 
     /// m. Nearer than this nobody asks how far it is.
-    private static let there = 30.0
+    static let there = 30.0
 
-    static func away(_ metres: Double) -> String {
-        metres < there ? "You’re here" : "\(Units.far(metres)) away"
-    }
+    /// What tells one card from the next as the hiker walks.
+    static func away(_ metres: Double) -> String { metres < there ? "" : Units.far(metres) }
 
     /// Several trails on one path.
-    static func number(_ index: Int, of count: Int) -> String { "\(index + 1) of \(count)" }
+    static func number(_ index: Int, of count: Int) -> String { "\(index + 1)/\(count)" }
 
     /// What VoiceOver says of the whole map.
     /// - Parameters:
@@ -54,11 +54,12 @@ enum MapWords {
 /// What the card says of a trail.
 struct MapCardText: Equatable {
     let name: String
-    /// How long it is, worded as in every list.
-    let summary: String
-    let away: String?
+    /// How long it is, as in every list: "~50 min · 1.7 mi", or "81.4 mi of trails".
+    let length: String
 
-    init(_ hike: Hike, away: Double?) {
-        (name, summary, self.away) = (hike.name, hike.summary, away.map(MapWords.away))
+    init(_ hike: Hike) {
+        name = hike.name
+        let about = hike.walk.map { "About \(Units.duration(hours: $0.hours)) · \(Units.long(miles: $0.miles))" }
+        length = (about ?? hike.totalLine).inShort
     }
 }

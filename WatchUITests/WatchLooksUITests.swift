@@ -113,6 +113,7 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertTrue(face(app).label.hasPrefix("Off the trail"), face(app).label)
         // The other pages say it too.
         turnTheCrown(0.5)
+        XCTAssertTrue(isOnScreen("climb", app), app.debugDescription)
         picture("climb-off-the-trail")
         turnTheCrown(-0.5)
         XCTAssertTrue(isOnScreen("face", app))
@@ -188,6 +189,7 @@ final class WatchLooksUITests: XCTestCase {
             tap("Way back", in: app)
             sleep(2)
             XCTAssertFalse(shows("Way back", in: app))
+            XCTAssertTrue(face(app).waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
             picture("closed-\(name)-edge")
             openButtons(app)
@@ -220,11 +222,14 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertEqual(rowsOfAButtonBehindTheWarning(), 0, "A button shines through behind the words of the warning")
         swipe(left: true, app)
         XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
+        // A busy Mac takes long for all that, and without a new fix it would be the signal that is lost.
+        stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
         turnTheCrown(1)
         XCTAssertTrue(isOnScreen("numbers", app), app.debugDescription)
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
         picture("numbers-closed\(end)")
         turnTheCrown(-1)
+        stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
         // It still waits to be dealt with.
         XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
         endAnyHike(app)
