@@ -35,6 +35,8 @@ actor MapStudio {
     private let maps: MapsOnWatch
     private var files: MapFiles?
     private var land = 0
+    /// The squares of the land that were drawn once, and those whose names were read. Nothing is noted for them any more.
+    private var (drawn, named): (Set<MapTileID>, Set<MapTileID>) = ([], [])
     /// Of all trails, in the order of the edition.
     private lazy var names = edition.hikes.map(MapTrailName.init)
     nonisolated let painter: MapPainter
@@ -55,8 +57,16 @@ actor MapStudio {
     /// - Returns: What `land` of a picture has to be now.
     func open() async -> Int {
         let now = await maps.files()
-        if now !== files { (files, land) = (now, land + 1) }
+        if now !== files { (files, land, drawn, named) = (now, land + 1, [], []) }
         return land
+    }
+
+    /// Does something with the land of a square, and notes the first time which file that is from: a map from the iPhone that stops the app
+    /// is left aside when it opens again. Nil is plain land.
+    private func withLand<Made>(_ square: MapTileID, isNew: Bool, _ work: (MapFiles.Found?) -> Made) -> Made {
+        let step = isNew ? files?.file(for: square).flatMap(maps.begin) : nil
+        defer { step?.end() }
+        return work(files?.tile(for: square))
     }
 
     // MARK: Pictures
@@ -73,12 +83,11 @@ actor MapStudio {
         }
         guard !Task.isCancelled else { return nil }
         let made = autoreleasepool { () -> CGImage? in
-            let ground = files.flatMap { files in
-                files.zooms.flatMap { zooms in
-                    files.tile(for: id.square.parent(at: MapPainter.ground(at: id.square.zoom, of: zooms)))
-                }
+            guard let zooms = files?.zooms else { return painter.picture(id, ground: nil, trails: lines) }
+            let square = id.square.parent(at: MapPainter.ground(at: id.square.zoom, of: zooms))
+            return withLand(square, isNew: drawn.insert(square).inserted) {
+                painter.picture(id, ground: $0, trails: lines)
             }
-            return painter.picture(id, ground: ground, trails: lines)
         }
         guard let image = made else { return nil }
         let picture = Picture(id: id, edition: edition.number, image: image, trails: exactness, land: land)
@@ -259,7 +268,7 @@ actor MapStudio {
     }
 
     private func ground(_ camera: MapCamera, _ size: CGSize) -> [MapNameWish] {
-        guard let files, let zooms = files.zooms else { return [] }
+        guard let zooms = files?.zooms else { return [] }
         let step = MapPictureID.step(camera.zoom)
         var seen: Set<MapTileID> = []
         var wishes: [MapNameWish] = []
@@ -267,7 +276,9 @@ actor MapStudio {
         for id in MapPictureID.covering(camera, step: step, size: size) {
             // One closer than the land is drawn from: there is room for more names than there are from as far away.
             let square = id.square.parent(at: MapPainter.ground(at: id.square.zoom + 1, of: zooms))
-            guard let found = files.tile(for: square), seen.insert(found.id).inserted else { continue }
+            guard let found = withLand(square, isNew: named.insert(square).inserted, { $0 }),
+                seen.insert(found.id).inserted
+            else { continue }
             let tile = found.tile
             let unit = found.id.width / Double(tile.extent)
             let corner = found.id.corner

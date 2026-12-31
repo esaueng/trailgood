@@ -49,10 +49,11 @@ struct TestEdition {
     ///   - closedSince: Trails that are closed in what is published, and not yet in the app.
     ///   - closedSomewhereSince: The same for trails with a closed part that nobody can place.
     ///   - lines: Whether there are height lines for Northeast Michigan. No other region has any.
+    ///   - watchMaps: The files that are published as the watch's maps of regions from close up. No other region has any.
     init(
         daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
         doubted: [String: String] = [:], lines: Bool = true, closedSince: Set<String> = [],
-        closedSomewhereSince: Set<String> = []
+        closedSomewhereSince: Set<String> = [], watchMaps: [String: URL] = [:]
     ) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
@@ -60,10 +61,11 @@ struct TestEdition {
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
         try write(
             to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines,
-            closed: closedSince, somewhere: closedSomewhereSince)
+            closed: closedSince, somewhere: closedSomewhereSince, watchMaps: watchMaps)
         if let daysOldInApp {
             try write(
-                to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines)
+                to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines,
+                watchMaps: watchMaps)
         }
     }
 
@@ -144,7 +146,7 @@ struct TestEdition {
     private func write(
         to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
         hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool, closed: Set<String> = [],
-        somewhere: Set<String> = []
+        somewhere: Set<String> = [], watchMaps: [String: URL]
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -182,9 +184,14 @@ struct TestEdition {
         let contours =
             lines
             ? try Self.add(Data(contentsOf: Self.heightLines), named: "contours", as: "pmtiles", to: folder) : nil
-        payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
+        payload["regions"] = try (payload["regions"] as? [[String: Any]])?.map { region in
             var region = region
             region["contours"] = region["id"] as? String == Self.northeast ? contours : nil
+            region["watch"] = try (region["id"] as? String).flatMap { id in
+                try watchMaps[id].map {
+                    try Self.add(Data(contentsOf: $0), named: "watch-\(id)", as: "pmtiles", to: folder)
+                }
+            }
             return region
         }
         if !doubted.isEmpty {

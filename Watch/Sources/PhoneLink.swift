@@ -35,6 +35,8 @@ struct WatchWord: Equatable {
     var aside = AsideWord([])
     /// The hike screen that was picked last, on either device. Nil when nobody ever has.
     var screen: HikeScreenPick?
+    /// The maps from close up. Nil only in tests of something else.
+    var maps: MapWord?
 
     /// All of it each time, as one replaces the last. An older iPhone app only reads what it knows.
     var context: [String: Any] {
@@ -42,6 +44,7 @@ struct WatchWord: Equatable {
         context[HikeLink.own] = own?.message
         context.merge(HikeLink.Word(screen: screen).context) { $1 }
         if !aside.isEmpty { context[HikeLink.aside] = aside.message }
+        context[HikeLink.maps] = maps?.message
         return context
     }
 }

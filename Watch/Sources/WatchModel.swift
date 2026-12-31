@@ -46,7 +46,13 @@ final class WatchModel {
 
     private(set) var state = State.opening
     /// The trails of the full map, once it was opened.
-    @ObservationIgnored let mapTrails = MapTrailsKeeper()
+    @ObservationIgnored let mapTrails: MapTrailsKeeper
+    /// The maps from close up.
+    private let shelf: MapShelf
+    /// Looks at those that have come.
+    @ObservationIgnored private var takingMaps: Task<Void, Never>?
+    /// Something has come or was decided since that began.
+    @ObservationIgnored private var hasMoreMaps = false
     /// Every trail of the state in outline, the nearest first, from where, and from which edition. Empty until the watch
     /// knows where the hiker is: the list then begins with the regions.
     struct Order {
@@ -140,7 +146,8 @@ final class WatchModel {
 
     init(
         root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
-        library: Library = .ofTheApp, own ownStore: OwnListStore = .ofTheApp, link: any PhoneLink = SystemLink(),
+        library: Library = .ofTheApp, own ownStore: OwnListStore = .ofTheApp, maps: MapShelf = .ofTheApp,
+        link: any PhoneLink = SystemLink(),
         wire: (any HikeWire)? = nil, workout: WristWorkout = .shared,
         places: @escaping @MainActor () -> any PlaceSource = { SystemPlaces() },
         now: @escaping () -> Double = { Date.now.timeIntervalSince1970 }
@@ -151,9 +158,10 @@ final class WatchModel {
         #else
             companion = HikeCompanion(wire: wire ?? PhoneWire(), now: now)
         #endif
-        (store, self.library) = (HikeStore(root: root), library)
+        (store, self.library, shelf) = (HikeStore(root: root), library, maps)
+        mapTrails = MapTrailsKeeper(MapsOnWatch(maps))
         own = OwnTrails(store: ownStore, notes: library.notes)
-        sender = HikeSender(store: store, trails: library, own: ownStore, link: link)
+        sender = HikeSender(store: store, trails: library, own: ownStore, maps: maps, link: link)
         sender.onTrails = { [weak self] in Task { await self?.takeTrails() } }
         sender.onWord = { [weak self] word in
             let contact = self?.companion.contact
@@ -539,7 +547,7 @@ final class WatchModel {
     private func resume(_ recording: HikeRecording, on hike: Hike) async {
         do {
             session = try await HikeSession.resume(recording, hike: Self.tested(hike), store: store, places: source())
-            sender.isHiking = true
+            hikeBegins()
             Self.log.notice("The hike goes on")
         } catch {
             Self.log.error("The hike can't go on: \(error)")
@@ -616,11 +624,46 @@ final class WatchModel {
         let before = own.word
         let ownWord = await own.read(isHiking: sender.isHiking)
         if own.word != before { settle() }
-        if let word = await library.word {
+        if case .ready(let edition) = state, let word = await library.word {
             let screen = HikeScreen.choice.isChosen ? HikeScreen.choice.value : nil
+            let maps = await shelf.word(for: edition, isOn: sender.wantsMaps.value)
             sender.say(
-                WatchWord(trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? []), screen: screen))
+                WatchWord(
+                    trails: word, own: ownWord, aside: AsideWord(notes?.aside ?? []), screen: screen, maps: maps))
         }
+        takeMaps()
+    }
+
+    /// Checks the maps that have come, and removes those of no use. Nobody waits for it, and nothing of it is on the main thread. Never during a
+    /// hike: what comes then lies there until it has ended.
+    private func takeMaps() {
+        guard case .ready = state, !sender.isHiking else { return }
+        hasMoreMaps = true
+        guard takingMaps == nil else { return }
+        takingMaps = Task(priority: .utility) {
+            var isOther = false
+            while hasMoreMaps, !sender.isHiking, case .ready(let edition) = state {
+                hasMoreMaps = false
+                let hasChanged = try? await shelf.tidy(for: edition, isOn: sender.wantsMaps.value)
+                // A hike has begun.
+                guard let hasChanged else { break }
+                if hasChanged { mapTrails.landHasChanged() }
+                isOther = isOther || hasChanged
+            }
+            takingMaps = nil
+            // A hike has begun, and has ended already.
+            if hasMoreMaps { return takeMaps() }
+            guard isOther, !sender.isHiking else { return }
+            // Says what is there now. It comes back here once, and then nothing is new.
+            await takeTrails()
+            sender.hasTakenMap()
+        }
+    }
+
+    /// From now on nothing but the hike is done.
+    private func hikeBegins() {
+        sender.isHiking = true
+        takingMaps?.cancel()
     }
 
     private func sayScreen() async { if !sender.isHiking { await takeTrails() } }
@@ -642,6 +685,7 @@ final class WatchModel {
         await open()
         await sender.takeAnswers()
         await takeTrails()
+        await takingMaps?.value
     }
 
     /// The hike is over. What has waited for that is used now.
@@ -810,7 +854,7 @@ final class WatchModel {
         defer { (isBeginning, isBeginningByButton) = (false, false) }
         await releasing?.value
         // From here on nothing changes under the hike.
-        sender.isHiking = true
+        hikeBegins()
         await library.hikeBegan(in: [])
         await record(hike, as: counted)
         guard let session else { return await release() }
@@ -1176,7 +1220,7 @@ extension WatchModel: HikeHost {
         cancelStart()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         ask = nil
-        sender.isHiking = true
+        hikeBegins()
         await library.hikeBegan(in: [])
         do {
             let handed = HandedHike(Self.tested(handed.hike), handed.recording)
