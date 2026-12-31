@@ -136,6 +136,37 @@ test("whoever turns with the trails of a net is on them", () => {
   }
 });
 
+test("a match that turns off at one junction after another is nobody who follows a trail", () => {
+  // GPS that drifts slowly from side to side really runs along the legs of the net, so no direction gives it away.
+  const drifting = (wide, long, end = 300) => sent(way(...Array.from({ length: (end + 300) / 5 + 1 }, (_, index) => [5 * index - 300, wide * Math.sin((2 * Math.PI * 5 * index) / long)])));
+  for (const [wide, long, degrees, apart] of [[9, 120, 30, 40], [12, 160, 30, 50], [14, 180, 30, 60], [8, 110, 25, 40]]) {
+    for (const kind of ["trails", "base"]) {
+      const { along, stretches } = look([drifting(wide, long)], { [kind]: [...sloping(degrees, apart), ...sloping(-degrees, apart)] });
+      assert.ok(stretches.length === 1 && along.neither > 450, `${wide} m, ${long} m, ${degrees} degrees, ${apart} m, ${kind}: ${JSON.stringify(along)}`);
+    }
+  }
+});
+
+test("bends of one way are no turns at a junction, also where others cross it or the map cuts it", () => {
+  // 40 m legs with a right angle at each end, which is a turn every 40 m, and trails that go on straight there.
+  const steps = Array.from({ length: 24 }, (_, index) => [Math.ceil(index / 2) * 40, Math.floor(index / 2) * 40]);
+  const others = [0, 3, 6, 9].flatMap((index) => [way([index * 40 - 300, index * 40], [index * 40 + 300, index * 40]), way([index * 40, index * 40 - 300], [index * 40, index * 40 + 300])]);
+  const cuts = [0, 5, 11, 17].map((begin) => way(...steps.slice(begin, begin + 7)));
+  for (const seed of seeds) {
+    const line = [noisy(way(...steps), seed, 3)];
+    for (const world of [{ trails: [way(...steps), ...others] }, { base: [way(...steps), ...others] }, { base: [...cuts, ...others] }, { trails: [way(...steps)], base: [shifted(way(...steps), 5), ...others] }]) {
+      assert.deepEqual(look(line, world).stretches, [], `${seed}`);
+    }
+  }
+  // Three turns at junctions are a person who knows the way, and so are rounds of the campground with one every 90 m.
+  const blocks = [0, 90, 180, 270].flatMap((off) => [way([off, -500], [off, 500]), way([-500, off], [500, off])]);
+  for (const seed of seeds) {
+    for (const line of [way([-400, 0], [0, 0], [0, 90], [90, 90], [90, 500]), way([-400, 0], [90, 0], [90, 90], [0, 90], [0, 0], [90, 0], [90, 90], [0, 90], [0, 500])]) {
+      assert.deepEqual(look([noisy(line, seed, 3)], { trails: blocks }).stretches, [], `${seed}`);
+    }
+  }
+});
+
 test("where trails are close and lead nearly the same way, GPS can't tell, and it is a known one", () => {
   for (const seed of seeds) {
     for (const net of [sloping(10, 10), [...sloping(10, 30), ...sloping(-10, 30)]]) assert.deepEqual(look([noisy(straight, seed, 5)], { trails: net }).stretches, []);

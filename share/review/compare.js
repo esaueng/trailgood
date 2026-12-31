@@ -9,8 +9,9 @@
 // near, and whoever is off for a few steps hasn't left it.
 //
 // Where many trails cross, a match can zigzag from one to the next under somebody who walks straight on. So the direction is
-// looked at over a longer stretch too. This has a limit: where ways are so close that one is always within reach of GPS, and
-// lead less than about 20 to 25 degrees away from the walk, nobody can tell, and it counts as along them.
+// looked at over a longer stretch too, and a match that turns off left and right at one junction after another isn't one: GPS
+// that drifts from side to side really runs along such a zigzag. This has a limit: where ways are so close that one is always
+// within reach of GPS, and lead less than about 20 to 25 degrees away from the walk, nobody can tell, and it counts as along them.
 
 const EARTH = 6_378_137;
 const TURN = Math.PI / 180;
@@ -23,6 +24,13 @@ const REACH = 30;
 const FURTHER = 60;
 /** Whoever is turned by more than so many degrees for more than half of so many m isn't following it, however near it is. */
 const [ACROSS, WINDOW] = [20, 200];
+/**
+ * So many turns from one way onto another, left and right by turns, of at least so many degrees each, within so many m, are more
+ * than a person makes. The net is so close there that the match follows every drift of GPS to one side and back.
+ */
+const [TURNS, SHARP, WITHIN] = [4, 40, 300];
+/** m. Turns nearer to each other than this are one: in a corner, the match can flicker between the ways that meet there. */
+const CORNER = 25;
 /** Off by this many m, or by this many degrees, costs a half. So does moving this many m more or less than the walker. */
 const [OFF, TURNED, SLIPPED] = [15, 30, 12];
 /** What following nothing costs, for each step. As much as being 23 m off a trail that leads the same way. */
@@ -111,7 +119,11 @@ export class Ways {
       const heading = direction(at(points, along, here - REACH / unit), at(points, along, here + REACH / unit));
       const node = this.#node(place, heading);
       if (trail && !node.trails.some(({ id }) => id === trail.id)) node.trails.push(trail);
-      if (before && before !== node) join(before, node);
+      if (before && before !== node) {
+        join(before, node);
+        before.own.add(node);
+        node.own.add(before);
+      }
       before = node;
     }
   }
@@ -120,7 +132,7 @@ export class Ways {
     const near = [...this.#within(place, JOINED)];
     const [same] = near.filter(({ node, off }) => off <= ONE && between(node.heading, heading) <= 20).sort((a, b) => a.off - b.off);
     if (same) return same.node;
-    const node = { at: place, heading, trails: [], joined: new Map() };
+    const node = { at: place, heading, trails: [], joined: new Map(), own: new Set() };
     for (const { node: other } of near) join(node, other);
     const id = cell(...place, FINE);
     if (!this.#found.has(id)) this.#found.set(id, []);
@@ -168,6 +180,23 @@ export class Ways {
     this.#reached.set(from, reached);
     return reached;
   }
+}
+
+/** The direction of a way as it is walked at a place of the line, and not the other way round. */
+const walked = (node, place) => node.heading + (Math.cos((node.heading - place.heading) * TURN) < 0 ? 180 : 0);
+
+/**
+ * Whether going from one place of the net to the next is a turn at a junction. It isn't where the way itself leads there, however
+ * sharp its bend is, nor where the other way leads on like this one, as where a map cuts a path or has it twice.
+ */
+function isTurn(from, to, far) {
+  const along = new Map([[from, 0]]);
+  // A map goes on with what is added to it meanwhile.
+  for (const [node, sum] of along) {
+    if (node === to || between(node.heading, to.heading) < SHARP) return false;
+    for (const next of node.own) if (!along.has(next) && sum + node.joined.get(next) <= far + JOINED) along.set(next, sum + node.joined.get(next));
+  }
+  return true;
 }
 
 function join(a, b) {
@@ -272,8 +301,8 @@ function follow(places, ways, step) {
   return states.reverse();
 }
 
-/** The same without the stretches that are walked at an angle to what they are said to follow. */
-function steady(nodes, places, step) {
+/** The same without the stretches that are walked at an angle to what they are said to follow, or that turn off all the time. */
+function steady(nodes, places, ways, step) {
   const across = nodes.map((node, index) => node !== null && Math.min(between(node.heading, places[index].heading), between(node.heading, places[index].further)) > ACROSS);
   const window = Math.min(nodes.length, Math.round(WINDOW / step));
   const kept = [...nodes];
@@ -283,6 +312,18 @@ function steady(nodes, places, step) {
     if (last < window - 1 || count <= window / 2) return;
     // From the first that is turned to the last, so that what comes before and after stays.
     kept.fill(null, across.indexOf(true, last - window + 1), across.lastIndexOf(true, last) + 1);
+  });
+  // The turns since two went to the same side.
+  let turns = [];
+  nodes.forEach((node, index) => {
+    const before = nodes[index - 1];
+    if (!node || !before || node === before || (index - turns.at(-1)?.index) * step < CORNER) return;
+    if (!isTurn(before, node, ways.reached(before).get(node))) return;
+    const side = Math.sign(Math.sin((walked(node, places[index]) - walked(before, places[index - 1])) * TURN));
+    if (turns.at(-1)?.side === side) turns = [];
+    turns.push({ index, side });
+    const first = turns.at(-TURNS)?.index;
+    if ((index - first) * step <= WITHIN) kept.fill(null, first, index);
   });
   return kept;
 }
@@ -299,7 +340,7 @@ export function compare(pieces, ways) {
   const stretches = [];
   for (const piece of pieces) {
     const { places, along: lengthsOf, step } = steps(piece);
-    const states = steady(follow(places, ways, step), places, step).map((node) => (node ? (node.trails.length ? "trails" : "base") : "neither"));
+    const states = steady(follow(places, ways, step), places, ways, step).map((node) => (node ? (node.trails.length ? "trails" : "base") : "neither"));
     for (let begin = 0; begin < states.length; ) {
       let end = begin;
       while (states[end + 1] === states[begin]) end += 1;

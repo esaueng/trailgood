@@ -86,12 +86,13 @@ Lines are where people walked, so this runs only on your own computer (`review/`
 
 **What it says by itself.** Every 10 m of a line are compared with our trails and with the paths and roads of the base map: how far off, and
 whether they lead the same way. What a line follows has to hang together: whoever crosses one trail after another, or hops between them, is
-on none of them, and so is whoever walks straight on through a net of trails. Where trails are so close that GPS can't tell them apart and
-lead less than about 20 to 25 degrees away from the walk, nobody can know, and it counts as on them. What is left for 150 m or more is "on
-no map we have", which finds most paths from 200 m on. When GPS is very poor, a known trail can come out as unknown too: better that than
-the other way round. It is also pointed out when a line runs beside one of our trails for 300 m or more, but 20 to 80 m off: our line can be
-wrong there. All of that is about, as GPS is off by 5 to 25 m. A path that runs closer than that to one we have isn't found. Lines with
-nothing new are only counted, and can be finished together: nobody needs to look at them.
+on none of them, and so is whoever walks straight on through a net of trails, or turns off left and right in it four times within 300 m, as
+GPS that drifts does. Where trails are so close that GPS can't tell them apart and lead less than about 20 to 25 degrees away from the walk,
+nobody can know, and it counts as on them. What is left for 150 m or more is "on no map we have", which finds most paths from 200 m on. When
+GPS is very poor, a known trail can come out as unknown too: better that than the other way round. It is also pointed out when a line runs
+beside one of our trails for 300 m or more, but 20 to 80 m off: our line can be wrong there. All of that is about, as GPS is off by 5 to 25
+m. A path that runs closer than that to one we have isn't found. Lines with nothing new are only counted, and can be finished together:
+nobody needs to look at them.
 
 **What you do with a place:**
 
