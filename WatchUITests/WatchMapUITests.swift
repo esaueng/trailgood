@@ -6,17 +6,20 @@ import XCTest
 final class WatchMapUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func launchWithMaps(_ arguments: [String] = [], largeText: Bool = false) -> XCUIApplication {
+    private func launchWithMaps(
+        _ arguments: [String] = [], from folder: URL? = nil, largeText: Bool = false
+    ) -> XCUIApplication {
         launch(arguments, largeText: largeText) {
-            $0.launchEnvironment["MAPS_FROM"] = ProcessInfo.processInfo.environment["MAPS_FROM"]
+            $0.launchEnvironment["MAPS_FROM"] = folder?.path ?? ProcessInfo.processInfo.environment["MAPS_FROM"]
         }
     }
 
     /// The map before a hike, around a place where the hiker stands.
-    private func openMap(at place: Place, largeText: Bool = false) -> XCUIApplication {
+    /// - Parameter folder: Where the maps of the regions are. Nil for those that whoever runs the tests has given.
+    private func openMap(at place: Place, from folder: URL? = nil, largeText: Bool = false) -> XCUIApplication {
         self.place(place)
         endAnyHike(launch())
-        let app = launchWithMaps(largeText: largeText)
+        let app = launchWithMaps(from: folder, largeText: largeText)
         XCTAssertTrue(app.buttons.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         let nearest = app.buttons["Show the nearest first"]
         if nearest.exists { nearest.tap() }
@@ -252,6 +255,55 @@ final class WatchMapUITests: XCTestCase {
         XCTAssertTrue(face(app).label.hasPrefix("Closed ahead"), face(app).label)
         picture("hike-warning-over-the-map")
         endAnyHike(app)
+    }
+
+    // MARK: From close up
+
+    /// With the map of the region there are more roads and paths, and without it the same view still opens.
+    func testFromCloseUpWithAndWithoutTheMapOfTheRegion() throws { try closeUp() }
+    func testFromCloseUpWithAndWithoutTheMapOfTheRegionAndLargeText() throws { try closeUp(largeText: true) }
+
+    private func closeUp(largeText: Bool = false) throws {
+        // Some squares of the real map are there.
+        let map = URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "../Packages/TrailKit/Tests/TrailKitTests/Map/Fixtures/around.pmtiles").standardized
+        let falls = (46.57, -85.06)
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var details: [String: Int] = [:]
+        for name in ["without", "with"] {
+            let folder = root.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if name == "with" {
+                try FileManager.default.copyItem(at: map, to: folder.appending(path: "region.pmtiles"))
+            }
+            let app = openMap(at: falls, from: folder, largeText: largeText)
+            wait(app, for: "Around you")
+            sleep(4)
+            picture("map-close-up-\(name)" + (largeText ? "-large" : ""))
+            details[name] = try self.details()
+        }
+        let (without, with) = (try XCTUnwrap(details["without"]), try XCTUnwrap(details["with"]))
+        print("DETAILS", without, with)
+        XCTAssertGreaterThan(with, without + without / 4)
+    }
+
+    /// How many points in the middle of the screen look other than the one next to them.
+    private func details() throws -> Int {
+        let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+        let (width, height) = (image.width, image.height)
+        var points = [UInt8](repeating: 0, count: width * height)
+        try points.withUnsafeMutableBytes {
+            let context = try XCTUnwrap(
+                CGContext(
+                    data: $0.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        // Not the clock, which goes on, nor the buttons.
+        return (height / 4..<height * 3 / 4).reduce(0) { sum, row in
+            sum + (0..<width - 1).count { abs(Int(points[row * width + $0]) - Int(points[row * width + $0 + 1])) > 8 }
+        }
     }
 
     // MARK: Pictures
