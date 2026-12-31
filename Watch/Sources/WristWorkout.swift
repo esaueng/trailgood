@@ -70,8 +70,12 @@ final class WristWorkout: NSObject {
         return HKHealthStore.isHealthDataAvailable()
     }
 
-    /// - Parameter mayShare: Instead of Health, for tests.
-    init(mayShare: (@Sendable (HKSampleType) -> Bool)? = nil) {
+    /// What Health still has from before the app stopped.
+    private let last: () async -> HKWorkoutSession?
+
+    /// Both are for tests, instead of Health.
+    init(mayShare: (@Sendable (HKSampleType) -> Bool)? = nil, last: (() async -> HKWorkoutSession?)? = nil) {
+        self.last = last ?? { [store] in try? await store.recoverActiveWorkoutSession() }
         self.mayShare =
             mayShare ?? { [store] type in
                 #if DEBUG
@@ -170,8 +174,8 @@ final class WristWorkout: NSObject {
     /// - Returns: When it started, Unix seconds.
     func recover() async -> Double? {
         guard session == nil, Self.isAvailable, await isAllowed(),
-            let found = try? await store.recoverActiveWorkoutSession(), found.state != .ended,
-            // Another hike can have started while Health was looking.
+            let found = await last(), found.state != .ended,
+            // Another hike can have started while Health was looking for very long. That has ended this one.
             session == nil
         else { return nil }
         take(found, of: nil)

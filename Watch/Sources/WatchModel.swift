@@ -134,16 +134,18 @@ final class WatchModel {
     /// It is one that the Action button has picked.
     private var isBeginningByButton = false
     private let library: Library
-    private let workout = WristWorkout.shared
+    private let workout: WristWorkout
+    /// Health is looking for a workout that went on when the app stopped.
+    private var recovering: Task<Double?, Never>?
 
     init(
         root: URL = .applicationSupportDirectory.appending(path: "Hikes", directoryHint: .isDirectory),
         library: Library = .ofTheApp, own ownStore: OwnListStore = .ofTheApp, link: any PhoneLink = SystemLink(),
-        wire: (any HikeWire)? = nil,
+        wire: (any HikeWire)? = nil, workout: WristWorkout = .shared,
         places: @escaping @MainActor () -> any PlaceSource = { SystemPlaces() },
         now: @escaping () -> Double = { Date.now.timeIntervalSince1970 }
     ) {
-        source = places
+        (source, self.workout) = (places, workout)
         #if DEBUG
             companion = HikeCompanion(wire: wire ?? OtherDevice.inTheApp ?? PhoneWire(), now: now)
         #else
@@ -227,6 +229,9 @@ final class WatchModel {
     }
 
     private func openTrails() async {
+        // Before any hike can come.
+        let looking = Task { await workout.recover() }
+        recovering = looking
         do {
             let unfinished = store.all().filter { $0.endedAt == nil }
             var edition = try await library.open(isHiking: !unfinished.isEmpty)
@@ -254,7 +259,7 @@ final class WatchModel {
         sender.send()
         let withoutWorkout = withoutWorkout().map(\.id)
         Task {
-            await settleWorkout()
+            await settleWorkout(looking)
             await findWorkouts(of: withoutWorkout)
         }
         // Those that came just before the app was closed.
@@ -471,10 +476,10 @@ final class WatchModel {
     }
 
     /// The workout goes on without the app. Takes it back for the hike it belongs to. The hike doesn't wait for that.
-    private func settleWorkout() async {
-        let looking = Task { await workout.recover() }
+    private func settleWorkout(_ looking: Task<Double?, Never>) async {
         await waitForHealth { _ = await looking.value }
         let isThere = await looking.value != nil
+        recovering = nil
         Self.log.notice("Workout to take back: \(isThere)")
         if let session, !session.isEnded {
             // Health can have taken long enough for the next hike to be under way.
@@ -511,6 +516,8 @@ final class WatchModel {
     private func accompany(_ session: HikeSession) async {
         workout.onHeart = { [weak self] in self?.companion.measured($0, of: $1) }
         let beginning = Task {
+            // The last one comes first, or Health would end it unsaved. Not for good, if only that hangs.
+            if let recovering { _ = await soon(.seconds(10)) { await recovering.value } }
             await makeWay(for: session)
             await workout.begin { self.session === session && !session.isEnded ? session.recording : nil }
             hasChanged()
@@ -585,9 +592,11 @@ final class WatchModel {
         await accompanyNext()
     }
 
-    /// False when it could not be saved.
+    /// Only one that is still there, and open. It can have been deleted or ended on the iPhone since the hiker was asked about it.
+    /// - Returns: False when it could not be saved.
     @discardableResult
     private func close(_ recording: HikeRecording) -> Bool {
+        guard let recording = store.saved(recording.id), recording.endedAt == nil else { return false }
         Self.log.notice("Closes a hike that was never ended")
         do {
             try store.close(recording)
@@ -1177,7 +1186,8 @@ extension WatchModel: HikeHost {
             // Only one goes on, as when the app opens.
             if let left = forgotten {
                 forgotten = nil
-                close(left)
+                // This one itself, when the hiker has just said that it goes on.
+                if left.id != new.id { close(left) }
             }
             willBeSeen(step, on: .hike)
         } catch {
@@ -1217,6 +1227,7 @@ extension WatchModel: HikeHost {
 
     func leave(isDeleted: Bool) {
         guard let session else { return }
+        if forgotten?.id == session.id { forgotten = nil }
         if isDeleted { return delete(session) }
         if session.end(isGuess: true) {
             keep(session)
