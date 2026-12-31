@@ -680,11 +680,11 @@ private struct StartPage<Main: View, Rest: View>: View {
     private struct Title: View {
         let name: String
         @Environment(\.isBrief) private var isBrief
-        @Environment(\.isCut) private var isCut
+        @Environment(\.nameLines) private var lines
         @Environment(\.screen) private var screen
 
         var body: some View {
-            Name(name).lineLimit(isCut ? 3 : nil)
+            Name(name).lineLimit(lines)
                 .font(
                     .own(.heavy, isBrief ? screen.between(14, 17) : screen.between(17, 22), like: .title3)
                 )
@@ -695,10 +695,10 @@ private struct StartPage<Main: View, Rest: View>: View {
     /// Of a name that is cut above the button. VoiceOver has read all of it there.
     private struct WholeName: View {
         let name: String
-        @Environment(\.isCut) private var isCut
+        @Environment(\.nameLines) private var lines
 
         var body: some View {
-            if isCut { Text(name).font(.heading).tightLines().accessibilityHidden(true) }
+            if lines != nil { Text(name).font(.heading).tightLines().accessibilityHidden(true) }
         }
     }
 

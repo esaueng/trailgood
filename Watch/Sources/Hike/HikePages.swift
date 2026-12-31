@@ -347,10 +347,13 @@ private struct HikeUnderWay: View {
             }
         }
         .contentShape(.rect)
-        .onTapGesture {
-            // Read, it makes room for the map.
-            if look == .whole, wrong?.stays == false { loud.settle() } else if !asksToEnd { over = .map }
-        }
+        // A button in the words is what there is to tap then. On watchOS 26 a tap on it would open the map as well.
+        .gesture(
+            TapGesture().onEnded {
+                // Read, it makes room for the map.
+                if look == .whole, wrong?.stays == false { loud.settle() } else { over = .map }
+            }, including: hasButton(look) ? .subviews : .all
+        )
         .onLongPressGesture(minimumDuration: 0.5) { if look != .whole, !asksToEnd { over = .choice } }
         .background {
             // For the double tap, which the main button on another page would not get.
