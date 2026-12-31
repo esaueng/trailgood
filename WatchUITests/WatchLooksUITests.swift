@@ -229,6 +229,7 @@ final class WatchLooksUITests: XCTestCase {
         XCTAssertTrue(warning(in: app)?.label.hasPrefix("Closed ahead") == true, app.debugDescription)
         picture("numbers-closed\(end)")
         turnTheCrown(-1)
+        stand(at: Self.towardsDeadEnd[3], untilFaceSays: "Closed ahead", in: app)
         // It still waits to be dealt with.
         XCTAssertTrue(shows("Way back", in: app), app.debugDescription)
         endAnyHike(app)
