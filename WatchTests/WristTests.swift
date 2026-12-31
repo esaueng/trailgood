@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 import Testing
 import TrailKit
@@ -218,6 +219,31 @@ struct WristTests {
         answer.signal()
         await beginning.value
         #expect(workout.problem == (isOver ? nil : .notAllowed) && !workout.isRunning)
+    }
+
+    /// The answer for a hike that is over says nothing about the next one, which still waits.
+    @Test func theNextHikeStillSaysThatHealthIsSilent() async {
+        let (first, second) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let workout = WristWorkout { _ in
+            let isFirst = asked.withLock { count in
+                count += 1
+                return count == 1
+            }
+            _ = (isFirst ? first : second).wait(timeout: .now() + 20)
+            return false
+        }
+        let next = HikeRecording(hike: .withoutTrail(named: ""), startedAt: Date.now.timeIntervalSince1970)
+        let over = Task { await workout.begin { nil } }
+        let beginning = Task { await workout.begin { next } }
+        await Task.yield()
+        workout.isLate()
+        first.signal()
+        await over.value
+        #expect(workout.problem == .noAnswer)
+        second.signal()
+        await beginning.value
+        #expect(workout.problem == .notAllowed)
     }
 
     @Test func theTapsCanBeToldApart() {

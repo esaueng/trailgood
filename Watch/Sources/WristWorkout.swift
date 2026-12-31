@@ -55,6 +55,8 @@ final class WristWorkout: NSObject {
     /// The hike that the workout is of. The next one can begin while Health still has this one. Nil for one taken back, until it is
     /// known.
     private(set) var hike: HikeRecording.ID?
+    /// How many beginnings wait for Health right now.
+    private var beginnings = 0
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
@@ -103,10 +105,13 @@ final class WristWorkout: NSObject {
     /// - Parameter latest: The hike as it is once Health has answered. Nil when it is over by then.
     func begin(_ latest: () -> HikeRecording?) async {
         guard Self.isAvailable else { return problem = .notAllowed }
+        beginnings += 1
         // The one that runs was allowed.
         let isAllowed = if session == nil { await isAllowed() } else { true }
+        beginnings -= 1
         guard let recording = latest() else {
-            if problem == .noAnswer { problem = nil }
+            // The next hike can be waiting too.
+            if problem == .noAnswer, beginnings == 0 { problem = nil }
             return
         }
         // Another call can have been quicker.
@@ -119,20 +124,24 @@ final class WristWorkout: NSObject {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .hiking
         configuration.locationType = .outdoor
+        var begun: HKWorkoutSession?
         do {
             let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
-            take(session, of: recording.id)
+            begun = session
+            let builder = take(session, of: recording.id)
             // In the past for a hike that goes on after an empty battery.
             let date = Date(timeIntervalSince1970: recording.startedAt)
             session.startActivity(with: date)
             ActionButton.leadsBack(true)
-            try await builder?.beginCollection(at: date)
+            try await builder.beginCollection(at: date)
             let breaks = Self.breaks(of: recording)
-            if !breaks.isEmpty { try await builder?.addWorkoutEvents(breaks) }
+            if !breaks.isEmpty { try await builder.addWorkoutEvents(breaks) }
         } catch {
             Self.log.error("No workout: \(error.localizedDescription, privacy: .public)")
-            if session != nil { ActionButton.leadsBack(false) }
-            session?.end()
+            begun?.end()
+            // Its hike can be over by now, and this be the workout of the next one.
+            guard session === begun else { return }
+            if begun != nil { ActionButton.leadsBack(false) }
             (session, builder, hike, problem) = (nil, nil, nil, .notAllowed)
         }
     }
@@ -167,13 +176,15 @@ final class WristWorkout: NSObject {
         return startedAt
     }
 
-    private func take(_ session: HKWorkoutSession, of hike: HikeRecording.ID?) {
+    @discardableResult
+    private func take(_ session: HKWorkoutSession, of hike: HikeRecording.ID?) -> HKLiveWorkoutBuilder {
         let builder = session.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(
             healthStore: store, workoutConfiguration: session.workoutConfiguration)
         session.delegate = self
         builder.delegate = self
         (self.session, self.builder, self.hike, problem) = (session, builder, hike, nil)
+        return builder
     }
 
     // Health takes it for an error to pause what is paused, or to go on with what runs.
@@ -187,10 +198,18 @@ final class WristWorkout: NSObject {
         (self.session, self.builder, hike) = (nil, nil, nil)
         // Not at the end: the next hike can begin before that.
         ActionButton.leadsBack(false)
-        // Until then the app keeps running with the wrist down.
-        defer { session.end() }
         let end = Date(timeIntervalSince1970: recording.endedAt ?? Date.now.timeIntervalSince1970)
         session.stopActivity(with: end)
+        let saving = Task { await save(recording, until: end, track: track, by: builder) }
+        // Until then the app keeps running with the wrist down, but not for a Health that hangs. It can still save it after that.
+        _ = await soon(.seconds(60)) { await saving.value }
+        session.end()
+        return await saving.value
+    }
+
+    private func save(
+        _ recording: HikeRecording, until end: Date, track: [GPSFix], by builder: HKLiveWorkoutBuilder
+    ) async -> UUID? {
         do {
             try await builder.endCollection(at: end)
             // Health keeps only one with the same name, whichever device saves it: the one with the greater version.
@@ -199,7 +218,8 @@ final class WristWorkout: NSObject {
                 HKMetadataKeySyncVersion: Self.version(of: recording),
             ])
             guard let workout = try await builder.finishWorkout() else { return nil }
-            await save(track, in: workout)
+            // The workout is there, whatever becomes of its route.
+            _ = await soon(.seconds(30)) { await self.save(track, in: workout) }
             return workout.uuid
         } catch {
             Self.log.error("Workout not saved: \(error.localizedDescription, privacy: .public)")

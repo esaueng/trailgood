@@ -476,13 +476,15 @@ final class WatchModel {
         await waitForHealth { _ = await looking.value }
         let start = await looking.value
         Self.log.notice("Workout to take back: \(start != nil)")
-        if let session, !session.isEnded {
+        // Health can have taken long enough for the next hike to be under way.
+        if let session, !session.isEnded, start.map({ abs($0 - session.recording.startedAt) < 1 }) ?? true {
             await accompany(session)
         } else if forgotten == nil, let start {
             // Cut off between saving the hike and saving its workout.
             let ended = withoutWorkout().first { abs($0.startedAt - start) < 1 }
             // The hike can also be on the iPhone by now, which has saved it in Health itself if it may.
             if let ended { await saveWorkout(of: ended) } else { workout.discard() }
+            if let session, !session.isEnded, !workout.isRunning { await accompany(session) }
         }
     }
 
