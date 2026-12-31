@@ -34,6 +34,7 @@ struct MapCard: View, Equatable {
     let next: () -> Void
     let close: () -> Void
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// Finding the size of its words takes long, so it is only done again when they are others. What the buttons do is the same as
     /// long as that is.
@@ -55,7 +56,7 @@ struct MapCard: View, Equatable {
         #endif
         AtMost(height: screen.height - screen.clock.maxY - screen.between(44, 62)) {
             ViewThatFits(in: .vertical) {
-                ForEach(Self.sizes, id: \.self) { size in card.dynamicTypeSize(...size) }
+                ForEach(textSize.different(Self.sizes), id: \.self) { size in card.dynamicTypeSize(...size) }
             }
         }
         .accessibilityAction(.escape, close)

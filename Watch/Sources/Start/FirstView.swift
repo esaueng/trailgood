@@ -116,14 +116,18 @@ struct Fitting<Content: View>: View {
     /// is as large as the hiker has set it, and goes on below.
     var scrolls = false
     @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var textSize
 
-    private static var sizes: [DynamicTypeSize] {
-        [.accessibility5, .accessibility3, .accessibility2, .accessibility1, .xxxLarge, .xxLarge, .xLarge, .large]
+    /// As it is set, and then what is smaller.
+    private var sizes: [DynamicTypeSize] {
+        [.accessibility5]
+            + [.accessibility3, .accessibility2, .accessibility1, .xxxLarge, .xxLarge, .xLarge, .large]
+            .filter { $0 < textSize }
     }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(Self.sizes, id: \.self) { size in
+            ForEach(sizes, id: \.self) { size in
                 // Only the one that is shown appears.
                 content.dynamicTypeSize(...size).onAppear { chosen.wrappedValue = FirstLook(size: size) }
             }

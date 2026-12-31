@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// How the hiker wants to read numbers. Everything is kept in meters, seconds and °C, and only said this way.
 struct UnitChoice: Hashable, Sendable {
@@ -22,17 +23,41 @@ struct UnitChoice: Hashable, Sendable {
     var pace = Pace.minutes
     var temperature: Temperature
 
-    /// As Language & Region has them on this device. It has nothing for a pace.
-    static var ofThisDevice: UnitChoice {
-        UnitChoice(
-            length: Locale.current.measurementSystem == .metric ? .kilometers : .miles,
-            temperature: UnitTemperature(forLocale: .current) == .celsius ? .celsius : .fahrenheit)
-    }
-
     /// In one line of Settings, such as "Miles, °F".
     var summary: String {
         "\(length == .miles ? "Miles" : "Kilometers"), \(temperature == .fahrenheit ? "°F" : "°C")"
     }
+}
+
+extension UnitChoice {
+    /// As Language & Region has them on this device. It has nothing for a pace.
+    ///
+    /// Every number on the screen asks for this, and the system needs long to say it. So it is only asked again when something
+    /// has changed there.
+    static var ofThisDevice: UnitChoice {
+        let locale = Locale.current
+        return known.withLock {
+            if let known = $0, known.locale == locale { return known.units }
+            let units = UnitChoice(of: locale)
+            $0 = (locale, units)
+            return units
+        }
+    }
+
+    private static let known = Mutex<(locale: Locale, units: UnitChoice)?>(nil)
+
+    init(of locale: Locale) {
+        #if DEBUG
+            Self.timesAsked.add(1, ordering: .relaxed)
+        #endif
+        length = locale.measurementSystem == .metric ? .kilometers : .miles
+        temperature = UnitTemperature(forLocale: locale) == .celsius ? .celsius : .fahrenheit
+    }
+
+    #if DEBUG
+        /// How often the system had to say it, for the test that counts it.
+        static let timesAsked = Atomic(0)
+    #endif
 }
 
 /// It also comes from another version of the app, on the other device. What this one doesn't know is as the device has it.
@@ -135,15 +160,20 @@ extension Units {
     /// A text with numbers from here as VoiceOver should say it: "1.3 mi" as "1.3 miles", "2½ h" as "2½ hours" and "41°" as
     /// "41 degrees". The space that keeps a number and its unit on one line tells what is a unit, so words stay as they are.
     static func spoken(_ text: String) -> String {
-        text.replacing(/([\d.,]*[\d¼½¾])\u{00A0}(km\/h|mph|min|mi|km|ft|m|h|MB|GB)\b/) { match in
+        text.replacing(withUnit) { match in
             let (number, unit) = (String(match.output.1), String(match.output.2))
             guard let (one, more) = names[unit] else { return "\(number) \(unit)" }
             return "\(number) \(["1", "¼", "½", "¾"].contains(number) ? one : more)"
         }
-        .replacing(/(-?)(\d+)°/) { match in
+        .replacing(degrees) { match in
             "\(match.output.1.isEmpty ? "" : "minus ")\(match.output.2) \(match.output.2 == "1" ? "degree" : "degrees")"
         }
     }
+
+    // Making them takes five times as long as using them, and during a hike that is several times a second. Nothing changes them, so
+    // any thread can use them.
+    private nonisolated(unsafe) static let withUnit = /([\d.,]*[\d¼½¾])\u{00A0}(km\/h|mph|min|mi|km|ft|m|h|MB|GB)\b/
+    private nonisolated(unsafe) static let degrees = /(-?)(\d+)°/
 
     private static let names = [
         "mi": ("mile", "miles"), "km": ("kilometer", "kilometers"), "ft": ("foot", "feet"), "m": ("meter", "meters"),

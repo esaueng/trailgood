@@ -48,22 +48,47 @@ private struct WholeLetters: TextRenderer {
     }
 }
 
+extension DynamicTypeSize {
+    /// Of `steps`, the largest first and down to `least`, the sizes that differ where this one is set. A limit above that
+    /// changes nothing, but `ViewThatFits` makes and lays out every view it is given. So two of the same size take the time
+    /// of both.
+    func different(_ steps: [DynamicTypeSize], least: DynamicTypeSize = .xSmall) -> [DynamicTypeSize] {
+        steps.filter { $0 >= least }.map { min($0, self) }.once
+    }
+}
+
+extension Sequence where Element: Hashable {
+    /// Each of them where it is first.
+    var once: [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
+    }
+}
+
 /// A few words on one line, in the largest size that has room there, up to the one the hiker has set. Only where even the
 /// `least` is too wide they take several lines, in the size that was set. Around several buttons it gives all of them the
 /// same size.
+///
+/// In a list that is too slow. What a row says knows its size before it is laid out: `WordWidth`.
 struct OneLine<Words: View>: View {
     /// Two lines in a large size are read better than one in a smaller one than this.
     var least = DynamicTypeSize.large
     @ViewBuilder var words: Words
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if DEBUG
+        @Environment(\.tally) private var tally
+    #endif
 
-    /// Most have the first or second, so few are ever measured.
-    private static var sizes: [DynamicTypeSize] {
+    static var sizes: [DynamicTypeSize] {
         [.accessibility5, .accessibility3, .accessibility1, .xxxLarge, .xLarge, .large, .small, .xSmall]
     }
 
     var body: some View {
+        #if DEBUG
+            let _ = tally?.count(.tries)
+        #endif
         ViewThatFits(in: .horizontal) {
-            ForEach(Self.sizes.filter { $0 >= least }, id: \.self) { size in
+            ForEach(textSize.different(Self.sizes, least: least), id: \.self) { size in
                 words.lineLimit(1).dynamicTypeSize(...size)
             }
             words

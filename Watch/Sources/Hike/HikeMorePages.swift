@@ -281,7 +281,7 @@ struct NumbersPage: View {
             TimelineView(.periodic(from: Date(timeIntervalSince1970: session.recording.startedAt), by: 10)) { time in
                 let rows = rows(at: time.date)
                 ViewThatFits(in: .vertical) {
-                    ForEach(Self.sizes, id: \.self) { size in
+                    ForEach(textSize.different(Self.sizes), id: \.self) { size in
                         list(rows).dynamicTypeSize(...size)
                     }
                 }

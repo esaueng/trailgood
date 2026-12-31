@@ -13,6 +13,7 @@ struct TrailFace<Buttons: View>: View {
     @ViewBuilder var buttons: Buttons
     @Environment(\.isLuminanceReduced) private var isDimmed
     @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         ZStack {
@@ -27,7 +28,7 @@ struct TrailFace<Buttons: View>: View {
             // Text gives way before a line is out of sight, but never below its usual size while the sign can still get smaller
             // or go up next to the clock.
             ViewThatFits(in: .vertical) {
-                ForEach(FaceWords<Buttons>.Limits.all, id: \.self) { limits in
+                ForEach(FaceWords<Buttons>.Limits.all(at: textSize), id: \.self) { limits in
                     FaceWords(text: text, problems: problems, isDimmed: isDimmed, height: screen.height, limits: limits)
                     {
                         buttons
@@ -87,7 +88,8 @@ struct FaceWords<Buttons: View>: View {
 
         static var smallest: Limits { Limits(large: .xSmall, small: .large, titleLines: 1, sign: nil) }
         static var least: Limits { Limits(large: .xSmall, small: .xSmall, titleLines: 1, sign: nil) }
-        static var all: [Limits] {
+        /// Those that differ where the hiker has set this size.
+        static func all(at size: DynamicTypeSize) -> [Limits] {
             [
                 .init(large: .accessibility5, small: .accessibility5),
                 .init(large: .accessibility1, small: .accessibility3),
@@ -100,6 +102,11 @@ struct FaceWords<Buttons: View>: View {
                 smallest,
                 least,
             ]
+            .map {
+                Limits(
+                    large: min($0.large, size), small: min($0.small, size), titleLines: $0.titleLines, sign: $0.sign)
+            }
+            .once
         }
     }
 

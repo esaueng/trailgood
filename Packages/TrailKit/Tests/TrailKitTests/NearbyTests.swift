@@ -86,6 +86,24 @@ extension NearbyList {
     #expect(list.ids == ["east", "middle", "west"])
 }
 
+/// The list comes to rest after every turn of the crown. As long as only the order waits, all else is on the screen already.
+@Test func aListThatComesToRestAgainIsNotMadeAgain() {
+    var list = list(from: at(2540, 0))
+    list.go(to: at(3500, 0), .furtherDown)
+    let version = list.version
+    #expect(list.isWaiting && abs((list.hikes[1].away ?? 0) - 1500) < 1)
+    for _ in 0..<3 {
+        list.settle(at: .moving)
+        list.settle(at: .furtherDown)
+    }
+    #expect(list.isWaiting && list.version == version)
+    // The next place counts again.
+    list.go(to: at(3600, 0), .furtherDown)
+    #expect(list.version != version && abs((list.hikes[1].away ?? 0) - 1400) < 1)
+    list.settle(at: .atTop)
+    #expect(!list.isWaiting && list.ids == ["middle", "west", "east"])
+}
+
 @Test func aClosureFromNewerDataIsSeenAtOnce() {
     var newer = hikes
     newer[0].access.status = .closed
