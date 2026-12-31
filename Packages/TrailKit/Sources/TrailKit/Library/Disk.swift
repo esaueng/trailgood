@@ -56,6 +56,20 @@ struct Disk: Sendable {
         guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
+    /// The same for a file that somebody else has written: all of it is on the disk for good before it gets its name.
+    func renameForGood(_ from: URL, to: URL) throws {
+        try secure(from)
+        try rename(from, to: to)
+    }
+
+    /// Takes a file from where the system or another part of the app has put it. Nobody says that this is on the same disk.
+    func take(_ from: URL, to: URL) throws {
+        do { try rename(from, to: to) } catch {
+            try copy(from, to: to)
+            try? remove(from)
+        }
+    }
+
     /// Each takes the place of the other, in one step. Folders too.
     func swap(_ one: URL, _ other: URL) throws {
         try willChange()
@@ -162,12 +176,15 @@ struct Disk: Sendable {
     }
 }
 
-/// How much room there is on the phone.
+/// How much room there is on the phone, or on the watch.
 struct FreeSpace: Sendable {
     /// Stays free when a map is downloaded, bytes: a hike has to be saved, whatever else happens.
     static let kept = 200_000_000
     /// The same for trails and closures. They are small, and a closure matters more than a map.
     static let keptForTrails = 20_000_000
+    /// Stays free on a watch when it takes the map of a region, bytes. Music, photos and the next watchOS want room too, and
+    /// the map is there without it, only not from close up.
+    static let keptOnWatch = 1_000_000_000
 
     /// Nil when nobody knows.
     var bytes: @Sendable (URL) -> Int? = { url in

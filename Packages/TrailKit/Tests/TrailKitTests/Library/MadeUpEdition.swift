@@ -24,6 +24,10 @@ struct MadeUpEdition {
     var mapSize = 3000
     /// Changes the height lines of a region. Those that aren't in it have none, as all had at first.
     var contours: [String: Int] = [:]
+    /// Changes the watch's map of a region. Those that aren't in it have none, as all had at first.
+    var watch: [String: Int] = [:]
+    /// What is in it, by region. Else it is only some text.
+    var watchFiles: [String: Data] = [:]
     /// How long each hike is, m. At 2,000 each begins where the one before ends.
     var length = 1000.0
     /// Hikes with other trails than that, and those whose outline isn't quite their trail.
@@ -139,6 +143,10 @@ struct MadeUpEdition {
             if let number = contours[region] {
                 about["contours"] = add("contours-\(region)", "pmtiles", Data("contours \(region) \(number)".utf8))
             }
+            if let number = watch[region] {
+                let map = watchFiles[region] ?? Data("watch \(region) \(number)".utf8)
+                about["watch"] = add("watch-\(region)", "pmtiles", map)
+            }
             regions.append(about)
         }
         payload["catalog"] = add("catalog", "json.gz", try zipped(["hikes": catalog]))
@@ -168,7 +176,7 @@ struct MadeUpEdition {
     func write(to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try index.write(to: folder.appending(path: AppIndex.name))
-        for (name, data) in files where !["basemap", "terrain", "contours"].contains(where: name.hasPrefix) {
+        for (name, data) in files where !["basemap", "terrain", "contours", "watch"].contains(where: name.hasPrefix) {
             try data.write(to: folder.appending(path: name))
         }
     }

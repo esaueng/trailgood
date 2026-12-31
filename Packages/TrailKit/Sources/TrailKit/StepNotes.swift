@@ -31,6 +31,8 @@ public final class StepNotes: Sendable {
             case route
             /// What the iPhone has said, and a hike that it has handed over.
             case word, hike
+            /// The map of a region, by its hash.
+            case map
         }
 
         public let kind: Kind
@@ -86,6 +88,8 @@ public final class StepNotes: Sendable {
         case readOwn, showOwn, lookAtRoutes
         /// What the iPhone says, and a hike from there.
         case hear, follow
+        /// The maps of the regions: right where the system hands one over, looking whether it is a good one, and drawing it.
+        case keepMap, takeMap, drawMap
     }
 
     /// One that is under way. `end` has to be called however it ends, also when it throws.
@@ -203,13 +207,16 @@ public final class StepNotes: Sendable {
     // MARK: Steps
 
     /// Returns once the note is on the disk.
-    /// - Parameter needsTwo: Leaving it aside would cost the hiker something, so one time isn't enough in front either.
-    public func begin(_ place: Place, _ things: [Thing], needsTwo: Bool = false) -> Step {
+    /// - Parameters:
+    ///   - needsTwo: Leaving it aside would cost the hiker something, so one time isn't enough in front either.
+    ///   - isQuick: It comes often, and somebody waits. As during a hike the note is then only sure to be there after the app was
+    ///     stopped, and not after the watch was.
+    public func begin(_ place: Place, _ things: [Thing], needsTwo: Bool = false, isQuick: Bool = false) -> Step {
         let id = state.withLock { state in
             state.last += 1
             let note = Note(things: things, needsTwo: needsTwo, isInFront: state.isInFront)
             state.steps[state.last] = note
-            write(note, state.last, isHiking: state.isHiking)
+            write(note, state.last, isHiking: state.isHiking || isQuick)
             return state.last
         }
         #if DEBUG
@@ -334,24 +341,30 @@ public struct AsideWord: Sendable, Hashable {
     public var editions: Set<Int>
     /// The states of lists, as in `OwnWord`.
     public var own: Set<String>
+    /// The hashes of maps.
+    public var maps: Set<String>
 
-    init(editions: Set<Int> = [], own: Set<String> = []) { (self.editions, self.own) = (editions, own) }
+    init(editions: Set<Int> = [], own: Set<String> = [], maps: Set<String> = []) {
+        (self.editions, self.own, self.maps) = (editions, own, maps)
+    }
 
     public init(_ things: [StepNotes.Thing]) {
         self.init(
             editions: Set(things.compactMap(\.edition)),
-            own: Set(things.filter { $0.kind == .own }.map(\.name)))
+            own: Set(things.filter { $0.kind == .own }.map(\.name)),
+            maps: Set(things.filter { $0.kind == .map }.map(\.name)))
     }
 
-    public var isEmpty: Bool { editions.isEmpty && own.isEmpty }
+    public var isEmpty: Bool { editions.isEmpty && own.isEmpty && maps.isEmpty }
 
     /// For WatchConnectivity.
-    public var message: [String: Any] { ["editions": editions.sorted(), "own": own.sorted()] }
+    public var message: [String: Any] { ["editions": editions.sorted(), "own": own.sorted(), "maps": maps.sorted()] }
 
     /// What can't be read is as if it weren't said.
     public init(message: [String: Any]?) {
         self.init(
-            editions: Set(message?["editions"] as? [Int] ?? []), own: Set(message?["own"] as? [String] ?? []))
+            editions: Set(message?["editions"] as? [Int] ?? []), own: Set(message?["own"] as? [String] ?? []),
+            maps: Set(message?["maps"] as? [String] ?? []))
     }
 }
 
