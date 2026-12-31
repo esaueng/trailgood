@@ -11,7 +11,7 @@ private final class Pair: MapEnd {
     var mapWord: MapWord?
     var aside = AsideWord()
     var hasOthers = false
-    private(set) var onTheWay: [(file: URL, hash: String)] = []
+    var onTheWay: [(file: URL, hash: String)] = []
     /// By the region that is in the name on the server.
     private(set) var sent: [String] = []
 
@@ -36,16 +36,22 @@ private final class Pair: MapEnd {
         say()
     }
 
+    private var notes: URL? { folder?.appending(path: "maps.json") }
+
     func say() { mapWord = shelf.wordNow(for: edition, isOn: sender.isOn) }
 
     func send(map: URL, hash: String) {
+        guard !closesBeforeSending else { return noted = notes.flatMap { try? Data(contentsOf: $0) } }
         onTheWay.append((map, hash))
         sent.append(region(hash))
     }
     func isSending(map hash: String) -> Bool { onTheWay.contains { $0.hash == hash } }
     func takeBack(map hash: String) { onTheWay.removeAll { $0.hash == hash } }
-    /// The system has lost all that it had, and says nothing about it.
+    /// The system has lost all that it had, or has brought it there, and says nothing about it.
     func lose() { onTheWay = [] }
+    /// The app is closed right before the system gets what is sent, and what was noted by then is all there is.
+    var closesBeforeSending = false
+    private var noted: Data?
 
     func region(_ hash: String) -> String { edition.watchMaps.first { $0.file.sha256 == hash }?.region ?? "?" }
 
@@ -104,6 +110,8 @@ private final class Pair: MapEnd {
         // Nothing of the one before goes on.
         sender.stopFetching()
         try await Task.sleep(for: .milliseconds(20))
+        if let noted, let notes { try noted.write(to: notes) }
+        (noted, closesBeforeSending) = (nil, false)
         library = phone.library()
         edition = try await library.open(isHiking: false)
         sender = MapSender(link: self, source: library, isOn: sender.isOn, app: app) { [unowned self] in
@@ -438,6 +446,95 @@ struct MapSenderTests {
         pair.mapWord?.app = "2"
         await pair.look()
         #expect(pair.sent.count == 22 && pair.asked.count == 7)
+    }
+
+    /// It arrived while the app was closed for long. Opened again, the app looks before the system says so.
+    @Test func whatArrivedWithoutTheAppIsNotSentAgain() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        let (file, hash) = try #require(pair.onTheWay.first)
+        // It can also take a while to know what it still has.
+        pair.time += 3 * 86_400
+        pair.lose()
+        try await pair.reopen()
+        await pair.offer()
+        pair.onTheWay = [(file, hash)]
+        await pair.look()
+        pair.lose()
+        pair.time += 2 * 86_400
+        for _ in 0..<3 {
+            try await pair.reopen()
+            await pair.offer()
+        }
+        #expect(pair.sent == ["east"] && pair.asked == ["east"] && pair.copies == 1)
+        pair.sender.isDone(with: file, hasFailed: false)
+        await pair.settle()
+        // The watch has as long as ever to say that it has it.
+        pair.time += 80_000
+        await pair.look()
+        #expect(pair.sent == ["east"] && pair.asked == ["east"] && pair.copies == 0)
+        pair.time += 7000
+        await pair.look()
+        #expect(pair.sent == ["east", "east"])
+    }
+
+    /// The system never says what became of it.
+    @Test func whatIsMissingForSomeMinutesIsLost() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        for (times, days) in [(1, 1.0), (2, 3), (3, 7)] {
+            pair.lose()
+            pair.time += days * 86_400
+            for seconds in [0.0, 60, 200] {
+                pair.time += seconds
+                await pair.look()
+                #expect(pair.sent.count == times && known(pair.sender.state)?.givenUp == 0)
+            }
+            pair.time += 60
+            await pair.look()
+            #expect(pair.sent.count == times + 1)
+        }
+        #expect(pair.asked == ["east"] && pair.copies == 1)
+        // It says so late, and that it failed. So it goes again at once, and that has its own time.
+        pair.time += 8 * 86_400
+        let (file, _) = try #require(pair.onTheWay.first)
+        pair.lose()
+        await pair.look()
+        // Also of the fourth time nobody knows yet.
+        #expect(pair.copies == 1 && known(pair.sender.state)?.givenUp == 0)
+        await pair.look()
+        #expect(pair.copies == 1 && known(pair.sender.state)?.givenUp == 0)
+        pair.sender.isDone(with: file, hasFailed: true)
+        await pair.settle()
+        #expect(pair.sent.count == 5)
+        pair.lose()
+        pair.time += 8 * 86_400
+        await pair.look()
+        #expect(pair.sent.count == 5)
+    }
+
+    /// The app is closed right before the fourth time. Else it would say that it was sent four times, and it was three.
+    @Test func whatNeverWentDoesNotCount() async throws {
+        let pair = try await Pair(.make { $0.watch = ["east": 1] })
+        await pair.offer()
+        for _ in 0..<2 {
+            try await pair.arrive(isTaken: false)
+            pair.time += 8 * 86_400
+            await pair.look()
+        }
+        try await pair.arrive(isTaken: false)
+        pair.time += 8 * 86_400
+        pair.closesBeforeSending = true
+        await pair.look()
+        #expect(pair.sent.count == 3 && pair.copies == 1)
+        try await pair.reopen()
+        for _ in 0..<100 {
+            await pair.offer()
+            while !pair.onTheWay.isEmpty { try await pair.arrive(isTaken: false) }
+            #expect(known(pair.sender.state)?.givenUp == 0 || pair.sent.count == 4)
+            pair.time += 86_400
+        }
+        #expect(pair.sent.count == 4 && known(pair.sender.state)?.givenUp == 1)
     }
 
     /// What is taken back for a hike or for newer trails has never arrived.

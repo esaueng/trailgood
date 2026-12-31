@@ -50,6 +50,8 @@ public final class MapSender {
         /// What `said` was the last time, and the most room the watch has said it had by then, MB.
         var said: String?
         var room: Int?
+        /// When the system was first found without it, Unix seconds, and hadn't said yet what became of it.
+        var missing: Double?
 
         /// How long to wait for the watch to say that it has it once it is there, s. It can be off, in the middle of a hike, or have had no
         /// room. Each time longer, as a map takes some battery on both.
@@ -92,6 +94,9 @@ public final class MapSender {
     private static let mostCopies = 2
     /// So often a map is sent that the watch never says it has. Whatever is wrong there, one more doesn't help.
     public nonisolated static let mostTimes = 4
+    /// How long the system has to say what became of a map that it no longer has, s. When the app was closed meanwhile, it only says so a
+    /// moment after that is opened.
+    private static let timeToSay = 300.0
 
     @ObservationIgnored private let link: any MapEnd
     @ObservationIgnored private let source: any MapSource
@@ -145,6 +150,7 @@ public final class MapSender {
 
     /// One that would do is on its way or has just arrived, or it has failed a moment ago. A clock that was set back must not hold it up.
     private static func isWaiting(_ sent: Sent, _ now: Double) -> Bool {
+        if let missing = sent.missing, abs(now - missing) < timeToSay { return true }
         let wait = sent.file.hasFailed ? sent.file.wait(isNear: false) : sent.isHandedOver ? sent.patience : 0
         return abs(now - sent.file.at) < wait
     }
@@ -191,6 +197,8 @@ public final class MapSender {
         let time = now().timeIntervalSince1970
         var sent = link.folder.map(readSent) ?? [:]
         var givenUp: Set<String> = []
+        // The system has it after all.
+        for (hash, one) in sent where one.missing != nil && link.isSending(map: hash) { sent[hash]?.missing = nil }
         if let folder = link.folder, let word = link.mapWord {
             // Lost once more, and that was the last time. The copy only takes the place of others.
             for (hash, one) in sent where one.times >= Self.mostTimes && isLost(hash, one, in: folder, time) {
@@ -227,19 +235,26 @@ public final class MapSender {
             return
         }
         for (hash, one) in sent where isHere(one, in: folder) && fetching != hash && !Self.isWaiting(one, time) {
-            if one.isHandedOver, !isLost(hash, one, in: folder, time) {
+            if one.isHandedOver, link.isSending(map: hash) {
                 // The watch is out of reach, and it goes over once that is near. So it had no time yet to say anything.
                 sent[hash]?.file.at = time
                 continue
             }
+            if one.isHandedOver, one.missing == nil {
+                // Most likely it has arrived, and the system is about to say so.
+                sent[hash]?.missing = time
+                continue
+            }
             var one = one.isHandedOver ? putBack(hash, one, in: folder) : one
             one.file = HikeOutbox.Sent(one.file.file, at: time, after: one.file)
-            (one.isHandedOver, one.times) = (true, one.times + 1)
+            one.isHandedOver = true
             (one.said, one.room) = (said(word), max(word.room, one.room ?? word.room))
             sent[hash] = one
             // Where this can't be noted, nothing is sent: it would be sent again and again.
             guard save(sent, in: folder) else { return }
             link.send(map: folder.appending(path: one.file.file), hash: hash)
+            // It counts only now. If the app is closed before this is noted, it goes once more than it says, and never once less.
+            sent[hash]?.times += 1
         }
         _ = save(sent, in: folder)
         removeFiles(except: sent.values, in: folder)
@@ -322,6 +337,7 @@ public final class MapSender {
         var sent = readSent(in: folder)
         guard let hash = sent.first(where: { $0.value.file.file == file })?.key, var one = sent[hash] else { return }
         change(&one, now().timeIntervalSince1970)
+        one.missing = nil
         sent[hash] = one
         _ = save(sent, in: folder)
     }
@@ -332,9 +348,10 @@ public final class MapSender {
         FileManager.default.fileExists(atPath: folder.appending(path: sent.file.file).path)
     }
 
-    /// The system had it, and has it no more. It hasn't said what became of it, and neither has the watch in all that time.
+    /// The system had it, and has it no more. It had time to say what became of it, and so had the watch.
     private func isLost(_ hash: String, _ sent: Sent, in folder: URL, _ now: Double) -> Bool {
-        sent.isHandedOver && isHere(sent, in: folder) && !Self.isWaiting(sent, now) && !link.isSending(map: hash)
+        sent.isHandedOver && sent.missing != nil && isHere(sent, in: folder) && !Self.isWaiting(sent, now)
+            && !link.isSending(map: hash)
     }
 
     /// The system lets go of it, and it stays here under another name: what the system says later about the old one isn't about this one.
@@ -344,7 +361,7 @@ public final class MapSender {
         try? FileManager.default.moveItem(
             at: folder.appending(path: sent.file.file), to: folder.appending(path: name))
         var new = sent
-        (new.file.file, new.isHandedOver) = (name, false)
+        (new.file.file, new.isHandedOver, new.missing) = (name, false, nil)
         return new
     }
 
