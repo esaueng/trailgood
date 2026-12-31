@@ -186,14 +186,38 @@ struct WristTests {
         }
         let workout = WristWorkout()
         // Not on a watch where Health isn't allowed.
-        await workout.begin(hikes[0])
+        await workout.begin { hikes[0] }
         #expect(workout.hike == (workout.isRunning ? hikes[0].id : nil))
         if workout.isRunning {
-            await workout.begin(hikes[1])
+            await workout.begin { hikes[1] }
             #expect(workout.hike == hikes[0].id)
         }
         workout.discard()
         #expect(workout.hike == nil && !workout.isRunning)
+    }
+
+    /// Health can take minutes to say what is allowed. Nothing waits for that on the main thread, and no workout begins for a
+    /// hike that is over by then.
+    @Test(arguments: [true, false]) func nothingHangsWithHealth(isOver: Bool) async throws {
+        let answer = DispatchSemaphore(value: 0)
+        let workout = WristWorkout { _ in
+            // Not for good, if it is asked on the main thread after all.
+            _ = answer.wait(timeout: .now() + 20)
+            return false
+        }
+        var hike: HikeRecording? = HikeRecording(
+            hike: .withoutTrail(named: ""), startedAt: Date.now.timeIntervalSince1970)
+        let start = ContinuousClock.now
+        let beginning = Task { await workout.begin { hike } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(workout.problem == nil && !workout.isRunning)
+        workout.isLate()
+        #expect(workout.problem == .noAnswer)
+        if isOver { hike = nil }
+        answer.signal()
+        await beginning.value
+        #expect(workout.problem == (isOver ? nil : .notAllowed) && !workout.isRunning)
     }
 
     @Test func theTapsCanBeToldApart() {

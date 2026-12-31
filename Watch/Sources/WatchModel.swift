@@ -472,7 +472,9 @@ final class WatchModel {
 
     /// The workout goes on without the app. Takes it back for the hike it belongs to. The hike doesn't wait for that.
     private func settleWorkout() async {
-        let start = await workout.recover()
+        let looking = Task { await workout.recover() }
+        await waitForHealth { _ = await looking.value }
+        let start = await looking.value
         Self.log.notice("Workout to take back: \(start != nil)")
         if let session, !session.isEnded {
             await accompany(session)
@@ -487,10 +489,19 @@ final class WatchModel {
     /// The heart rate as last measured during this hike, which can be a while ago. Nil without a workout or a measurement.
     var heart: HeartRate? { workout.isRunning ? companion.heart : nil }
 
+    /// Comes back without the workout when Health takes too long. It then joins the hike as soon as it can.
     private func accompany(_ session: HikeSession) async {
         workout.onHeart = { [weak self] in self?.companion.measured($0, of: $1) }
-        await workout.begin(session.recording)
-        hasChanged()
+        let beginning = Task {
+            await workout.begin { self.session === session && !session.isEnded ? session.recording : nil }
+            hasChanged()
+        }
+        await waitForHealth { await beginning.value }
+    }
+
+    /// For so long at most. During a hike it then says that Health doesn't answer.
+    private func waitForHealth(_ work: @escaping @Sendable () async -> Void) async {
+        if await soon(.seconds(5), work) == nil, let session, !session.isEnded { workout.isLate() }
     }
 
     /// Reads the whole recording, so off the main thread.

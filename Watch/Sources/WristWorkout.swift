@@ -14,7 +14,7 @@ final class WristWorkout: NSObject {
 
     /// What the hiker is missing.
     enum Problem {
-        case notAllowed, stopped
+        case notAllowed, stopped, noAnswer
 
         /// - Parameter mayNotify: Notifications can still warn with the screen off.
         func text(mayNotify: Bool) -> String {
@@ -27,6 +27,10 @@ final class WristWorkout: NSObject {
                 "The workout has stopped, as when another app starts one. Warnings can come late with the screen off."
             case (.stopped, false):
                 "The workout has stopped, as when another app starts one. TrailGood can’t warn you with the screen off, as its notifications are off."
+            case (.noAnswer, true):
+                "Apple Health isn’t answering. Your watch may not save this hike there, and warnings can come late with the screen off."
+            case (.noAnswer, false):
+                "Apple Health isn’t answering. Your watch may not save this hike there. TrailGood can’t warn you with the screen off, as its notifications are off."
             }
         }
     }
@@ -41,6 +45,10 @@ final class WristWorkout: NSObject {
     private nonisolated static let log = Logger(subsystem: "app.trailgood", category: "workout")
 
     private let store = HKHealthStore()
+    /// What the hiker has allowed. Health says so on the spot or, when it hangs, not for minutes, and whoever asks stands still
+    /// until then. So it is asked on a thread of its own, and never on the main one: the whole app would hang with it.
+    private let mayShare: @Sendable (HKSampleType) -> Bool
+    private nonisolated static let desk = DispatchQueue(label: "app.trailgood.health")
     /// Gets each heart rate that is measured during the hike, every few seconds. Never when there is none, or when it may not be
     /// read: Apple doesn't tell which of these it is.
     @ObservationIgnored var onHeart: ((HeartRate, HikeRecording.ID) -> Void)?
@@ -58,7 +66,23 @@ final class WristWorkout: NSObject {
         return HKHealthStore.isHealthDataAvailable()
     }
 
-    private var isAllowed: Bool { store.authorizationStatus(for: .workoutType()) == .sharingAuthorized }
+    /// - Parameter mayShare: Instead of Health, for tests.
+    init(mayShare: (@Sendable (HKSampleType) -> Bool)? = nil) {
+        self.mayShare =
+            mayShare ?? { [store] type in
+                #if DEBUG
+                    // For UI tests of a Health that hangs.
+                    if UserDefaults.standard.bool(forKey: "healthHangs") { Thread.sleep(forTimeInterval: 600) }
+                #endif
+                return store.authorizationStatus(for: type) == .sharingAuthorized
+            }
+    }
+
+    private func isAllowed(_ type: HKSampleType = .workoutType()) async -> Bool {
+        await withCheckedContinuation { next in
+            Self.desk.async { [mayShare] in next.resume(returning: mayShare(type)) }
+        }
+    }
 
     /// Whether the hiker still has to be asked.
     func hasToAsk() async -> Bool {
@@ -76,13 +100,22 @@ final class WristWorkout: NSObject {
     }
 
     /// Without it the hike is still recorded and guided.
-    func begin(_ recording: HikeRecording) async {
+    /// - Parameter latest: The hike as it is once Health has answered. Nil when it is over by then.
+    func begin(_ latest: () -> HikeRecording?) async {
+        guard Self.isAvailable else { return problem = .notAllowed }
+        // The one that runs was allowed.
+        let isAllowed = if session == nil { await isAllowed() } else { true }
+        guard let recording = latest() else {
+            if problem == .noAnswer { problem = nil }
+            return
+        }
+        // Another call can have been quicker.
         guard session == nil else {
             // One that was taken back is of the hike that began with it.
             if hike == nil, let startedAt, abs(startedAt - recording.startedAt) < 1 { hike = recording.id }
             return
         }
-        guard Self.isAvailable, isAllowed else { return problem = .notAllowed }
+        guard isAllowed else { return problem = .notAllowed }
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .hiking
         configuration.locationType = .outdoor
@@ -104,6 +137,9 @@ final class WristWorkout: NSObject {
         }
     }
 
+    /// The hike goes on without it for now.
+    func isLate() { if session == nil { problem = .noAnswer } }
+
     private var startedAt: Double? { (builder?.startDate ?? session?.startDate)?.timeIntervalSince1970 }
 
     private static func breaks(of recording: HikeRecording) -> [HKWorkoutEvent] {
@@ -121,7 +157,7 @@ final class WristWorkout: NSObject {
     /// Takes back the workout that went on when the app stopped. Nil when there is none.
     /// - Returns: When it started, Unix seconds.
     func recover() async -> Double? {
-        guard session == nil, Self.isAvailable, isAllowed,
+        guard session == nil, Self.isAvailable, await isAllowed(),
             let found = try? await store.recoverActiveWorkoutSession(), found.state != .ended,
             // Another hike can have started while Health was looking.
             session == nil
@@ -179,7 +215,7 @@ final class WristWorkout: NSObject {
     /// What a hike was already saved as, if anything. Health shows an app what it saved itself. Throws while Health can't
     /// tell, as on a locked watch.
     func saved(as hike: HikeRecording.ID) async throws -> UUID? {
-        guard Self.isAvailable, isAllowed else { return nil }
+        guard Self.isAvailable, await isAllowed() else { return nil }
         let ours = HKQuery.predicateForObjects(
             withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [hike.uuidString])
         return try await HKSampleQueryDescriptor(predicates: [.workout(ours)], sortDescriptors: [], limit: 1)
@@ -188,8 +224,7 @@ final class WristWorkout: NSObject {
 
     /// The hike is saved without it too, so a route that fails is no reason to lose the workout.
     private func save(_ track: [GPSFix], in workout: HKWorkout) async {
-        guard !track.isEmpty, store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized
-        else { return }
+        guard !track.isEmpty, await isAllowed(HKSeriesType.workoutRoute()) else { return }
         let route = HKWorkoutRouteBuilder(healthStore: store, device: nil)
         do {
             for start in stride(from: 0, to: track.count, by: 500) {

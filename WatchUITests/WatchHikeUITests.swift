@@ -202,8 +202,17 @@ final class WatchHikeUITests: XCTestCase {
 
     /// Without a workout the hike is recorded and guided too, and the watch says what is missing.
     func testAHikeWithoutHealthThatHardlyBegan() {
+        hardlyBegin("-withoutHealth", saying: "won’t save this hike in Apple Health", picture: "without-health")
+    }
+
+    /// It answers no question for minutes. The hike begins all the same, and everything can be tapped.
+    func testAHikeWhileHealthHangs() {
+        hardlyBegin("-healthHangs", saying: "Apple Health isn’t answering", picture: "health-hangs")
+    }
+
+    private func hardlyBegin(_ argument: String, saying words: String, picture name: String) {
         place(Self.onTrail)
-        let app = launch(["-withoutHealth", "YES"])
+        let app = launch([argument, "YES"])
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         let start = app.buttons["Start hike"].firstMatch
@@ -215,9 +224,9 @@ final class WatchHikeUITests: XCTestCase {
         walk(Array(Self.trail.prefix(3)))
         openButtons(app)
         let missing = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'won’t save this hike in Apple Health'"))
-        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        picture("without-health")
+            NSPredicate(format: "label CONTAINS %@", words))
+        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        picture(name)
 
         reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         tap("End hike", in: app)
