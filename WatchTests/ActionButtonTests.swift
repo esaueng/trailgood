@@ -206,8 +206,8 @@ final class ActionButtonTests {
         let model = try app()
         let talk = talk(with: model)
         await model.press(.startHike, at: Self.start)
+        try await showsTheOneOfTheIPhone(model)
         talk.cancel()
-        showsTheOneOfTheIPhone(model)
     }
 
     /// Both say what they have to say, from `delay` seconds on.
@@ -223,8 +223,10 @@ final class ActionButtonTests {
         }
     }
 
-    private func showsTheOneOfTheIPhone(_ model: WatchModel) {
+    private func showsTheOneOfTheIPhone(_ model: WatchModel) async throws {
         let id = phone.hike?.recording.id
+        // The press is over while that hike is still being opened.
+        for _ in 0..<100 where model.session == nil { try await Task.sleep(for: .milliseconds(50)) }
         #expect(id != nil && model.session?.id == id && hikes.count == 1)
         #expect(model.ask == nil || model.ask?.id == "follow")
     }
@@ -253,8 +255,8 @@ final class ActionButtonTests {
         let talk = talk(with: model)
         await model.press(.startHike, at: Self.start)
         await link.value
+        try await showsTheOneOfTheIPhone(model)
         talk.cancel()
-        showsTheOneOfTheIPhone(model)
     }
 
     /// The iPhone has said that it had none, and has begun one since.
@@ -271,8 +273,8 @@ final class ActionButtonTests {
         try phone.start(try await hikeInTheApp(Self.cedarRun), edition: 3)
         let talk = talk(with: model, after: 2)
         await model.press(.startHike, at: Self.start)
+        try await showsTheOneOfTheIPhone(model)
         talk.cancel()
-        showsTheOneOfTheIPhone(model)
     }
 
     @Test func startsOnceTheIPhoneHasSaidThatItHasNone() async throws {
@@ -499,7 +501,7 @@ final class ActionButtonTests {
         await talk.value
         // The time stands still here, so it isn't tried a second time.
         for _ in 0..<60 where model.session == nil { try await Task.sleep(for: .milliseconds(50)) }
-        showsTheOneOfTheIPhone(model)
+        try await showsTheOneOfTheIPhone(model)
     }
 
     // MARK: What takes too long

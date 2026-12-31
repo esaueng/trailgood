@@ -19,6 +19,13 @@ enum HikeLink {
     /// With a file from the phone: the hiker's own routes and favorites, with the state of the list as a text. And in the context of the watch app, beside what it says
     /// about its trails: which of those it has. An older app on either side takes no notice.
     static let own = "own"
+    /// With a file from the phone: the map of a region from close up, with its SHA-256 as a text. Only a watch app that has said something
+    /// under `maps` gets one.
+    static let map = "map"
+    /// In the context of the watch app: a `MapWord` with the maps it has, and those it would take. An older app there says nothing of it. In
+    /// the context of the phone app: whether the hiker wants them on the watch, as JSON. After an older phone app the watch takes them, and
+    /// that has none to send. As a message from the watch: it has just taken one in. The context alone doesn't open the phone app.
+    static let maps = "maps"
     /// In the context of the watch app too: an `AsideWord` with what has stopped it, so that the phone doesn't send that again.
     /// An older phone app takes no notice, and sends it once a day.
     static let aside = "aside"
@@ -45,12 +52,14 @@ enum HikeLink {
         var units: UnitChoice?
         var warnings: WarningChoices?
         var screen: HikeScreenPick?
+        /// Whether the maps from close up are wanted on the watch.
+        var maps: Bool?
 
         init(
             pace: PersonalPace? = nil, units: UnitChoice? = nil, warnings: WarningChoices? = nil,
-            screen: HikeScreenPick? = nil
+            screen: HikeScreenPick? = nil, maps: Bool? = nil
         ) {
-            (self.pace, self.units, self.warnings, self.screen) = (pace, units, warnings, screen)
+            (self.pace, self.units, self.warnings, self.screen, self.maps) = (pace, units, warnings, screen, maps)
         }
 
         init(_ context: [String: Any]) {
@@ -58,7 +67,7 @@ enum HikeLink {
                 (context[key] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
             }
             (pace, units, warnings) = (read(HikeLink.pace), read(HikeLink.units), read(HikeLink.warnings))
-            screen = read(HikeLink.hikeScreen)
+            (screen, maps) = (read(HikeLink.hikeScreen), read(HikeLink.maps))
         }
 
         /// The same words always give the same bytes: the watch knows those by them that have stopped its app.
@@ -70,6 +79,7 @@ enum HikeLink {
                 HikeLink.units: units.flatMap { try? encoder.encode($0) },
                 HikeLink.warnings: warnings.flatMap { try? encoder.encode($0) },
                 HikeLink.hikeScreen: screen.flatMap { try? encoder.encode($0) },
+                HikeLink.maps: maps.flatMap { try? encoder.encode($0) },
             ].compactMapValues(\.self)
         }
     }

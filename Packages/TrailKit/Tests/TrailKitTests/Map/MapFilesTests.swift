@@ -223,6 +223,77 @@ struct MapFilesTests {
         #expect(!files.has(try id(4, 6, 5)))
     }
 
+    /// A file with one tile and what is around it in its head.
+    private func region(_ id: MapTileID, _ name: String) throws -> Data {
+        var data = try MadeUpMap.file([(id, tile(name))])
+        let (corner, width) = (id.corner, id.width)
+        let most = WorldPoint(x: corner.x + width, y: corner.y + width).coordinate
+        let least = corner.coordinate
+        for (place, degrees) in [
+            (102, least.longitude), (106, most.latitude), (110, most.longitude), (114, least.latitude),
+        ] {
+            withUnsafeBytes(of: Int32(degrees * 1e7).littleEndian) { data.replaceSubrange(place..<place + 4, with: $0) }
+        }
+        return data
+    }
+
+    /// All of the state costs no more than the part of it that is on the screen.
+    @Test func onlyTheListsThatAreNeededAreRead() throws {
+        let ids = try (Int32(0)..<12).map { try id(5, 2 * $0, 7) }
+        var urls: [URL] = []
+        for (number, id) in ids.enumerated() { urls.append(try write(region(id, "\(number)"))) }
+        let archives = urls.compactMap { MapArchive($0, readsLater: true) }
+        #expect(archives.count == 12)
+        // The head says where it has tiles, so nothing else is read for a place far away.
+        for (archive, id) in zip(archives, ids) {
+            #expect(archives.count { $0.mayHave(id) } == 1 && archive.mayHave(id) && archive.has(id))
+        }
+        let files = MapFiles(urls)
+        for (number, id) in ids.enumerated() {
+            #expect(files.tile(for: id)?.tile.names == ["\(number)"] && files.file(for: id) == urls[number])
+        }
+        // And again after their lists were let go of.
+        files.forget()
+        for (number, id) in ids.enumerated().reversed() { #expect(files.tile(for: id)?.tile.names == ["\(number)"]) }
+    }
+
+    /// One whose head is wrong can only have fewer tiles than it says, and one that says nothing is asked each time.
+    @Test func aHeadThatIsWrongStopsNothing() throws {
+        let id = try id(5, 9, 11)
+        let good = try region(id, "good")
+        for (place, value) in [(102, Int32.max), (106, .min), (110, 0), (114, -1)] {
+            var data = good
+            withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(place..<place + 4, with: $0) }
+            let files = MapFiles([try write(data)])
+            _ = files.tile(for: id)
+            #expect(files.zooms == 5...5)
+        }
+        let silent = MapFiles([try write(MadeUpMap.file([(id, tile("silent"))]))])
+        #expect(silent.tile(for: id)?.tile.names == ["silent"])
+    }
+
+    /// Its list is only looked at when it is needed. Then it is a file without tiles.
+    @Test func aDamagedListIsNoReasonToMissTheRest() throws {
+        let id = try id(5, 9, 11)
+        let damaged = try write(MadeUpMap.file(root: Data([1, 2, 3]), tiles: Data([1]), zooms: 5...5))
+        #expect(MapArchive(damaged) == nil)
+        let files = MapFiles([damaged, try write(region(id, "good"))])
+        #expect(files.tile(for: id)?.tile.names == ["good"] && files.file(for: id) != damaged)
+    }
+
+    /// The file is gone from the folder, or another one has its name, and the map that is open goes on.
+    @Test func aFileThatIsReplacedIsReadToTheEnd() throws {
+        let id = try id(5, 9, 11)
+        let url = try write(region(id, "old"))
+        let files = MapFiles([url])
+        let next = try write(region(id, "new"))
+        try FileManager.default.removeItem(at: url)
+        #expect(files.tile(for: id)?.tile.names == ["old"])
+        try FileManager.default.moveItem(at: next, to: url)
+        files.forget()
+        #expect(files.tile(for: id)?.tile.names == ["old"] && MapFiles([url]).tile(for: id)?.tile.names == ["new"])
+    }
+
     @Test func aDamagedTileIsReadFromTheNextFileOrFromFartherOut() throws {
         let id = try id(3, 2, 2)
         let damaged = try MadeUpMap.file([(id, Data([0xFF, 0xFF])), (self.id(2, 1, 1), tile("farther"))])

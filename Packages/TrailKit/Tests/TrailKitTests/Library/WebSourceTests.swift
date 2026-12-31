@@ -172,6 +172,22 @@ final class LocalServer: Sendable {
         }
     }
 
+    /// Its pieces have names that no region's have, and are kept all the same.
+    @Test func aMapForTheWatchComes() async throws {
+        let map = Data((0..<2500).map { UInt8(truncatingIfNeeded: $0) })
+        let edition = try MadeUpEdition.make { ($0.number, $0.watch, $0.watchFiles) = (2, ["east": 1], ["east": map]) }
+        let (server, _, library, source) = try await start(edition)
+        defer {
+            source.invalidate()
+            server.stop()
+        }
+        _ = try await library.open(isHiking: false)
+        guard case .new(let new) = try await library.update() else { return #expect(Bool(false)) }
+        let place = try temporaryFolder().appending(path: "map")
+        try await library.getWatchMap(#require(new.watchMaps.first).file.sha256, to: place)
+        #expect(try Data(contentsOf: place) == map)
+    }
+
     /// Not when it begins to wait for its turn: the switch can be turned meanwhile.
     @Test func eachRequestAsksForCellularWhenItIsMade() async throws {
         let edition = try MadeUpEdition.make()

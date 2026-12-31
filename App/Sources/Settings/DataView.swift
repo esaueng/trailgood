@@ -53,7 +53,9 @@ struct DataView: View {
                     "They come from data.trailgood.app, our own server, and always for all of Michigan. So nobody learns from that where you hike."
                 )
                 FactLine(
-                    "Getting maps", nil, "They come from the same server, which sees the region a map is of.")
+                    "Getting maps", nil,
+                    "They come from the same server, which sees the region a map is of. For an Apple Watch this iPhone gets smaller ones by itself, of every region. So nobody learns from those where you hike, only that you have a watch."
+                )
                 FactLine(
                     "Helping the map", sent == 0 ? nil : "\(sent) sent",
                     "Only when you tap “Send” on a hike: its line without both ends, and nothing that says it’s yours. A person looks at it, and it’s never published. You can take it back on the page of the hike."

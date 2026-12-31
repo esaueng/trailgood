@@ -6,8 +6,8 @@ import TrailKit
 /// The files of the full map: all of Michigan from far away, which comes with the app, and the regions from close up that are
 /// on this watch.
 ///
-/// To open one its list of tiles is read and unpacked, which takes a moment, so nobody on the main thread waits for that. They
-/// stay open for the next time. The lists are small, and the tiles are let go of when the map is closed.
+/// To open one its head is read, which takes a moment, so nobody on the main thread waits for that. They stay open for the next time. What
+/// is read of them after that is let go of when the map is closed.
 final class MapsOnWatch: Sendable {
     /// A file, to see whether it is still the same one.
     private struct Mark: Equatable {
@@ -26,21 +26,33 @@ final class MapsOnWatch: Sendable {
     }
 
     private let find: @Sendable () -> [URL]
+    private let note: @Sendable (URL) -> StepNotes.Step?
     private let state = Mutex<(marks: [Mark], files: MapFiles)?>(nil)
 
-    /// - Parameter find: Which files there are now. It isn't called on the main thread.
-    init(_ find: @escaping @Sendable () -> [URL]) { self.find = find }
+    /// - Parameters:
+    ///   - note: The step in which one of them is drawn. Nil for those that nothing can take the place of.
+    ///   - find: Which files there are now. It isn't called on the main thread.
+    init(
+        note: @escaping @Sendable (URL) -> StepNotes.Step? = { _ in nil }, _ find: @escaping @Sendable () -> [URL]
+    ) { (self.note, self.find) = (note, find) }
 
-    static let ofTheApp = MapsOnWatch {
-        var folders = [URL.applicationSupportDirectory.appending(path: "Maps", directoryHint: .isDirectory)]
-        #if DEBUG
-            if let other = ProcessInfo.processInfo.environment["MAPS_FROM"] {
-                folders = [URL(filePath: other, directoryHint: .isDirectory)]
-            }
-        #endif
-        if let own = Bundle.main.url(forResource: "Map", withExtension: nil) { folders.append(own) }
-        return folders.flatMap(MapFiles.files)
+    /// The regions of a shelf, and all of the state from the app.
+    convenience init(_ shelf: MapShelf) {
+        self.init(note: shelf.begin(drawing:)) {
+            var regions = shelf.files
+            #if DEBUG
+                if let other = ProcessInfo.processInfo.environment["MAPS_FROM"] {
+                    regions = MapFiles.files(in: URL(filePath: other, directoryHint: .isDirectory))
+                }
+            #endif
+            return regions + (Bundle.main.url(forResource: "Map", withExtension: nil).map(MapFiles.files) ?? [])
+        }
     }
+
+    static let ofTheApp = MapsOnWatch(.ofTheApp)
+
+    /// The note that a file is being drawn from. To be ended once that is done.
+    func begin(drawing file: URL) -> StepNotes.Step? { note(file) }
 
     /// Those that are open already.
     var open: MapFiles? { state.withLock { $0?.files } }
@@ -57,6 +69,22 @@ final class MapsOnWatch: Sendable {
 
     /// Lets go of what can be read again.
     func forget() { open?.forget() }
+}
+
+extension MapShelf {
+    /// The maps from close up that the iPhone has sent.
+    static let ofTheApp: MapShelf = {
+        var folder = URL.applicationSupportDirectory.appending(path: "Maps", directoryHint: .isDirectory)
+        #if DEBUG
+            // Each UI test has its own.
+            if let root = ProcessInfo.processInfo.environment["TRAILS_ROOT"] {
+                folder = URL(filePath: root + "-maps", directoryHint: .isDirectory)
+            }
+        #endif
+        return MapShelf(folder: folder, notes: .ofTheApp)
+    }()
+    /// Until the iPhone says otherwise.
+    static let isWanted = Setting<Bool>("wantsMaps") { true }
 }
 
 extension MapTrailName {
@@ -76,6 +104,8 @@ final class MapTrailsKeeper {
     @ObservationIgnored private var trails: TrailsOnMap?
     /// What is closed around the last hike.
     @ObservationIgnored private var closures: ClosuresAround?
+    /// Counts how often other maps have come. A map that is open looks for them then.
+    private(set) var changes = 0
 
     /// - Parameter make: Other trails only in tests. They wait for the end of those before.
     init(
@@ -112,6 +142,9 @@ final class MapTrailsKeeper {
         if closures?.question == question { closures = exact }
         return exact
     }
+
+    /// A map has come or gone.
+    func landHasChanged() { changes += 1 }
 
     /// Nobody looks at the map any more.
     func forget() { maps.forget() }

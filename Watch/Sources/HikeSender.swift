@@ -7,7 +7,7 @@ import WatchConnectivity
 ///
 /// Sends finished hikes there, whenever it is near again, and deletes each one here once the iPhone has said that it is
 /// saved there. `HikeOutbox` decides when. The other way come newer trails and closures, and the hiker's own routes and
-/// favorites: this keeps them, and says which the watch has. What is said about a hike under way goes on to `HikeCompanion`.
+/// favorites, and the maps from close up: this keeps them, and says which the watch has. What is said about a hike under way goes on to `HikeCompanion`.
 @MainActor @Observable
 final class HikeSender: NSObject {
     /// The name of the task that looks again in the background while hikes wait.
@@ -40,12 +40,14 @@ final class HikeSender: NSObject {
     nonisolated private let trails: Library
     /// Where the hiker's routes and favorites go.
     nonisolated private let own: OwnListStore
+    /// Where the maps from close up go. It checks them.
+    nonisolated private let maps: MapShelf
     /// What the watch has, until the system has taken the word.
     private var word: WatchWord?
     /// The watch asks for nothing during a hike, so what still waited to be said isn't said any more. After the hike it says
     /// what it has then.
     var isHiking = false { didSet { if isHiking { word = nil } } }
-    /// Newer trails or routes have come from the iPhone, and are kept.
+    /// Newer trails, routes or maps have come from the iPhone, and are kept. Or it has said that it wants no maps here, or wants them again.
     var onTrails: (() -> Void)?
 
     /// Something about the hike under way.
@@ -56,16 +58,19 @@ final class HikeSender: NSObject {
     private let units: Setting<UnitChoice>
     private let warnings: Setting<WarningChoices>
     private let screen: Setting<HikeScreenPick>
+    /// Whether the hiker wants the maps from close up on the watch, as they have said it on the iPhone.
+    let wantsMaps: Setting<Bool>
 
     init(
-        store: HikeStore, trails: Library, own: OwnListStore, link: any PhoneLink = SystemLink(),
+        store: HikeStore, trails: Library, own: OwnListStore, maps: MapShelf = .ofTheApp,
+        link: any PhoneLink = SystemLink(),
         defaults: UserDefaults = .standard,
         units: Setting<UnitChoice> = Units.choice, warnings: Setting<WarningChoices> = WarningChoices.choice,
-        screen: Setting<HikeScreenPick> = HikeScreen.choice
+        screen: Setting<HikeScreenPick> = HikeScreen.choice, wantsMaps: Setting<Bool> = MapShelf.isWanted
     ) {
         (self.store, self.trails, self.link, self.defaults, self.units) = (store, trails, link, defaults, units)
-        self.own = own
-        (self.warnings, self.screen) = (warnings, screen)
+        (self.own, self.maps) = (own, maps)
+        (self.warnings, self.screen, self.wantsMaps) = (warnings, screen, wantsMaps)
         super.init()
         putBack()
     }
@@ -119,6 +124,10 @@ final class HikeSender: NSObject {
         if let warnings = word.warnings, warnings != self.warnings.value { self.warnings.value = warnings }
         // It can be older than what was picked here since.
         if let screen = word.screen { self.screen.take(screen) }
+        if let maps = word.maps, maps != wantsMaps.value {
+            wantsMaps.value = maps
+            onTrails?()
+        }
     }
 
     // MARK: What has stopped the app
@@ -149,7 +158,8 @@ final class HikeSender: NSObject {
     func take(_ heard: (word: HikeLink.Word, name: String, step: StepNotes.Step?)) {
         if notes != nil, heard.name != defaults.string(forKey: Self.takenKey) {
             let pace = defaults.data(forKey: Self.paceKey).map { _ in pace }
-            let before = HikeLink.Word(pace: pace, units: units.value, warnings: warnings.value)
+            let before = HikeLink.Word(
+                pace: pace, units: units.value, warnings: warnings.value, maps: wantsMaps.value)
             defaults.set(before.context, forKey: Self.beforeKey)
             defaults.set(heard.name, forKey: Self.takenKey)
         }
@@ -248,6 +258,9 @@ final class HikeSender: NSObject {
         link.tell([HikeLink.hike: hike.uuidString, HikeLink.workout: workout.uuidString])
     }
 
+    /// A map is on the watch now, so the iPhone can send the next one. This opens the app there, which `say` doesn't.
+    func hasTakenMap() { if link.isActive { link.tell([HikeLink.maps: "taken"]) } }
+
     /// What the watch has, for the iPhone to know what to send. Waits until the system is ready.
     func say(_ word: WatchWord) {
         // The library can have given it just before the hike began.
@@ -322,6 +335,7 @@ extension HikeSender: WCSessionDelegate {
         if let list = metadata?[HikeLink.own] {
             return (try? own.keep(parcel: file, state: list as? String)) != nil
         }
+        if let map = metadata?[HikeLink.map] { return (try? maps.keep(file, as: map as? String)) != nil }
         return false
     }
 

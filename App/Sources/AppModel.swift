@@ -33,6 +33,7 @@ final class AppModel {
     /// The hike being followed.
     var session: HikeSession? {
         didSet {
+            if session !== oldValue { toWatch.lookAtMaps() }
             guard let session, session !== oldValue else { return }
             sending.stop()
             frame.beginHike()
@@ -49,11 +50,13 @@ final class AppModel {
         }
     }
     /// A hike begins, and `session` isn't there yet.
-    private var isBeginning = false
+    private var isBeginning = false { didSet { if isBeginning != oldValue { toWatch.lookAtMaps() } } }
     /// The hike that is being opened again, or for the watch.
     private var reopened: HikeRecording.ID?
     /// A hike that was never ended, from too long ago to go on without asking.
-    var forgotten: HikeRecording?
+    var forgotten: HikeRecording? { didSet { if forgotten?.id != oldValue?.id { toWatch.lookAtMaps() } } }
+    /// Nothing connects by itself then.
+    private var isOnAHike: Bool { session != nil || forgotten != nil || isBeginning }
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
@@ -128,9 +131,9 @@ final class AppModel {
     private let stars = Favorites(
         folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
 
-    /// The saved routes and the favorites, for the watch.
-    let ownList: @Sendable () throws -> OwnList
-    /// One of them has changed.
+    /// All that the watch gets in files.
+    let toWatch: ToWatch
+    /// A route or a favorite has changed.
     @ObservationIgnored var onOwnList: (() -> Void)?
     /// Whether the watch has them as they are here. Nil when it hasn't said so.
     @ObservationIgnored var hasWatchOwnList: () -> Bool? = { nil }
@@ -149,7 +152,9 @@ final class AppModel {
         paces = Paces(hikes: store)
         sending = Sending(store)
         favorites = stars.all
-        ownList = { [routeStore, stars] in try OwnList(routes: routeStore, favorites: stars) }
+        let ownList: @Sendable () throws -> OwnList = { [routeStore, stars] in
+            try OwnList(routes: routeStore, favorites: stars)
+        }
         #if DEBUG
             companion = HikeCompanion(wire: OtherDevice.inTheApp ?? WatchWire())
         #else
@@ -159,6 +164,7 @@ final class AppModel {
             if let test = TestLibrary() {
                 (library, events, forecasts) = (test.library, nil, Forecasts(test.weather))
                 maps = Maps(library, connection: Connection(from: test.folder))
+                toWatch = ToWatch(files: TestWatch.inTheApp ?? SystemFiles(), maps: library, list: ownList)
                 (self.test, waiting) = (test, test.route)
                 health.onSaved = { [weak self] in self?.readHikes() }
                 forecasts.onChange = { [weak self] in self?.session?.lookAtWeather() }
@@ -171,6 +177,7 @@ final class AppModel {
             bundle: Bundle.main.url(forResource: "Trails", withExtension: nil),
             rule: { Maps.cellularRule })
         maps = Maps(library, connection: Connection())
+        toWatch = ToWatch(files: SystemFiles(), maps: library, list: ownList)
         forecasts = Forecasts(
             .inApp(
                 root: URL.applicationSupportDirectory.appending(path: "Weather", directoryHint: .isDirectory)))
@@ -186,9 +193,19 @@ final class AppModel {
     }
 
     private func openLibrary() async {
-        sending.mayConnect = { [weak self] in
-            self.map { $0.session == nil && $0.forgotten == nil && !$0.isBeginning } ?? false
+        sending.mayConnect = { [weak self] in self.map { !$0.isOnAHike } ?? false }
+        toWatch.forMaps = { [weak self] in
+            let isSaving = ProcessInfo.processInfo.isLowPowerModeEnabled
+            return ToWatch.ForMaps(
+                pause: self?.isOnAHike != false ? .hike : isSaving ? .lowPower : nil,
+                here: Set(self?.maps.files.keys.map(\.self) ?? []))
         }
+        let powerChanges = NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange)
+            .map { _ in }
+        Task { [toWatch] in for await _ in powerChanges { toWatch.lookAtMaps() } }
+        #if DEBUG
+            TestWatch.inTheApp?.follow(toWatch)
+        #endif
         let unfinished = store.all().filter { $0.endedAt == nil }
         do {
             var edition = try await library.open(isHiking: !unfinished.isEmpty)
@@ -250,7 +267,21 @@ final class AppModel {
     /// For what iOS has downloaded while the app was closed.
     func takeDownloads() async {
         await open()
+        // One of them can be a map for the watch, and somebody has to ask for it.
+        if case .ready(let edition) = state { await toWatch.offer(edition) }
         await events?.handle()
+        // Then it goes on its way there, and the next one is asked for.
+        try? await Task.sleep(for: .seconds(2))
+    }
+
+    /// The watch has a map now, and can wake the app only to say this. The next one is asked for before the app sleeps again.
+    func watchHasTakenMap() async {
+        let app = UIApplication.shared
+        let time = app.beginBackgroundTask()
+        await open()
+        if case .ready(let edition) = state { await toWatch.offer(edition) }
+        try? await Task.sleep(for: .seconds(2))
+        app.endBackgroundTask(time)
     }
 
     // MARK: Newer trails and closures
@@ -265,6 +296,8 @@ final class AppModel {
         // It waits for nothing, and nothing for it.
         Task { await forecasts.look() }
         sending.run()
+        // What has failed or was waited for too long.
+        toWatch.lookAtMaps()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }

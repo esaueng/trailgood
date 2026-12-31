@@ -95,22 +95,22 @@ Hikers trust the app with where they are. Every feature follows these rules, and
 
 The data covers all of Michigan, and so does the app.
 
-| Counted on December 27, 2026 | In the app | In the data |
+| Counted on December 30, 2026 | In the app | In the data |
 |---|---|---|
 | Counties | all 83 | all 83, in 13 regions |
-| Hikes | 2,831 | 2,831 |
-| Miles of trail | about 11,900 | about 11,900 |
-| Two sources agree, or a person checked it | 568 | 568 |
-| Checked by a person | 2 | 2 |
-| Need review, as something disagrees | 86 | 86 |
-| No source of ours reports closures | 2,265 | 2,265 |
-| Maps | the state 9 MB, regions when asked for | about 1.2 GB, from 12 to 207 MB a region |
+| Hikes | 3,420 | 3,420 |
+| Miles of trail | about 13,700 | about 13,700 |
+| Two sources agree, or a person checked it | 700 | 700 |
+| Checked by a person | 100 | 100 |
+| Need review, as something disagrees | 43 | 43 |
+| No source of ours reports closures | 2,797 | 2,797 |
+| Maps | the state 9 MB, regions when asked for | about 1.4 GB, from 14 to 219 MB a region |
 
 - The app shows hikes on a map and in a list, follows one offline and records it. All package and UI tests pass. It has not been tested on a
   real iPhone in airplane mode.
 - Closures are read twice a day by the data project. The app gets them when it is opened with a connection.
 - Adding hikes no longer needs a list written by hand. Checking them still needs a person, and that does not scale to
-  2,825.
+  3,420.
 - The data is public, and signed files for the app are published twice a day, for all 13 regions.
 
 ## Order
@@ -148,7 +148,9 @@ Wishes from using the app, sorted on December 28, 2026:
    up in the simulator.
 5. **One trail file on the watch that is searched by place** ([step 4](#4-apple-watch)), before
    [the whole US](#10-the-whole-us).
-6. **The detailed map of chosen areas on the watch** ([step 4](#4-apple-watch)). It can use what 5 makes room for.
+6. **The detailed map of all Michigan on the watch** ([step 4](#4-apple-watch)). Nobody picks an area: the iPhone gets the
+   maps of all regions on Wi-Fi and hands them over. Built, and the maps are published since December 31, but it was not
+   tried on a real iPhone and watch.
 7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
 8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
@@ -220,7 +222,7 @@ trail" line is the right idea. The rest was built to prove the tracker, not to b
 - [x] A short [design guide](DESIGN.md): colors, words, icons and map style. iPhone, Watch and Android all follow it.
 - [x] App: a map style of our own, in light and dark. Whether it reads well in the sun is still to be tried outside.
 - [x] Data and app: height lines, from the elevation we already use for the hills. A file for each region.
-- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,287 of 2,831 have a climb.
+- [ ] Data: a suggested walk for each trail system, and climb for every hike. Today 1,509 of 3,420 have a climb.
 - [ ] App: **never suggest or guide through a closed part.** This holds from the first suggested walk, on the phone and
       the watch. A walk is shown only if the newest closures on the device leave all of it clear. If a closure can't be
       placed on the map, say so, and give no suggested walk and no directions. Tests cover a closed part, a trail system
@@ -255,7 +257,7 @@ This is what stands between the app and all of Michigan.
       route can already go over the border, and then asks for both maps. The hikes are still listed as one for each
       region.
 - [ ] Data: join a trail that is listed once for each region into one, in trailgood-data. The app then lists it once.
-- [ ] App: the list, the map and the search stay quick with all 2,831 hikes, on the oldest iPhone the app supports. They
+- [ ] App: the list, the map and the search stay quick with all 3,420 hikes, on the oldest iPhone the app supports. They
       do in the simulator, and a real iPhone is still to be tried.
 - [x] App: a failed update keeps the last good data. An update during a hike never changes how that hike is replayed. A
       test cuts off an update in the middle of a hike and checks both.
@@ -320,8 +322,11 @@ recommend most for the watch alone, and the one to beat.
 - [x] A drawn map: the trail, closures, your path, the way back and you.
 - [ ] A full map of all Michigan that needs no signal: move it with a finger, come closer with the crown, tap a trail to
       see what it is and open it. During a hike too, to look at another area. It is built and only tried in the
-      simulator. From close up it needs the maps of the regions, which the iPhone can't send yet. Until then those views
-      are drawn from the map from farther out, with fewer roads.
+      simulator.
+- [ ] That map from close up, of the whole state: the iPhone gets the detailed maps of all 13 regions by itself, about
+      104 MB, and hands them to the watch one by one, after trails, closures and routes and not while it knows of a hike.
+      Built and tested with made-up editions, and the maps are published. A real iPhone and watch still have to show how long
+      it takes. Where a map is missing, the view is drawn from farther out, with fewer roads.
 - [x] Your own routes, from the phone: favorites first, and those made of a hike too. The closure rules are the same as
       on the phone.
 - [ ] See on real devices how soon a new route or star is on the watch. How it gets there is Apple's part.
@@ -369,11 +374,11 @@ a reason. What is left is to make it good enough for the launch.
 - [x] Data: suggest hikes from the official names, places and connections instead of writing the list by hand. A person
       corrects the suggestions.
 - [x] Data: split Michigan into regions of a sensible size. There are 13.
-- [ ] Data: look at the largest regions on a phone. Saginaw Bay and the Thumb is 207 MB and Southeast Michigan 195 MB.
+- [ ] Data: look at the largest regions on a phone. Saginaw Bay and the Thumb is 219 MB and Southeast Michigan 199 MB.
       Less detail makes them smaller, if it still reads well.
-- [ ] Data: settle the 98 hikes that need review. Until then the app says that the maps don't agree there.
-- [ ] Data: closures from more places than the state, starting with the national forests and national parks. For 2,265
-      of 2,825 hikes no source of ours reports them. The app says so, and has to keep saying so where that stays true.
+- [ ] Data: settle the 43 hikes that need review. Until then the app says that the maps don't agree there.
+- [ ] Data: closures from more places than the state, starting with the national forests and national parks. For 2,797
+      of 3,420 hikes no source of ours reports them. The app says so, and has to keep saying so where that stays true.
 - [ ] Data: keep surface, width and access for each part of a trail, not one value for all of it. Of the 15 trail names
       with an accessible part, 10 also have parts that are not.
 - [ ] Data: say "unknown" when a source leaves something out, and never guess. A part where walking is not allowed is

@@ -5,13 +5,14 @@
 #
 # Usage: scripts/get-pack.sh [--maps] [--watch-map file] [folder of trailgood-data]
 #   --maps        also gets two regional maps, about 110 MB, for the UI tests. They never go into the app.
-#   --watch-map   the map of all Michigan from far away for the watch, watch-michigan.pmtiles. It isn't published with the
-#                 trails yet, so it is given here. The one from the last time stays. Without any the watch app has its trails
-#                 on plain land.
+#   --watch-map   the map of all Michigan from far away for the watch, watch-michigan.pmtiles, instead of the published one.
+#                 Without this it is the one that the published trails name. When they name none, the one from the last time
+#                 stays, and without any the watch app has its trails on plain land.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 maps=""
-watchmap="$root/Pack/Watch/Map/watch-michigan.pmtiles"
+lastmap="$root/Pack/Watch/Map/watch-michigan.pmtiles"
+watchmap=""
 while true; do
     case "${1:-}" in
     --maps) maps=1; shift ;;
@@ -56,13 +57,44 @@ PY
     rm -rf "$root/Pack/Maps"
     mv "$new/Maps" "$root/Pack/Maps"
 fi
+if [ -z "$watchmap" ]; then
+    # Only a map with the very hash of the index is taken, wherever it comes from.
+    named=$("$python" -I - "$new/Trails/index-1.json" <<'PY'
+import base64, json, re, sys
+body = json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))
+watch = body.get("watch")
+name, hash = (str(watch.get(key)) for key in ("name", "sha256")) if isinstance(watch, dict) else ("", "")
+# As in the app: only under its own name, so no other file is ever taken for it.
+if re.fullmatch("[0-9a-f]{64}", hash) and name == f"watch-{hash[:16]}.pmtiles":
+    print(name, hash)
+PY
+    )
+    if [ -n "$named" ]; then
+        read -r name hash <<<"$named"
+        is_named() { [ -f "$1" ] && [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$hash" ]; }
+        if is_named "$lastmap"; then
+            watchmap=$lastmap
+        else
+            watchmap="$new/Download/$name"
+            # It can have come with the trails.
+            [ -f "$new/Trails/$name" ] || gh release download app-files --repo esaueng/trailgood-data --dir "$new/Download" --pattern "$name"
+            [ ! -f "$new/Trails/$name" ] || { mkdir -p "$new/Download"; mv "$new/Trails/$name" "$watchmap"; }
+            is_named "$watchmap" || { echo "The map for the watch isn't the one that the trails name: $name" >&2; exit 1; }
+        fi
+    elif [ -f "$lastmap" ]; then
+        watchmap=$lastmap
+        echo "The published trails name no map for the watch that can be used. The one from the last time stays." >&2
+    fi
+fi
+# The app on the iPhone has no use for them.
+rm -f "$new"/Trails/watch-*
 mkdir -p "$new/Watch"
 # On this Mac a copy takes no space.
 cp -Rc "$new/Trails" "$new/Watch/Trails"
 rm "$new"/Watch/Trails/overview-*
 # Always there, as the app is built with whatever is in it.
 mkdir -p "$new/Watch/Map"
-if [ -f "$watchmap" ]; then
+if [ -n "$watchmap" ]; then
     cp -c "$watchmap" "$new/Watch/Map/watch-michigan.pmtiles"
 else
     echo "The watch app gets no map of the land. See --watch-map." >&2

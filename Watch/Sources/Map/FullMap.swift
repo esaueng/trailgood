@@ -39,6 +39,7 @@ struct FullMap: View {
             // The iPhone can send a newer one at any time. The map stays where it is.
             if let engine { engine.use(studio) } else { engine = made(studio) }
         }
+        .onChange(of: model.mapTrails.changes) { engine?.renewLand() }
         .onDisappear {
             engine?.isSeen = false
             model.mapTrails.forget()

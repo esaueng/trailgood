@@ -22,6 +22,7 @@ extension SigningKey {
         public func handle() async {
             await source.events()
             await library.settle()
+            await library.settleWatchMap()
         }
     }
 

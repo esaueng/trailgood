@@ -82,6 +82,8 @@ final class MapEngine {
     @ObservationIgnored private var hasOutlines = false
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var hasLand = false
+    /// Other files have come while they were opened.
+    @ObservationIgnored private var isLandOld = false
     /// Pictures from before the trails were there as they are now.
     @ObservationIgnored private var outdated: Set<MapPictureID> = []
     /// Another edition has come, and not all of the map is from it yet, with its trails.
@@ -150,6 +152,13 @@ final class MapEngine {
         isRenewing = true
         moved()
         if !isSeen { renewUnseen() }
+    }
+
+    /// Other maps of the land are on the watch now. What is on the screen stays until it is drawn from them.
+    func renewLand() {
+        (hasLand, isLandOld) = (false, opening != nil)
+        // Else once somebody looks.
+        if isSeen { open() }
     }
 
     // MARK: The finger and the crown
@@ -471,7 +480,9 @@ final class MapEngine {
         opening = Task { [weak self, studio] in
             let land = await studio.open()
             guard let self, !Task.isCancelled else { return }
-            (opening, hasLand) = (nil, true)
+            (opening, hasLand) = (nil, !isLandOld)
+            isLandOld = false
+            open()
             guard pictures.contains(where: { $0.land != land }) || work != nil else { return }
             outdated.formUnion(pictures.filter { $0.land != land }.map(\.id))
             // One that is being made now can be without it too.

@@ -11,6 +11,7 @@ import WaterKit
 /// fetching.json    the one being downloaded
 /// maps.json        which files are the map of which region
 /// downloads.json   the maps the hiker asked for that aren't all here yet
+/// watch.json       only on the phone: the map for the watch that isn't all here yet
 /// files/           whole, checked files, named by what is in them
 /// parts/           what has come of the others
 /// parcels/         only on the watch: what the phone has sent and nobody has unpacked yet
@@ -60,6 +61,7 @@ struct LibraryStore: Sendable {
     private var parcelsFolder: URL { root.appending(path: "parcels", directoryHint: .isDirectory) }
     private var maps: URL { root.appending(path: "maps.json") }
     private var downloads: URL { root.appending(path: "downloads.json") }
+    private var forWatch: URL { root.appending(path: "watch.json") }
     private func url(of pointer: Pointer) -> URL { root.appending(path: "\(pointer.rawValue).json") }
 
     /// - Parameters:
@@ -203,6 +205,16 @@ struct LibraryStore: Sendable {
         try disk.write(JSONEncoder().encode(downloads), to: self.downloads)
     }
 
+    /// The map that is being fetched for the watch.
+    func readForWatch() -> AppFile? {
+        (try? Data(contentsOf: forWatch)).flatMap { try? JSONDecoder().decode(AppFile.self, from: $0) }
+            .flatMap { $0.isSafe ? $0 : nil }
+    }
+    func saveForWatch(_ file: AppFile?) throws {
+        guard let file else { return try disk.remove(forWatch) }
+        try disk.write(JSONEncoder().encode(file), to: forWatch)
+    }
+
     private func read<Value: Decodable>(_ url: URL) -> [String: Value] {
         (try? JSONDecoder().decode([String: Value].self, from: Data(contentsOf: url))) ?? [:]
     }
@@ -236,8 +248,7 @@ struct LibraryStore: Sendable {
             "\(Int64(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
             + (edition.map { ".\($0)" } ?? "")
         let place = parcelsFolder.appending(path: name)
-        // Nobody says that the system's place is on the same disk as ours.
-        do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
+        try disk.take(parcel, to: place)
     }
 
     /// Puts what is in a parcel with the other files. Each is checked against `index`, which was in the parcel too.

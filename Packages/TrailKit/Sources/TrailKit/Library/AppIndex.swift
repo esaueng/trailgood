@@ -12,6 +12,16 @@ struct AppFile: Sendable, Hashable, Codable {
         name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._\-]{0,150}/) != nil && !name.contains("..")
             && (1...AppIndex.largestFile).contains(bytes) && sha256.wholeMatch(of: /[0-9a-f]{64}/) != nil
     }
+
+    /// One that a map is good without. What is wrong with it doesn't cost anyone the new trails and closures: then it isn't there.
+    struct Extra: Decodable {
+        let file: AppFile?
+
+        init(from decoder: Decoder) throws {
+            let file = try? AppFile(from: decoder)
+            self.file = file?.isSafe == true ? file : nil
+        }
+    }
 }
 
 /// A part of the state with a map of its own.
@@ -29,6 +39,9 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     /// The height lines. Nil in an edition from before there were any, when they could not be made, or when what it says
     /// about them can't be used.
     let contours: AppFile?
+    /// The watch's map of it from close up. Nil for the same reasons, and when it goes by any other name than its own: whatever else the
+    /// index names, no other file is ever taken for one.
+    let watch: AppFile?
 
     /// What its map takes to download, and on the phone.
     public var mapBytes: Int { map.bytes }
@@ -55,7 +68,7 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, counties, hikes, trails, basemap, terrain, contours
+        case id, name, counties, hikes, trails, basemap, terrain, contours, watch
         case area = "bbox"
     }
 
@@ -69,9 +82,9 @@ public struct Region: Sendable, Hashable, Identifiable, Decodable {
         trails = try values.decode(AppFile.self, forKey: .trails)
         basemap = try values.decode(AppFile.self, forKey: .basemap)
         terrain = try values.decode(AppFile.self, forKey: .terrain)
-        // The map is good without them, so what is wrong here doesn't cost anyone the new trails and closures.
-        let contours = try? values.decode(AppFile.self, forKey: .contours)
-        self.contours = contours?.isSafe == true ? contours : nil
+        contours = try values.decodeIfPresent(AppFile.Extra.self, forKey: .contours)?.file
+        let watch = try values.decodeIfPresent(AppFile.Extra.self, forKey: .watch)?.file
+        self.watch = if let watch, watch.name == "watch-\(id)-\(watch.sha256.prefix(16)).pmtiles" { watch } else { nil }
     }
 }
 
