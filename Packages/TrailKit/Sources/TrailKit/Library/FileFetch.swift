@@ -98,7 +98,10 @@ struct AssetPiece: Sendable {
 /// the pieces under way.
 struct FileFetch: Sendable, Hashable {
     let file: AppFile
-    /// The region whose map it is, or "state". Two that need the same file each get their own.
+    /// The owner of a map for the watch. No region can have this id.
+    static let watch = "_watch"
+
+    /// The region whose map it is, "state", or `watch`. Two that need the same file each get their own.
     let owner: String
     let pieceSize: Int
 

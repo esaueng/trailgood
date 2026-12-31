@@ -253,7 +253,7 @@ struct MapSenderTests {
         pair.phone.server.set { $0.isStuck = true }
         try await pair.library.getMap(of: "e")
         await pair.offer()
-        #expect(!pair.phone.server.state.withLock { $0.underWay.keys.contains { $0.hasPrefix("watch-") } })
+        #expect(!pair.phone.server.state.withLock { $0.underWay.keys.contains { $0.hasPrefix(FileFetch.watch) } })
         pair.phone.server.set { $0.isStuck = false }
         while pair.sent.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(await pair.library.map(of: "e")?.files != nil)
@@ -460,7 +460,7 @@ struct MapSenderTests {
         await pair.offer()
         try await pair.library.getMap(of: "e")
         func owners(_ keys: [String]) -> Set<String> { Set(keys.map { String($0.prefix { $0 != "-" }) }) }
-        while owners(pair.phone.server.state.withLock { Array($0.underWay.keys) }) != ["watch", "e"] {
+        while owners(pair.phone.server.state.withLock { Array($0.underWay.keys) }) != [FileFetch.watch, "e"] {
             try await Task.sleep(for: .milliseconds(5))
         }
         // The app is gone, and with it all that it did by itself.
@@ -543,6 +543,58 @@ struct MapSenderTests {
         _ = try await library.open(isHiking: false)
         try await library.getWatchMap(hash, to: place)
         #expect(try Data(contentsOf: place) == basemap)
+    }
+
+    /// A region can have about any id, and a map with the same bytes as the one for the watch.
+    @Test func aRegionCalledWatchKeepsItsPieces() async throws {
+        func edition(_ map: Data? = nil) throws -> MadeUpEdition {
+            try .make {
+                ($0.hikes, $0.maps, $0.watch) = (["watch": ["a"]], ["watch": 1], ["watch": 1])
+                $0.watchFiles = map.map { ["watch": $0] } ?? [:]
+            }
+        }
+        let made = try edition()
+        let pair = try await Pair(edition(made.files[made.name("basemap-watch")]))
+        pair.phone.server.set { $0.isStuck = true }
+        await pair.offer()
+        try await pair.library.getMap(of: "watch")
+        await pair.settle()
+        let region = try #require(pair.edition.region("watch"))
+        let hash = try #require(region.watch?.sha256)
+        let own = "\(FileFetch.watch)-\(hash)"
+        #expect(region.basemap.sha256 == hash)
+        #expect(
+            pair.phone.server.state.withLock { Set($0.underWay.keys) }
+                == ["\(own).0", "watch-\(hash).0", "watch-\(region.terrain.sha256).0"])
+
+        // Opened again, only the hiker's go on.
+        await pair.library.hikeBegan(in: [])
+        try await pair.reopen()
+        #expect(
+            pair.phone.server.state.withLock { $0.goesOnWith.map { Set($0.keys) } }
+                == ["watch-\(hash)", "watch-\(region.terrain.sha256)"])
+        pair.phone.server.set { $0.isStuck = false }
+        #expect(await pair.library.rest()["watch"]?.files != nil)
+        await pair.offer()
+        #expect(pair.sent == ["watch"] && pair.phone.files("parts").isEmpty)
+
+        // What has come of one goes without the other.
+        for key in [own, "watch-\(hash)"] {
+            try Data([1]).write(to: pair.phone.store.parts.appending(path: "\(key).0"))
+        }
+        let fetch = FileFetch(file: try #require(region.watch), owner: FileFetch.watch, pieceSize: 1000)
+        #expect(FileFetch.key(of: URL(filePath: "\(own).0")) == fetch.key)
+        try fetch.removeParts(in: pair.phone.store)
+        #expect(pair.phone.files("parts") == ["watch-\(hash).0"])
+    }
+
+    @Test func noRegionCanBeCalledAsTheOwnerOfThose() throws {
+        let made = try MadeUpEdition.make {
+            ($0.hikes, $0.maps) = ([FileFetch.watch: ["a"]], [FileFetch.watch: 1])
+        }
+        #expect(throws: LibraryProblem.damaged(AppIndex.name)) {
+            try AppIndex(signed: made.index, keys: [MadeUpEdition.key])
+        }
     }
 
     // MARK: Other watches, other editions, other wishes

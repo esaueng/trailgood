@@ -839,7 +839,7 @@ public actor Library {
     // MARK: Maps for the watch
 
     private func watchFetch(_ file: AppFile) -> FileFetch {
-        FileFetch(file: file, owner: "watch", pieceSize: store.pieceSize)
+        FileFetch(file: file, owner: FileFetch.watch, pieceSize: store.pieceSize)
     }
 
     /// Gets the map of a region for the watch, checks it and puts it at `place`. It never is among the files of the library: this phone

@@ -260,7 +260,7 @@
         func urlSession(
             _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
         ) {
-            guard let key = downloadTask.taskDescription, key.wholeMatch(of: /[a-z0-9\-]+\.[0-9]+/) != nil else {
+            guard let key = downloadTask.taskDescription, key.wholeMatch(of: /[a-z0-9_\-]+\.[0-9]+/) != nil else {
                 return
             }
             let isPart = downloadTask.originalRequest?.value(forHTTPHeaderField: "Range") != nil
