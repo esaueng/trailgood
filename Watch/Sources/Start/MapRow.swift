@@ -12,6 +12,8 @@ struct MapRow<Words: View, Flags: View>: View {
     @ScaledMetric private var larger = 1
 
     var body: some View {
+        let side = min((screen.between(30, 36) * larger).rounded(), 56)
+        let inside = RowRoom.ofTheApp.inside(screen)
         // Next to a map the largest words would have no room.
         let layout =
             textSize.isAccessibilitySize
@@ -19,13 +21,14 @@ struct MapRow<Words: View, Flags: View>: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         VStack(alignment: .leading, spacing: 3) {
             layout {
-                RowMap(subject: subject, side: min((screen.between(30, 36) * larger).rounded(), 56)).padding(.top, 2)
+                RowMap(subject: subject, side: side).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) { words }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.room, textSize.isAccessibilitySize ? inside : inside - side - 8)
             }
-            // Of the same size.
-            OneLine(least: .xSmall) { VStack(alignment: .leading, spacing: 2) { flags } }
+            VStack(alignment: .leading, spacing: 2) { flags }.environment(\.room, inside)
         }
+        .asRow(on: screen)
         .font(.words)
         .padding(.vertical, 4)
         .contentShape(.rect)
@@ -40,6 +43,10 @@ struct Name: View {
     /// So many stay on one line.
     private let isShort: Bool
     private let longest: Substring
+    @Environment(\.font) private var font
+    @Environment(\.room) private var room
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibility
 
     init(_ text: String) {
         let words = text.split(separator: " ")
@@ -51,15 +58,56 @@ struct Name: View {
         let size: DynamicTypeSize
         let isOneLine: Bool
     }
-    private static let sizes: [DynamicTypeSize] = [
-        .accessibility5, .accessibility3, .accessibility1, .xxxLarge, .xLarge, .large, .small, .xSmall,
-    ]
+    /// What it is tried in, one after the other. The last one is taken where none has room.
     private var looks: [Look] {
-        Self.sizes.filter { $0 >= (isShort ? .xSmall : .large) }.map { Look(size: $0, isOneLine: true) }
-            + Self.sizes.map { Look(size: $0, isOneLine: false) }
+        let sizes = OneLine<Text>.sizes
+        return textSize.different(sizes, least: isShort ? .xSmall : .large).map { Look(size: $0, isOneLine: true) }
+            + textSize.different(sizes).map { Look(size: $0, isOneLine: false) }
+    }
+
+    /// The first with room, where that is known before anything is laid out. Where none has room it is as wide as it needs to be:
+    /// rather a little over the edge than a word in two. After a "-" or a "/" it goes on on the next line.
+    private var known: (look: Look, least: Double)? {
+        guard let room, let font else { return nil }
+        let width = WordWidth(font: font, legibility: legibility)
+        if let look = looks.first(where: { width.of($0.isOneLine ? text[...] : longest, at: $0.size) <= room }) {
+            return (look, 0)
+        }
+        return looks.last.map { look in (look, parts.map { width.of($0, at: look.size) }.max() ?? 0) }
+    }
+
+    /// What stays together on a line.
+    private var parts: [Substring] {
+        text.split(separator: " ").flatMap { word in
+            let ends = word.indices.filter {
+                let next = word.index(after: $0)
+                return "-/".contains(word[$0]) && next < word.endIndex && word[next].isLetter
+            }
+            return zip([word.startIndex] + ends.map(word.index(after:)), ends.map(word.index(after:)) + [word.endIndex])
+                .map { word[$0..<$1] }
+        }
     }
 
     var body: some View {
+        if let (look, least) = known {
+            Group {
+                if look.isOneLine {
+                    Text(text).lineLimit(1).fixedSize()
+                } else {
+                    Text(text).fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: least, maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .dynamicTypeSize(...look.size)
+        } else {
+            tried
+        }
+    }
+
+    @ViewBuilder private var tried: some View {
+        #if DEBUG
+            let _ = ListTally.count(.tries)
+        #endif
         ViewThatFits(in: .horizontal) {
             ForEach(looks, id: \.self) { look in
                 VStack(alignment: .leading, spacing: 0) {
@@ -82,19 +130,26 @@ struct Name: View {
 /// own.
 struct RowLength: View {
     let text: String
+    @Environment(\.room) private var room
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibility
 
     var body: some View {
         let short = text.inShort
-        ViewThatFits(in: .horizontal) {
-            Text(short).lineLimit(1)
-            Text(short).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.small)
-            OneLine(least: .xSmall) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(short.components(separatedBy: " · "), id: \.self) { Text($0) }
-                }
+        let halves = short.components(separatedBy: " · ")
+        let width = WordWidth(font: .words, legibility: legibility)
+        // Only a row has it, and that says how wide it is.
+        let room = room ?? 0
+        Group {
+            if let size = width.first(of: textSize.different([.accessibility5, .small]), where: [short], fit: room) {
+                Text(short).lineLimit(1).fixedSize().dynamicTypeSize(...size)
+            } else {
+                let size = width.first(of: textSize.different(OneLine<Text>.sizes), where: halves, fit: room)
+                VStack(alignment: .leading, spacing: 0) { ForEach(halves, id: \.self) { Text($0) } }
+                    .lineLimit(size == nil ? nil : 1).dynamicTypeSize(...(size ?? textSize))
             }
         }
-        .foregroundStyle(.ink)
+        .font(.words).foregroundStyle(.ink)
         .accessibilityElement().accessibilityLabel(text)
     }
 }

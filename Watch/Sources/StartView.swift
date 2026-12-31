@@ -328,20 +328,31 @@ private struct OldClosures: View {
 // MARK: All trails
 
 /// A region or a place, and how many trails it has. Or another list.
-private struct CountRow: View {
+struct CountRow: View {
     let name: String
     let count: Int
     /// One of what is in it, for VoiceOver. Nil when the name says that.
     var of: String? = "trail"
+    @Environment(\.screen) private var screen
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibility
+
+    /// The number is never smaller than it is set, and the name has the rest.
+    private var room: Double {
+        let number = WordWidth(font: .words.monospacedDigit(), legibility: legibility)
+        return RowRoom.ofTheApp.inside(screen) - 6 - number.of(count.formatted(), at: min(textSize, .accessibility1))
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             Name(name).font(.heading).tightLines().foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.room, room)
             Text(count.formatted()).font(.words).monospacedDigit().foregroundStyle(.soft).fixedSize()
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
+        .asRow(on: screen)
         .frame(minHeight: 36).padding(.vertical, 4)
         .accessibilityElement()
         .accessibilityLabel(
@@ -400,7 +411,7 @@ private struct PlaceView: View {
     }
 }
 
-private struct HikeRow: View {
+struct HikeRow: View {
     let hike: Hike
     /// m. Nil where nobody knows.
     let away: Double?
@@ -505,15 +516,28 @@ private struct RouteRow: View {
 /// The word and sign for a closure. Nothing when none is listed: that is no news, and the page says it in full further down.
 struct NoticeFlag: View {
     let notice: NoticeText
+    @Environment(\.font) private var font
+    @Environment(\.room) private var room
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibility
 
     var body: some View {
         if let brief = notice.brief {
-            OneLine(least: .xSmall) {
-                HStack(spacing: 5) {
-                    NoticeSign(notice: notice)
-                    Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
-                }
+            if let room, let font {
+                let size = WordWidth(font: font.weight(.bold), legibility: legibility).first(
+                    of: textSize.different(OneLine<Text>.sizes), where: [brief], fit: room
+                ) { WordWidth.scaled(NoticeSign.side, at: $0) + 5 }
+                flag(brief).lineLimit(size == nil ? nil : 1).dynamicTypeSize(...(size ?? textSize))
+            } else {
+                OneLine(least: .xSmall) { flag(brief) }
             }
+        }
+    }
+
+    private func flag(_ brief: String) -> some View {
+        HStack(spacing: 5) {
+            NoticeSign(notice: notice)
+            Text(brief).fontWeight(.bold).foregroundStyle(notice.color)
         }
     }
 }
@@ -548,7 +572,8 @@ struct MarkSign: View {
 
 private struct NoticeSign: View {
     let notice: NoticeText
-    @ScaledMetric private var size = 18
+    static let side = 18.0
+    @ScaledMetric private var size = Self.side
 
     var body: some View {
         if let mark = notice.mark {
