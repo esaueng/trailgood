@@ -88,11 +88,12 @@ Lines are where people walked, so this runs only on your own computer (`review/`
 whether they lead the same way. What a line follows has to hang together: whoever crosses one trail after another, or hops between them, is
 on none of them, and so is whoever walks straight on through a net of trails, or turns off left and right in it four times within 300 m, as
 GPS that drifts does. Where trails are so close that GPS can't tell them apart and lead less than about 20 to 25 degrees away from the walk,
-nobody can know, and it counts as on them. What is left for 150 m or more is "on no map we have", which finds most paths from 200 m on. When
-GPS is very poor, a known trail can come out as unknown too: better that than the other way round. It is also pointed out when a line runs
-beside one of our trails for 300 m or more, but 20 to 80 m off: our line can be wrong there. All of that is about, as GPS is off by 5 to 25
-m. A path that runs closer than that to one we have isn't found. Lines with nothing new are only counted, and can be finished together:
-nobody needs to look at them.
+nobody can know, and it counts as on them. The same can happen up to about 30 degrees where GPS drifts from side to side in step with a net
+of trails, as the recorded line then really runs along them. That took an invented net: in 325 real places, drift hid no more than other
+noise did. What is left for 150 m or more is "on no map we have", which finds most paths from 200 m on. When GPS is very poor, a known trail
+can come out as unknown too: better that than the other way round. It is also pointed out when a line runs beside one of our trails for 300
+m or more, but 20 to 80 m off: our line can be wrong there. All of that is about, as GPS is off by 5 to 25 m. A path that runs closer than
+that to one we have isn't found. Lines with nothing new are only counted, and can be finished together: nobody needs to look at them.
 
 **What you do with a place:**
 

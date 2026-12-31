@@ -12,6 +12,7 @@
 // looked at over a longer stretch too, and a match that turns off left and right at one junction after another isn't one: GPS
 // that drifts from side to side really runs along such a zigzag. This has a limit: where ways are so close that one is always
 // within reach of GPS, and lead less than about 20 to 25 degrees away from the walk, nobody can tell, and it counts as along them.
+// Up to about 30 degrees, GPS that drifts in step with a net can do the same, with fewer turns than the rule needs.
 
 const EARTH = 6_378_137;
 const TURN = Math.PI / 180;
