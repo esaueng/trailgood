@@ -265,6 +265,8 @@ final class HikeCompanion: HikePartner {
                     if pair.hasTold(what, at: time, within: margin) { return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
+                // It can have said so since the last look.
+                if self?.pair.hasTold(what, at: time, within: margin) != false { return }
                 guard let host = self?.host, let session = host.session, session.id == hike else { return }
                 if warning.isTurn {
                     // What was told meanwhile goes before a turn, and the hiker may have taken it.

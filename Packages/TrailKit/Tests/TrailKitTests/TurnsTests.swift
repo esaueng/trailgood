@@ -22,6 +22,7 @@ struct TurnWalker {
     var told: [Told] = []
     /// After each fix.
     var shown: [NextTurn?] = []
+    var stretch = TurnGuide.LastStretch(of: [0])
 
     init(_ course: RouteCourse, _ turns: Turns, trails: [[Coordinate]], closed: [[Coordinate]] = []) {
         (self.course, self.turns) = (course, turns)
@@ -44,6 +45,7 @@ struct TurnWalker {
                 t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: accuracy,
                 speed: speed))
         guide.follow(tracker, newest: time)
+        stretch.note(tracker, at: time)
         shown.append(guide.next)
         if guide.isDue, let next = guide.next {
             told.append(
@@ -135,6 +137,7 @@ struct TurnsTests {
                 .compactMap(\.way)
         }
         #expect(try ways(at(6, -6)) == [.look])
+        #expect(try ways(at(5, -5)) == [.look])
         #expect(try ways(at(6, 6)) == [.left])
         // Less than the lines are out themselves.
         #expect(try ways(at(6, -2)) == [.left])
@@ -392,13 +395,28 @@ struct TurnGuideTests {
             #expect(walker.ways == (isToldLater ? [] : [.right]))
             walker.told = []
             if isPaused { walker.tracker.pause(at: walker.time) }
-            walker.guide = TurnGuide(walker.turns, leftAt: TurnGuide.Moment(leftBy: walker.tracker))
+            walker.guide = TurnGuide(walker.turns, since: walker.stretch)
             walker.time += 1
             if isPaused { walker.tracker.goOn(at: walker.time) }
             #expect(walker.guide.next == nil && walker.guide.isAwaited == !isToldLater)
             walker.walk([at(left + 1, 0), at(0, 0), at(0, -200)])
             #expect(walker.ways == (isToldLater ? [.right] : []))
         }
+    }
+
+    /// Somebody faster is told earlier, and where they then stop to rest the turn wouldn't be due yet.
+    @Test func whoWasToldWhileFasterIsNotToldAgain() throws {
+        let line = fromWest + leg(90).dropFirst()
+        var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-40, 0)], speed: 2)
+        #expect(walker.ways == [.right])
+        walker.stand(at: at(-40, 0), 5)
+        walker.guide = TurnGuide(walker.turns, since: walker.stretch)
+        walker.walk([at(-40, 0), at(0, 0), at(0, -200)])
+        #expect(walker.ways == [.right])
+        // Another time round it is a turn again.
+        walker.guide = TurnGuide(walker.turns, since: walker.stretch)
+        #expect(!walker.guide.isAwaited)
     }
 
     @Test func whatCouldNotBeToldIsStillToCome() throws {

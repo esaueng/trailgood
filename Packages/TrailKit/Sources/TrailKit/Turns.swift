@@ -369,8 +369,10 @@ private struct TurnSearch {
     ) -> Bool {
         let from = walk.point(first)
         // At a fork the way itself can go a little to the other side.
-        let ahead = sight.comes + (hand == .left ? max(sight.on, 0) : min(sight.on, 0))
-        return stride(from: first, through: last + Self.hook.within, by: 2).contains { offset in
+        let aside = hand == .left ? max(sight.on, 0) : min(sight.on, 0)
+        // `comes` leads to the middle of the junction, and that can already be on the hook.
+        let ahead = aside == 0 ? walk.point(first - Self.looks.main).bearing(to: from) : sight.comes + aside
+        return stride(from: first, through: last + Self.hook.within, by: 1).contains { offset in
             let place = walk.point(offset)
             let turn = TrailGraph.turn(from: ahead, to: from.bearing(to: place))
             let right = from.distance(to: place) * sin(turn * .pi / 180)
@@ -594,28 +596,47 @@ public struct TurnGuide: Sendable {
         var same = 25.0
     }
 
-    /// What it reads of a tracker. It is small, so that one can be kept.
-    public struct Moment: Sendable {
-        fileprivate let course: RouteCourse
-        fileprivate let spots: [HikeTracker.Spot]
-        fileprivate let left: Double
-        fileprivate let fix: GPSFix
-        fileprivate let heading: Double?
-        fileprivate let isUnderWay: Bool
+    /// What it reads of a tracker. It is small, so that many can be kept.
+    fileprivate struct Moment {
+        let course: RouteCourse
+        let spots: [HikeTracker.Spot]
+        let left: Double
+        let fix: GPSFix
+        let heading: Double?
+        let isUnderWay: Bool
 
         /// How much has to speak against any other place on the walk, m.
         private static let sureBy = 40.0
 
-        /// Where a saved hike was left, also in a break. Nil as below.
-        public init?(leftBy tracker: HikeTracker) { self.init(tracker.withoutBreak) }
-
         /// Nil whenever nobody may be led along the walk.
-        init?(_ tracker: HikeTracker) {
-            guard let walk = tracker.spotsOnWalk(sureBy: Self.sureBy), let fix = tracker.lastFix, let left = walk.left
+        /// - Parameter newest: When the last fix was, also when it was too poor for the tracker. The one before says nothing any more then.
+        init?(_ tracker: HikeTracker, newest: Double? = nil) {
+            guard let walk = tracker.spotsOnWalk(sureBy: Self.sureBy), let fix = tracker.lastFix, let left = walk.left,
+                newest ?? fix.t <= fix.t, fix.horizontalAccuracy ?? .infinity <= Config().maximumAccuracy
             else { return nil }
             (course, spots, self.left, self.fix) = (walk.course, walk.spots, left, fix)
             heading = tracker.isWalking ? tracker.heading : nil
             isUnderWay = tracker.progress?.isUnderWay ?? false
+        }
+    }
+
+    /// The last stretch of a saved hike. Followed again, it says what the hiker has been told: when that was depends on how fast they
+    /// were, and the last fix alone no longer knows.
+    public struct LastStretch: Sendable {
+        /// Far more than a turn is remembered for, and little enough to go through at once.
+        private static let most = 1200
+        private let start: Double
+        fileprivate private(set) var moments: [Moment] = []
+
+        /// - Parameter times: Of all fixes of the hike.
+        public init(of times: some BidirectionalCollection<Double>) {
+            start = times.suffix(Self.most).first ?? .infinity
+        }
+
+        /// Call after each fix.
+        public mutating func note(_ tracker: HikeTracker, at time: Double) {
+            guard time >= start, let moment = Moment(tracker, newest: time) else { return }
+            moments.append(moment)
         }
     }
 
@@ -647,19 +668,19 @@ public struct TurnGuide: Sendable {
 
     /// - Parameters:
     ///   - before: The one until now, when the turns were worked out anew during a hike. What it has told isn't told again.
-    ///   - left: Where a hike that goes on was left. The hiker was told of a turn that was due there.
-    public init(_ turns: Turns, after before: TurnGuide? = nil, leftAt left: Moment? = nil) {
+    ///   - stretch: Of a hike that goes on. The hiker was told of every turn that was due there.
+    public init(_ turns: Turns, after before: TurnGuide? = nil, since stretch: LastStretch? = nil) {
         self.turns = turns
         if let before {
             told = Set(before.told.compactMap { same($0, in: before.turns) })
             passed = Set(before.passed.compactMap { same($0, in: before.turns) })
             toldLast = before.toldLast.flatMap { same($0, in: before.turns) }
         }
-        if let left {
-            follow(left)
+        for moment in stretch?.moments ?? [] {
+            follow(moment)
             if isDue { tell() }
-            forgetNext()
         }
+        forgetNext()
     }
 
     /// The same place on the walk, walked in the same direction.
@@ -690,18 +711,22 @@ public struct TurnGuide: Sendable {
     /// Call after each fix, and whenever the tracker has noticed something else.
     /// - Parameter newest: When the last fix was, also when it was too poor for the tracker. The one before says nothing any more then.
     public mutating func follow(_ tracker: HikeTracker, newest: Double? = nil) {
-        guard let moment = Moment(tracker), newest ?? moment.fix.t <= moment.fix.t,
-            moment.fix.horizontalAccuracy ?? .infinity <= config.maximumAccuracy
-        else { return forgetNext() }
+        guard let moment = Moment(tracker, newest: newest) else { return forgetNext() }
         follow(moment)
     }
 
-    /// Call about once a second: without new fixes a hiker who walks is soon somewhere else. One who stands still isn't.
+    /// Until when `next` may be shown if no other fix comes: without one a hiker who walks is soon somewhere else. Nil when there is none,
+    /// and for who stands still.
+    public func isFresh(until tracker: HikeTracker) -> Double? {
+        guard next != nil, let fix = tracker.lastFix, tracker.isOnTheMove else { return nil }
+        return fix.t + config.freshFor
+    }
+
+    /// Call when that time has come, and before anything is shown.
     /// - Returns: Whether there is no turn to show any more.
+    @discardableResult
     public mutating func tick(at now: Double, _ tracker: HikeTracker) -> Bool {
-        guard next != nil, let fix = tracker.lastFix, now - fix.t > config.freshFor, tracker.isOnTheMove else {
-            return false
-        }
+        guard let end = isFresh(until: tracker), now > end else { return false }
         forgetNext()
         return true
     }

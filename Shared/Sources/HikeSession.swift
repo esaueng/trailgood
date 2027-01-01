@@ -121,8 +121,10 @@ final class HikeSession: Identifiable {
     @ObservationIgnored private var turns: TurnGuide?
     /// The one until now, while they are looked for again: what it has told isn't told again.
     @ObservationIgnored private var turnsBefore: TurnGuide?
-    /// Where a hike that goes on was left, until they are found: what was due there was told.
-    @ObservationIgnored private var leftAt: TurnGuide.Moment?
+    /// Of a hike that goes on, until they are found: what was due there was told.
+    @ObservationIgnored private var lastStretch: TurnGuide.LastStretch?
+    /// Takes the turn away in time when no other fix comes.
+    @ObservationIgnored private var freshness: Task<Void, Never>?
     /// When the last fix was, also when it was too poor for the tracker.
     @ObservationIgnored private var newestFix: Double?
     @ObservationIgnored private var turnLook: (task: Task<Void, Never>, at: Double)?
@@ -268,8 +270,7 @@ final class HikeSession: Identifiable {
         var paper: HikePaper?
         /// As it is saved now. Only of one that came from the other device.
         var recording: HikeRecording?
-        /// Where the hiker was at the last fix.
-        var leftAt: TurnGuide.Moment?
+        var lastStretch: TurnGuide.LastStretch
     }
 
     /// A hike with all that is known to be closed on it, and what follows from that.
@@ -303,14 +304,16 @@ final class HikeSession: Identifiable {
     ) async throws -> Ready {
         let learned = learned.isEmpty ? store.learned(of: copy.recording.id) : learned
         let way = Way(hike, learned.last?.closures)
-        var tracker = way.tracker(of: hike, learned) { store.tracker(of: copy, on: $0, along: $1, later: $2) }
-        let leftAt = TurnGuide.Moment(leftBy: tracker)
+        var lastStretch = TurnGuide.LastStretch(of: copy.lines.lazy.map(\.ts))
+        var tracker = way.tracker(of: hike, learned) {
+            store.tracker(of: copy, on: $0, along: $1, later: $2) { lastStretch.note($1, at: $0) }
+        }
         resume(&tracker, of: copy.recording, lastFix: copy.lines.last?.ts)
         let recording = try store.take(copy, paper)
         return Ready(
             way: way, learned: learned, writer: store.writer(forTaken: copy), tracker: tracker,
             closedWalk: closedWalk(on: way.hike, after: copy.lines), lines: copy.lines, paper: paper,
-            recording: recording, leftAt: leftAt)
+            recording: recording, lastStretch: lastStretch)
     }
 
     /// Repairs and replays what was saved, off the main thread: a day's hike is tens of thousands of fixes.
@@ -325,15 +328,15 @@ final class HikeSession: Identifiable {
         if isNew, let paper { try? store.save(paper, of: recording.id) }
         let learned = store.learned(of: recording.id)
         let way = Way(hike, learned.last?.closures)
+        var lastStretch = TurnGuide.LastStretch(of: lines.lazy.map(\.ts))
         var tracker = try way.tracker(of: hike, learned) {
-            try store.tracker(of: recording, on: $0, along: $1, later: $2)
+            try store.tracker(of: recording, on: $0, along: $1, later: $2) { lastStretch.note($1, at: $0) }
         }
-        let leftAt = TurnGuide.Moment(leftBy: tracker)
         resume(&tracker, of: recording, lastFix: lines.last?.ts)
         return Ready(
             way: way, learned: learned, writer: writer, tracker: tracker,
             closedWalk: closedWalk(on: way.hike, after: lines),
-            lines: lines, paper: paper, leftAt: leftAt)
+            lines: lines, paper: paper, lastStretch: lastStretch)
     }
 
     /// Only the watch draws it.
@@ -360,7 +363,7 @@ final class HikeSession: Identifiable {
         isFollowing = recording.writer == ThisDevice.side.other
         (self.places, opened, paper) = (places, ready.lines, ready.paper)
         (tracker, writer, course, heights) = (ready.tracker, ready.writer, ready.way.course, ready.way.heights)
-        (closedWalk, leftAt) = (ready.closedWalk, ready.leftAt)
+        (closedWalk, lastStretch) = (ready.closedWalk, ready.lastStretch)
         self.store = store
         savedStretches = recording.stretches
         guidance = Guidance(ready.tracker, on: ready.way.hike, facing: nil, wantsWayBack: false, walksOn: false)
@@ -795,6 +798,7 @@ final class HikeSession: Identifiable {
         isEnded = true
         ticks?.cancel()
         turnLook?.task.cancel()
+        freshness?.cancel()
         turns = nil
         forgetTurn()
         compass.stop()
@@ -895,6 +899,7 @@ final class HikeSession: Identifiable {
         if !tracker.isBackAtStart, !tracker.isAtEnd { walksOn = false }
         facing = recording.isPaused ? nil : tracker.isWalking ? tracker.heading : compass.direction
         if let known = facing ?? (lastFacing == nil ? tracker.heading : nil), known != lastFacing { lastFacing = known }
+        turns?.tick(at: guidedAt, tracker)
         turns?.face(facing, isWalking: tracker.isWalking)
         var new = guidance(facing: facing)
         // What is told says what comes. Only who looks at the screen now could take a hand there for another way.
@@ -903,6 +908,18 @@ final class HikeSession: Identifiable {
         lookBack()
         reckon(at: Date.now.timeIntervalSince1970)
         if ThisDevice.side == .watch { draw() }
+        keepFresh()
+    }
+
+    /// `tick` comes too seldom for that on the watch. With the screen off nobody reads it.
+    private func keepFresh() {
+        guard freshness == nil, isWatched, !isEnded, let end = turns?.isFresh(until: tracker) else { return }
+        freshness = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(end - Date.now.timeIntervalSince1970, 0) + 0.05))
+            guard !Task.isCancelled, let self else { return }
+            freshness = nil
+            guide()
+        }
     }
 
     /// Works out what the watch draws of the walk.
@@ -1044,8 +1061,8 @@ final class HikeSession: Identifiable {
         let task = Task { [weak self] in
             let found = await findTurns(course, closed)
             guard let self, !Task.isCancelled, !isEnded, let found else { return }
-            let guide = TurnGuide(found, after: turnsBefore, leftAt: leftAt)
-            (turns, turnsBefore, leftAt) = (guide, nil, nil)
+            let guide = TurnGuide(found, after: turnsBefore, since: lastStretch)
+            (turns, turnsBefore, lastStretch) = (guide, nil, nil)
             // There can still be a notification of that one.
             if guide.isAwaited { hasToldTurn = true }
             turns?.follow(tracker, newest: newestFix)

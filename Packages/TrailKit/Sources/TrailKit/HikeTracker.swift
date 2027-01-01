@@ -803,13 +803,6 @@ public struct HikeTracker: Sendable {
         isLost = false
     }
 
-    /// As it was when the break began. For what depends on where the hiker was then.
-    var withoutBreak: HikeTracker {
-        var tracker = self
-        tracker.pausedAt = nil
-        return tracker
-    }
-
     /// The hike goes on, from wherever the hiker is now.
     public mutating func goOn(at now: Double) {
         guard pausedAt != nil else { return }

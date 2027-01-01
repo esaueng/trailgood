@@ -1027,15 +1027,64 @@ struct OneHikeTests {
         #expect(session.guidance.turn?.way == .right && host.turns.count == 1)
     }
 
+    /// The iPhone looks for the word of the watch only now and then, and it can come right before the end.
+    @Test func theWatchSaysItJustInTime() async throws {
+        let session = try await startWithTurn()
+        session.watch(true, by: UUID())
+        walkHere(0...60)
+        await pass(3)
+        session.quietBeforeTurn = 0
+        walkHere(61...105)
+        try await Task.sleep(for: .milliseconds(50))
+        clock.pass(6)
+        there.tell("turn", at: fix(100).ts)
+        await there.talk()
+        try await Task.sleep(for: .seconds(1))
+        #expect(host.turns.count == (ThisDevice.side == .phone ? 0 : 1))
+    }
+
+    /// No fix comes any more while the hiker walks on. The watch looks at the time only every few seconds.
+    @Test func aTurnGoesInTimeWithoutFixes() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn(ago: 120)
+        session.watch(true, by: UUID())
+        let last = Date.now.timeIntervalSince1970 - 7
+        for second in 0...80 {
+            var line = fix(second)
+            line.ts = last - Double(80 - second)
+            host.places.onUpdate?(PlaceUpdate(line: line))
+        }
+        #expect(session.guidance.turn?.way == .right)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(session.guidance.turn == nil)
+    }
+
     /// The app was closed right after it had told of the turn.
-    @Test(arguments: [true, false]) func aTurnIsNotToldAgainWhenTheHikeGoesOn(wasDue: Bool) async throws {
+    @Test(arguments: [(true, false), (true, true), (false, false)])
+    func aTurnIsNotToldAgainWhenTheHikeGoesOn(wasDue: Bool, isResting: Bool) async throws {
         there.isReachable = false
         let session = try await startWithTurn(ago: 120)
         session.quietBeforeTurn = 0
         // All of it a moment ago, as nobody goes on before that.
         let end = wasDue ? 105 : 70
-        for second in 0...end { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2))) }
+        var last = end
+        for second in 0...end {
+            host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2)))
+            // Right where it was told, which is earlier than for somebody who stands.
+            if isResting, host.turns.count == 1 {
+                last = second
+                break
+            }
+        }
         #expect(host.turns.count == (wasDue ? 1 : 0))
+        if isResting {
+            for second in 1...3 {
+                var still = fix(last, ago: end + 2)
+                still.ts += Double(second) / 4
+                still.spd = 0
+                host.places.onUpdate?(PlaceUpdate(line: still))
+            }
+        }
         session.keepAll()
         let (host, companion) = try await reopened()
         let again = try #require(host.session)
@@ -1043,7 +1092,7 @@ struct OneHikeTests {
         again.quietBeforeTurn = 0
         try await findTurns(for: again)
         again.watch(true, by: UUID())
-        for second in end + 1...112 { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2))) }
+        for second in last + 1...112 { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2))) }
         #expect(again.guidance.turn?.way == .right)
         #expect(host.turns.count == (wasDue ? 0 : 1))
         withExtendedLifetime(companion) {}
