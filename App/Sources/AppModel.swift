@@ -626,7 +626,9 @@ final class AppModel {
     /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
     func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
         let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
-        let deleted = await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+        let deleted = await sending.deleteAll(except: underWay) {
+            await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+        }
         for id in deleted.gone {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)

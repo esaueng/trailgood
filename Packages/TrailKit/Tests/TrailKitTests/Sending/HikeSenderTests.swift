@@ -130,6 +130,38 @@ struct HikeSenderTests {
         #expect(box.hikes.count == 1)
     }
 
+    /// All hikes are to be deleted, which can take a while and fail. A round that is under way doesn't go on with them.
+    @Test func whatIsToBeDeletedIsNotSentAnyMore() async throws {
+        let (first, firstCut) = try hike()
+        let (second, secondCut) = try hike(20_000)
+        let (kept, keptCut) = try hike(40_000)
+        for (hike, cut) in [(first, firstCut), (second, secondCut), (kept, keptCut)] { try sent.send(cut, of: hike.id) }
+        let onItsWay = Mutex<HikeRecording.ID?>(nil)
+        box.onPut.withLock { [sent, kept] in
+            $0 = {
+                // The first of the two that are to go. The other one still waits.
+                guard let states = try? sent.states, states[kept.id] == .sent || states[kept.id] == .waiting,
+                    let now = states.first(where: { $0.value == .leaving })?.key, now != kept.id
+                else { return }
+                onItsWay.withLock { $0 = $0 ?? now }
+                sent.stopSending { $0 != kept.id }
+            }
+        }
+        #expect(await run() == nil)
+        // What was on its way has arrived, and was taken back in the same round.
+        #expect(onItsWay.withLock(\.self) != nil)
+        #expect(try sent.states == [first.id: .takenBack, second.id: .takenBack, kept.id: .sent])
+        #expect(box.asked.count { $0 == "put" } == 2 && box.asked.count { $0 == "remove" } == 1)
+        #expect(Array(box.hikes.values) == [keptCut.line.body])
+        // They are still here, so they can be sent again, but only after another tap.
+        await run()
+        #expect(box.asked.count == 3)
+        box.onPut.withLock { $0 = nil }
+        #expect(try sent.send(secondCut, of: second.id))
+        await run()
+        #expect(try sent.states[second.id] == .sent)
+    }
+
     /// The service deletes a line after 365 days. If the answer was lost, sending it again then would keep it for another year.
     @Test func whatMayHaveArrivedLongAgoIsNotSentAgain() async throws {
         let (hike, cut) = try hike()

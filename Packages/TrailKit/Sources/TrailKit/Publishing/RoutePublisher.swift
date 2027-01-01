@@ -209,9 +209,10 @@ public actor RoutePublisher {
     public func deleteAccount(
         _ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool
     ) async throws -> Bool {
-        try await next { [box, safe, mine, shelf] in
+        // Before its turn comes: a round that is under way looks at that right before it sends each route.
+        try mine.stopSending()
+        return try await next { [box, safe, mine, shelf] in
             await Self.attempt {
-                try mine.stopSending()
                 try await Self.goOn(mayConnect)
                 // First what has to be known here if the answer never comes.
                 try shelf.leaveOut(mine.entries.map(\.id))

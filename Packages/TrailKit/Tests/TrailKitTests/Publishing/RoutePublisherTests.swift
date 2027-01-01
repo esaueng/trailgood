@@ -22,6 +22,7 @@ final class FakeRouteBox: RouteBox {
     }
     let state = Mutex(State())
     let onPublish = Mutex<(@Sendable () async -> Void)?>(nil)
+    let onReport = Mutex<(@Sendable () async -> Void)?>(nil)
     /// Before the service signs in or deletes the account.
     let onAccount = Mutex<(@Sendable () async -> Void)?>(nil)
     /// Whether it does what a stopped request has asked for. The app can't know.
@@ -78,6 +79,7 @@ final class FakeRouteBox: RouteBox {
         try ask("standing", session) { .success(Standing(blocked: $0.isBlocked, routes: $0.standing)) }
     }
     func report(_ id: PublishedRoute.ID, for reason: String) async throws(RouteBoxProblem) {
+        await onReport.withLock { $0 }?()
         try ask("report") { state -> Result<Void, RouteBoxProblem> in
             state.reports.append("\(id) \(reason)")
             return .success(())
@@ -427,9 +429,11 @@ struct RoutePublisherTests {
         publisher.stop()
         await #expect(throws: RouteBoxProblem.stopped) { _ = try await deleting.value }
         #expect(await round == nil)
-        // It was never asked for, so nothing is open. What waited isn't wanted any more.
-        #expect(try states == [.notTaken(.leaving)])
+        // It was never asked for, so nothing is open. The route was on its way as the hiker confirmed, and isn't wanted any more.
+        #expect(try states == [.takingBack])
         #expect(try box.asked == ["publish"] && !mine.isLeaving && publisher.isSignedIn)
+        await run()
+        #expect(try box.asked == ["publish", "take-back"] && mine.entries.isEmpty)
     }
 
     @Test func aDeletionIsOnlyOpenWhenNobodyKnows() async throws {
@@ -476,6 +480,43 @@ struct RoutePublisherTests {
         await run()
         #expect(try mine.entries.last?.state == .waiting)
         #expect(box.state.withLock { $0.waiting.values.map(\.name).contains("Waiting") })
+    }
+
+    /// A report takes its time, and the same round would go on with the route. The deletion has to wait for that round.
+    @Test(.timeLimit(.minutes(1)), arguments: [nil, RouteBoxProblem.notNow, .noConnection])
+    func whatIsBehindASlowReportIsNotPublishedOnceTheDeletionIsConfirmed(problem: RouteBoxProblem?) async throws {
+        try mine.report(testRoute("Theirs").id, for: "other")
+        try mine.offer(offer(), of: UUID())
+        let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
+        let (answer, answers) = AsyncStream.makeStream(of: Void.self)
+        box.onReport.withLock {
+            $0 = {
+                hasBegun.yield()
+                for await _ in answer { break }
+            }
+        }
+        // The report goes well.
+        box.state.withLock { $0.problems = [nil, problem] }
+        async let round = publisher.run { true }
+        for await _ in began { break }
+        let deleting = Task { [publisher, proof] in try await publisher.deleteAccount(proof) { true } }
+        // It is written down while the report still waits for its answer.
+        for _ in 0..<200 where try states == [.sending] { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try states == [.notTaken(.leaving)])
+        #expect(box.asked.isEmpty)
+        answers.yield()
+        #expect(await round == nil)
+        if let problem {
+            await #expect(throws: problem) { _ = try await deleting.value }
+            #expect(try states == [.notTaken(.leaving)])
+        } else {
+            #expect(try await deleting.value)
+            #expect(try states.isEmpty)
+        }
+        await run()
+        // What was reported has nothing to do with the account.
+        #expect(box.asked == ["report", "delete"])
+        #expect(box.state.withLock { $0.reports.count == 1 && $0.standing.isEmpty })
     }
 
     /// It was sent, and no answer came. So it may be there, and is taken back.

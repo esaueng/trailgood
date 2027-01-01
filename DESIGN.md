@@ -703,7 +703,8 @@ sheet and the camera. The map itself is never a new one.
   - "Save all hikes as files" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
     times, and hands over all of them in one go. It says how many, and which couldn't be saved.
   - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
-    way stays, and so do the routes. It says how many are deleted, and what is still there and why.
+    way stays, and so do the routes. It says how many are deleted, and what is still there and why. What waited to be sent to
+    us stays here from the tap on, also when its hike couldn't be deleted.
 
 ### Maps on the iPhone
 

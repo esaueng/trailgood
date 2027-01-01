@@ -137,6 +137,17 @@ public struct SentHikes: Sendable {
         }
     }
 
+    /// The hiker wants these hikes deleted, and that can take a while or fail. Until then nothing more of them leaves, and what may have arrived
+    /// without an answer is taken back. What was sent goes once its hike is gone (`forget`). Afterwards it takes another tap on "Send".
+    public func stopSending(_ isToGo: (HikeRecording.ID) -> Bool) {
+        Self.changes.withLock { _ in
+            for entry in (try? list()) ?? []
+            where [.waiting, .leaving].contains(entry.state) && entry.hike.map(isToGo) ?? false {
+                try? takeBack(entry)
+            }
+        }
+    }
+
     private func takeBack(_ entry: Entry) throws {
         switch entry.state {
         case .waiting: try move(entry, to: .takenBack)

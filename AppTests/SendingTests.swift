@@ -10,8 +10,14 @@ struct SendingTests {
     private final class Box: HikeBox {
         let isFull = Mutex(true)
         let asked = Mutex(0)
+        let puts = Mutex(0)
+        /// The service takes its time with a hike until a test lets it go on.
+        let isSlow = Mutex(true)
 
-        func put(_ body: Data, as name: String) async throws(HikeBoxProblem) { throw .refused }
+        func put(_ body: Data, as name: String) async throws(HikeBoxProblem) {
+            puts.withLock { $0 += 1 }
+            while isSlow.withLock(\.self) { try? await Task.sleep(for: .milliseconds(10)) }
+        }
 
         func remove(_ name: String, key: Data) async throws(HikeBoxProblem) {
             asked.withLock { $0 += 1 }
@@ -41,6 +47,50 @@ struct SendingTests {
     private func until(_ isTrue: () throws -> Bool) async throws {
         for _ in 0..<500 where try !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
         #expect(try isTrue())
+    }
+
+    /// Apple Health can take a while with that, and a hike that is on its way has others behind it.
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func whatWaitsIsNotSentWhileAllHikesAreDeleted(isDeleted: Bool) async throws {
+        struct Content: Encodable {
+            var made = Date()
+            var line = [
+                "pieces": [[Coordinate(latitude: 44, longitude: -85), Coordinate(latitude: 44.01, longitude: -85)]]
+            ]
+            var circles: [Coordinate] = []
+        }
+        let place = folder.appending(path: "Two", directoryHint: .isDirectory)
+        let store = HikeStore(root: folder.appending(path: "Two hikes", directoryHint: .isDirectory))
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        var hikes: [HikeRecording] = []
+        for key in ["1b", "2c"] {
+            let hike = HikeRecording(hike: .withoutTrail(named: "Walk"), startedAt: 1_000_000)
+            try store.save(hike)
+            hikes.append(hike)
+            let name = "\(String(repeating: key, count: 32)).\(hike.id.uuidString).waiting"
+            try JSONEncoder().encode(Content()).write(to: place.appending(path: name))
+        }
+        box.isFull.withLock { $0 = false }
+        let sending = Sending(
+            store, sent: SentHikes(folder: place), box: box, isOffered: true, pause: .milliseconds(100))
+        sending.mayConnect = { true }
+        sending.run()
+        try await until { box.puts.withLock(\.self) == 1 }
+        let deleted: [HikeRecording] = await sending.deleteAll(except: []) {
+            // The first one arrives meanwhile, and the round ends.
+            box.isSlow.withLock { $0 = false }
+            for _ in 0..<500 where sending.isBusy { try? await Task.sleep(for: .milliseconds(10)) }
+            return isDeleted ? hikes : []
+        }
+        #expect(!sending.isBusy)
+        for hike in deleted {
+            try store.delete(hike)
+            sending.forget(hike.id)
+        }
+        try await until { !sending.isBusy }
+        // The one that was on its way was taken back. The other one never left.
+        #expect(box.puts.withLock(\.self) == 1 && asked == 1)
+        #expect(sending.states == (isDeleted ? [:] : [hikes[0].id: .takenBack, hikes[1].id: .takenBack]))
     }
 
     @Test func triesAgainUntilItWorksAndThenRests() async throws {
