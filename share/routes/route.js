@@ -182,6 +182,20 @@ export function storedAccount(text) {
   return isObject(own) && isObject(own.routes) && Array.isArray(own.sessions) && Array.isArray(own.gone) ? own : undefined;
 }
 
+/**
+ * Whether the account of a route lists it as its own. Only then it counts. An account lists a route before that is stored, and forgets it before it
+ * goes. So one that isn't listed is left over, such as from a sending that broke off after the route was taken back or the account deleted. Look at
+ * the route first and then ask this, or one that is just being sent could seem left over.
+ *
+ * @returns Undefined when the account can't be read. Then nobody knows.
+ */
+export async function isListed(storage, account, id) {
+  const there = await storage.get(AT.account(account));
+  if (!there) return false;
+  const own = storedAccount(await there.text());
+  return own && Object.hasOwn(own.routes, id);
+}
+
 /** A route as it is in the storage, with its account. Null when the service can't have written it. */
 export function storedRoute(text, id) {
   try {

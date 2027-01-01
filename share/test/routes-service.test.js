@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { approve, block, decline, publish, readRoute, takeDown, unblock } from "../routes/review.js";
 import { decode, encode, isName, ROUTE, routeIn } from "../routes/route.js";
 import { isSigned, signRoute } from "../routes/sign.js";
+import { Storage } from "./routes-storage.js";
 import { invented, world } from "./routes-world.js";
 
 const pair = generateKeyPairSync("ed25519");
@@ -23,6 +24,33 @@ const release = async (id) => {
 };
 const stateOf = async (id, session) => (await here.standing(session)).routes.find((route) => route.id === id);
 const isListed = async (id) => (await here.list()).some((route) => route.id === id);
+
+test("the storage in the tests tells uploads apart as R2 does", async () => {
+  const [text, folder] = ["{", "v1/uploads/"];
+  const key = `${folder}a.json`;
+  const answers = [];
+  for (const storage of [here.storage, new Storage()]) {
+    const first = await storage.put(key, text, { customMetadata: { account: "a" } });
+    const [early, late] = [0, 1000].map((more) => new Date(first.uploaded.getTime() + more));
+    const isWritten = async (onlyIf, name = key) => Boolean(await storage.put(name, text, { onlyIf, customMetadata: { account: "a" } }));
+    const found = [
+      await isWritten({ uploadedBefore: early }),
+      await isWritten({ etagMatches: "0".repeat(32), uploadedBefore: late }),
+      // The time doesn't count beside an ETag that fits.
+      await isWritten({ etagMatches: first.etag, uploadedBefore: early }),
+      await isWritten(new Headers({ "If-None-Match": "*" })),
+      await isWritten({ etagMatches: first.etag }, `${folder}b.json`),
+      await isWritten({ uploadedBefore: early }, `${folder}c.json`),
+    ];
+    const second = await storage.head(key);
+    const { objects } = await storage.list({ prefix: key, include: ["customMetadata"] });
+    const [bare] = (await storage.list({ prefix: key })).objects;
+    answers.push([...found, second.etag === first.etag, second.version === first.version, objects.map(({ version, etag }) => [version === second.version, etag]), objects[0].customMetadata.account, bare.customMetadata?.account]);
+    await storage.delete([key, `${folder}c.json`]);
+  }
+  assert.deepEqual(answers[0], [false, false, true, false, false, true, true, false, [[true, answers[0][8][0][1]]], "a", undefined]);
+  assert.deepEqual(answers[1], answers[0]);
+});
 
 test("the app and the service understand the same", async () => {
   // The app has the same file in its tests.

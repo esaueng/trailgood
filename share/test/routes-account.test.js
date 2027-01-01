@@ -10,14 +10,15 @@ after(() => here.close());
 const signInWith = (proof) => here.ask("POST", "account/sign-in", proof);
 
 test("signs in with a token of Apple, and stores neither it nor the ID of the person", async () => {
-  const proof = here.proof("000123.person.0456");
+  const proof = here.proof("000123.person.wxyz");
   const { status, body } = await signInWith(proof);
   assert.equal(status, 200);
   assert.match(body.session, /^[0-9a-f]{64}\.[0-9a-f]{64}$/);
   assert.deepEqual(await here.standing(body.session), { format: 1, blocked: false, routes: [] });
   const all = await here.everything();
-  for (const secret of ["person", "0456", proof.token, proof.nonce, body.session.split(".")[1], "trailgood"]) assert.ok(!all.includes(secret), secret);
-  const name = createHmac("sha256", "5".repeat(64)).update("TrailGood account 1\n000123.person.0456").digest("hex");
+  // Nothing that could be in a hash by chance.
+  for (const secret of ["person", "wxyz", proof.token, proof.nonce, body.session.split(".")[1], "trailgood"]) assert.ok(!all.includes(secret), secret);
+  const name = createHmac("sha256", "5".repeat(64)).update("TrailGood account 1\n000123.person.wxyz").digest("hex");
   assert.ok((await here.files()).includes(`v1/accounts/${name}.json`));
 });
 

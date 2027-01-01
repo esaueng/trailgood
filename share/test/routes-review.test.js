@@ -16,13 +16,14 @@ const ACCOUNT = "a".repeat(64);
 const pair = generateKeyPairSync("ed25519");
 const KEYS = { test: Buffer.from(pair.publicKey.export({ format: "jwk" }).x, "base64url").toString("base64") };
 const signer = { key: "test", privateKey: pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64") };
-const storageWith = (...routes) => new MemoryStorage(Object.fromEntries(routes.map((route) => [AT.route(route.id), toStore(route, ACCOUNT)])));
+const accountWith = (...routes) => JSON.stringify({ format: 1, sessions: [], routes: Object.fromEntries(routes.map(({ id }) => [id, null])), gone: [] });
+const storageWith = (...routes) => new MemoryStorage({ [AT.account(ACCOUNT)]: accountWith(...routes), ...Object.fromEntries(routes.map((route) => [AT.route(route.id), toStore(route, ACCOUNT)])) });
 const fails = (code, work) => assert.rejects(work, (error) => error.code === code && error.name === "Error" && error.message.length > 10);
 
 test("approving publishes nothing, and signing is another step", async () => {
   const route = invented(1);
   const storage = storageWith(route);
-  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [] });
+  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [], unreadable: 0 });
   const read = await review.readRoute(storage, route.id);
   assert.deepEqual([read.name, read.length, read.line, read.account, read.state], [route.name, route.length, route.line, ACCOUNT, "waiting"]);
   assert.deepEqual(read.places[1], [44.5019, -84.6998]);
@@ -35,10 +36,10 @@ test("approving publishes nothing, and signing is another step", async () => {
 
   const seen = [];
   const done = await review.signApproved(storage, signer, ({ name }) => seen.push(name) && false, KEYS);
-  assert.deepEqual([done, seen], [{ signed: [], left: [route.id] }, [route.name]]);
+  assert.deepEqual([done, seen], [{ signed: [], left: [route.id], unreadable: [] }, [route.name]]);
   // Only a clear yes.
   assert.deepEqual((await review.signApproved(storage, signer, () => "yes", KEYS)).signed, []);
-  assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [route.id], left: [] });
+  assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [route.id], left: [], unreadable: [] });
   assert.equal((await review.readRoute(storage, route.id)).state, "published");
   const { key, ed25519 } = JSON.parse(storage.files.get(AT.published(route.id)));
   const text = `TrailGood route 1\ntest\n${route.id}\n${route.length}\n${route.line}\n${route.name}`;
@@ -58,6 +59,33 @@ test("a route that isn't what was shown or approved is neither approved nor publ
   const other = await review.readRoute(storage, route.id);
   await fails("changed", review.publish(storage, other, await signRoute(other, signer), KEYS));
   await fails("changed", review.publish(storage, read, await signRoute(read, signer), KEYS));
+});
+
+test("only a route that its account lists is shown, approved and signed", async () => {
+  const [route, other] = [invented(7), invented(8)];
+  const ways = { "doesn't list it": [accountWith(other), "gone"], "isn't there": [undefined, "gone"], "can't be read": ["{", "unreadable"] };
+  for (const [way, [text, code]] of Object.entries(ways)) {
+    const storage = storageWith(route);
+    const [key, good] = [AT.account(ACCOUNT), storage.files.get(AT.account(ACCOUNT))];
+    const change = () => (text === undefined ? storage.files.delete(key) : storage.files.set(key, text));
+    const read = await review.readRoute(storage, route.id);
+    change();
+    if (code === "gone") assert.equal(await review.readRoute(storage, route.id), null, way);
+    else await fails(code, review.readRoute(storage, route.id));
+    await fails(code, review.approve(storage, read));
+    storage.files.set(key, good);
+    await review.approve(storage, read);
+    change();
+    await fails(code, review.publish(storage, read, await signRoute(read, signer), KEYS));
+    assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [], left: [], unreadable: code === "gone" ? [] : [route.id] }, way);
+    assert.ok(!storage.files.has(AT.published(route.id)), way);
+  }
+  // What is published already can be taken down all the same.
+  const storage = storageWith(route);
+  storage.files.set(AT.published(route.id), '{"format":1}');
+  storage.files.set(AT.account(ACCOUNT), "{");
+  await review.takeDown(storage, route.id, "name");
+  assert.equal((await review.readRoute(storage, route.id)).state, "refused");
 });
 
 test("only a key that the app knows signs", async () => {

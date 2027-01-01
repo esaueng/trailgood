@@ -315,11 +315,22 @@ Then the service trades Apple's `code` for a token and has Apple end the sign-in
 doesn't answer, `revoked` is `false`, and the app says where to end it by hand. It works the same when there is no account any
 more.
 
-It begins with a mark in the account, and while that is there nobody can sign in or send anything, from any phone. So nothing can come
-in behind its back. Whatever cuts it off, the rest is done by the next try, by the next sign-in, or when the list is made the next time. For one
-minute it belongs to the request that began it, which says so again before each part, and everybody else gets a 503. That is because R2 can't delete
-something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account. For the same reason only
-the person can begin a deletion. Whoever finishes one that was cut off goes on only while the account still has the mark of that very deletion.
+It is about the account as it is at the first look. First each of its routes gets the mark that it is being taken back (`going/<id>`), as if the hiker had
+taken back all of them. So from then on they go, whatever cuts it off and whatever becomes of the account. Only then the account gets its own
+mark, and only if nobody has changed it since that look. Otherwise this is a 503, and the app says that it didn't finish and can be done again. That way
+it can never hit a new account of the same person, or a route that was published later. That one has no mark, and if it has the same ID as an old one,
+the mark names another upload. One gap is left, as R2 deletes by the name only: a request that stands still while it deletes, until the person is back and
+has sent a route with the very same ID again, deletes that one too. The app makes a new ID each time.
+
+While the account has its mark nobody can sign in or send anything, from any phone. Whatever cuts it off, the rest is done by the next try, by the
+next sign-in, or when the list is made the next time. For one minute it belongs to the request that began it, and everybody else gets a 503. That is
+because R2 can't delete something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account.
+So that request looks once more before the last step. Only the person can begin a deletion.
+
+An account that can't be read can be deleted like any other, as every route has the name of its account in the metadata. Only how it is told from a
+new one differs. R2 writes only if the ETag is still the same, and that is made of what is in the file, so two damaged files can have the same one. For
+these the time of the upload is the condition. It stands alone, as R2 ignores it beside an ETag that fits. In the first second after such a file was
+written, the deletion is a 503, as R2 may count in whole seconds.
 
 ### What is stored
 
@@ -332,8 +343,8 @@ ends with `.json`.
 | `routes/<id>` | Worker | `account`, `name`, `length`, `line`. Written once and never changed. The account is in its metadata too |
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
-| `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
-| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any |
+| `going/<id>` | Worker | That this route is being taken back, or goes with its account, which is in the metadata. So is the `version` that R2 gave this upload of the route, if it was there. The mark is done when there is another upload by now. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
+| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any ([Damaged files](#damaged-files)) |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |
@@ -346,6 +357,20 @@ ends with `.json`.
 - **One damaged file keeps nothing else from the hikers.** A signature or a route that can't be read is left out of the list, and an account
   that can't be read is left alone. They are only counted, in the metadata of the list, and never deleted or written over by that. Once such a file
   is mended, the next list has the route.
+- **What a hiker takes back or deletes goes even when the account can't be read.** If that was cut off, the next list deletes the route and its other
+  marks. Only `going/<id>` stays, and the account is counted each time, until it is mended and can be told, or is gone. Such marks take no turn from
+  the others: routes that are still there come first.
+- **A route counts only while its account lists it as its own, and it isn't being taken back.** Every route with a mark in `going/` for this upload is
+  left off the list, however many there are. Only cleaning up is done for 50 in a turn. In the review any such mark counts, whichever upload it is
+  about, as Cloudflare's REST API doesn't tell them apart. If it is another one, the next lists take the mark away. If the marks can't be read, the
+  old list stays.
+- **The account comes first.** An account lists a route before that is stored, and forgets it before it goes. So
+  what isn't listed is left over, such as from a sending that broke off after the route was taken back or the account deleted. Nobody gets to see it in
+  the review, it can't be approved or signed, and the next list leaves it out and deletes it. That needs no waiting time: one that is just being sent is
+  always listed, as the list looks at the routes first and at their accounts after that. It looks at 150 in a turn, those first that would come onto
+  the list, and begins somewhere else each time with the others.
+- **When the account can't be read, nobody knows.** Then a route that waits stays where it is, and can be neither approved nor signed. One that is
+  published stays on the list, unless it is being taken back (`going/<id>`), and can still be taken down.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
 - **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
@@ -361,6 +386,17 @@ ends with `.json`.
 | Routes | 20 for each account, those that were refused too, until they are taken back |
 | Requests | 20 a minute from one address, together with those for hikes. The list is counted by itself |
 
+#### Damaged files
+
+`pnpm routes` says how many there are, with the number that the service wrote when it last made the list. It counts a `published/<id>`
+whose signature or route can't be read, and an account that can't be told what became of its route. A route that waits or is approved
+is named when it is its turn and it or its account can't be read. Nothing says what is in such a file.
+
+A damaged account is counted for as long as a route that was taken back waits for it. The mark of that route in `going/` has the account in its
+metadata. When it only couldn't be told that its route was refused, or that it was blocked, it is counted that one time, as the route is gone then. Mend
+the file by hand in the storage. Or delete it, if no route has this account in its metadata any more: then its hiker only has to sign in again. The next
+list does the rest. If the file still has its own mark of a deletion in the metadata, the next list finishes that by itself, and counts it that one time.
+
 ### The modules for the review
 
 Plain functions in `routes/`, for whatever page or command looks at routes. They write no log and ask no server. They use only
@@ -369,15 +405,15 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked }` | Lists of IDs, without reading a route. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
-| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that is being taken back or that its account doesn't list, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or it is being taken back, or its account doesn't list it | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
 | `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
-| `signApproved(storage, signer, look)` | `{ signed, left }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. One that can't be read is among `left` |
+| `signApproved(storage, signer, look)` | `{ signed, left, unreadable }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. `left` are the others, and `unreadable` those that can't be read, or whose account can't, which nobody was asked about |
 
 | `routes/sign.js` | Gives | |
 |---|---|---|
@@ -401,7 +437,7 @@ done. Each of these functions can simply be called again.
 | `blocked` | Its account is blocked |
 | `reason` | No such reason |
 | `key` | The app doesn't know this key, or the private key isn't the one for it |
-| `unreadable` | What is in the storage isn't what the service writes |
+| `unreadable` | What is in the storage isn't what the service writes: the route, or the account of one that isn't published yet |
 
 A page that uses them should show the **name** large and as plain text, the line on the map, and what `compareRoute` says, and
 offer "Publish" only when `isGood`. The names come from strangers.

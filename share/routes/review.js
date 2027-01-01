@@ -2,7 +2,7 @@
 // server, nothing but the storage that is given. The Worker carries out what is decided here (list.js).
 import { ROUTE_KEYS } from "./keys.js";
 import { Problem } from "./problem.js";
-import { AT, decode, inFolder, isID, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
+import { AT, decode, inFolder, isID, isListed, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
 import { isSigned, signRoute } from "./sign.js";
 
 const ACCOUNT = /^[0-9a-f]{64}$/;
@@ -20,7 +20,14 @@ async function jsonAt(storage, key) {
   }
 }
 
-/** The IDs of what waits, is approved or published, and what was reported for what. Reads no route. */
+/** How many files the Worker couldn't read when it made the list. It says so in the metadata, which comes with the names. */
+async function unreadableIn(storage) {
+  const { objects } = await storage.list({ prefix: AT.list, include: ["customMetadata"] });
+  const number = Number(objects.find(({ key }) => key === AT.list)?.customMetadata?.unreadable);
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+/** The IDs of what waits, is approved or published, what was reported for what, and how many files are damaged. Reads no route. */
 export async function overview(storage) {
   const names = async (folder) => {
     const found = new Set();
@@ -43,19 +50,25 @@ export async function overview(storage) {
     published: routes.filter((id) => published.has(id)),
     reported: [...reported].map(([id, reasons]) => ({ id, reasons })),
     blocked: [...blocked].filter((account) => ACCOUNT.test(account)),
+    unreadable: await unreadableIn(storage),
   };
 }
 
-/** A route with its state, or null when it is gone. */
+/** A route with its state, or null when it is gone, or still there although it is being taken back or its account doesn't list it. */
 export async function readRoute(storage, id) {
   const there = isID(id) ? await storage.get(AT.route(id)) : null;
   if (!there) return null;
   const route = storedRoute(await there.text(), id);
   if (!route) throw new Problem("unreadable", "What is stored there isn't a route.");
+  const isOwn = await isListed(storage, route.account, id);
+  // Whichever upload the mark is about: Cloudflare's REST API doesn't say. If it is another one, the next lists take the mark away.
+  if (isOwn === false || (await storage.get(AT.going(id)))) return null;
   const read = { ...route, places: decode(route.line) };
   const refused = await jsonAt(storage, AT.refused(id));
   if (refused) return { ...read, state: "refused", reason: REASONS.includes(refused.reason) ? refused.reason : "other" };
   if (await storage.get(AT.published(id))) return { ...read, state: "published" };
+  // One that is published stays, and can be taken down. But nobody decides about one that may have been taken back.
+  if (!isOwn) throw new Problem("unreadable", "The account of this route can't be read.");
   return { ...read, state: (await storage.get(AT.approved(id))) ? "approved" : "waiting" };
 }
 
@@ -115,13 +128,13 @@ export async function publish(storage, route, signature, keys = ROUTE_KEYS) {
 }
 
 /**
- * Signs and publishes what is approved.
+ * Signs and publishes what is approved. One that can't be read, or whose account can't, is `unreadable`, and not among those that were `left` on purpose.
  *
  * @param {{ key: string, privateKey: string | CryptoKey }} signer
  * @param {(route: object) => boolean | Promise<boolean>} look The last look at each. Whatever isn't `true` leaves it as it is.
  */
 export async function signApproved(storage, signer, look, keys = ROUTE_KEYS) {
-  const done = { signed: [], left: [] };
+  const done = { signed: [], left: [], unreadable: [] };
   for (const id of (await overview(storage)).approved) {
     let route;
     try {
@@ -129,7 +142,7 @@ export async function signApproved(storage, signer, look, keys = ROUTE_KEYS) {
     } catch (error) {
       if (error.code !== "unreadable") throw error;
       // The others are signed all the same.
-      done.left.push(id);
+      done.unreadable.push(id);
       continue;
     }
     if (route?.state !== "approved") continue;

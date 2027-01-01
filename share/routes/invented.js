@@ -23,6 +23,8 @@ export async function invent(features, trails) {
       }
     }
   };
+  /** Each with the routes that it lists. */
+  const accounts = {};
   const used = new Set();
   const find = (isWanted) => {
     for (const walk of along()) {
@@ -53,6 +55,8 @@ export async function invent(features, trails) {
     } catch {
       continue;
     }
+    accounts[who] = { ...accounts[who], [id]: null };
+    await storage.put(AT.account(hash(who)), JSON.stringify({ format: 1, sessions: [], routes: accounts[who], gone: [] }));
     await storage.put(AT.route(id), toStore(route, hash(who)));
     if (state !== "published") continue;
     await storage.put(AT.published(id), JSON.stringify({ format: 1, ...(await signRoute(route, signer)) }));

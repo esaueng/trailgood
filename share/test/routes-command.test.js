@@ -58,8 +58,20 @@ test("a route that can't be read stops neither the talk nor the signing of the o
   await approve(setup.storage, await readRoute(setup.storage, good));
   const said = await told(setup, [...Array(waiting.length - 1).fill(""), "yes"]);
   assert.equal(said.match(/What is stored there isn't a route/g).length, 2);
-  assert.ok(said.includes("1 route signed, 1 left as they are"), said);
+  assert.ok(said.includes(`\n${waits}: What is stored there isn't a route.`) && said.includes(`\n${reported[0].id}: What is stored there isn't a route.`), said);
+  // Apart from those that somebody left on purpose, with its ID and nothing of what is in it.
+  assert.ok(said.includes(`1 route signed. On the list within 10 minutes.\n1 approved route not signed, as the route or its account can't be read. To be mended or deleted in the storage:\n  ${isApproved}`), said);
   assert.equal((await setup.storage.get(`v1/routes/${waits}.json`).then((file) => file.text())), "{");
+});
+
+test("says how many files the service found damaged", async () => {
+  const setup = await invent(features, trails);
+  const { list } = setup.storage;
+  for (const [unreadable, text] of [["1", "1 file in the storage is damaged"], ["2", "2 files in the storage are damaged"], [undefined, null], ["0", null], ["x", null]]) {
+    setup.storage.list = async (how) => (how.prefix === "v1/list.json" ? { objects: [{ key: "v1/list.json", customMetadata: { swept: "1", unreadable } }], truncated: false } : list.call(setup.storage, how));
+    const said = await told(setup, [], { isOnlySigning: true });
+    assert.ok(text ? said.includes(text) : !said.includes("damaged"), said);
+  }
 });
 
 test("signing alone asks for each, and leaves out what was closed since", async () => {
@@ -109,6 +121,7 @@ test("the app and the service know the same keys for routes, and none of them is
 
 test("Cloudflare's API in the shape of a binding", async () => {
   const objects = new Map();
+  const more = new Map();
   const asked = [];
   const bucket = `/accounts/${"a".repeat(32)}/r2/buckets/trailgood-routes/objects`;
   const api = createServer(async (request, response) => {
@@ -122,7 +135,7 @@ test("Cloudflare's API in the shape of a binding", async () => {
       const keys = [...objects.keys()].filter((key) => key.startsWith(url.searchParams.get("prefix"))).sort();
       const from = Number(url.searchParams.get("cursor") ?? 0);
       const isMore = from + 2 < keys.length;
-      return say(200, { success: true, result: keys.slice(from, from + 2).map((key) => ({ key })), result_info: { is_truncated: isMore, cursor: isMore ? String(from + 2) : "" } });
+      return say(200, { success: true, result: keys.slice(from, from + 2).map((key) => ({ key, custom_metadata: more.get(key) ?? {} })), result_info: { is_truncated: isMore, cursor: isMore ? String(from + 2) : "" } });
     }
     const key = url.pathname.slice(bucket.length + 1);
     if (request.method === "PUT") objects.set(key, Buffer.concat(parts).toString());
@@ -136,6 +149,9 @@ test("Cloudflare's API in the shape of a binding", async () => {
     const made = await invent(features, trails);
     for (const [key, text] of made.storage.files) await storage.put(key, text);
     assert.deepEqual(await overview(storage), await overview(made.storage));
+    await storage.put("v1/list.json", "{}");
+    more.set("v1/list.json", { swept: "1", unreadable: "3" });
+    assert.equal((await overview(storage)).unreadable, 3);
     const said = await told({ ...made, storage }, ["down other", "", "", "", "", ""]);
     assert.ok(said.includes("It goes."));
     await storage.delete([...objects.keys(), "v1/nothing.json"]);
