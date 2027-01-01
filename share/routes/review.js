@@ -51,6 +51,7 @@ export async function overview(storage) {
     reported: [...reported].map(([id, reasons]) => ({ id, reasons })),
     blocked: [...blocked].filter((account) => ACCOUNT.test(account)),
     unreadable: await unreadableIn(storage),
+    wasDamaged: Boolean(await storage.get(AT.damaged)),
   };
 }
 
@@ -100,6 +101,9 @@ export async function settle(storage, id) {
   if (!isID(id)) throw new Problem("gone", "That isn't the ID of a route.");
   await storage.delete(REPORTS.map((reason) => AT.report(id, reason)));
 }
+
+/** The owner knows that a damaged account was deleted. */
+export const noted = async (storage) => void (await storage.delete(AT.damaged));
 
 /** It can't publish any more. The Worker deletes its routes when it makes the list the next time. Unblocking before that keeps them, and after that brings nothing back. */
 export async function block(storage, account) {

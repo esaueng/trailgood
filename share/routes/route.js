@@ -30,6 +30,8 @@ export const AT = {
   published: (id) => `v1/published/${id}.json`,
   refused: (id) => `v1/refused/${id}.json`,
   going: (id) => `v1/going/${id}.json`,
+  leaving: (account) => `v1/leaving/${account}.json`,
+  damaged: "v1/damaged.json",
   report: (id, reason) => `v1/reports/${id}/${reason}.json`,
 };
 /** All that is about a route, but for the route itself. */

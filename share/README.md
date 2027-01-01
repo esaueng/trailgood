@@ -321,6 +321,11 @@ minute it belongs to the request that began it, which says so again before each 
 something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account. For the same reason only
 the person can begin a deletion. Whoever finishes one that was cut off goes on only while the account still has the mark of that very deletion.
 
+**A damaged account is deleted too.** Nobody may stay published because their account can't be read. Each route has the name of its account in the
+metadata, so none of them has to be known from there. That somebody asked for the deletion is in `leaving/<account>` from before it begins until all
+routes are gone. It has nothing in it but the version, and its name is that of the account. Signing in again takes away one that is left from
+a deletion that never began, and so does the next list after a minute. So it never counts against a new account.
+
 ### What is stored
 
 In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Everything is JSON with `"format":1`, and each name
@@ -333,6 +338,8 @@ ends with `.json`.
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
 | `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
+| `leaving/<account>` | Worker | `{"format":1}`. That the person has asked for the account to be deleted. Gone before the account is |
+| `damaged` | Worker | `{"format":1}`. That an account which couldn't be read was deleted, and not which. Gone once the owner was told |
 | `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any ([Damaged files](#damaged-files)) |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
@@ -373,6 +380,8 @@ A damaged account is counted for as long as a route that was taken back waits fo
 metadata. When it only couldn't be told that its route was refused, or that it was blocked, it is counted that one time, as the route is gone then. Mend
 the file by hand in the storage. The next list does the rest.
 
+When the hiker has asked for the deletion of an account that can't be read, nothing is left to mend. `pnpm routes` then says once that there was one.
+
 ### The modules for the review
 
 Plain functions in `routes/`, for whatever page or command looks at routes. They write no log and ask no server. They use only
@@ -381,12 +390,13 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable, wasDamaged }` | Lists of IDs, without reading a route. `wasDamaged` is `true` when a damaged account was deleted and the owner doesn't know yet. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
 | `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
+| `noted(storage)` | nothing | The owner knows of it, so `wasDamaged` is `false` from then on |
 | `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
 | `signApproved(storage, signer, look)` | `{ signed, left, unreadable }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. `left` are the others, and `unreadable` those that can't be read, which nobody was asked about |

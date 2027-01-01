@@ -58,6 +58,7 @@ test("a route that can't be read stops neither the talk nor the signing of the o
   await approve(setup.storage, await readRoute(setup.storage, good));
   const said = await told(setup, [...Array(waiting.length - 1).fill(""), "yes"]);
   assert.equal(said.match(/What is stored there isn't a route/g).length, 2);
+  assert.ok(said.includes(`\n${waits}: What is stored there isn't a route.`) && said.includes(`\n${reported[0].id}: What is stored there isn't a route.`), said);
   // Apart from those that somebody left on purpose, with its ID and nothing of what is in it.
   assert.ok(said.includes(`1 route signed. On the list within 10 minutes.\n1 approved route can't be read, so not signed. To be mended or deleted in the storage:\n  ${isApproved}`), said);
   assert.equal((await setup.storage.get(`v1/routes/${waits}.json`).then((file) => file.text())), "{");
@@ -71,6 +72,13 @@ test("says how many files the service found damaged", async () => {
     const said = await told(setup, [], { isOnlySigning: true });
     assert.ok(text ? said.includes(text) : !said.includes("damaged"), said);
   }
+});
+
+test("says once that a damaged account was deleted", async () => {
+  const setup = await invent(features, trails);
+  await setup.storage.put("v1/damaged.json", '{"format":1}');
+  assert.ok((await told(setup, [], { isOnlySigning: true })).includes("An account that couldn't be read was deleted"));
+  assert.ok(!(await told(setup, [], { isOnlySigning: true })).includes("An account that couldn't be read"));
 });
 
 test("signing alone asks for each, and leaves out what was closed since", async () => {

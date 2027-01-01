@@ -1,7 +1,7 @@
 // The review as a talk in a terminal. What it says and asks goes through `tell` and `ask`, so that tests can answer.
 import { compareRoute } from "./compare.js";
 import { Problem } from "./problem.js";
-import { approve, block, decline, overview, readRoute, settle, signApproved, takeDown } from "./review.js";
+import { approve, block, decline, noted, overview, readRoute, settle, signApproved, takeDown } from "./review.js";
 import { REASONS } from "./route.js";
 
 const km = (length) => `${(length / 1609.344).toFixed(2)} mi`;
@@ -32,6 +32,10 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
   const all = await overview(storage);
   tell(`${count(all.waiting.length, "route waits", "routes wait")}, ${all.approved.length} approved, ${all.published.length} published, ${all.reported.length} reported.`);
   if (all.unreadable) tell(`${count(all.unreadable, "file in the storage is", "files in the storage are")} damaged, as the service said when it last made the list (README.md, "Damaged files").`);
+  if (all.wasDamaged) {
+    tell("An account that couldn't be read was deleted, as its hiker had asked for that. Nothing is left to mend, but something has damaged it.");
+    await noted(storage);
+  }
   const seen = new Set();
 
   /** Shows a route, and does what the person answers, until it is something. */
@@ -42,7 +46,7 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
     } catch (error) {
       if (error.code !== "unreadable") throw error;
       // It stays as it is, and the others have their turn.
-      return tell(`\n${intro}${error.message}`);
+      return tell(`\n${intro}${id}: ${error.message}`);
     }
     if (!route) return;
     const found = compareRoute(route, trails);

@@ -93,6 +93,8 @@ async function signIn(request, env) {
     if (own?.deleting) throw new Refused(503);
     return { format: 1, routes: {}, gone: [], ...own, sessions: [...(own?.sessions ?? []), name].slice(-SESSIONS) };
   });
+  // Whoever is back doesn't want the deletion any more that was cut off before it began.
+  await env.ROUTES.delete(AT.leaving(account));
   return tell(200, { session: `${account}.${secret}` });
 }
 
