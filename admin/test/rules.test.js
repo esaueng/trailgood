@@ -1,0 +1,113 @@
+// The rules of the pages, without a page: what waits, how the trail data is counted and worded, and where a drawing is.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { makeDraft, makeSurvey } from "../../share/review/drawing.js";
+import { way } from "../../share/test/review-world.js";
+import { step } from "../pages/chart.js";
+import { askedFor, isLive } from "../pages/drawn.js";
+import { jobWords, summary } from "../pages/trail-data.js";
+import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
+import { day, daysUntil, moment, size, span } from "../pages/words.js";
+
+const NOW = new Date(2026, 11, 31, 20, 0);
+const HOUR = 3_600_000;
+const edition = (hours) => ({ edition: Math.floor((NOW - hours * HOUR) / 1000) });
+const fine = { servers: [{ id: "data", state: "answers" }], index: edition(3), indexSource: edition(3), weather: edition(1), weatherSource: edition(1), issues: { failing: [], others: [], news: [{}] }, lines: 0, drawings: [], dates: [], app: null };
+const titles = (more) => whatWaits({ ...fine, ...more }, NOW).map(({ title }) => title);
+
+test("nothing waits when all is well, and what couldn't be read is no news", () => {
+  assert.deepEqual(titles({}), []);
+  assert.deepEqual(whatWaits({}, NOW), []);
+});
+
+test("what doesn't run comes first, then what runs out, then the work", () => {
+  assert.deepEqual(titles({
+    lines: 1,
+    drawings: [{ state: "ready" }, { state: "ready" }, { state: "taken" }],
+    dates: [{ what: "Later", day: "2027-01-31" }, { what: "Key", day: "2027-01-30" }, { what: "Old", day: "2026-12-30" }, { what: "Pass", day: "2026-12-31" }],
+    issues: { failing: [{ title: "No new weather", at: "2026-12-31T10:00:00Z" }], others: [{ title: "look" }], news: [] },
+    servers: [{ id: "data", state: "silent" }, { id: "share", state: "wrong" }, { id: "site", state: "answers" }],
+    app: { build: { expires: new Date(NOW.getTime() + 5.5 * 24 * HOUR).toISOString(), expired: false } },
+  }), [
+    "data.trailgood.app doesn't answer", "share.trailgood.app doesn't answer as it should", "No new weather",
+    "Old has run out", "Pass runs out today", "Key runs out in 30 days", "The TestFlight build runs out in 6 days",
+    "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
+  ]);
+});
+
+test("days until a build runs out are those of a calendar, as it stands beside its date", () => {
+  const app = (date, expired = false) => titles({ app: { build: { expires: date.toISOString(), expired } } });
+  assert.deepEqual(app(new Date(2027, 0, 10, 8, 0)), ["The TestFlight build runs out in 10 days"]);
+  assert.deepEqual(app(new Date(2027, 0, 1, 1, 0)), ["The TestFlight build runs out tomorrow"]);
+  assert.deepEqual(app(new Date(2026, 11, 31, 23, 0)), ["The TestFlight build runs out today"]);
+  assert.deepEqual(app(new Date(2026, 11, 31, 19, 0)), ["The TestFlight build has run out"]);
+  assert.deepEqual(app(new Date(2027, 2, 1)), []);
+});
+
+test("files are late when they are old, or when newer ones aren't copied", () => {
+  assert.equal(late(edition(3), edition(3), OLD_TRAILS, NOW), null);
+  assert.equal(late(edition(3), undefined, OLD_TRAILS, NOW), null);
+  assert.equal(late(edition(3), edition(0.2), OLD_TRAILS, NOW), null);
+  assert.match(late(edition(3), edition(1), OLD_TRAILS, NOW), /aren't copied/);
+  assert.match(late(edition(50), edition(50), OLD_TRAILS, NOW), /2 days old/);
+});
+
+test("closures are counted in the words of the data", () => {
+  const hikes = [["a", "closed"], ["b", "partly_closed"], ["c", "unknown"], ["d", "no_closure_listed"], ["e", "rerouted"], ["f", null]].map(([id]) => ({ id, region: "r", confidence: id === "a" ? "needs_review" : "unverified", may_be_private: id === "b" ? "x" : null }));
+  const closures = { a: "closed", b: "partly_closed", c: "unknown", d: "no_closure_listed", e: "rerouted" };
+  const found = summary(hikes, Object.fromEntries(Object.entries(closures).map(([id, status]) => [id, { access: { status } }])), [{ id: "r", name: "R" }]);
+  assert.deepEqual(found.closed, { closed: 1, partly_closed: 1, no_closure_listed: 1, unknown: 1, other: 1 });
+  assert.equal(found.unread, 1);
+  assert.deepEqual(found.regions, [{ name: "R", trails: 6, closed: 2, look: 1, private: 1 }]);
+  assert.equal(found.look.length, 1);
+});
+
+test("a job needs care when it failed last, or went well too long ago", () => {
+  const run = (hours, conclusion) => ({ at: new Date(NOW - hours * HOUR).toISOString(), conclusion, status: "completed" });
+  const [good, bad] = [run(3, "success"), run(1, "failure")];
+  assert.equal(jobWords({ every: 10 * HOUR, newest: good, good, failed: run(90, "failure") }, NOW).care, false);
+  const failing = jobWords({ every: 10 * HOUR, newest: bad, good, failed: bad }, NOW);
+  assert.equal(failing.care, true);
+  assert.match(failing.words[0], /^Failed today/);
+  assert.equal(jobWords({ every: 2 * HOUR, newest: good, good, failed: null }, NOW).care, true);
+  assert.equal(jobWords({ every: 2 * HOUR, newest: null, good: null, failed: null }, NOW).care, true);
+});
+
+const PARTS = [way([0, 0], [300, 100], [700, 0])].map((part) => part.map(([x, y]) => [Number(x.toFixed(5)), Number(y.toFixed(5))]));
+const rules = { hikes: new Set(["a"]), several: true, year: 2026 };
+const report = makeDraft({ name: "Path", parts: PARTS, accuracy: 15, alsoShown: null, corrects: null }, rules);
+const survey = makeSurvey({ name: "Path", parts: PARTS, accuracy: 15, source: "https://www.example.com/a", owner: "Park", title: "map", dated: "2024", terms: "Public domain" });
+
+test("a kept drawing can be asked for again and stays the same", () => {
+  const asked = askedFor(report);
+  assert.deepEqual(makeDraft(asked.drawn, { ...rules, several: asked.several }), report);
+  assert.deepEqual(makeSurvey(askedFor(survey).drawn), survey);
+  // With a source, it doesn't claim that several lines showed it.
+  assert.equal(askedFor({ ...report, also_shown: "https://www.example.com/" }).several, false);
+});
+
+test("a drawing is live only when the published trail has a stretch from that source beside it", () => {
+  const trail = (more) => [{ properties: { from_map: [{ line: way([100, 40], [300, 90]), url: "https://www.example.com/a", ...more }] } }];
+  assert.equal(isLive(survey, trail()), true);
+  assert.equal(isLive(survey, trail({ url: "https://www.example.com/b" })), false);
+  assert.equal(isLive(survey, trail({ line: way([100, 40], [300, 300]) })), false);
+  assert.equal(isLive(report, trail()), false);
+  assert.equal(isLive(report, trail({ kind: "field_report" })), true);
+  assert.equal(isLive(survey, [{ properties: { from_map: [] } }, { properties: {} }]), false);
+});
+
+test("days and amounts as DESIGN.md says them", () => {
+  assert.equal(day(new Date(2026, 11, 26), NOW), "December 26");
+  assert.equal(day(new Date(2027, 0, 2), NOW), "January 2, 2027");
+  assert.equal(moment(new Date(2026, 11, 31, 8, 5), NOW), "today at 8:05 AM");
+  assert.equal(moment(new Date(2026, 11, 30, 23, 5), NOW), "yesterday at 11:05 PM");
+  assert.equal(daysUntil("2027-01-01", NOW), 1);
+  assert.equal(span(90_000), "2 minutes");
+  assert.equal(span(1.6 * 24 * HOUR), "38 hours");
+  assert.equal(size(1_312_000_000), "1.3 GB");
+  assert.equal(size(0), "0 bytes");
+});
+
+test("the steps of the chart are round and few", () => {
+  for (const [most, by] of [[0, 1], [3, 1], [7, 2], [100, 25], [3820, 1000], [12_000, 5000]]) assert.equal(step(most), by, String(most));
+});

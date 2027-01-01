@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+# The built pages, and pictures of them.
+/build/
+.dev.vars*
+.env*
