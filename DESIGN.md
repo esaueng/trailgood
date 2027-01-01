@@ -697,7 +697,7 @@ sheet and the camera. The map itself is never a new one.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
   "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
   TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the
-  rest.
+  rest. If it waited to be sent to us, it stays here from the tap on, also when it couldn't be deleted.
 - **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
   delete.
   - "Save all hikes as files" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and

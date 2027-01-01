@@ -49,9 +49,8 @@ struct SendingTests {
         #expect(try isTrue())
     }
 
-    /// Apple Health can take a while with that, and a hike that is on its way has others behind it.
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func whatWaitsIsNotSentWhileAllHikesAreDeleted(isDeleted: Bool) async throws {
+    /// Two hikes that the hiker has sent. The first is on its way, and the service takes its time with it. The second waits behind it.
+    private func twoHikes() async throws -> (store: HikeStore, hikes: [HikeRecording], sending: Sending) {
         struct Content: Encodable {
             var made = Date()
             var line = [
@@ -76,10 +75,42 @@ struct SendingTests {
         sending.mayConnect = { true }
         sending.run()
         try await until { box.puts.withLock(\.self) == 1 }
-        let deleted: [HikeRecording] = await sending.deleteAll(except: []) {
-            // The first one arrives meanwhile, and the round ends.
-            box.isSlow.withLock { $0 = false }
-            for _ in 0..<500 where sending.isBusy { try? await Task.sleep(for: .milliseconds(10)) }
+        return (store, hikes, sending)
+    }
+
+    /// Apple Health is slow: the first hike arrives meanwhile, and the round goes on to its end.
+    private func slowHealth(_ sending: Sending) async {
+        box.isSlow.withLock { $0 = false }
+        for _ in 0..<500 where sending.isBusy { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [0, 1])
+    func aHikeIsNotSentWhileItIsDeleted(isDeleted: Bool, which: Int) async throws {
+        let (store, hikes, sending) = try await twoHikes()
+        let (hike, other) = (hikes[which], hikes[1 - which])
+        let canDelete = await sending.deleting({ $0 == hike.id }) {
+            await slowHealth(sending)
+            return isDeleted
+        }
+        #expect(!sending.isBusy)
+        if canDelete {
+            try store.delete(hike)
+            sending.forget(hike.id)
+        }
+        // Also not with a later round.
+        sending.run()
+        try await until { !sending.isBusy }
+        // The first was on its way, so it is taken back. The second never left. The other one of the two goes as always.
+        #expect(box.puts.withLock(\.self) == (which == 0 ? 2 : 1))
+        #expect(asked == (which == 0 ? 1 : 0))
+        #expect(sending.states == (isDeleted ? [other.id: .sent] : [hike.id: .takenBack, other.id: .sent]))
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func whatWaitsIsNotSentWhileAllHikesAreDeleted(isDeleted: Bool) async throws {
+        let (store, hikes, sending) = try await twoHikes()
+        let deleted: [HikeRecording] = await sending.deleting({ _ in true }) {
+            await slowHealth(sending)
             return isDeleted ? hikes : []
         }
         #expect(!sending.isBusy)

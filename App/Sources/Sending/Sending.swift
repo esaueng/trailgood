@@ -78,11 +78,16 @@ final class Sending {
         run()
     }
 
-    /// All hikes are to be deleted, but for some. In Apple Health that takes a while, and a round that is under way would go on meanwhile.
-    func deleteAll<Result>(except kept: Set<HikeRecording.ID>, _ delete: () async -> Result) async -> Result {
-        sent.stopSending { !kept.contains($0) }
-        look()
+    /// These hikes are to be deleted. In Apple Health that takes a while, and a round that is under way would go on meanwhile.
+    func deleting<Result>(_ isToGo: (HikeRecording.ID) -> Bool, _ delete: () async -> Result) async -> Result {
+        stopSending(isToGo)
         return await delete()
+    }
+
+    /// Right before these hikes are deleted, which can fail.
+    func stopSending(_ isToGo: (HikeRecording.ID) -> Bool) {
+        sent.stopSending(isToGo)
+        look()
     }
 
     /// The hike was deleted here, so its copy goes too. If this fails, the next round notices that it is gone.
