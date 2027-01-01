@@ -2,14 +2,15 @@
 import { counted } from "../hike.js";
 import { read, say } from "../request.js";
 import { accountOf, endSignIn, personOf } from "./apple.js";
-import { current, edit, takeOff } from "./list.js";
-import { AT, each, inFolder, isID, listOf, marksOf, random, REASONS, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
+import { edit, forget, leave, takenBack } from "./gone.js";
+import { current } from "./list.js";
+import { AT, each, isID, random, REASONS, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
 
 const JSON_TYPE = { "Content-Type": "application/json" };
 const tell = (status, what) => say(status, JSON_TYPE, JSON.stringify({ format: 1, ...what }));
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
-/** Sessions of an account, and routes it remembers as taken back. */
-const [SESSIONS, GONE] = [5, 100];
+/** Of an account. */
+const SESSIONS = 5;
 
 const ADDRESSES = {
   "/v1/routes": { GET: list, POST: publish },
@@ -37,7 +38,7 @@ async function answer(request, methods, env, context) {
   try {
     return await work;
   } catch (error) {
-    if (error instanceof Refused) return tell(error.status, { error: error.word });
+    if (error instanceof Refused) return error.word ? tell(error.status, { error: error.word }) : say(error.status);
     throw error;
   }
 }
@@ -69,7 +70,8 @@ async function session(request, { ROUTES: storage }) {
 
 async function list(_, { ROUTES: storage }) {
   const there = await current(storage);
-  return say(200, JSON_TYPE, there ? there.body : listOf([], random(8)));
+  // Not an empty one: phones would take it for the newest, and throw away what they have.
+  return there ? say(200, JSON_TYPE, there.body) : say(503);
 }
 
 /** The account of a token from Apple, which then never works again. */
@@ -83,9 +85,13 @@ async function signIn(request, env) {
   const account = await person(await sent(request), env);
   const secret = random(32);
   const name = await sha256(secret);
-  await edit(env.ROUTES, AT.account(account), (own) => ({
-    format: 1, routes: {}, gone: [], ...own, sessions: [...(own?.sessions ?? []), name].slice(-SESSIONS),
-  }));
+  const there = await env.ROUTES.head(AT.account(account));
+  // A deletion that was cut off is finished first. While one is under way, this says "not now".
+  if (there?.customMetadata?.deleting) await leave(env.ROUTES, account);
+  await edit(env.ROUTES, AT.account(account), (own) => {
+    if (own?.deleting) throw new Refused(503);
+    return { format: 1, routes: {}, gone: [], ...own, sessions: [...(own?.sessions ?? []), name].slice(-SESSIONS) };
+  });
   return tell(200, { session: `${account}.${secret}` });
 }
 
@@ -123,9 +129,9 @@ async function publish(request, env) {
   // It was taken back, or the account deleted, while this was under way.
   const now = await storage.get(AT.account(account));
   const own = now && JSON.parse(await now.text());
-  if (!own || !Object.hasOwn(own.routes, route.id)) {
+  if (!own || own.deleting || !Object.hasOwn(own.routes, route.id)) {
     await storage.delete(AT.route(route.id));
-    throw own ? new Refused(410, "takenBack") : new Refused(401, "signIn");
+    throw own && !own.deleting ? new Refused(410, "takenBack") : new Refused(401, "signIn");
   }
   return tell(201);
 }
@@ -141,21 +147,22 @@ async function takeBack(request, env) {
   // A route that can't be read has its account in the metadata all the same.
   if (there && there.customMetadata?.account !== account) throw new Refused(403, "notYours");
   let isKnown = Boolean(there);
-  await edit(storage, AT.account(account), (own) => {
-    if (!own) throw new Refused(401, "signIn");
-    isKnown ||= Object.hasOwn(own.routes, id) || own.gone.includes(id);
-    return { ...own, routes: without(own.routes, id), gone: [...own.gone.filter((other) => other !== id), id].slice(-GONE) };
-  });
+  // From here on it is taken back, whatever happens: once the account has forgotten it, nobody else would know.
+  await storage.put(AT.going(id), '{"format":1}', { customMetadata: { account } });
+  try {
+    await edit(storage, AT.account(account), (own) => {
+      if (!own || own.deleting) throw new Refused(401, "signIn");
+      isKnown ||= Object.hasOwn(own.routes, id) || own.gone.includes(id);
+      return takenBack(own, id);
+    });
+  } catch (error) {
+    // The account is being deleted, and its routes with it.
+    if (error instanceof Refused) await storage.delete(AT.going(id));
+    throw error;
+  }
   // One that never came has left nothing. Else all of it again, also when an earlier try was cut off.
-  if (isKnown) await forget(storage, [id]);
+  await (isKnown ? forget(storage, [id]) : storage.delete(AT.going(id)));
   return say(204);
-}
-
-/** Routes go first, so that nothing can put them on the list again. */
-async function forget(storage, ids) {
-  await each(ids, (id) => storage.delete(AT.route(id)));
-  await takeOff(storage, new Set(ids));
-  await each(ids, (id) => storage.delete(marksOf(id)));
 }
 
 async function report(request, { ROUTES: storage }) {
@@ -191,14 +198,7 @@ async function remove(request, env) {
   const storage = env.ROUTES;
   const body = await sent(request);
   const account = await person(body, env);
-  // First nobody can send anything more.
-  const there = await storage.head(AT.account(account));
-  const ids = new Set();
-  if (there) await edit(storage, AT.account(account), (own) => own && (Object.keys(own.routes).forEach((id) => ids.add(id)), { format: 1, sessions: [], routes: {}, gone: [] }));
-  // Also what the account doesn't know of, such as from a try that was cut off.
-  for await (const [id, { customMetadata }] of inFolder(storage, "routes", { include: ["customMetadata"] })) if (customMetadata?.account === account) ids.add(id);
-  if (ids.size) await forget(storage, [...ids]);
-  await storage.delete(AT.account(account));
+  await leave(storage, account);
   // Last, and the rest is gone whatever Apple says.
   const isCode = typeof body.code === "string" && /^[\x21-\x7e]{1,1024}$/.test(body.code);
   return tell(200, { revoked: isCode && (await endSignIn(body.code, env)) });

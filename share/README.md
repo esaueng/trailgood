@@ -193,7 +193,7 @@ The session goes into the header `Authorization: Bearer …`. What isn't done sa
 | 409 | `tooMany` | The account has 20 routes. One has to be taken back first |
 | 410 | `takenBack` | It was taken back. It never comes again under this ID |
 | 413 | `tooLarge` | |
-| 404, 405, 429, 503 | none | Not there or not now. The app tries again later |
+| 404, 405, 429, 503 | none | Not there or not now. The app tries again later. Signing in also gets a 503 while the account is being deleted |
 
 #### A route
 
@@ -237,22 +237,36 @@ leave routes out, and can bring back one that was signed once and then taken bac
 #### The list
 
 ```json
-{"format":1,"mark":"5d0c…","routes":[
+{"format":1,"mark":"5d0c…","number":1798765432100,"routes":[
 {"id":"…","name":"…","length":8046,"line":"…","key":"routes-1","ed25519":"…"}
 ]}
 ```
 
 It is always the whole list, the same for everybody, in no order that says anything. Each route has a line of its own, so that the
 service can take one out without reading the others. `mark` is made by chance each time it is written, so that no two versions are
-the same. The service needs that, and phones ignore it. A phone gets it at most once a day, together with new trails, and sends
+the same. The service needs that, and phones ignore it.
+
+`number` grows with each version: the milliseconds since 1970, and at least one more than in the version before. The service writes it
+only together with that version, and only if nobody else has written one meanwhile. **A phone leaves a list alone that has a lower
+number than the one it has**, or none at all. If the storage is ever made anew, its numbers are still higher, as time has gone on. And if the
+number that a phone has is more than a day ahead of its own clock, something was wrong with it, and the phone takes what it gets. So no phone
+is stuck for longer than a day.
+
+This protects from an old list that comes by mistake: from a cache, from a copy of the storage that was put back, or from two answers
+that overtake each other. **It doesn't protect from somebody who controls the service**, as the list as a whole isn't signed. They could go on
+giving out an old list, or leave routes out, and could give an old one a new number. They could never add a route, as each of those is signed.
+A signature for the whole list would have to be made by the service itself, so it would prove no more than that.
+
+A phone gets it at most once a day, together with new trails, and sends
 nothing with that. So nobody can tell who looks at which route, and it is all there without a connection.
 
 **How large it gets.** Joined to walks of 5 miles, our own trails take about 700 characters for the line, and about 950 bytes with
 everything. So 1,000 routes are about 0.9 MB, and 3,000 are 2.8 MB, or 1.8 MB as it is sent, with gzip. The app reads at most 16
 MB and 20,000 routes. With many more than 3,000 it should be split by region, which still says little.
 
-A route is on the list within 10 minutes after it was signed, and off it at once when the hiker takes it back. Phones notice with
-their next list.
+A route is on the list within 10 minutes after it was signed, if anybody asks for the list then, and off it at once when the hiker takes
+it back. That doesn't put the others off: what counts is when everything was last looked at, not when the list was last written. Phones
+notice with their next list.
 
 #### How it stands
 
@@ -294,6 +308,11 @@ Then the service trades Apple's `code` for a token and has Apple end the sign-in
 doesn't answer, `revoked` is `false`, and the app says where to end it by hand. It works the same when there is no account any
 more.
 
+It begins with a mark in the account, and while that is there nobody can sign in or send anything, from any phone. So nothing can come
+in behind its back. Whatever cuts it off, the rest is done by the next try, by the next sign-in, or when the list is made the next time. For one
+minute it belongs to the request that began it, which says so again before each part, and everybody else gets a 503. That is because R2 can't delete
+something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account.
+
 ### What is stored
 
 In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Everything is JSON with `"format":1`, and each name
@@ -301,25 +320,28 @@ ends with `.json`.
 
 | Under `v1/` | Written by | What |
 |---|---|---|
-| `accounts/<account>` | Worker | `sessions`: their hashes. `routes`: the ID of each of its routes, with the reason when it was refused, or else `null`. `gone`: the last 100 that were taken back, so that one that was still on its way can't come after that |
+| `accounts/<account>` | Worker | `sessions`: their hashes. `routes`: the ID of each of its routes, with the reason when it was refused, or else `null`. `gone`: the last 100 that were taken back, so that one that was still on its way can't come after that. `deleting`: only while it is being deleted, by which request and since when |
 | `routes/<id>` | Worker | `account`, `name`, `length`, `line`. Written once and never changed. The account is in its metadata too |
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
-| `list` | Worker | [The list](#the-list), as phones get it |
+| `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
+| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |
 | `blocked/<account>` | Review | `{"format":1}`. This account may not publish |
 
 - **The Worker and the review never write the same file.** So nobody has to know whether the other one is at it. The review only
-  says what was decided, and the Worker carries it out: when somebody asks for the list and it is older than 10 minutes, it looks
+  says what was decided, and the Worker carries it out: when somebody asks for the list and the last look is more than 10 minutes ago, it looks
   at the names of all files, takes in what was signed and throws away what is refused, blocked or left over. So whatever was cut
   off in the middle is put right there.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
-- **Blocking deletes all routes of the account.** Its name stays in `blocked/`, also when the account is deleted, or deleting it
+- **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
+  can be in a moment, as it is ten minutes after the last time, or later when nobody asks. Until then phones still get them, and unblocking keeps them all, which undoes a mistake. After that they are gone for good, and
+  unblocking only lets the hiker publish again. The name of the account stays in `blocked/`, also when the account is deleted, or deleting it
   would be the way around it. That is the only thing that ever stays of a deleted account.
-- Nothing says when. R2 itself notes when a file came, for all of them, and only the Worker and the owner can see that.
+- Nothing says when, but for the list as a whole. R2 itself notes when a file came, for all of them, and only the Worker and the owner can see that.
 - As everywhere here: no address, no header, no log.
 
 | Limit | |
@@ -341,7 +363,7 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
-| `block(storage, account)`, `unblock(storage, account)` | nothing | Its routes are deleted, and don't come back |
+| `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
 | `signApproved(storage, signer, look)` | `{ signed, left }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true` |
 

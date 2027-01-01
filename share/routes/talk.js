@@ -55,7 +55,7 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
   };
   const blocking = async ({ account }) => {
     await block(storage, account);
-    tell("Blocked. All its routes go.");
+    tell("Blocked. Its routes are deleted when the list is made the next time: in a moment, or in ten minutes. Only unblocking it before that keeps them.");
   };
 
   if (!isOnlySigning) {

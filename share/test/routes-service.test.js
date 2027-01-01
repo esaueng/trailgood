@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { after, before, test } from "node:test";
-import { approve, block, decline, publish, readRoute, takeDown } from "../routes/review.js";
+import { approve, block, decline, publish, readRoute, takeDown, unblock } from "../routes/review.js";
 import { decode, encode, ROUTE } from "../routes/route.js";
 import { isSigned, signRoute } from "../routes/sign.js";
 import { invented, world } from "./routes-world.js";
@@ -158,6 +158,28 @@ test("blocking an account takes all its routes away, and nobody else's", async (
   assert.equal((await here.publish(invented(11), bad)).error, "blocked");
   // Taking back still works.
   assert.equal((await here.takeBack(two.id, bad)).status, 204);
+});
+
+test("a wrong block can be undone until the list is made the next time, and not after that", async () => {
+  const session = await here.signIn("mistaken");
+  const account = session.split(".")[0];
+  const route = invented(16);
+  await here.publish(route, session);
+  await release(route.id);
+  assert.ok(await isListed(route.id));
+  await block(here.storage, account);
+  // Still there for the phones: nothing is done before the list is made.
+  assert.ok((await here.ask("GET", "routes")).text.includes(route.id));
+  await unblock(here.storage, account);
+  assert.ok(await isListed(route.id));
+  assert.equal((await stateOf(route.id, session)).state, "published");
+
+  await block(here.storage, account);
+  assert.equal(await isListed(route.id), false);
+  await unblock(here.storage, account);
+  assert.equal(await isListed(route.id), false);
+  assert.deepEqual(await here.standing(session), { format: 1, blocked: false, routes: [] });
+  assert.ok(!(await here.files()).some((key) => key.includes(route.id)));
 });
 
 test("an account has at most so many routes", async () => {

@@ -1,43 +1,17 @@
 // Makes the list that phones get, from what the review has decided, and throws away what isn't needed any more.
-import { AT, each, entry, idOf, inFolder, linesOf, listOf, marksOf, random, REASONS, storedRoute } from "./route.js";
+import { edit, finish, putList, sameAs } from "./gone.js";
+import { AT, each, entry, idOf, inFolder, linesOf, marksOf, numberOf, REASONS, storedRoute } from "./route.js";
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
 /** So many a turn, as a Worker may only ask the storage so often. The rest comes the next time. */
 const AT_ONCE = 150;
-const NOTHING_YET = new Headers({ "If-None-Match": "*" });
-const sameAs = (object) => (object ? { etagMatches: object.etag } : NOTHING_YET);
-
-/** Changes a JSON file in the storage, and begins again when somebody else did meanwhile. `change` gets null when there is none, and undefined leaves it. */
-export async function edit(storage, key, change) {
-  for (let turn = 0; turn < 8; turn += 1) {
-    const there = await storage.get(key);
-    const before = there && JSON.parse(await there.text());
-    const after = await change(before);
-    if (after === undefined) return before;
-    if (await storage.put(key, JSON.stringify(after), { onlyIf: sameAs(there) })) return after;
-  }
-  throw new Error("Too many at once");
-}
-
-/**
- * Takes routes off the list. It is written anew even when they aren't on it: `renew` may be about to add them, and sees by that
- * that it has to look again.
- */
-export async function takeOff(storage, ids) {
-  for (let turn = 0; turn < 8; turn += 1) {
-    const there = await storage.get(AT.list);
-    if (!there) return;
-    const lines = linesOf(await there.text()).filter((line) => !ids.has(idOf(line)));
-    if (await storage.put(AT.list, listOf(lines, random(8)), { onlyIf: sameAs(there) })) return;
-  }
-  throw new Error("Too many at once");
-}
 
 /** The list, brought up to date when it is old. */
 export async function current(storage) {
   const there = await storage.head(AT.list);
-  if (!there || Date.now() - there.uploaded.getTime() > OLD) {
+  // Not since it was written: that is also done whenever a route is taken back.
+  if (!(Math.abs(Date.now() - Number(there?.customMetadata?.swept ?? 0)) <= OLD)) {
     try {
       await renew(storage, there);
     } catch {
@@ -51,14 +25,17 @@ async function renew(storage, old) {
   // Whoever writes this first does the work, and the others take the old list meanwhile.
   const before = old && (await storage.get(AT.list, { onlyIf: sameAs(old) }));
   if (old && !before?.body) return;
-  const lines = before ? linesOf(await before.text()) : [];
-  let held = await storage.put(AT.list, listOf(lines, random(8)), { onlyIf: sameAs(old) });
-  for (let turn = 0; held && turn < 3; turn += 1) {
-    const now = linesOf(await (await storage.get(AT.list)).text());
-    const next = await sweep(storage, now);
-    if (next.join() === now.join() || (await storage.put(AT.list, listOf(next, random(8)), { onlyIf: sameAs(held) }))) return;
-    // Somebody took a route back meanwhile.
-    held = await storage.head(AT.list);
+  const text = before ? await before.text() : "";
+  const now = Date.now();
+  if (!(await putList(storage, linesOf(text), numberOf(text), now, old))) return;
+  await finish(storage);
+  for (let turn = 0; turn < 3; turn += 1) {
+    const there = await storage.get(AT.list);
+    const text = await there.text();
+    const lines = linesOf(text);
+    const next = await sweep(storage, lines);
+    // Not when somebody took a route back meanwhile.
+    if (next.join() === lines.join() || (await putList(storage, next, numberOf(text), now, there))) return;
   }
 }
 
