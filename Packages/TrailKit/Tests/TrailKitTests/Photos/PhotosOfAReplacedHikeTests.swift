@@ -38,8 +38,7 @@ struct PhotosOfAReplacedHikeTests {
     private func photo(_ time: Double?, near place: Coordinate? = nil, of hike: HikeRecording.ID) throws -> HikePhoto {
         let times = try #require(store.times(of: hike)?.times)
         let takenAt = time.map { Self.start + $0 }
-        return HikePhoto(
-            takenAt: takenAt, spot: times.spot(of: PhotoFacts(takenAt: takenAt, place: place)), addedAt: 0)
+        return HikePhoto(PhotoFacts(takenAt: takenAt, place: place), on: times, addedAt: 0)
     }
 
     private func add(_ photo: HikePhoto, to hike: HikeRecording.ID) throws {
@@ -120,6 +119,50 @@ struct PhotosOfAReplacedHikeTests {
         try add(own, to: second.recording.id)
         try store.take(copy(lines(until: 1600), as: second.recording.id))
         #expect(abs((now(own, of: second.recording.id)?.spot?.along ?? 999) - 20) < 8)
+    }
+
+    /// A friend took it far away, or its clock was off. Its own location said so, and that isn't kept.
+    @Test func aTimeThatIsWrongNeverGivesAPlace() throws {
+        let short = copy(lines(until: 800))
+        let hike = short.recording.id
+        try store.take(short)
+        let far = try photo(400, near: at(0, 30_000), of: hike)
+        let near = try photo(700, near: at(20, 0), of: hike)
+        // Its time was after the end, so nothing spoke against it yet.
+        let later = try photo(1000, near: at(20, 0), of: hike)
+        #expect(far.takenAt == nil && far.spot == nil && near.takenAt == nil && near.spot != nil)
+        #expect(later.takenAt != nil && later.spot?.isByTime == false)
+        for photo in [far, near, later] { try add(photo, to: hike) }
+
+        try store.take(copy(lines(until: 1600), as: hike))
+        #expect(now(far, of: hike) == far)
+        for photo in [near, later] {
+            let now = try #require(now(photo, of: hike))
+            #expect(now.takenAt == nil && abs((now.spot?.along ?? 999) - 20) < 8, "\(now)")
+        }
+        // This one doesn't come by there, and the time still says nothing.
+        try store.take(copy(lines(until: 1700, north: 200), as: hike))
+        #expect(store.photos(of: hike).count == 3)
+        #expect(store.photos(of: hike).allSatisfy { $0.spot == nil && $0.takenAt == nil })
+    }
+
+    /// The new recording has no GPS for that time, and its line comes by the old place at another one.
+    @Test func aPlaceByTimeIsNoneWhereTheNewOneKnowsNoTime() throws {
+        let short = copy(lines(until: 800))
+        let hike = short.recording.id
+        try store.take(short)
+        let timed = try photo(400, of: hike)
+        #expect(timed.spot?.isByTime == true)
+        try add(timed, to: hike)
+        let all = lines(until: 1600)
+        try store.take(copy(all.filter { !(200...1100).contains($0.ts - Self.start) }, as: hike))
+        let times = try #require(store.times(of: hike)?.times)
+        #expect(times.spot(near: at(500, 0)) != nil)
+        let unknown = try #require(now(timed, of: hike))
+        #expect(unknown.spot == nil && unknown.takenAt == timed.takenAt)
+        // One that knows it gives it a place again.
+        try store.take(copy(lines(until: 1800), as: hike))
+        #expect(abs((now(timed, of: hike)?.spot?.along ?? 0) - 500) < 8)
     }
 
     /// As the file from the watch does it.

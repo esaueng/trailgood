@@ -85,6 +85,29 @@ struct HikePhotoTests {
         #expect(!FileManager.default.fileExists(atPath: store.folder(of: hike).path))
     }
 
+    /// What an app before this one wrote, without what was added since.
+    @Test func oneWithoutANewerFieldIsStillThere() throws {
+        let one = photo(100, takenAt: 5)
+        _ = try store.add(one, picture: Data("a".utf8), to: hike.id)
+        let file = folder.appending(path: "\(one.id)/about.json")
+        var about = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var spot = try #require(about["spot"] as? [String: Any])
+        #expect(spot.removeValue(forKey: "isByTime") != nil)
+        about["spot"] = spot
+        try JSONSerialization.data(withJSONObject: about).write(to: file)
+        #expect(store.photos(of: hike.id) == [one])
+    }
+
+    /// Nobody can see it or remove it by itself.
+    @Test(arguments: [false, true]) func oneThatCannotBeReadGoesWithTheHike(all: Bool) throws {
+        let one = photo(100)
+        _ = try store.add(one, picture: Data("a".utf8), to: hike.id)
+        try Data("{".utf8).write(to: folder.appending(path: "\(one.id)/about.json"))
+        #expect(store.photos(of: hike.id).isEmpty && store.allPhotos().count == 1)
+        if all { #expect(store.deleteAll() == ([hike.id], [])) } else { try store.delete(hike) }
+        #expect(!files(store.root).contains { $0.contains(one.id.uuidString) || $0.contains("photo") })
+    }
+
     /// The app can be closed before any change of the disk. Then a photo is there whole, or not at all.
     @Test func cutOffAnywhereNothingIsHalfThere() throws {
         struct Stop: Error {}

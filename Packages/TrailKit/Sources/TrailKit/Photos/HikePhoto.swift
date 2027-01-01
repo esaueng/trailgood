@@ -4,7 +4,7 @@ import WaterKit
 /// A photo that the hiker has added to a finished hike. The picture is a file of its own, and has nothing in it but the picture.
 public struct HikePhoto: Sendable, Hashable, Identifiable, Codable {
     public let id: UUID
-    /// Unix seconds. Nil when the photo didn't say.
+    /// Unix seconds. Nil when the photo didn't say, or when its own location said that it is wrong.
     public var takenAt: Double?
     /// Where on the hike it was taken. Nil when nobody knows.
     public var spot: PhotoSpot?
@@ -12,6 +12,25 @@ public struct HikePhoto: Sendable, Hashable, Identifiable, Codable {
 
     public init(id: UUID = UUID(), takenAt: Double?, spot: PhotoSpot?, addedAt: Double) {
         (self.id, self.takenAt, self.spot, self.addedAt) = (id, takenAt, spot, addedAt)
+    }
+
+    /// - Parameter times: Nil when the recording can't be read. Then it has no place.
+    public init(_ facts: PhotoFacts, on times: WalkedTimes?, addedAt: Double) {
+        // Its own location isn't kept. A time that is wrong would be believed on another recording, so it isn't either.
+        self.init(
+            takenAt: (times?.trusted(facts) ?? facts).takenAt, spot: times?.spot(of: facts), addedAt: addedAt)
+    }
+
+    /// Gives it its place on another recording of its hike.
+    mutating func place(on times: WalkedTimes) {
+        if let spot, !spot.isByTime {
+            // The place it got by its own location is what is left of that.
+            let facts = times.trusted(PhotoFacts(takenAt: takenAt, place: spot.place))
+            (takenAt, self.spot) = (facts.takenAt, times.spot(of: facts))
+        } else {
+            // Where the old recording had the hiker at that time is no location of the photo.
+            spot = takenAt.flatMap(times.spot(at:))
+        }
     }
 
     fileprivate static func isBefore(_ one: HikePhoto, _ other: HikePhoto) -> Bool {
@@ -39,6 +58,15 @@ public struct PhotoSpot: Sendable, Hashable, Codable {
 
     public init(place: Coordinate, along: Double, isOnce: Bool = true, isByTime: Bool = false) {
         (self.place, self.along, self.isOnce, self.isByTime) = (place, along, isOnce, isByTime)
+    }
+
+    /// A photo that can't be read is one that nobody sees. So what was added later may be missing.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        place = try values.decode(Coordinate.self, forKey: .place)
+        along = try values.decode(Double.self, forKey: .along)
+        isOnce = try values.decode(Bool.self, forKey: .isOnce)
+        isByTime = try values.decodeIfPresent(Bool.self, forKey: .isByTime) ?? false
     }
 }
 
@@ -203,9 +231,9 @@ extension HikeStore {
             let about = try Data(contentsOf: file)
             // A damaged one is no photo any more, and no reason to keep the hike as it was.
             guard var photo = try? JSONDecoder().decode(HikePhoto.self, from: about) else { continue }
-            let spot = times.spot(of: photo)
-            if spot == photo.spot { continue }
-            photo.spot = spot
+            let old = photo
+            photo.place(on: times)
+            if photo == old { continue }
             try disk.write(JSONEncoder().encode(photo), to: file)
         }
     }

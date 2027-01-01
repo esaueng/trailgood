@@ -212,9 +212,7 @@ final class HikePhotos {
             while true {
                 guard let now = times ?? store.times(of: hike) else { return .hikeIsGone }
                 times = now
-                let photo = HikePhoto(
-                    takenAt: copy.facts.takenAt, spot: now.times?.spot(of: copy.facts),
-                    addedAt: Date.now.timeIntervalSince1970)
+                let photo = HikePhoto(copy.facts, on: now.times, addedAt: Date.now.timeIntervalSince1970)
                 switch try store.add(photo, picture: copy.picture, to: hike, on: now.version) {
                 case .added(let photo): return .added(photo)
                 case .wasThere: return .wasThere

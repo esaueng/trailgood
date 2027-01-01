@@ -49,21 +49,20 @@ public struct WalkedTimes: Sendable, Equatable {
 
     /// For a photo: by the time it was taken, or else by its own location. Nil when neither says where on the hike it was.
     public func spot(of facts: PhotoFacts) -> PhotoSpot? {
-        let own = facts.error ?? 0 <= Self.roughest ? facts.place : nil
-        if let time = facts.takenAt, let spot = spot(at: time) {
-            guard let own, own.distance(to: spot.place) > Self.elsewhere + (facts.error ?? 0) else { return spot }
-        }
-        return own.flatMap(spot(near:))
+        let facts = trusted(facts)
+        return facts.takenAt.flatMap(spot(at:)) ?? facts.place.flatMap(spot(near:))
     }
 
-    /// The same for a photo that is there already, when its hike has another recording now. What it said of its own place is gone, but
-    /// for the place it got by that.
-    public func spot(of photo: HikePhoto) -> PhotoSpot? {
-        // Where the old recording had the hiker at that time says nothing against the new one.
-        if let old = photo.spot, old.isByTime, let time = photo.takenAt, let spot = spot(at: time) { return spot }
-        var spot = spot(of: PhotoFacts(takenAt: photo.takenAt, place: photo.spot?.place))
-        if photo.spot?.isByTime == true { spot?.isByTime = true }
-        return spot
+    /// Without a location that is too rough, and without a time that the location says is wrong.
+    func trusted(_ facts: PhotoFacts) -> PhotoFacts {
+        var facts = facts
+        if facts.error ?? 0 > Self.roughest { facts.place = nil }
+        if let own = facts.place, let spot = facts.takenAt.flatMap(spot(at:)),
+            own.distance(to: spot.place) > Self.elsewhere + (facts.error ?? 0)
+        {
+            facts.takenAt = nil
+        }
+        return facts
     }
 
     // MARK: By time
