@@ -5,7 +5,7 @@ import { PbfReader } from "pbf";
 import { PMTiles } from "pmtiles";
 import { Plain } from "../plain.js";
 
-export { contentOf, damaged, KEYS } from "./content.js";
+export { contentOf, damaged, isFile, KEYS } from "./content.js";
 
 /** What one can walk along. The others are railways, ferries and runways. */
 const WAYS = new Set(["highway", "major_road", "medium_road", "minor_road", "path", "other"]);
@@ -20,6 +20,7 @@ export class RegionMaps {
 
   // For those who have the files:
   //   trailsOf(region)  the unpacked trails of a region, as bytes
+  //   closuresFile()    the unpacked list of closures, as bytes. Only the review of routes asks for it
   //   source(region)    how to `read(offset, length)` of its base map, and to `close` it
 
   /** The regions whose trails are needed to compare something at these places. */
@@ -27,6 +28,24 @@ export class RegionMaps {
 
   /** The hikes there: `{ id, name, lines }`, each line `[lon, lat]`s. One that is in two regions comes once. */
   trails = (places) => this.trailsIn(this.trailRegions(places));
+
+  /** The trails as they are published, with all their properties. One that is in two regions comes twice. */
+  async features(regions = this.index.regions) {
+    const all = [];
+    for (const region of regions) {
+      const { features } = readable(await this.trailsOf(region), `The trails of ${region.name}`);
+      if (!Array.isArray(features) || !features.every(({ properties, geometry }) => properties && geometry)) throw new Plain(`The trails of ${region.name} can't be read.`);
+      for (const feature of features) all.push(feature);
+    }
+    return all;
+  }
+
+  /** What is closed, as it is published. */
+  async closures() {
+    const closures = readable(await this.closuresFile(), "The list of closures");
+    if (!closures?.hikes) throw new Plain("The list of closures can't be read.");
+    return closures;
+  }
 
   async trailsIn(regions) {
     const hikes = new Map();
@@ -115,6 +134,14 @@ export class RegionMaps {
   async close() {
     for (const { close } of this.#tiles.values()) await close();
     this.#tiles.clear();
+  }
+}
+
+function readable(bytes, what) {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) ?? {};
+  } catch {
+    throw new Plain(`${what} can't be read.`);
   }
 }
 

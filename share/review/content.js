@@ -9,7 +9,7 @@ const LARGEST = 1 << 30;
 
 export const damaged = () => new Plain("The list of maps can't be read.");
 export const isFile = (file) =>
-  /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/.test(file?.name) && !file.name.includes("..") && /^[0-9a-f]{64}$/.test(file.sha256) &&
+  typeof file?.name === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/.test(file.name) && !file.name.includes("..") && /^[0-9a-f]{64}$/.test(file.sha256) &&
   Number.isInteger(file.bytes) && file.bytes > 0 && file.bytes <= LARGEST;
 
 /** What an index says, from the text that one of our keys has signed. Check that first. */

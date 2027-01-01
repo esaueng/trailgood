@@ -10,7 +10,9 @@
     "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
     "look": "node look.js",
     "page": "pnpm --dir review install --frozen-lockfile --ignore-scripts --silent",
-    "review": "pnpm page && node review/review.js"
+    "review": "pnpm page && node review/review.js",
+    "routes": "pnpm page && node routes/command.js",
+    "routes:key": "node routes/key.js"
   },
   "devDependencies": {
     "miniflare": "5.20261217.1",

@@ -9,6 +9,7 @@ import { ABOUT, isNamedWell, tells } from "../review/data-rules.js";
 import { makeDraft, saveDraft } from "../review/draft.js";
 import { makeSurvey } from "../review/drawing.js";
 import { KEYS, Maps, readIndex } from "../review/maps.js";
+import { RegionMaps } from "../review/regions.js";
 import { HERE, mapServer, way } from "./review-world.js";
 
 const trail = { id: "long-trail", name: "Long Trail", line: way([-1500, 0], [1500, 0]) };
@@ -209,4 +210,29 @@ test("refuses a drawing that can't be right", () => {
     { parts: [[[-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [west - 1, north]]] }, { parts: [[[44.5, -84.7], [44.6, -84.7]]] },
     { parts: [[["-84.7", "44.5"], [-84.7, 44.6]]] }, { parts: [[[-84.7, 44.5, 200], [-84.7, 44.6, 200]]] }, { parts: [Array(5001).fill([-84.7, 44.5])] },
   ]) assert.throws(() => makeDraft({ ...drawn, ...wrong }, rules), Plain, JSON.stringify(wrong).slice(0, 80));
+});
+
+test("gives trails with all that is known about them, and what is closed", async () => {
+  const some = maps();
+  await some.open();
+  const features = await some.features();
+  assert.deepEqual(features.map(({ properties }) => properties.id), ["long-trail"]);
+  const counts = await Promise.all(some.index.regions.map(async (region) => (await some.features([region])).length));
+  assert.deepEqual(counts.sort(), [0, 0, 1]);
+  // An index from before there was such a list.
+  await assert.rejects(some.closures(), /can't be read/);
+
+  // From files that somebody else has got, as the admin site does.
+  const held = { trails: "{}", closures: '{"hikes":{"long-trail":{}}}' };
+  const other = Object.assign(new RegionMaps(), {
+    index: { regions: [{ name: "Here" }] },
+    trailsOf: async () => new TextEncoder().encode(held.trails),
+    closuresFile: async () => new TextEncoder().encode(held.closures),
+  });
+  assert.deepEqual(await other.closures(), { hikes: { "long-trail": {} } });
+  for (const text of ["", "null", "[]", "{}"]) {
+    held.trails = held.closures = text;
+    await assert.rejects(other.closures(), /The list of closures can't be read/);
+    await assert.rejects(other.features(), /The trails of Here can't be read/);
+  }
 });

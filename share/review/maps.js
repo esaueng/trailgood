@@ -5,7 +5,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "nod
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { Plain } from "../plain.js";
-import { contentOf, damaged, KEYS, RegionMaps } from "./regions.js";
+import { contentOf, damaged, isFile, KEYS, RegionMaps } from "./regions.js";
 
 export { isIn, KEYS } from "./regions.js";
 
@@ -123,6 +123,11 @@ export class Maps extends RegionMaps {
   /** Of every region, so that nobody can tell from what is fetched where lines are. */
   async trailsOf(region) {
     return promisify(gunzip)(await readFile(await this.#file(region.trails, `The trails of ${region.name}`)), { maxOutputLength: LARGEST.trails });
+  }
+
+  async closuresFile() {
+    if (!isFile(this.index.closures)) throw damaged();
+    return promisify(gunzip)(await readFile(await this.#file(this.index.closures, "The list of closures")), { maxOutputLength: LARGEST.trails });
   }
 
   async source(region) {
