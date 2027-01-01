@@ -296,6 +296,58 @@ final class PublishUITests: XCTestCase {
         XCTAssertEqual(try hikers.arrived().count, 1)
     }
 
+    /// A hike with photos becomes a route that is published. Each goes its own way, and the pages and questions say so.
+    func testPublishesTheRouteOfAHikeWithPhotos() throws {
+        let edition = try editionWithAHike()
+        let hikers = try TestHikers(next: edition)
+        let app = edition.app()
+        hikers.use(in: app)
+        try use(photos: [(0.2, ""), (0.5, "")], in: app)
+        app.launch()
+        openTheHike(in: app)
+        raiseTheSheet(in: app)
+        addPhotos(in: app)
+        XCTAssertTrue(small(2, of: 2, in: app).waitForExistence(timeout: 30))
+        let save = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save as a route'")).firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        reveal(save, in: app)
+        XCTAssertTrue(save.label.contains("unless you publish it"), save.label)
+        keepPicture(of: app, "18 A hike with photos, to save as a route")
+        save.tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 20))
+        app.buttons["Save"].tap()
+        let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open your route'")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        openPublishing(in: app)
+        publish(in: app)
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        // Nothing of the hike, and nothing of its photos.
+        XCTAssertEqual(Set(try XCTUnwrap(hikers.arrived().first).keys), ["id", "name", "length", "line"])
+
+        openTheData(in: app)
+        XCTAssertTrue(text("Photos, ", in: app).waitForExistence(timeout: 10))
+        keepPicture(of: app, "19 Your data, its top")
+        let routes = app.buttons["Published routes, 1"]
+        bringUp(routes, in: app)
+        XCTAssertTrue(said("What you published stays on our server", in: app).exists)
+        keepPicture(of: app, "20 Your data, its end")
+        let delete = app.buttons["Delete all hikes"]
+        scroll(to: delete, in: app)
+        delete.tap()
+        XCTAssertTrue(said("The 2 photos in them are deleted too", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(said("Your routes stay", in: app).exists)
+        keepPicture(of: app, "21 Delete all hikes")
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["data-result"].waitForExistence(timeout: 15))
+        XCTAssertEqual(try files(of: edition), [])
+        // The route is its own.
+        XCTAssertTrue(routes.exists)
+        XCTAssertEqual(try hikers.arrived().count, 1)
+        XCTAssertFalse(hikers.asked.contains("take-back"))
+    }
+
     /// As it is for everybody until it is switched on.
     func testShowsNothingWhileItIsSwitchedOff() throws {
         let (edition, hikers) = try world()

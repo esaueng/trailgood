@@ -84,12 +84,15 @@ final class HikerRoutes {
         guard let parts else { return }
         reading += 1
         let this = reading
-        let read = await Self.read(parts.shelf)
+        let read = await readShelf(parts.shelf)
         // A long list takes a while, and meanwhile a newer one can have come, or the hiker has hidden one of these, or taken back an own one.
         guard this == reading else { return }
         gone.formUnion(parts.shelf.leftOut)
         others = read.without(gone)
     }
+
+    /// Tests put something in between.
+    @ObservationIgnored var readShelf: @Sendable (RouteShelf) async -> RouteFinder = HikerRoutes.read
 
     @concurrent
     private static func read(_ shelf: RouteShelf) async -> RouteFinder { RouteFinder(shelf.routes()) }

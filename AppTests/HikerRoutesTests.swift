@@ -278,33 +278,41 @@ struct HikerRoutesTests {
         #expect(routes.others.all.map(\.id) == [other.id])
     }
 
-    /// Reading a long list takes a while, and what is read was there when it began.
-    @Test(arguments: [false, true]) func onesOwnRouteDoesNotComeBackWithASlowRead(hasNewList: Bool) async throws {
+    /// Reading a long list takes a while, and what comes of it was right when it began.
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func onesOwnRouteDoesNotComeBackWithASlowRead(hasNewList: Bool) async throws {
         try await routes.signIn()
         try routes.publish(offer(), of: UUID())
         try await until { routes.mine.map(\.state) == [.waiting] && !routes.isBusy }
-        let own = try #require(routes.mine.first?.published)
-        let others = (0..<1500).map { route("Number \($0)") }
-        try give([own] + others)
+        let (own, other) = (try #require(routes.mine.first?.published), route("Another"))
+        try give([own, other])
         let shelf = RouteShelf(folder: folder, keys: [key])
         try shelf.take(box.given.withLock { $0 })
-        var hasEnded = false
-        let slow = Task {
-            await routes.open()
-            hasEnded = true
+        // It has read everything, and isn't on the screen yet.
+        let (isRead, hasRead) = AsyncStream.makeStream(of: Int.self)
+        let (goOn, mayGoOn) = AsyncStream.makeStream(of: Void.self)
+        routes.readShelf = { shelf in
+            let found = RouteFinder(shelf.routes())
+            hasRead.yield(found.all.count)
+            for await _ in goOn { break }
+            return found
         }
-        try await Task.sleep(for: .milliseconds(50))
+        let slow = Task { await routes.open() }
+        for await count in isRead {
+            #expect(count == 2)
+            break
+        }
         try routes.takeBack(own.id)
-        try await until { routes.mine.isEmpty }
+        try await until { routes.mine.isEmpty && !routes.isBusy }
         // The newest one doesn't have it any more, so this iPhone forgets that it was left out.
         if hasNewList {
-            try give(others)
+            try give([other])
             try shelf.take(box.given.withLock { $0 })
-            #expect(shelf.leftOut.isEmpty)
         }
-        #expect(!hasEnded)
+        #expect(shelf.leftOut == (hasNewList ? [] : [own.id]))
+        mayGoOn.yield()
         await slow.value
-        #expect(routes.others.all.count == others.count && routes.others[own.id] == nil)
+        #expect(routes.others.all.map(\.id) == [other.id])
     }
 
     /// The question before promises that others don't get it any more.
