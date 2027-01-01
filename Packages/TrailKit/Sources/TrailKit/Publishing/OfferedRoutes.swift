@@ -17,7 +17,11 @@ public struct OfferedRoutes: Sendable {
         /// The service hasn't heard of that yet.
         case takingBack
     }
-    public enum Trouble: String, Sendable, Codable { case tooMany, blocked, other }
+    public enum Trouble: String, Sendable, Codable {
+        case tooMany, blocked, other
+        /// It never left: the hiker has asked for the account to be deleted first.
+        case leaving
+    }
 
     public struct Entry: Sendable, Hashable, Identifiable {
         /// Of a route that was published from another iPhone, or before TrailGood was deleted here, only the name is known, if that.
@@ -28,6 +32,8 @@ public struct OfferedRoutes: Sendable {
         public var state: State
         /// What was sent, or is to be.
         public var published: PublishedRoute?
+        /// The service may have it, as it was asked to take it and didn't say no.
+        var mayBeThere = false
     }
 
     fileprivate struct File: Codable, Equatable {
@@ -60,7 +66,7 @@ public struct OfferedRoutes: Sendable {
                 let file = try read()
                 return !file.reports.isEmpty
                     || file.entries.contains {
-                        $0.state == .takingBack || $0.state == .sending && file.isLeaving != true
+                        [.sending, .takingBack].contains($0.state)
                     }
             }
         }
@@ -110,6 +116,27 @@ public struct OfferedRoutes: Sendable {
 
     // MARK: What the service says
 
+    /// The one to send now, as it was before. That it may be there is written down first, as no answer may ever come. Nil when the hiker has
+    /// changed their mind.
+    func sendNow(_ id: PublishedRoute.ID) throws -> Entry? {
+        try change { file in
+            guard let index = file.entries.firstIndex(where: { $0.id == id && $0.state == .sending }) else {
+                return nil
+            }
+            defer { file.entries[index].mayBeThere = true }
+            return file.entries[index]
+        }
+    }
+
+    /// It didn't leave, or the service has said no.
+    func isNotThere(_ id: PublishedRoute.ID) throws {
+        try change { file in
+            for index in file.entries.indices where file.entries[index].id == id {
+                file.entries[index].mayBeThere = false
+            }
+        }
+    }
+
     func became(_ id: PublishedRoute.ID, _ state: State) throws {
         try change { file in
             // Taken back meanwhile, it still has to be taken back there.
@@ -144,6 +171,21 @@ public struct OfferedRoutes: Sendable {
             if standing.blocked {
                 for index in file.entries.indices where file.entries[index].state == .sending {
                     file.entries[index].state = .notTaken(.blocked)
+                }
+            }
+        }
+    }
+
+    /// Whoever wants the account deleted doesn't want to publish what still waits, whatever comes of the deletion. What never left only goes when
+    /// the hiker taps "Publish" again. What may be there is taken back: sending it again would publish it after all, if the account was deleted
+    /// and nobody heard of it.
+    func stopSending() throws {
+        try change { file in
+            for entry in file.entries where entry.state == .sending {
+                if entry.mayBeThere {
+                    file.letGo(entry.id)
+                } else if let index = file.entries.firstIndex(of: entry) {
+                    file.entries[index].state = .notTaken(.leaving)
                 }
             }
         }
@@ -210,7 +252,7 @@ extension OfferedRoutes.State {
 }
 
 extension OfferedRoutes.Entry: Codable {
-    private enum Key: CodingKey { case id, name, route, state, reason, published }
+    private enum Key: CodingKey { case id, name, route, state, reason, published, mayBeThere }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
@@ -218,6 +260,7 @@ extension OfferedRoutes.Entry: Codable {
         name = try values.decode(String.self, forKey: .name)
         route = try values.decodeIfPresent(UUID.self, forKey: .route)
         published = try values.decodeIfPresent(PublishedRoute.self, forKey: .published)
+        mayBeThere = try values.decodeIfPresent(Bool.self, forKey: .mayBeThere) ?? false
         let reason = try values.decodeIfPresent(String.self, forKey: .reason) ?? ""
         state =
             switch try values.decode(String.self, forKey: .state) {
@@ -236,6 +279,7 @@ extension OfferedRoutes.Entry: Codable {
         try values.encode(name, forKey: .name)
         try values.encodeIfPresent(route, forKey: .route)
         try values.encodeIfPresent(published, forKey: .published)
+        if mayBeThere { try values.encode(true, forKey: .mayBeThere) }
         let (word, reason): (String, String?) =
             switch state {
             case .sending: ("sending", nil)

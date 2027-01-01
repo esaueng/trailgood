@@ -21,6 +21,8 @@ final class HikerRoutes {
     /// Counts the times that they were read, or that one was hidden.
     @ObservationIgnored private var reading = 0
     private(set) var mine: [OfferedRoutes.Entry] = []
+    /// The hiker's own ones that are gone, for as long as the app runs. A list that is being read just then still has them.
+    @ObservationIgnored private var gone: Set<PublishedRoute.ID> = []
     private(set) var isSignedIn = false
     /// The account was to be deleted, and nobody knows whether that went through.
     private(set) var isLeaving = false
@@ -83,8 +85,10 @@ final class HikerRoutes {
         reading += 1
         let this = reading
         let read = await Self.read(parts.shelf)
-        // A long list takes a while, and meanwhile a newer one can have come, or the hiker has hidden one of these.
-        if this == reading { others = read }
+        // A long list takes a while, and meanwhile a newer one can have come, or the hiker has hidden one of these, or taken back an own one.
+        guard this == reading else { return }
+        gone.formUnion(parts.shelf.leftOut)
+        others = read.without(gone)
     }
 
     @concurrent
@@ -118,20 +122,20 @@ final class HikerRoutes {
     /// Only with this the service knows whose routes they are. Apple asks the hiker.
     func signIn() async throws {
         guard let parts else { return }
-        try await parts.publisher.signIn(try await proof(parts.signIn))
+        try await parts.publisher.signIn(try await proof(parts.signIn), mayConnect: isFree)
         look()
     }
 
     private func proof(_ signIn: any AppleSignIn) async throws -> SignInProof {
         guard mayConnect() else { throw RouteBoxProblem.notNow }
-        let proof = try await signIn.ask()
-        // The watch can have begun a hike while Apple was asking.
-        guard mayConnect() else { throw RouteBoxProblem.notNow }
-        return proof
+        // The watch can begin a hike while Apple is asking. The publisher looks again, right before it connects.
+        return try await signIn.ask()
     }
 
+    private var isFree: @Sendable () async -> Bool { { @MainActor [mayConnect] in mayConnect() } }
+
     func publish(_ offer: RouteOffer, of route: Route.ID) throws {
-        try parts?.mine.offer(offer, of: route)
+        try parts?.mine.offer(offer.anew, of: route)
         run()
     }
 
@@ -158,7 +162,7 @@ final class HikerRoutes {
     func deleteAccount() async throws -> Bool {
         guard let parts else { return true }
         defer { look() }
-        return try await parts.publisher.deleteAccount(try await proof(parts.signIn))
+        return try await parts.publisher.deleteAccount(try await proof(parts.signIn), mayConnect: isFree)
     }
 
     // MARK: Rounds
@@ -181,7 +185,7 @@ final class HikerRoutes {
         rounds += 1
         if wish.contains(.standing) { askedAt = .now }
         Task {
-            problem = await parts.publisher.run(wish) { @MainActor [mayConnect] in mayConnect() }
+            problem = await parts.publisher.run(wish, mayConnect: isFree)
             rounds -= 1
             look()
             if wish.contains(.others) { await open() }
@@ -208,10 +212,12 @@ final class HikerRoutes {
     /// When they can't be read now, they are as they were.
     private func look() {
         guard let parts else { return }
+        let now = (try? parts.mine.entries) ?? mine
         // Before they are missing from the hiker's own.
-        let left = Set(parts.shelf.leftOut)
-        if others.all.contains(where: { left.contains($0.id) }) { others = others.without(left) }
-        if let now = try? parts.mine.entries { mine = now }
+        gone.formUnion(parts.shelf.leftOut)
+        gone.formUnion(Set(mine.map(\.id)).subtracting(now.map(\.id)))
+        if others.all.contains(where: { gone.contains($0.id) }) { others = others.without(gone) }
+        mine = now
         if let now = try? parts.mine.isLeaving { isLeaving = now }
         isSignedIn = parts.publisher.isSignedIn
     }
@@ -276,6 +282,8 @@ final class HikerRoutes {
         func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
             note("publish")
             try connect(session)
+            // As the service does it: never again under the same ID.
+            if gone.contains(route.id) { throw .refused }
             do { try JSONEncoder().encode(route).write(to: url("\(route.id).json")) } catch { throw .notNow }
         }
 
@@ -283,6 +291,11 @@ final class HikerRoutes {
             note("take-back")
             try connect(session)
             for kind in ["json", "state"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
+            try? Data((gone + [id]).joined(separator: "\n").utf8).write(to: url("gone.txt"))
+        }
+
+        private var gone: [String] {
+            ((try? String(contentsOf: url("gone.txt"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
         }
 
         func standing(as session: String) async throws(RouteBoxProblem) -> Standing {

@@ -43,6 +43,7 @@ extension OfferedRoutes.State {
         case .waiting: "Waiting"
         case .published: "Published"
         case .refused: "Not used"
+        case .notTaken(.leaving): "Not published"
         case .notTaken: "Not taken"
         case .takingBack: "Taking it back"
         }
@@ -64,6 +65,8 @@ extension OfferedRoutes.State {
             switch trouble {
             case .tooMany: "You have 20 routes there already. Take one back, and then publish this one."
             case .blocked: "We don’t take routes from your account any more."
+            case .leaving:
+                "It isn’t published. It was still waiting when you asked to delete your account, so we didn’t send it. To publish it after all, tap “Publish”."
             case .other: "Our server didn’t take it. Get the newest TrailGood from the App Store, and then try again."
             }
         default: nil

@@ -23,6 +23,13 @@ public struct RouteOffer: Sendable, Hashable {
 
     /// Places closer to the rest than this are left out, m. The first that leads along the same trails is taken.
     static let tolerances = [3.0, 1.0, 0.0]
+
+    /// The same under another ID. One that was taken back never comes again under its own, so each tap on "Publish" takes a new one.
+    public var anew: RouteOffer {
+        let route = PublishedRoute(
+            id: PublishedRoute.newID(), name: route.name, length: route.length, line: route.line)
+        return RouteOffer(route: route, problem: problem, places: places)
+    }
 }
 
 extension Edition {

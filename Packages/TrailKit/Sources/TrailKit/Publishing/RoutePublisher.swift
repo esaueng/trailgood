@@ -140,7 +140,12 @@ public actor RoutePublisher {
     }
 
     private func check(_ mayConnect: @Sendable () async -> Bool) async throws {
-        guard await mayConnect(), !Task.isCancelled else { throw CancellationError() }
+        guard await Self.isFree(mayConnect) else { throw CancellationError() }
+    }
+
+    /// Asked in the step itself, right before each request: a hike that begins before the step is known to `stop` can't stop it.
+    private static func isFree(_ mayConnect: @Sendable () async -> Bool) async -> Bool {
+        await mayConnect() && !Task.isCancelled
     }
 
     private func send(_ mayConnect: @Sendable () async -> Bool) async throws {
@@ -156,15 +161,12 @@ public actor RoutePublisher {
             try await check(mayConnect)
             guard let session = safe.session else { throw RouteBoxProblem.signIn }
             // As it is now, not as it was when the round began.
-            // Nor for an account that is to be deleted.
-            if let now = try mine.entries.first(where: { $0.id == entry.id }), now.state == .sending,
-                try !mine.isLeaving,
-                let route = now.published
-            {
+            if let now = try mine.sendNow(entry.id), let route = now.published {
                 do throws(RouteBoxProblem) {
                     try await box.publish(route, as: session)
                     try? mine.became(entry.id, .waiting)
                 } catch {
+                    if [.noConnection, .signIn].contains(error), !now.mayBeThere { try mine.isNotThere(entry.id) }
                     switch error {
                     case .tooMany: try mine.became(entry.id, .notTaken(.tooMany))
                     case .blocked: try mine.became(entry.id, .notTaken(.blocked))
@@ -188,13 +190,13 @@ public actor RoutePublisher {
 
     public nonisolated var isSignedIn: Bool { safe.session != nil }
 
-    /// Throws `.stopped` when a hike begins meanwhile. Then the hiker isn't signed in.
-    public func signIn(_ proof: SignInProof) async throws {
+    /// Throws `.stopped` when a hike has begun, or begins meanwhile. Then the hiker isn't signed in.
+    public func signIn(_ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool) async throws {
         try await next { [box, safe, mine] in
             await Self.attempt {
-                try Self.goOn()
+                try await Self.goOn(mayConnect)
                 let session = try await box.signIn(proof)
-                try Self.goOn()
+                try await Self.goOn(mayConnect)
                 try safe.keep(session)
                 // Whoever signs in again wants the account.
                 try? mine.isToLeave(false)
@@ -203,11 +205,14 @@ public actor RoutePublisher {
     }
 
     /// Everything that was published or waits is gone with that. Without an answer nobody knows whether it is, and `OfferedRoutes.isLeaving` says so
-    /// until it has worked.
-    public func deleteAccount(_ proof: SignInProof) async throws -> Bool {
+    /// until it has worked. Whatever comes of it, what still waited to be sent isn't sent any more.
+    public func deleteAccount(
+        _ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool
+    ) async throws -> Bool {
         try await next { [box, safe, mine, shelf] in
             await Self.attempt {
-                try Self.goOn()
+                try mine.stopSending()
+                try await Self.goOn(mayConnect)
                 // First what has to be known here if the answer never comes.
                 try shelf.leaveOut(mine.entries.map(\.id))
                 let wasLeaving = try mine.isLeaving
@@ -229,7 +234,9 @@ public actor RoutePublisher {
         }.get()
     }
 
-    private static func goOn() throws { if Task.isCancelled { throw RouteBoxProblem.stopped } }
+    private static func goOn(_ mayConnect: @Sendable () async -> Bool) async throws {
+        guard await isFree(mayConnect) else { throw RouteBoxProblem.stopped }
+    }
 
     /// A request that is stopped says only that it has failed.
     private static func attempt<Value: Sendable>(

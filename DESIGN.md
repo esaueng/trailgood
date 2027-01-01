@@ -532,7 +532,8 @@ sheet and the camera. The map itself is never a new one.
     that others open.
   - "Delete your account" is under "Your data", and asks first. It says what goes and what stays. Without an answer, as when a hike
     begins meanwhile, a notice says that it didn't finish and can be done again, and each route is "Not known". Never say that it
-    is deleted then, nor that it isn't.
+    is deleted then, nor that it isn't. What still waited to be sent is "Not published" from then on, also when the deletion didn't
+    work, and goes only after another tap on "Publish".
   - Deleting a route takes it back first. When that can't be written down, the route stays, and the app says so.
   - A route of the hiker's own never looks like one from a hiker, also not in the days after it was taken back.
 - **A route from a hiker never looks like one of our trails.** "From a hiker" is on its line in every list, with the sign of a

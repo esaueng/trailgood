@@ -12,6 +12,7 @@ struct HikerRoutesTests {
         let asked = Mutex<[String]>([])
         let problem = Mutex<RouteBoxProblem?>(nil)
         let given = Mutex(Data(#"{"format":1,"routes":[]}"#.utf8))
+        let gone = Mutex<Set<String>>([])
 
         private func ask(_ what: String) throws(RouteBoxProblem) {
             asked.withLock { $0.append(what) }
@@ -25,9 +26,13 @@ struct HikerRoutesTests {
             try ask("sign-in")
             return "session"
         }
-        func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) { try ask("publish") }
+        func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
+            try ask("publish")
+            if gone.withLock({ $0.contains(route.id) }) { throw .refused }
+        }
         func takeBack(_ id: PublishedRoute.ID, as session: String) async throws(RouteBoxProblem) {
             try ask("take-back")
+            gone.withLock { _ = $0.insert(id) }
         }
         func standing(as session: String) async throws(RouteBoxProblem) -> Standing {
             try ask("standing")
@@ -239,25 +244,67 @@ struct HikerRoutesTests {
         #expect(asked.last == "take-back")
     }
 
-    /// Apple's page can be open when a hike begins on the watch.
+    /// From the same page, which has worked out only once what others get.
+    @Test func canBePublishedAgainAfterItWasTakenBack() async throws {
+        try await routes.signIn()
+        let (id, offer) = (UUID(), offer())
+        for _ in 0..<2 {
+            try routes.publish(offer, of: id)
+            try await until { routes.mine.map(\.state) == [.waiting] }
+            try routes.takeBack(#require(routes.mine.first).id)
+            try await until { routes.mine.isEmpty }
+        }
+        #expect(asked == ["sign-in", "publish", "take-back", "publish", "take-back"])
+    }
+
     /// The list on this iPhone has it until the next one comes. It was never from another hiker.
     @Test func onesOwnRouteIsGoneFromThoseOfOthersOnceItIsTakenBack() async throws {
         try await routes.signIn()
         let (id, offer, other) = (UUID(), offer(), route("Another"))
         try routes.publish(offer, of: id)
         try await until { routes.mine.map(\.state) == [.waiting] }
-        try give([offer.route, other])
+        let own = try #require(routes.mine.first?.published)
+        try give([own, other])
         routes.run(.others)
         try await until { routes.others.all.count == 2 && !routes.isBusy }
-        try routes.takeBack(offer.route.id)
+        try routes.takeBack(own.id)
         // At no moment it is neither the hiker's own nor left out.
         try await until {
-            #expect(routes.isMine(offer.route.id) || routes.others[offer.route.id] == nil)
+            #expect(routes.isMine(own.id) || routes.others[own.id] == nil)
             return routes.mine.isEmpty
         }
         #expect(routes.others.all.map(\.id) == [other.id])
         await routes.open()
         #expect(routes.others.all.map(\.id) == [other.id])
+    }
+
+    /// Reading a long list takes a while, and what is read was there when it began.
+    @Test(arguments: [false, true]) func onesOwnRouteDoesNotComeBackWithASlowRead(hasNewList: Bool) async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.map(\.state) == [.waiting] && !routes.isBusy }
+        let own = try #require(routes.mine.first?.published)
+        let others = (0..<1500).map { route("Number \($0)") }
+        try give([own] + others)
+        let shelf = RouteShelf(folder: folder, keys: [key])
+        try shelf.take(box.given.withLock { $0 })
+        var hasEnded = false
+        let slow = Task {
+            await routes.open()
+            hasEnded = true
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        try routes.takeBack(own.id)
+        try await until { routes.mine.isEmpty }
+        // The newest one doesn't have it any more, so this iPhone forgets that it was left out.
+        if hasNewList {
+            try give(others)
+            try shelf.take(box.given.withLock { $0 })
+            #expect(shelf.leftOut.isEmpty)
+        }
+        #expect(!hasEnded)
+        await slow.value
+        #expect(routes.others.all.count == others.count && routes.others[own.id] == nil)
     }
 
     /// The question before promises that others don't get it any more.
@@ -289,20 +336,30 @@ struct HikerRoutesTests {
         box.problem.withLock { $0 = .notNow }
         await #expect(throws: RouteBoxProblem.notNow) { try await routes.deleteAccount() }
         #expect(routes.isLeaving && routes.mine.map(routes.short) == ["Not known"])
+        // One that never left isn't published, and that is known.
+        try await routes.signIn()
+        box.problem.withLock { $0 = .noConnection }
+        try routes.publish(offer("Another"), of: UUID())
+        try await until { asked.last == "publish" && !routes.isBusy }
+        box.problem.withLock { $0 = .notNow }
+        await #expect(throws: RouteBoxProblem.notNow) { try await routes.deleteAccount() }
+        #expect(routes.mine.map(routes.short) == ["Not known", "Not published"])
+        #expect(routes.mine.last?.state.why?.hasPrefix("It isn’t published.") == true)
         box.problem.withLock { $0 = nil }
         _ = try await routes.deleteAccount()
         #expect(!routes.isLeaving && routes.mine.isEmpty)
     }
 
+    /// Apple's page can be open when a hike begins on the watch.
     @Test func aHikeThatBeginsMeanwhileStopsTheSignIn() async throws {
         let isOnAHike = Mutex(false)
         var parts = HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple())
         parts.signIn = Apple { isOnAHike.withLock { $0 = true } }
         let routes = HikerRoutes(parts)
         routes.mayConnect = { !isOnAHike.withLock { $0 } }
-        await #expect(throws: RouteBoxProblem.notNow) { try await routes.signIn() }
+        await #expect(throws: RouteBoxProblem.stopped) { try await routes.signIn() }
         isOnAHike.withLock { $0 = false }
-        await #expect(throws: RouteBoxProblem.notNow) { _ = try await routes.deleteAccount() }
+        await #expect(throws: RouteBoxProblem.stopped) { _ = try await routes.deleteAccount() }
         #expect(asked.isEmpty)
     }
 

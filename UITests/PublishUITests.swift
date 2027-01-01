@@ -253,6 +253,48 @@ final class PublishUITests: XCTestCase {
         XCTAssertEqual(try hikers.arrived().count, 0)
     }
 
+    /// Whoever asks for the account to be deleted doesn't want to publish what still waits, also when that doesn't work.
+    func testWhatStillWaitedIsNotPublishedAfterADeletion() throws {
+        let (edition, hikers) = try world()
+        let app = app(edition, hikers, opening: "Evening walk")
+        app.launch()
+        saveTheRoute("Evening walk", in: app)
+        openPublishing(in: app)
+        publish(in: app)
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        app.buttons["Take it back"].tap()
+        XCTAssertTrue(app.buttons["Publish"].waitForExistence(timeout: 10))
+        try hikers.set("offline", true)
+        publish(in: app)
+        XCTAssertTrue(state("Waiting for a connection", in: app).waitForExistence(timeout: 10))
+
+        openTheAccount(in: app)
+        let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete your account'")).firstMatch
+        scroll(to: delete, in: app)
+        delete.tap()
+        tapApple(in: app)
+        XCTAssertTrue(app.staticTexts["account-result"].waitForExistence(timeout: 10))
+        let row = app.buttons["Evening walk, Not published"]
+        XCTAssertTrue(row.exists)
+        let count = hikers.asked.count { $0 == "publish" }
+        try hikers.set("offline", false)
+        // Longer than until the next try.
+        sleep(5)
+        XCTAssertEqual(hikers.asked.count { $0 == "publish" }, count)
+        XCTAssertEqual(try hikers.arrived().count, 0)
+
+        bringUp(row, in: app)
+        row.tap()
+        let why = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'It isn’t published.'")).firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 10))
+        keepPicture(of: app, "17 Not published, light, L")
+        // Only when the hiker wants it, and under another ID than the one that was taken back.
+        publish(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 1)
+    }
+
     /// As it is for everybody until it is switched on.
     func testShowsNothingWhileItIsSwitchedOff() throws {
         let (edition, hikers) = try world()
