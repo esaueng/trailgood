@@ -98,6 +98,25 @@ struct TurnsOnTheWristTests {
         }
     }
 
+    /// Without a compass nobody knows which way somebody faces who stands still. With north up all of a sudden, the arrow and the line
+    /// would point to different sides.
+    @Test func theMapStaysTurnedTheWayItWas() async throws {
+        let hike = try await hikeInTheApp("cedar-run-nature-trail")
+        let ground = MapGround(hike)
+        let place = try #require(hike.course?.place(at: 300))
+        func picture(_ facing: Double?, last: Double?) throws -> Data {
+            var map = HikeMap(ground: ground)
+            // Without the sign for the hiker, which does say what is known.
+            map.me = DrawnMap.Me(place: place, facing: facing, lastFacing: last, isOld: true)
+            let view = map.drawn(.around(scale: 0.36, height: 0.5)).frame(width: 162, height: 197)
+            return try #require(ImageRenderer(content: view).uiImage?.pngData())
+        }
+        let walking = try picture(120, last: 120)
+        #expect(try picture(nil, last: 120) == walking)
+        #expect(try picture(nil, last: nil) != walking)
+        #expect(try picture(nil, last: nil) == picture(0, last: 0))
+    }
+
     // MARK: The tap
 
     /// It is felt and heard when nothing else is.

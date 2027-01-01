@@ -88,6 +88,7 @@ private struct NearMap: View, Equatable {
         var x = 0.0
         var y = 0.0
         var facing: Double?
+        var up = 0.0
         var isOld = false
     }
     private var look: Look {
@@ -95,7 +96,7 @@ private struct NearMap: View, Equatable {
         let place = map.ground.point(me.place)
         return Look(
             x: (place.x * scale).rounded(), y: (place.y * scale).rounded(),
-            facing: me.facing.map { ($0 / 3).rounded() },
+            facing: me.facing.map { ($0 / 3).rounded() }, up: (me.up / 3).rounded(),
             isOld: me.isOld)
     }
 

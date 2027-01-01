@@ -177,6 +177,38 @@ final class WatchLooksUITests: XCTestCase {
         endAnyHike(app)
     }
 
+    /// Who stands at a turn has the map as it was, also without a compass, so that the arrow and the line go the same way.
+    func testStandingAtATurn() { standAtATurn(says: "turn left", name: "stands") }
+    func testStandingAtATurnWithLargeText() { standAtATurn(says: "turn left", name: "stands", largeText: true) }
+
+    /// Facing back, nobody could use a hand.
+    func testFacingElsewhereAtATurn() { standAtATurn(["-compass", "25"], says: "look at the map", name: "faces-back") }
+    func testFacingElsewhereAtATurnWithLargeText() {
+        standAtATurn(["-compass", "25"], says: "look at the map", name: "faces-back", largeText: true)
+    }
+
+    private func standAtATurn(_ arguments: [String] = [], says words: String, name: String, largeText: Bool = false) {
+        let way = Self.turningOff
+        let app = start(arguments, at: way[0], largeText: largeText)
+        stand(at: way[0], untilFaceSays: "On the trail", in: app)
+        pick("map", in: app)
+        walk(Array(way[0...13]))
+        XCTAssertTrue(face(app).label.contains("turn left"), face(app).label)
+        // So long that the way they went doesn't say any more which way they face.
+        for _ in 0..<20 {
+            place(way[13])
+            sleep(1)
+        }
+        for look in ["map", "number", "ring"] {
+            pick(look, in: app)
+            stand(at: way[13], untilFaceSays: words, in: app)
+            picture("turn-\(name)-\(look)\(largeText ? "-large" : "")")
+        }
+        walk(Array(way[13...14]))
+        stand(at: way[14], untilFaceSays: "urn left", in: app)
+        endAnyHike(app)
+    }
+
     /// The same picture as with the wrist up, only dark. A warning is there at once.
     func testEveryScreenWithTheWristDown() {
         for name in ["ring", "map", "number"] {

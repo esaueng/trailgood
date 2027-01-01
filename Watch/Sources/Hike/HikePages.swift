@@ -102,7 +102,9 @@ private struct HikeUnderWay: View {
         let (tracker, guidance) = (session.tracker, session.guidance)
         var map = HikeMap(ground: ground, walked: tracker.path, ahead: session.ahead)
         map.back = guidance.showsWayBack ? guidance.wayBack?.line ?? [] : []
-        map.me = tracker.lastFix.map { DrawnMap.Me(place: $0.coordinate, facing: session.facing, isOld: isLost) }
+        map.me = tracker.lastFix.map {
+            DrawnMap.Me(place: $0.coordinate, facing: session.facing, lastFacing: session.lastFacing, isOld: isLost)
+        }
         // Only where it says which way to go, too.
         if case .offTrail(.toward) = guidance.now, !isLost { map.toTrail = tracker.nearest?.coordinate }
         return map
