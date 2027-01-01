@@ -28,7 +28,7 @@ try {
     console.log(count === 1 ? "1 line waits." : `${count || "No"} lines wait.`);
   } else {
     // Only here, as these need the packages of the page.
-    const [{ Maps }, { serve }, { Session }] = await Promise.all([import("./maps.js"), import("./server.js"), import("./session.js")]);
+    const [{ Maps }, { serve }, { Session }, { saveDraft }] = await Promise.all(["./maps.js", "./server.js", "./session.js", "./draft.js"].map((file) => import(file)));
     const here = (path) => fileURLToPath(new URL(path, import.meta.url));
     const maps = new Maps({ folder: here("../.maps") });
     let storage;
@@ -36,7 +36,8 @@ try {
       console.log("Making up lines from our own trails.");
       storage = await (await import("./invented.js")).invent(maps);
     } else storage = cloudflare();
-    const session = new Session({ storage, maps, drafts: here(has("--invented") ? "../drafts/invented" : "../drafts"), invented: has("--invented") });
+    const save = (draft) => saveDraft(draft, here(has("--invented") ? "../drafts/invented" : "../drafts"));
+    const session = new Session({ storage, maps, save, invented: has("--invented") });
     const { address, close } = await serve(session);
     const isOpen = !has("--no-browser") && await open(address);
     console.log(isOpen ? "The page is open in your browser." : `Open this address, which works once: ${address}`);

@@ -18,7 +18,10 @@ const [JS, CSS, FONT] = ["text/javascript; charset=utf-8", "text/css; charset=ut
 const FILES = {
   "/page.js": [here("page/page.js"), JS],
   "/map.js": [here("page/map.js"), JS],
+  "/views.js": [here("page/views.js"), JS],
+  "/parts.js": [here("page/parts.js"), JS],
   "/page.css": [here("page/page.css"), CSS],
+  "/views.css": [here("page/views.css"), CSS],
   "/maplibre/maplibre-gl.mjs": [here("node_modules/maplibre-gl/dist/maplibre-gl.mjs"), JS],
   "/maplibre/maplibre-gl-worker.mjs": [here("node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs"), JS],
   "/maplibre/maplibre-gl.css": [here("node_modules/maplibre-gl/dist/maplibre-gl.css"), CSS],

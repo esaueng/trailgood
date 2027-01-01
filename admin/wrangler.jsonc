@@ -1,0 +1,31 @@
+// admin.trailgood.app: the private site of the owner (README.md). No account ID here, no team, no address and no secret:
+// what the lock needs are secrets of the Worker, and without them it lets nobody in.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trailgood-admin",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "admin.trailgood.app", "custom_domain": true }],
+  "build": { "command": "node build.js" },
+  "assets": {
+    "directory": "./build/site",
+    "binding": "ASSETS",
+    // Every file goes through the lock in worker.js first.
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "r2_buckets": [
+    // The lines that hikers sent. The Worker reads them and puts marks in their place, and never deletes one (lines.js).
+    { "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" },
+    // Drawings and dates. Private: no public address, no domain of its own.
+    { "binding": "OWN", "bucket_name": "trailgood-admin" }
+  ],
+  // Gives pieces of the base maps, and can't be reached in any other way (maps/wrangler.jsonc).
+  "services": [{ "binding": "MAPS", "service": "trailgood-maps" }],
+  // Nothing about any request is written down.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
+  "logpush": false
+}

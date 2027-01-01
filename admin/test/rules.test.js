@@ -1,0 +1,157 @@
+// The rules of the pages, without a page: what waits, how the trail data is counted and worded, and where a drawing is.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ABOUT } from "../../share/review/data-rules.js";
+import { makeDraft, makeSurvey } from "../../share/review/drawing.js";
+import { way } from "../../share/test/review-world.js";
+import { step } from "../pages/chart.js";
+import { askedFor, inTrails } from "../pages/drawn.js";
+import { jobWords, summary } from "../pages/trail-data.js";
+import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
+import { day, daysUntil, moment, size, span } from "../pages/words.js";
+
+const NOW = new Date(2026, 11, 31, 20, 0);
+const HOUR = 3_600_000;
+const edition = (hours) => ({ edition: Math.floor((NOW - hours * HOUR) / 1000) });
+const fine = { servers: [{ id: "data", state: "answers" }], index: edition(3), indexSource: edition(3), weather: edition(1), weatherSource: edition(1), issues: { failing: [], others: [], news: [{}] }, lines: 0, drawings: [], dates: [], app: null };
+const titles = (more) => whatWaits({ ...fine, ...more }, NOW).map(({ title }) => title);
+
+test("nothing waits when all is well, and what couldn't be read is no news", () => {
+  assert.deepEqual(titles({}), []);
+  assert.deepEqual(whatWaits({}, NOW), []);
+});
+
+test("what doesn't run comes first, then what runs out, then the work", () => {
+  assert.deepEqual(titles({
+    lines: 1,
+    drawings: [{ state: "ready" }, { state: "ready" }, { state: "taken" }],
+    dates: [{ what: "Later", day: "2027-01-31" }, { what: "Key", day: "2027-01-30" }, { what: "Old", day: "2026-12-30" }, { what: "Pass", day: "2026-12-31" }],
+    issues: { failing: [{ title: "No new weather", at: "2026-12-31T10:00:00Z" }], others: [{ title: "look" }], news: [] },
+    servers: [{ id: "data", state: "silent" }, { id: "share", state: "wrong" }, { id: "site", state: "answers" }],
+    app: { build: { expires: new Date(NOW.getTime() + 5.5 * 24 * HOUR).toISOString(), expired: false } },
+  }), [
+    "data.trailgood.app doesn't answer", "share.trailgood.app doesn't answer as it should", "No new weather",
+    "Old has run out", "Pass runs out today", "Key runs out in 30 days", "The TestFlight build runs out in 6 days",
+    "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
+  ]);
+});
+
+test("days until a build runs out are those of a calendar, as it stands beside its date", () => {
+  const app = (date, expired = false) => titles({ app: { build: { expires: date.toISOString(), expired } } });
+  assert.deepEqual(app(new Date(2027, 0, 10, 8, 0)), ["The TestFlight build runs out in 10 days"]);
+  assert.deepEqual(app(new Date(2027, 0, 1, 1, 0)), ["The TestFlight build runs out tomorrow"]);
+  assert.deepEqual(app(new Date(2026, 11, 31, 23, 0)), ["The TestFlight build runs out today"]);
+  assert.deepEqual(app(new Date(2026, 11, 31, 19, 0)), ["The TestFlight build has run out"]);
+  assert.deepEqual(app(new Date(2027, 2, 1)), []);
+});
+
+test("files are late when they are old, or when newer ones aren't copied", () => {
+  assert.equal(late(edition(3), edition(3), OLD_TRAILS, NOW), null);
+  assert.equal(late(edition(3), undefined, OLD_TRAILS, NOW), null);
+  assert.equal(late(edition(3), edition(0.2), OLD_TRAILS, NOW), null);
+  assert.match(late(edition(3), edition(1), OLD_TRAILS, NOW), /aren't copied/);
+  assert.match(late(edition(50), edition(50), OLD_TRAILS, NOW), /2 days old/);
+});
+
+test("closures are counted in the words of the data", () => {
+  const hikes = [["a", "closed"], ["b", "partly_closed"], ["c", "unknown"], ["d", "no_closure_listed"], ["e", "rerouted"], ["f", null]].map(([id]) => ({ id, region: "r", confidence: id === "a" ? "needs_review" : "unverified", may_be_private: id === "b" ? "x" : null }));
+  const closures = { a: "closed", b: "partly_closed", c: "unknown", d: "no_closure_listed", e: "rerouted" };
+  const found = summary(hikes, Object.fromEntries(Object.entries(closures).map(([id, status]) => [id, { access: { status } }])), [{ id: "r", name: "R" }]);
+  assert.deepEqual(found.closed, { closed: 1, partly_closed: 1, no_closure_listed: 1, unknown: 1, other: 1 });
+  assert.equal(found.unread, 1);
+  assert.deepEqual(found.regions, [{ name: "R", trails: 6, closed: 2, look: 1, private: 1 }]);
+  assert.equal(found.look.length, 1);
+});
+
+test("a job needs care when it failed last, or went well too long ago", () => {
+  const run = (hours, conclusion) => ({ at: new Date(NOW - hours * HOUR).toISOString(), conclusion, status: "completed" });
+  const [good, bad] = [run(3, "success"), run(1, "failure")];
+  assert.equal(jobWords({ every: 10 * HOUR, newest: good, good, failed: run(90, "failure") }, NOW).care, false);
+  const failing = jobWords({ every: 10 * HOUR, newest: bad, good, failed: bad }, NOW);
+  assert.equal(failing.care, true);
+  assert.match(failing.words[0], /^Failed today/);
+  assert.equal(jobWords({ every: 2 * HOUR, newest: good, good, failed: null }, NOW).care, true);
+  assert.equal(jobWords({ every: 2 * HOUR, newest: null, good: null, failed: null }, NOW).care, true);
+});
+
+const PARTS = [way([0, 0], [300, 100], [700, 0])].map((part) => part.map(([x, y]) => [Number(x.toFixed(5)), Number(y.toFixed(5))]));
+const rules = { hikes: new Set(["a"]), several: true, year: 2026 };
+const report = makeDraft({ name: "Path", parts: PARTS, accuracy: 15, alsoShown: null, corrects: null }, rules);
+const survey = makeSurvey({ name: "Path", parts: PARTS, accuracy: 15, source: "https://www.example.com/a", owner: "Park", title: "map", dated: "2024", terms: "Public domain" });
+
+test("a kept drawing can be asked for again and stays the same", () => {
+  const asked = askedFor(report);
+  assert.deepEqual(makeDraft(asked.drawn, { ...rules, several: asked.several }), report);
+  assert.deepEqual(makeSurvey(askedFor(survey).drawn), survey);
+  // With a source, it doesn't claim that several lines showed it.
+  assert.equal(askedFor({ ...report, also_shown: "https://www.example.com/" }).several, false);
+});
+
+const FROM = { url: "https://www.example.com/a", map: "Park, map, 2024" };
+/** A published trail along this line, with the stretch of it that says where it is from. */
+const trail = (line, from) => [{ geometry: { type: "LineString", coordinates: line }, properties: { from_map: from ? [{ line, ...from }] : [] } }];
+/** The line of the drawing from one of its points to another. */
+const some = (from, to) => way([0, 0], [300, 100], [700, 0]).slice(from, to);
+const beside = (off) => way([0, off], [300, 100 + off], [700, off]);
+
+test("a drawing is live only when most of its very line is published, from its own source", () => {
+  assert.equal(inTrails(survey, trail(some(), FROM)), "all");
+  // Another trail can have the rest.
+  assert.equal(inTrails(survey, [...trail(some(0, 2), FROM), ...trail(some(1, 3), FROM)]), "all");
+  const [, middle, end] = way([0, 0], [300, 100], [700, 0]);
+  const shorter = [some(0, 1)[0], middle, middle.map((value, index) => value + 0.75 * (end[index] - value))];
+  assert.equal(inTrails(survey, trail(shorter, FROM)), "most");
+  for (const other of [{ url: "https://www.example.com/b" }, { map: "Park, map, 2023" }, { kind: "field_report" }]) {
+    assert.equal(inTrails(survey, trail(some(), { ...FROM, ...other })), "near", JSON.stringify(other));
+  }
+  assert.equal(inTrails(survey, [{ geometry: { type: "MultiLineString", coordinates: [beside(500)] }, properties: {} }]), null);
+});
+
+test("how much of a drawing is published goes by its length, and not by its points", () => {
+  const at = (...xs) => way(...xs.map((x) => [x, 0]));
+  /** Every meter, or a little more, as where somebody drew with care. */
+  const dense = Array.from({ length: 41 }, (_, index) => index * 1.106);
+  const long = dense.at(-1) + 99.54;
+  // 40 of 41 segments, but 31% of the length. Then the one long segment alone: 69%, and 90% in a longer drawing.
+  const drawn = (...parts) => ({ ...survey, features: parts.map((coordinates) => ({ geometry: { type: "LineString", coordinates } })) });
+  const one = drawn(at(...dense, long));
+  assert.equal(inTrails(one, trail(at(...dense), FROM)), null);
+  // The rest is within 30 m of it, but that isn't live.
+  assert.equal(inTrails(one, trail(at(dense.at(-1), long), FROM)), "near");
+  assert.equal(inTrails(drawn(at(...dense, 450)), trail(at(dense.at(-1), 450), FROM)), "most");
+  // The same with parts, which lie 200 m apart.
+  const parts = drawn(at(...dense), at(244, 300), at(500, 950));
+  assert.equal(inTrails(parts, trail(at(500, 950), FROM)), "most");
+  assert.equal(inTrails(parts, [...trail(at(...dense), FROM), ...trail(at(244, 300), FROM)]), null);
+  assert.equal(inTrails(parts, [...trail(at(...dense), FROM), ...trail(at(244, 300), FROM), ...trail(at(500, 950), FROM)]), "all");
+});
+
+test("a stretch of another field report nearby doesn't make a drawing live", () => {
+  const from = { kind: "field_report", url: ABOUT, map: "TrailGood, with the help of hikers' GPS" };
+  // A tenth of the length, 11 m beside it.
+  assert.equal(inTrails(report, trail(way([100, 44], [170, 67]), from)), null);
+  // All of the length, 11 m beside it: some trail is there, and no more is known.
+  assert.equal(inTrails(report, trail(beside(11), from)), "near");
+  assert.equal(inTrails(report, trail(some(0, 2), from)), null);
+  assert.equal(inTrails(report, trail(some(), from)), "all");
+  // For a better line of a trail we have, a trail nearby is no news.
+  const better = { ...report, corrects: "a" };
+  assert.equal(inTrails(better, trail(beside(11), from)), null);
+  assert.equal(inTrails(better, trail(some(), from)), "all");
+});
+
+test("days and amounts as DESIGN.md says them", () => {
+  assert.equal(day(new Date(2026, 11, 26), NOW), "December 26");
+  assert.equal(day(new Date(2027, 0, 2), NOW), "January 2, 2027");
+  assert.equal(moment(new Date(2026, 11, 31, 8, 5), NOW), "today at 8:05 AM");
+  assert.equal(moment(new Date(2026, 11, 30, 23, 5), NOW), "yesterday at 11:05 PM");
+  assert.equal(daysUntil("2027-01-01", NOW), 1);
+  assert.equal(span(90_000), "2 minutes");
+  assert.equal(span(1.6 * 24 * HOUR), "38 hours");
+  assert.equal(size(1_312_000_000), "1.3 GB");
+  assert.equal(size(0), "0 bytes");
+});
+
+test("the steps of the chart are round and few", () => {
+  for (const [most, by] of [[0, 1], [3, 1], [7, 2], [100, 25], [3820, 1000], [12_000, 5000]]) assert.equal(step(most), by, String(most));
+});
