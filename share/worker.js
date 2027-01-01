@@ -3,35 +3,23 @@
 //   PUT    /v1/hikes/<SHA-256 of the key>   the line of a hike, as JSON
 //   DELETE /v1/hikes/<SHA-256 of the key>   with the key in the header TrailGood-Key: the line goes for good
 //
+// While PUBLISHING is "on", it also takes routes for other hikers (routes/service.js). It isn't yet, and then those addresses are as unknown as any other.
+//
 // There is nothing else: nobody can read or list hikes here. What is stored is written anew from the numbers that were checked,
 // so nothing else that was in a request can get in. Nothing about a request is written down: no address, no header, no log.
 
 import { counted, LIMITS, LOOKED_AT, MARK, rebuild } from "./hike.js";
+import { read, say } from "./request.js";
+import { publishing } from "./routes/service.js";
 
 const PATH = /^\/v1\/hikes\/([0-9a-f]{64})$/;
 const KEY = /^[0-9a-f]{64}$/;
-
-/** The body as text. Null when it is larger than allowed, whatever the request says about that. */
-async function read(request) {
-  if (!(Number(request.headers.get("Content-Length") ?? NaN) <= LIMITS.body) || !request.body) return null;
-  const parts = [];
-  let size = 0;
-  for await (const part of request.body) {
-    size += part.byteLength;
-    if (size > LIMITS.body) return null;
-    parts.push(part);
-  }
-  return new TextDecoder("utf-8", { fatal: true }).decode(await new Blob(parts).arrayBuffer());
-}
-
-const say = (status, headers = {}) =>
-  new Response(null, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers } });
 
 const place = (name) => `v1/${name}.json`;
 
 async function put(request, name, hikes) {
   if (request.headers.get("Content-Type") !== "application/json") return say(400);
-  const text = await read(request).catch(() => undefined);
+  const text = await read(request, LIMITS.body).catch(() => undefined);
   if (text === null) return say(413);
   let body;
   try {
@@ -61,9 +49,11 @@ async function remove(request, name, hikes) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     try {
       const url = new URL(request.url);
+      const answer = env.PUBLISHING === "on" && !url.search && publishing(request, url.pathname, env, context);
+      if (answer) return await answer;
       const name = PATH.exec(url.pathname)?.[1];
       if (!name || url.search) return say(404);
       if (request.method !== "PUT" && request.method !== "DELETE") return say(405, { Allow: "PUT, DELETE" });

@@ -13,11 +13,55 @@ export const ROUTE = {
   // For each account.
   routes: 20,
 };
-export const ID = /^[0-9a-f]{32}$/;
+export const isID = (id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 /** Why a route isn't used. The app knows a sentence for each. */
 export const REASONS = ["name", "trails", "closed", "private", "double", "other"];
 /** What somebody can report a route for. */
 export const REPORTS = ["closed", "name", "danger", "other"];
+
+/** Where things are in the storage. README.md, "What is stored", says what they are and who writes them. */
+export const AT = {
+  list: "v1/list.json",
+  account: (account) => `v1/accounts/${account}.json`,
+  blocked: (account) => `v1/blocked/${account}.json`,
+  nonce: (hash) => `v1/nonces/${hash}.json`,
+  route: (id) => `v1/routes/${id}.json`,
+  approved: (id) => `v1/approved/${id}.json`,
+  published: (id) => `v1/published/${id}.json`,
+  refused: (id) => `v1/refused/${id}.json`,
+  report: (id, reason) => `v1/reports/${id}/${reason}.json`,
+};
+/** All that is about a route, but for the route itself. */
+export const marksOf = (id) => [AT.approved(id), AT.published(id), AT.refused(id), ...REPORTS.map((reason) => AT.report(id, reason))];
+
+/** What is in the storage under a folder of v1/: the name without folder and ending, and the object. */
+export async function* inFolder(storage, folder, options = {}) {
+  const prefix = `v1/${folder}/`;
+  for (let cursor; ; ) {
+    const page = await storage.list({ prefix, ...options, ...(cursor && { cursor }) });
+    for (const object of page.objects) if (object.key.endsWith(".json")) yield [object.key.slice(prefix.length, -5), object];
+    if (!page.truncated) return;
+    if (page.cursor === cursor) throw new Error("The list of the storage doesn't end");
+    cursor = page.cursor;
+  }
+}
+
+/** A few at a time: a Worker may have six requests under way. Stops at the first that throws. */
+export async function each(items, work) {
+  const left = [...items];
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    try {
+      while (left.length) await work(left.shift());
+    } catch (error) {
+      left.length = 0;
+      throw error;
+    }
+  }));
+}
+
+export const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+export const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+export const random = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 
 /** Why something can't be taken. `word` is for the app, and nothing else is ever said. */
 export class Refused extends Error {
@@ -109,7 +153,7 @@ function isLine(line, length) {
 /** What is stored and published of a route that was sent: these four fields, and nothing else that came with it. Throws `Refused`. */
 export function routeIn(sent) {
   const { id, name, length, line } = sent;
-  if (!ID.test(id)) throw new Refused(400, "unreadable");
+  if (!isID(id)) throw new Refused(400, "unreadable");
   if (!isName(name)) throw new Refused(400, "name");
   if (!Number.isInteger(length) || length < ROUTE.shortest || length > ROUTE.longest || !isLine(line, length)) throw new Refused(400, "line");
   return { id, name, length, line };

@@ -143,23 +143,42 @@ export class Maps {
     return readFile(await this.#file(this.index.attribution, "The list of sources"), "utf8");
   }
 
+  /** The features of the trails of every region. One that is in two regions comes twice. */
+  async features() {
+    const all = [];
+    for (const { name, trails } of this.index.regions) {
+      const { features } = await this.#unpacked(trails, `The trails of ${name}`);
+      if (!Array.isArray(features) || !features.every(({ properties, geometry }) => properties && geometry)) throw new Plain(`The trails of ${name} can't be read.`);
+      for (const feature of features) all.push(feature);
+    }
+    return all;
+  }
+
+  /** What is closed, as it is published. */
+  async closures() {
+    if (!isFile(this.index.closures)) throw damaged();
+    const closures = await this.#unpacked(this.index.closures, "The list of closures");
+    if (!closures?.hikes) throw new Plain("The list of closures can't be read.");
+    return closures;
+  }
+
+  async #unpacked(file, what) {
+    const packed = await readFile(await this.#file(file, what));
+    try {
+      return JSON.parse(await promisify(gunzip)(packed, { maxOutputLength: LARGEST.trails }));
+    } catch {
+      throw new Plain(`${what} can't be read.`);
+    }
+  }
+
   /** The hikes of every region: `{ id, name, lines }`, each line `[lon, lat]`s. One that is in two regions comes once. */
   async trails() {
     const hikes = new Map();
-    for (const { name, trails } of this.index.regions) {
-      const packed = await readFile(await this.#file(trails, `The trails of ${name}`));
-      let features;
-      try {
-        ({ features } = JSON.parse(await promisify(gunzip)(packed, { maxOutputLength: LARGEST.trails })));
-        for (const { properties, geometry } of features) {
-          const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
-          const known = hikes.get(properties.id);
-          if (known) known.lines.push(...lines);
-          else hikes.set(properties.id, { id: properties.id, name: properties.name, lines: [...lines] });
-        }
-      } catch {
-        throw new Plain(`The trails of ${name} can't be read.`);
-      }
+    for (const { properties, geometry } of await this.features()) {
+      const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
+      const known = hikes.get(properties.id);
+      if (known) known.lines.push(...lines);
+      else hikes.set(properties.id, { id: properties.id, name: properties.name, lines: [...lines] });
     }
     return [...hikes.values()];
   }

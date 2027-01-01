@@ -1,4 +1,4 @@
-// Where sent lines wait: Cloudflare's storage, or one in memory. There is no way to delete anything here, on purpose.
+// Where sent lines wait: Cloudflare's storage, or one in memory. There is no way to delete a line here, on purpose.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { finish, isLine } from "../finish.js";
@@ -13,10 +13,11 @@ const AT_ONCE = 300;
 const markSize = Math.max(MARK.length, LOOKED_AT.length);
 
 /** Cloudflare's REST API. The token goes into the header of these requests, and nowhere else. */
-export class Cloudflare {
+export class Api {
   #token;
   #account;
   #api;
+  #bucket;
   #known;
 
   /**
@@ -24,22 +25,24 @@ export class Cloudflare {
    * @param {() => Promise<string>} setup.token Asked for once, and again when Cloudflare doesn't take it any more.
    * @param {string} [setup.account] Else the one that has the bucket.
    * @param {string} [setup.api] For tests.
+   * @param {string} setup.bucket
    */
-  constructor({ token, account, api = "https://api.cloudflare.com/client/v4" }) {
+  constructor({ token, account, api = "https://api.cloudflare.com/client/v4", bucket }) {
     if (account && !/^[0-9a-f]{32}$/.test(account)) throw new Plain("CLOUDFLARE_ACCOUNT_ID isn't the ID of an account.");
     this.#token = token;
     this.#account = account;
     this.#api = api;
+    this.#bucket = bucket;
   }
 
   /** The answer, or null for a 404. Never says which address it asked: the name of a line is in it. */
-  async #ask(path, { body, accept = [] } = {}) {
+  async ask(path, { body, method = body === undefined ? "GET" : "PUT", accept = [] } = {}) {
     for (let turn = 0; ; turn += 1) {
       this.#known ??= await this.#token();
       let answer;
       try {
         answer = await fetch(this.#api + path, {
-          method: body === undefined ? "GET" : "PUT",
+          method,
           // As bytes, or else a type would be stored with it.
           body: body === undefined ? undefined : new TextEncoder().encode(body),
           headers: { Authorization: `Bearer ${this.#known}` },
@@ -68,8 +71,8 @@ export class Cloudflare {
     }
   }
 
-  async #json(path, accept) {
-    const answer = await this.#ask(path, { accept });
+  async json(path, accept) {
+    const answer = await this.ask(path, { accept });
     if (answer === null) return null;
     let said;
     try {
@@ -80,31 +83,39 @@ export class Cloudflare {
     return said;
   }
 
-  async #objects() {
+  async objects() {
     this.#account ??= await this.#find();
-    return `/accounts/${this.#account}/r2/buckets/${BUCKET}/objects`;
+    return `/accounts/${this.#account}/r2/buckets/${this.#bucket}/objects`;
   }
 
   async #find() {
-    const accounts = (await this.#json("/accounts?per_page=50"))?.result ?? [];
+    const accounts = (await this.json("/accounts?per_page=50"))?.result ?? [];
     const having = [];
     for (const { id } of accounts) {
       // An account without R2 answers with 403.
-      const bucket = await this.#json(`/accounts/${id}/r2/buckets/${BUCKET}`, [403]);
+      const bucket = await this.json(`/accounts/${id}/r2/buckets/${this.#bucket}`, [403]);
       if (bucket?.success && bucket.result) having.push(id);
     }
     if (having.length === 1) return having[0];
     throw new Plain(`${having.length ? "More than one account" : "No account"} of this sign-in has the storage. Set CLOUDFLARE_ACCOUNT_ID.`);
   }
 
+}
+
+/** The storage of the lines. */
+export class Cloudflare extends Api {
+  constructor(setup) {
+    super({ ...setup, bucket: BUCKET });
+  }
+
   /** Everything under v1/, a page at a time. The last page can come without `result_info`. */
   async list() {
-    const objects = await this.#objects();
+    const objects = await this.objects();
     const all = [];
     const seen = new Set();
     for (let cursor = ""; ; ) {
       const query = new URLSearchParams({ prefix: "v1/", per_page: "1000", ...(cursor && { cursor }) });
-      const page = await this.#json(`${objects}?${query}`);
+      const page = await this.json(`${objects}?${query}`);
       if (!page?.success || !Array.isArray(page.result)) throw new Plain("Cloudflare's list can't be read.");
       all.push(...page.result.map(({ key, size }) => ({ key, size })));
       cursor = page.result_info?.cursor;
@@ -115,7 +126,7 @@ export class Cloudflare {
   }
 
   async get(name) {
-    const answer = await this.#ask(`${await this.#objects()}/v1/${name}.json`);
+    const answer = await this.ask(`${await this.objects()}/v1/${name}.json`);
     if (answer === null) return null;
     if (Number(answer.headers.get("Content-Length")) > LIMITS.body) {
       await answer.body?.cancel();
@@ -129,7 +140,7 @@ export class Cloudflare {
   }
 
   async put(name, text) {
-    if ((await this.#ask(`${await this.#objects()}/v1/${name}.json`, { body: text })) === null) {
+    if ((await this.ask(`${await this.objects()}/v1/${name}.json`, { body: text })) === null) {
       throw new Plain("Cloudflare doesn't have the storage any more.");
     }
   }

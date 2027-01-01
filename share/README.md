@@ -152,16 +152,18 @@ Each step needs the owner's go. Do them in this order:
 
 ## Publishing a route
 
-Everything about this is behind `PUBLISHING` in `wrangler.jsonc`. While that isn't `"on"`, each address below answers 404 like any other
-that doesn't exist, and nothing of it is read or stored. The app has a switch of its own (`PublishedRoutes.isLive`).
+Everything about this is behind `PUBLISHING` in `wrangler.jsonc`. While that isn't `"on"`, each address below answers 404 like any
+other that doesn't exist, and nothing of it is read or stored. The app has a switch of its own (`PublishedRoutes.isLive`).
 
-What is published is a name, a length and a line on trails that everybody can see on our map anyway. Who published it is never said, and
-we can't know more than that two routes are from the same account. A person looks at each route before anybody else gets it.
+What is published is a name, a length and a line on trails that everybody can see on our map anyway. Who published it is never
+said, and we can't know more than that two routes are from the same account. A person looks at each route before anybody else gets
+it.
 
 ### The contract
 
-All addresses begin with `/v1/`. A change that an older app or service couldn't live with gets another number. Otherwise fields are only ever
-added, and **whoever reads something ignores the fields and words that they don't know**. Every body is JSON in UTF-8 with `"format":1`.
+All addresses begin with `/v1/`. A change that an older app or service couldn't live with gets another number. Otherwise fields
+are only ever added, and **whoever reads something ignores the fields and words that they don't know**. Every body is JSON in
+UTF-8 with `"format":1`.
 
 | Address | Body | Needs | Answer |
 |---|---|---|---|
@@ -173,8 +175,8 @@ added, and **whoever reads something ignores the fields and words that they don'
 | `GET /v1/account` | | session | 200 and [how each route stands](#how-it-stands) |
 | `POST /v1/account/delete` | `{"format":1,"token":"…","nonce":"…","code":"…"}` | | 200 `{"format":1,"revoked":true}` |
 
-The ID of a route is in the body and not in the address, as Cloudflare shows the owner of the account some requests with their address and the IP
-address they came from. So that list can't say who published which route, or who reported it.
+The ID of a route is in the body and not in the address, as Cloudflare shows the owner of the account some requests with their
+address and the IP address they came from. So that list can't say who published which route, or who reported it.
 
 The session goes into the header `Authorization: Bearer …`. What isn't done says why, with `{"format":1,"error":"…"}`:
 
@@ -203,15 +205,16 @@ The session goes into the header `Authorization: Bearer …`. What isn't done sa
 | `length` | Whole meters along the trails: 400 to 160,000. The line is a little shorter, as it is thinned. So it fits when it is from 0.98 times the line less 25 m to 1.2 times the line and 50 m more |
 | `line` | 2 to 4,000 places with five decimals, all in Michigan or close to it, none twice in a row, as an [encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm): latitude first, in steps of 0.00001° |
 
-The body has at most 40 KB. The service stores these fields and the account, written anew from what it checked. Whatever else was in the body is not
-stored. It can't know the trails, so it doesn't check that the line is on them: the app does before, and [the review](#the-modules-for-the-review) again.
+The body has at most 40 KB. The service stores these fields and the account, written anew from what it checked. Whatever else was
+in the body is not stored. It can't know the trails, so it doesn't check that the line is on them: the app does before, and [the
+review](#the-modules-for-the-review) again.
 
 The app thins the line, and leaves out what is closer than 3 m to the rest. Two phones lay it on the newest trails anyway.
 
 #### The signature
 
-A route gets to other phones only with the signature of a key that is on the owner's computer and nowhere else. It is Ed25519 over these
-bytes in UTF-8, with one line feed (`\n`) between the lines and none at the end:
+A route gets to other phones only with the signature of a key that is on the owner's computer and nowhere else. It is Ed25519 over
+these bytes in UTF-8, with one line feed (`\n`) between the lines and none at the end:
 
 ```
 TrailGood route 1
@@ -222,11 +225,11 @@ TrailGood route 1
 <name>
 ```
 
-None of them can have a line feed in it, so there is only one way to read it. Fields that come later are not covered by it. One that has to be gets
-another first line.
+None of them can have a line feed in it, so there is only one way to read it. Fields that come later are not covered by it. One
+that has to be gets another first line.
 
-The app has the public part, drops each route without a good signature, and uses the others. So whoever gets into the server can leave routes
-out, and can bring back one that was signed once and then taken back, but can never put anything else on a phone.
+The app has the public part, drops each route without a good signature, and uses the others. So whoever gets into the server can
+leave routes out, and can bring back one that was signed once and then taken back, but can never put anything else on a phone.
 
 #### The list
 
@@ -236,15 +239,17 @@ out, and can bring back one that was signed once and then taken back, but can ne
 ]}
 ```
 
-It is always the whole list, the same for everybody, in no order that says anything. Each route has a line of its own, so that the service can
-take one out without reading the others. `mark` is made by chance each time it is written, so that no two versions are the same. The service needs that, and phones ignore it. A phone gets it at most once a day, together with new trails, and sends nothing with that. So nobody can
-tell who looks at which route, and it is all there without a connection.
+It is always the whole list, the same for everybody, in no order that says anything. Each route has a line of its own, so that the
+service can take one out without reading the others. `mark` is made by chance each time it is written, so that no two versions are
+the same. The service needs that, and phones ignore it. A phone gets it at most once a day, together with new trails, and sends
+nothing with that. So nobody can tell who looks at which route, and it is all there without a connection.
 
-**How large it gets.** Joined to walks of 5 miles, our own trails take about 700 characters for the line, and about 950 bytes with everything.
-So 1,000 routes are about 0.9 MB, and 3,000 are 2.8 MB, or 1.8 MB as it is sent, with gzip. The app reads at most 16 MB and 20,000 routes. With many more than
-3,000 it should be split by region, which still says little.
+**How large it gets.** Joined to walks of 5 miles, our own trails take about 700 characters for the line, and about 950 bytes with
+everything. So 1,000 routes are about 0.9 MB, and 3,000 are 2.8 MB, or 1.8 MB as it is sent, with gzip. The app reads at most 16
+MB and 20,000 routes. With many more than 3,000 it should be split by region, which still says little.
 
-A route is on the list within 10 minutes after it was signed, and off it at once when the hiker takes it back. Phones notice with their next list.
+A route is on the list within 10 minutes after it was signed, and off it at once when the hiker takes it back. Phones notice with
+their next list.
 
 #### How it stands
 
@@ -252,7 +257,8 @@ A route is on the list within 10 minutes after it was signed, and off it at once
 {"format":1,"blocked":false,"routes":[{"id":"…","name":"…","state":"refused","reason":"closed"}]}
 ```
 
-`state` is `waiting`, `published` or `refused`, and only then there is a `reason`. Once the service has thrown away a refused route there is no `name` any more.
+`state` is `waiting`, `published` or `refused`, and only then there is a `reason`. One that a person has approved and nobody has
+signed is still `waiting`. Once the service has thrown away a refused route there is no `name` any more.
 
 | `reason` | The app says |
 |---|---|
@@ -270,21 +276,25 @@ Reasons for a report: `closed`, `name`, `danger`, `other`.
 With Apple, only to publish, and asked for without name and email address.
 
 1. The app makes 32 random bytes, the `nonce`, in hexadecimal digits, and gives Apple the SHA-256 of those 64 characters.
-2. Apple gives the app a token. The service checks that Apple has signed it (RS256, with a key from `https://appleid.apple.com/auth/keys`), that it is
-   from `https://appleid.apple.com` and for `app.trailgood`, that it is from the last 10 minutes and hasn't ended, and that it has the hash of this `nonce`. It notes
-   the hash, so that the same token never works again. The note goes after an hour at the earliest, when the token is too old anyway.
-3. It makes the name of the account: HMAC-SHA-256 of Apple's ID for the person, with a secret that only the Worker has. Apple's ID and the token
-   are not stored. Without the secret nobody can tell whose account it is, and we can't either, unless they sign in.
-4. It makes a session of 32 random bytes and keeps only its SHA-256. The app keeps the session in the keychain of the phone, and it is in no backup that
-   another phone could use. An account has at most 5, and a sixth ends the oldest.
+2. Apple gives the app a token. The service checks that Apple has signed it (RS256, with a key from
+   `https://appleid.apple.com/auth/keys`), that it is from `https://appleid.apple.com` and for `app.trailgood`, that it is from
+   the last 10 minutes and hasn't ended, and that it has the hash of this `nonce`. It notes the hash, so that the same token never
+   works again. The note goes after an hour at the earliest, when the token is too old anyway, and has nothing in it that leads to
+   an account.
+3. It makes the name of the account: HMAC-SHA-256 of Apple's ID for the person, with a secret that only the Worker has. Apple's ID
+   and the token are not stored. Without the secret nobody can tell whose account it is, and we can't either, unless they sign in.
+4. It makes a session of 32 random bytes and keeps only its SHA-256. The app keeps the session in the keychain of the phone, and
+   it is in no backup that another phone could use. An account has at most 5, and a sixth ends the oldest.
 
-**Deleting the account** takes a new sign-in. First everything goes: routes that wait or are published, the sessions, the account. Then the service
-trades Apple's `code` for a token and has Apple end the sign-in with it. That token is never stored. If Apple doesn't answer, `revoked` is `false`, and
-the app says where to end it by hand. It works the same when there is no account any more.
+**Deleting the account** takes a new sign-in. First everything goes: routes that wait or are published, the sessions, the account.
+Then the service trades Apple's `code` for a token and has Apple end the sign-in with it. That token is never stored. If Apple
+doesn't answer, `revoked` is `false`, and the app says where to end it by hand. It works the same when there is no account any
+more.
 
 ### What is stored
 
-In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Everything is JSON with `"format":1`, and each name ends with `.json`.
+In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Everything is JSON with `"format":1`, and each name
+ends with `.json`.
 
 | Under `v1/` | Written by | What |
 |---|---|---|
@@ -298,12 +308,14 @@ In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Ev
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |
 | `blocked/<account>` | Review | `{"format":1}`. This account may not publish |
 
-- **The Worker and the review never write the same file.** So nobody has to know whether the other one is at it. The review only says what was decided, and the Worker carries it
-  out: when somebody asks for the list and it is older than 10 minutes, it looks at the names of all files, takes in what was signed and throws away what is
-  refused, blocked or left over. So whatever was cut off in the middle is put right there.
-- **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes the route back.
-- **Blocking deletes all routes of the account.** Its name stays in `blocked/`, also when the account is deleted, or deleting it would be the way
-  around it. That is the only thing that ever stays of a deleted account.
+- **The Worker and the review never write the same file.** So nobody has to know whether the other one is at it. The review only
+  says what was decided, and the Worker carries it out: when somebody asks for the list and it is older than 10 minutes, it looks
+  at the names of all files, takes in what was signed and throws away what is refused, blocked or left over. So whatever was cut
+  off in the middle is put right there.
+- **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
+  the route back.
+- **Blocking deletes all routes of the account.** Its name stays in `blocked/`, also when the account is deleted, or deleting it
+  would be the way around it. That is the only thing that ever stays of a deleted account.
 - Nothing says when. R2 itself notes when a file came, for all of them, and only the Worker and the owner can see that.
 - As everywhere here: no address, no header, no log.
 
@@ -314,8 +326,9 @@ In a storage of its own, `trailgood-routes`. Nobody can read it from outside. Ev
 
 ### The modules for the review
 
-Plain functions in `routes/`, for whatever page or command looks at routes. They write no log and ask no server. They use only what Node, a Worker and a browser all have.
-`storage` is an R2 binding, or something with the same shape: `get`, `put`, `head`, `list`, `delete`. They never need `onlyIf`, so Cloudflare's REST API will do too (`routes/rest.js`).
+Plain functions in `routes/`, for whatever page or command looks at routes. They write no log and ask no server. They use only
+what Node, a Worker and a browser all have. `storage` is an R2 binding, or something with the same shape: `get`, `put`, `list`,
+`delete`. They never need `onlyIf`, so Cloudflare's REST API will do too (`routes/rest.js`).
 
 | `routes/review.js` | Gives | |
 |---|---|---|
@@ -339,8 +352,9 @@ Plain functions in `routes/`, for whatever page or command looks at routes. They
 | `new Trails(features, closures)` | | `features`: those of all `trails-….json.gz` files. `closures`: what is in `closures-….json.gz`. Check the signature and the hashes first, as `Maps` does |
 | `compareRoute(route, trails)` | `{ isGood, along, off, closed, private }` | `along` has `{ id, name, length }` for each trail it uses, the longest first. The others are stretches, `{ length, places, trails }`, in m and `[lat, lon]`s: on no trail we have, on a closed one, on land that may be private. All three are empty when `isGood` |
 
-Reasons are in `REASONS` and `REPORTS` of `routes/route.js`. What can't be done throws a `Problem` (`routes/problem.js`) with a `code` and a `message` that can be shown. Whatever else
-is thrown comes from the storage, and then nobody knows whether it was done. Each of these functions can simply be called again.
+Reasons are in `REASONS` and `REPORTS` of `routes/route.js`. What can't be done throws a `Problem` (`routes/problem.js`) with a
+`code` and a `message` that can be shown. Whatever else is thrown comes from the storage, and then nobody knows whether it was
+done. Each of these functions can simply be called again.
 
 | `code` | |
 |---|---|
@@ -352,18 +366,23 @@ is thrown comes from the storage, and then nobody knows whether it was done. Eac
 | `key` | The app doesn't know this key, or the private key isn't the one for it |
 | `unreadable` | What is in the storage isn't what the service writes |
 
-A page that uses them should show the **name** large and as plain text, the line on the map, and what `compareRoute` says, and offer "Publish" only when `isGood`. The names
-come from strangers.
+A page that uses them should show the **name** large and as plain text, the line on the map, and what `compareRoute` says, and
+offer "Publish" only when `isGood`. The names come from strangers.
 
 ### Approving and signing
 
-Approving is the decision of a person, and can be made anywhere, on the phone too. Signing is what lets a route onto other phones, and needs the private key. **Where that key is, isn't decided yet.** Neither
-way needs a change to the app, the service or the format.
+Approving is the decision of a person, and can be made anywhere, on the phone too. Signing is what lets a route onto other phones,
+and needs the private key. **Where that key is, isn't decided yet.** Neither way needs a change to the app, the service or the
+format.
 
-- **On the owner's own computer**, in the keychain of the Mac, as it was first planned. A route that was approved on the phone is published only after `pnpm routes sign` ran on that Mac. Whoever gets into the Cloudflare account can't put
-  a route on anybody's phone. They could mark one as approved, though, so the command compares each route once more and shows it, and only signs after a yes.
-- **As a secret of the admin Worker.** An approved route is published within minutes, also from the phone. But whoever can deploy that Worker or gets into the Cloudflare account can sign too, and so put
-  any name of 80 characters with any line in Michigan on hikers' phones. The app would still check each against our trails and closures. The only way to end that is an app without this key.
+- **On the owner's own computer**, in the keychain of the Mac, as it was first planned. A route that was approved on the phone is
+  published only after `pnpm routes sign` ran on that Mac. Whoever gets into the Cloudflare account can't put a route on anybody's
+  phone. They could mark one as approved, though, so the command compares each route once more and shows it, and only signs after
+  a yes.
+- **As a secret of the admin Worker.** An approved route is published within minutes, also from the phone. But whoever can deploy
+  that Worker or gets into the Cloudflare account can sign too, and so put any name of 80 characters with any line in Michigan on
+  hikers' phones. The app would still check each against our trails and closures. The only way to end that is an app without this
+  key.
 
 The key is only for routes in both cases. The app doesn't take it for trail data, nor the key of the trail data for routes.
 
@@ -375,29 +394,31 @@ pnpm routes sign         # only signs what is approved, with the key from the ke
 pnpm routes --invented   # the same with invented routes and a key for only that, and without Cloudflare
 ```
 
-For when there is no page, and to try things. It signs in at Cloudflare like the page for hikes, and gets the trails and closures of today into `.maps/`. It can't show a map, so it says which trails a
-route follows, and how far.
+For when there is no page, and to try things. It signs in at Cloudflare like the page for hikes, and gets the trails and closures
+of today into `.maps/`. It can't show a map, so it says which trails a route follows, and how far.
 
 ### The key for the signatures
 
-`pnpm routes:key` makes the key `routes-1`, puts the private part into the keychain of the Mac, and prints the public part. It refuses when there is one already.
-Make a backup of that keychain item: without it, a new key and a new app are needed when the Mac is gone.
-A second key can take over step by step, as the app and these modules can know several.
+`pnpm routes:key` makes the key `routes-1`, puts the private part into the keychain of the Mac, and prints the public part. It
+refuses when there is one already. Make a backup of that keychain item: without it, a new key and a new app are needed when the
+Mac is gone. A second key can take over step by step, as the app and these modules can know several.
 
 ### Going live with routes
 
-Nothing here has been done yet. Each step needs the owner's go, in this order. Commands are for `share/`, unless they say otherwise.
+Nothing here has been done yet. Each step needs the owner's go, in this order. Commands are for `share/`, unless they say
+otherwise.
 
 1. **Agree on the texts**: the [privacy policy](#draft-for-the-privacy-policy) below, and what the app says before publishing.
-2. **Make the key**: `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into `SigningKey.forRoutes` in `LibraryInApp.swift`. A test looks
-   that both are the same. Make a backup of the private part, and **decide [where it is used](#approving-and-signing)**.
-3. **Apple, the app**: in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In `Project.swift`, add this line to the
-   `entitlements` of the target `TrailGood`, then `tuist generate`:
+2. **Make the key**: `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into `SigningKey.forRoutes`
+   in `LibraryInApp.swift`. A test looks that both are the same. Make a backup of the private part, and **decide [where it is
+   used](#approving-and-signing)**.
+3. **Apple, the app**: in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In
+   `Project.swift`, add this line to the `entitlements` of the target `TrailGood`, then `tuist generate`:
    ```swift
    "com.apple.developer.applesignin": ["Default"],
    ```
-4. **Apple, the server**: under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be downloaded only once. It is for ending a
-   sign-in when somebody deletes their account.
+4. **Apple, the server**: under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be
+   downloaded only once. It is for ending a sign-in when somebody deletes their account.
 5. **Make the storage**, without public access or a domain of its own:
    ```sh
    pnpm exec wrangler r2 bucket create trailgood-routes
@@ -405,7 +426,8 @@ Nothing here has been done yet. Each step needs the owner's go, in this order. C
    pnpm exec wrangler r2 bucket lifecycle list trailgood-routes
    ```
    Nothing else there ends by itself: a route stays until the hiker or we take it back.
-6. **In `wrangler.jsonc`**, take the comment marks away from the storage `ROUTES`. Leave `PUBLISHING` at `"off"`, merge, and deploy with the workflow.
+6. **In `wrangler.jsonc`**, take the comment marks away from the storage `ROUTES`. A test holds on to what is there now, here and in step 9, so change it too. Leave `PUBLISHING` at `"off"`, merge, and
+   deploy with the workflow.
 7. **The secrets**, each typed or piped in and never on the command line:
    ```sh
    openssl rand -hex 32 | pnpm exec wrangler secret put ACCOUNT_KEY
@@ -413,21 +435,23 @@ Nothing here has been done yet. Each step needs the owner's go, in this order. C
    pnpm exec wrangler secret put APPLE_KEY_ID        # the ID of the key from step 4
    pnpm exec wrangler secret put APPLE_KEY < AuthKey_XXXXXXXXXX.p8
    ```
-   Nobody needs to know `ACCOUNT_KEY`, and it must never change: every account would be a new one, and nobody could take anything back.
-   Keep the `.p8` file somewhere safe and delete it from the downloads.
+   Nobody needs to know `ACCOUNT_KEY`, and it must never change: every account would be a new one, and nobody could take anything
+   back. Keep the `.p8` file somewhere safe and delete it from the downloads.
 8. **Put the privacy policy online**: the draft below goes into `site/public/privacy.html`. This has to be there before an app
-   that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App Functionality**, **linked** to the user, **not** for tracking. Put the
-   same into `App/Resources/PrivacyInfo.xcprivacy`.
-9. **Switch it on**: `"PUBLISHING": "on"` in `wrangler.jsonc`, with a pull request, then deploy with the workflow. Look that it answers:
+   that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App
+   Functionality**, **linked** to the user, **not** for tracking. Put the same into `App/Resources/PrivacyInfo.xcprivacy`.
+9. **Switch it on**: `"PUBLISHING": "on"` in `wrangler.jsonc`, with a pull request, then deploy with the workflow. Look that it
+   answers:
    ```sh
    curl -s https://share.trailgood.app/v1/routes                                                                 # {"format":1,…
    curl -s -X POST -H 'Content-Type: application/json' -d '{"format":1}' https://share.trailgood.app/v1/routes   # signIn
    ```
-10. **The app**: `PublishedRoutes.isLive = true`, and a TestFlight build. Publish a route with it, approve and sign it, find it on a second iPhone, take it back, and
-    delete the account. Then look that only `list` is left: `pnpm exec wrangler r2 bucket info trailgood-routes`.
+10. **The app**: `PublishedRoutes.isLive = true`, and a TestFlight build. Publish a route with it, approve and sign it, find it on
+    a second iPhone, take it back, and delete the account. Then look in the dashboard that only `list` is left in the storage, and
+    what was used to sign in, which goes within two days.
 
-To switch it off again, set `PUBLISHING` to `"off"` and deploy. Phones keep the list they have, as an answer of 404 changes nothing there. To take all routes from the phones,
-leave it on and take them down.
+To switch it off again, set `PUBLISHING` to `"off"` and deploy. Phones keep the list they have, as an answer of 404 changes
+nothing there. To take all routes from the phones, leave it on and take them down.
 
 ### Draft for the privacy policy
 
@@ -437,23 +461,30 @@ For `site/public/privacy.html`, which goes live as soon as it is merged. So it i
 >
 > On the page of a route you can tap "Publish", so that other hikers can find it. The app first shows exactly what they will get.
 >
-> - **What others get.** The name you gave the route, its length, and its line along trails that are on our map anyway. Not who made it, not when, and nothing about your hikes. Don't
->   put your name or anything private into the name of the route. The app only takes routes that stay on trails we know.
-> - **Signing in.** To publish, you sign in with Apple. We ask Apple for neither your name nor your email address. Apple tells us a number that stands for you in TrailGood. We don't store
->   that number, only a scrambled form of it, which lets us recognize the same account again. It is there so that you can take your routes back, and so that we can block somebody who misuses this. Everything else in
->   the app works without an account.
-> - **What happens with it.** A person at TrailGood looks at each route before anybody else can see it. Until then it is in private storage of ours at Cloudflare, share.trailgood.app. If we don't use it, we delete it there and
->   keep only the reason, so that the app can tell you.
-> - **Taking it back.** Tap "Take it back" whenever you want. The route is then gone from our server, and goes from other phones the next time they get the list of routes, usually within a day of being opened with a connection. Whoever has
->   saved a copy of it keeps that.
-> - **Deleting your account.** In Settings, under "Your data" and "Published routes". It deletes everything you published or that still waits, and ends the sign-in at Apple. Nothing of it stays, with one exception: if we have
->   blocked an account for misuse, we keep its scrambled number, or deleting it would be a way around that.
+> - **What others get.** The name you gave the route, its length, and its line along trails that are on our map anyway. Not who
+>   made it, not when, and nothing about your hikes. Don't put your name or anything private into the name of the route. The app
+>   only takes routes that stay on trails we know.
+> - **Signing in.** To publish, you sign in with Apple. We ask Apple for neither your name nor your email address. Apple tells us
+>   a number that stands for you in TrailGood. We don't store that number, only a scrambled form of it, which lets us recognize
+>   the same account again. It is there so that you can take your routes back, and so that we can block somebody who misuses this.
+>   Everything else in the app works without an account.
+> - **What happens with it.** A person at TrailGood looks at each route before anybody else can see it. Until then it is in
+>   private storage of ours at Cloudflare, share.trailgood.app. If we don't use it, we delete it there and keep only the reason,
+>   so that the app can tell you.
+> - **Taking it back.** Tap "Take it back" whenever you want. The route is then gone from our server, and goes from other phones
+>   the next time they get the list of routes, usually within a day of being opened with a connection. Whoever has saved a copy of
+>   it keeps that.
+> - **Deleting your account.** In Settings, under "Your data" and "Published routes". It deletes everything you published or that
+>   still waits, and ends the sign-in at Apple. Nothing of it stays, with one exception: if we have blocked an account for misuse,
+>   we keep its scrambled number, or deleting it would be a way around that.
 >
-> **Routes of other hikers.** The app gets the list of all published routes from share.trailgood.app, at most once a day, when you open it. It is always the whole list, so nobody learns which route you look at or follow.
-> When you report a route, we learn which one and why, and not who reported it.
+> **Routes of other hikers.** The app gets the list of all published routes from share.trailgood.app, at most once a day, when you
+> open it. It is always the whole list, so nobody learns which route you look at or follow. When you report a route, we learn
+> which one and why, and not who reported it.
 >
-> Cloudflare's server sees the IP address of your connection with each of these requests. We don't store it. Some requests can be in the list that Cloudflare keeps for about a month, with the time and the IP address, but not with
-> which route they were about.
+> Cloudflare's server sees the IP address of your connection with each of these requests. We don't store it. Some requests can be
+> in the list that Cloudflare keeps for about a month, with the time and the IP address, but not with which route they were about.
 
-At the top of the page, "TrailGood has no accounts, no ads and no tracking" becomes "TrailGood has no ads and no tracking, and you need an account only to publish a route". The same goes for "There is no account" further down, for
-"Unless you send a hike, it connects to nothing else by itself", and for "The app and this website don't ask anyone for personal data" under "Children".
+At the top of the page, "TrailGood has no accounts, no ads and no tracking" becomes "TrailGood has no ads and no tracking, and you
+need an account only to publish a route". The same goes for "There is no account" further down, for "Unless you send a hike, it
+connects to nothing else by itself", and for "The app and this website don't ask anyone for personal data" under "Children".

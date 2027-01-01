@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { MODULES } from "./service-files.js";
 import { counted, isMark, LIMITS, LOOKED_AT, MARK, rebuild } from "../hike.js";
 
 const example = readFileSync(new URL("example.json", import.meta.url), "utf8");
@@ -18,7 +19,7 @@ const start = (buckets, onDisk) =>
   new Miniflare({
     ...convertV4MiniflareOptions({
       modulesRoot: folder,
-      modules: ["worker.js", "hike.js"].map((file) => ({ type: "ESModule", path: `${folder}${file}` })),
+      modules: MODULES.map((file) => ({ type: "ESModule", path: `${folder}${file}` })),
       compatibilityDate: "2026-12-01",
       r2Buckets: buckets,
       ratelimits: { LIMIT: { namespace_id: "4101", simple: { limit: 20, period: 60 } } },
@@ -318,4 +319,11 @@ test("is set up to keep nothing about requests", () => {
   assert.equal(setup.preview_urls, false);
   assert.equal(setup.account_id, undefined);
   assert.equal(setup.tail_consumers, undefined);
+});
+
+test("publishing routes is switched off, and a deploy needs no storage for it", () => {
+  const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  const setup = JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, ""));
+  assert.deepEqual(setup.vars, { PUBLISHING: "off" });
+  assert.deepEqual(setup.r2_buckets, [{ binding: "HIKES", bucket_name: "trailgood-shared-hikes" }]);
 });
