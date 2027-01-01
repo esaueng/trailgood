@@ -106,6 +106,8 @@ private struct TurnSearch {
     private static let widest = 35.0
     /// DESIGN.md: no direction within 100 ft of a closed part, m.
     private static let closed = 30.5
+    /// So far to the other side of its hand, m, and so soon after the junction, the walk goes another way at first.
+    private static let hook = (aside: 4.0, within: 20.0)
     /// A way out and back shorter than this is only how the lines are drawn, m.
     private static let leastSpur = 30.0
 
@@ -341,6 +343,7 @@ private struct TurnSearch {
         if let hand = way?.hand, others.contains(where: { Self.way($0)?.hand.map { $0 != hand } ?? false }) {
             way = .look
         }
+        if let hand = way?.hand, hooks(away: hand, from: first, to: last, main, on: walk) { way = .look }
         // Not straight from one to the next.
         if last - first > 10, way != nil {
             let (a, b) = (walk.point(first), walk.point(last))
@@ -352,6 +355,22 @@ private struct TurnSearch {
         return Turns.Junction(
             from: first, to: last, way: way, onto: way == nil ? nil : name(before: first, after: last, on: walk),
             comes: main.comes, leaves: main.comes + main.on, place: middle)
+    }
+
+    /// Whether the walk first goes to the other side than its hand, as where a line has a hook at its junction. Some 100 ft out that
+    /// isn't seen any more, but whoever stands there does see it.
+    private func hooks(
+        away hand: Turns.Way.Hand, from first: Double, to last: Double, _ sight: Sight, on walk: Walk
+    ) -> Bool {
+        let from = walk.point(first)
+        // At a fork the way itself can go a little to the other side.
+        let ahead = sight.comes + (hand == .left ? max(sight.on, 0) : min(sight.on, 0))
+        return stride(from: first, through: last + Self.hook.within, by: 2).contains { offset in
+            let place = walk.point(offset)
+            let turn = TrailGraph.turn(from: ahead, to: from.bearing(to: place))
+            let right = from.distance(to: place) * sin(turn * .pi / 180)
+            return (hand == .left ? right : -right) >= Self.hook.aside
+        }
     }
 
     /// The trails that lead away from a junction, as degrees from straight on.

@@ -127,6 +127,21 @@ struct TurnsTests {
         #expect(found.forward[0].from > 395 && found.forward[0].to < 405)
     }
 
+    /// It goes on to the north, next to another trail, and first leaves the junction to the south. "Left" would lead onto that one.
+    @Test func aWalkThatFirstGoesToTheOtherSideIsForTheMap() throws {
+        func ways(_ first: Coordinate) throws -> [Turns.Way] {
+            let line = [at(-400, 0), at(0, 0), first, at(30, 300)]
+            return try turns(line, trails: [line, [at(0, 0), at(0, 400)], [at(0, 0), at(0, -400)]]).forward
+                .compactMap(\.way)
+        }
+        #expect(try ways(at(6, -6)) == [.look])
+        #expect(try ways(at(6, 6)) == [.left])
+        // Less than the lines are out themselves.
+        #expect(try ways(at(6, -2)) == [.left])
+        // At a fork the way may go a little to the other side, as long as it is the one further over.
+        #expect(try way(on: 18, others: [55]) == .keepLeft)
+    }
+
     @Test func aBendOfTheTrailIsNoTurn() throws {
         let line = fromWest + leg(90).dropFirst()
         #expect(try turns(line, trails: [line]).forward.isEmpty)
