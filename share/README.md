@@ -457,14 +457,14 @@ offer "Publish" only when `isGood`. The names come from strangers.
 ### Approving and signing
 
 Approving is the decision of a person, and can be made anywhere, on the phone too. Signing is what lets a route onto other phones,
-and needs the private key. **Where that key is, isn't decided yet.** Neither way needs a change to the app, the service or the
-format.
+and needs the private key. **That key is on the owner's own computer**, which was decided on January 1, 2027. Changing that needs
+no change to the app, the service or the format.
 
-- **On the owner's own computer**, in the keychain of the Mac, as it was first planned. A route that was approved on the phone is
+- **On the owner's own computer**, in the keychain of the Mac. This is what we do. A route that was approved on the phone is
   published only after `pnpm routes sign` ran on that Mac. Whoever gets into the Cloudflare account can't put a route on anybody's
   phone. They could mark one as approved, though, so the command compares each route once more and shows it, and only signs after
   a yes.
-- **As a secret of the admin Worker.** An approved route is published within minutes, also from the phone. But whoever can deploy
+- **As a secret of the admin Worker**, which we don't do. An approved route is published within minutes, also from the phone. But whoever can deploy
   that Worker or gets into the Cloudflare account can sign too, and so put any name of 80 characters with any line in Michigan on
   hikers' phones. The app would still check each against our trails and closures. The only way to end that is an app without this
   key.
@@ -484,36 +484,39 @@ of today into `.maps/`. It can't show a map, so it says which trails a route fol
 
 ### The key for the signatures
 
-`pnpm routes:key` makes the key `routes-1`, puts the private part into the keychain of the Mac, and prints the public part. It
+`pnpm routes:key` made the key `routes-1` on January 1, 2027. It puts the private part into the keychain of the Mac, and prints the public part. It
 refuses when there is one already. Make a backup of that keychain item: without it, a new key and a new app are needed when the
 Mac is gone. A second key can take over step by step, as the app and these modules can know several.
 
 ### Going live with routes
 
-Nothing here has been done yet. Each step needs the owner's go, in this order. Commands are for `share/`, unless they say
-otherwise.
+Steps 2 to 7 were done on January 1, 2027, except for the deploy in step 6. Everything is still switched off. Each of the others
+needs the owner's go, in this order. Commands are for `share/`, unless they say otherwise.
 
 1. **Agree on the texts**: the [privacy policy](#draft-for-the-privacy-policy) below, and what the app says before publishing.
-2. **Make the key**: `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into `SigningKey.forRoutes`
-   in `LibraryInApp.swift`. A test looks that both are the same. Make a backup of the private part, and **decide [where it is
-   used](#approving-and-signing)**.
-3. **Apple, the app**: in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In
+2. **Make the key** (done): `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into
+   `SigningKey.forRoutes` in `LibraryInApp.swift`. A test looks that both are the same. The private part is [only on the
+   Mac](#approving-and-signing), and still needs a backup somewhere else.
+3. **Apple, the app** (done): in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In
    `Project.swift`, add this line to the `entitlements` of the target `TrailGood`, then `tuist generate`:
    ```swift
    "com.apple.developer.applesignin": ["Default"],
    ```
-4. **Apple, the server**: under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be
-   downloaded only once. It is for ending a sign-in when somebody deletes their account.
-5. **Make the storage**, without public access or a domain of its own:
+4. **Apple, the server** (done): under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be
+   downloaded only once. It is for ending a sign-in when somebody deletes their account. Whether Apple takes the key can't be seen
+   from `/auth/token` with a made-up code or from `/auth/revoke`: both answer the same with a wrong key. Apple's request for moving
+   users to another team does tell (`grant_type=client_credentials`, `scope=user.migration`): 200 with ours, `invalid_client` with
+   another.
+5. **Make the storage** (done), without public access or a domain of its own:
    ```sh
    pnpm exec wrangler r2 bucket create trailgood-routes
    pnpm exec wrangler r2 bucket lifecycle add trailgood-routes used-sign-ins v1/nonces/ --expire-days 2
    pnpm exec wrangler r2 bucket lifecycle list trailgood-routes
    ```
    Nothing else there ends by itself: a route stays until the hiker or we take it back.
-6. **In `wrangler.jsonc`**, take the comment marks away from the storage `ROUTES`. A test holds on to what is there now, here and in step 9, so change it too. Leave `PUBLISHING` at `"off"`, merge, and
-   deploy with the workflow.
-7. **The secrets**, each typed or piped in and never on the command line:
+6. **In `wrangler.jsonc`**, add the storage `ROUTES` (done). A test holds on to what is there, here and in step 9, so change it
+   too. Leave `PUBLISHING` at `"off"`, merge, and deploy with the workflow (**not done yet**).
+7. **The secrets** (done), each typed or piped in and never on the command line:
    ```sh
    openssl rand -hex 32 | pnpm exec wrangler secret put ACCOUNT_KEY
    pnpm exec wrangler secret put APPLE_TEAM          # the ID of the team, 10 characters
@@ -521,7 +524,8 @@ otherwise.
    pnpm exec wrangler secret put APPLE_KEY < AuthKey_XXXXXXXXXX.p8
    ```
    Nobody needs to know `ACCOUNT_KEY`, and it must never change: every account would be a new one, and nobody could take anything
-   back. Keep the `.p8` file somewhere safe and delete it from the downloads.
+   back. Cloudflare never shows a secret again, so both keys are also in the keychain of the owner's Mac, as "TrailGood route
+   accounts" and "TrailGood Sign in with Apple" (the `.p8` file in base64). The file is gone from the downloads.
 8. **Put the privacy policy online**: the draft below goes into `site/public/privacy.html`. This has to be there before an app
    that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App
    Functionality**, **linked** to the user, **not** for tracking. Put the same into `App/Resources/PrivacyInfo.xcprivacy`.

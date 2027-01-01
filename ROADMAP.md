@@ -581,8 +581,9 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 
 **Publish a route**
 
-Built on both sides, and switched off: the server answers as if it weren't there, and the app shows nothing of it. What is left
-needs the owner, step by step, and is in [the service's README](share/README.md#going-live-with-routes).
+Built on both sides, and switched off: the server answers as if it weren't there, and the app shows nothing of it. The sign-in at
+Apple, the storage and the keys are set up since January 1. What is left needs the owner, step by step, and is in [the service's
+README](share/README.md#going-live-with-routes).
 
 - [x] On the page of a route you made, tap **Publish**. See first exactly what others will get: its name, its line and
       its length. Never when you walked it, and not who you are.

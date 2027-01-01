@@ -96,7 +96,7 @@ test("only a key that the app knows signs", async () => {
   const other = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
   await fails("key", review.publish(storage, read, await signRoute(read, { key: "test", privateKey: other }), KEYS));
   await fails("key", review.publish(storage, read, await signRoute(read, { ...signer, key: "toString" }), KEYS));
-  // There is none yet, so as it is nothing can be published.
+  // Without other keys given, only ours counts, and this isn't it.
   await fails("key", review.publish(storage, read, await signRoute(read, signer)));
   const wrong = "bm90IGEga2V5";
   await assert.rejects(signRoute(read, { key: "test", privateKey: wrong }), (error) => error.code === "key" && !error.message.includes(wrong));
@@ -218,5 +218,5 @@ test("README.md says the same as the code", () => {
   for (const name of Object.keys(review)) assert.ok(readme.includes(`\`${name}(`), name);
   assert.ok(lengthOf([[44, -84], [44.01, -84]]) > 1111);
   assert.equal(new TextDecoder().decode(message({ id: "i", name: "n", length: 1, line: "l" }, "k")), "TrailGood route 1\nk\ni\n1\nl\nn");
-  assert.deepEqual(ROUTE_KEYS, {});
+  assert.deepEqual(Object.keys(ROUTE_KEYS), ["routes-1"]);
 });

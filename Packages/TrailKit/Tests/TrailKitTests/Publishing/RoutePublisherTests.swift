@@ -130,7 +130,8 @@ struct RoutePublisherTests {
 
     @Test func isNotLiveYet() {
         #expect(!PublishedRoutes.isLive)
-        #expect(SigningKey.forRoutes.isEmpty)
+        // A key that can't be read would be left out without a word.
+        #expect(SigningKey.forRoutes.map(\.id) == ["routes-1"])
     }
 
     @Test func sendsARouteOnce() async throws {
