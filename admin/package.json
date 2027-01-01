@@ -9,7 +9,7 @@
     "packages": "pnpm --dir ../share/review install --frozen-lockfile --ignore-scripts --silent",
     "build": "node build.js",
     "test": "pnpm packages && node build.js && node --test test/*.test.js",
-    "check": "pnpm packages && wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "check": "pnpm packages && wrangler deploy --config maps/wrangler.jsonc --dry-run --outdir .wrangler/dry-run-maps && wrangler deploy --config wrangler.jsonc --dry-run --outdir .wrangler/dry-run",
     "try": "pnpm packages && node try/try.js",
     "take": "node take.js"
   },

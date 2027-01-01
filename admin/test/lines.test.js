@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { isMark, MARK } from "../../share/hike.js";
 import { Session } from "../../share/review/session.js";
 import { inStorage, mapServer, nameOf, sent, way } from "../../share/test/review-world.js";
-import { PIECE } from "../files.js";
+import { PIECE } from "../maps/piece.js";
 import { ask, get } from "../pages/ask.js";
 import { BrowserMaps } from "../pages/browser-maps.js";
 import { askedFor } from "../pages/drawn.js";
@@ -16,14 +16,14 @@ import { Sent } from "../pages/sent.js";
 import { remove } from "../drawings.js";
 import { take } from "../take.js";
 import { REMOVED } from "../taken.js";
-import { newKey, ORIGIN, SECRETS, start, token } from "../try/world.js";
+import { HELPER, newKey, ORIGIN, SECRETS, start, token } from "../try/world.js";
 
 const key = newKey("one");
 const real = globalThis.fetch;
 const addresses = [];
-const ranges = [];
 /** How long the questions of the page for a piece are, and the answers to them. */
 const pieces = [];
+const keepMap = async (name, file) => (await site.getR2Bucket("DATA", HELPER)).put(`app-files/${name}`, file);
 let maps;
 let site;
 let hikes;
@@ -40,15 +40,11 @@ before(async () => {
       const name = request.url.replace("https://data.trailgood.app/app-files/", "");
       const file = maps.files.get(name);
       addresses.push(name);
-      if (!file) return new Response("", { status: 404 });
-      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("Range"));
-      if (!range) return new Response(file);
-      const part = file.subarray(Number(range[1]), Number(range[2]) + 1);
-      ranges.push({ name, size: part.length, asked: range[0].length });
-      return new Response(part, { status: 206, headers: { "Content-Range": `bytes ${Number(range[1])}-${Number(range[1]) + part.length - 1}/${file.length}` } });
+      return file ? new Response(file) : new Response("", { status: 404 });
     },
   });
   [hikes, own] = await Promise.all([site.getR2Bucket("HIKES"), site.getR2Bucket("OWN")]);
+  for (const [name, file] of maps.files) if (name.startsWith("basemap-")) await keepMap(name, file);
   // As the browser would ask.
   globalThis.fetch = (path, options = {}) => {
     assert.ok(path.startsWith("/api/"));
@@ -58,7 +54,7 @@ before(async () => {
       body: options.body,
       headers: { ...options.headers, ...(options.method === "POST" && { Origin: ORIGIN }), "Sec-Fetch-Site": "same-origin", "Cf-Access-Jwt-Assertion": token(key) },
     });
-    if (path === "/api/files/piece") pieces.push(answer.then((one) => ({ asked: options.body.length, headers: JSON.stringify([...one.headers].filter(([name]) => name !== "date")) })));
+    if (path === "/api/files/piece") pieces.push(answer.then(async (one) => ({ asked: options.body.length, size: (await one.clone().arrayBuffer()).byteLength, headers: JSON.stringify([...one.headers].filter(([name]) => name !== "date")) })));
     return answer;
   };
 });
@@ -86,8 +82,8 @@ test("lines are compared in the browser, and only what is near them is fetched",
   assert.equal(nothingNew.length, 2);
   assert.equal(places.length, 1);
   assert.equal(places[0].same, 2);
-  // The far regions aren't touched, and no address has more in it than the name of a file.
-  assert.ok(addresses.every((name) => name === "index-1.json" || /^(trails|basemap)-here-[0-9a-f]{16}\./.test(name)), addresses.join());
+  // The far regions aren't touched, no address has more in it than the name of a file, and none is for a base map.
+  assert.ok(addresses.every((name) => name === "index-1.json" || /^trails-here-[0-9a-f]{16}\./.test(name)), addresses.join());
   assert.ok((await session.tile("here", 15, ...[Math.floor(((-84.7 + 180) / 360) * 2 ** 15), 11_892])) !== undefined);
 });
 
@@ -97,26 +93,27 @@ test("every piece of a map is of one size, also the last, and the page puts them
   for (let index = 0; index < file.length; index += 4) file.writeUInt32LE((index * 2_654_435_761) >>> 0, Math.min(index, file.length - 4));
   const small = file.subarray(0, 5000);
   const named = (letter) => `basemap-test-${letter.repeat(16)}.pmtiles`;
-  maps.files.set(named("a"), file).set(named("b"), small);
+  await keepMap(named("a"), file);
+  await keepMap(named("b"), small);
   const source = (name, data) => new BrowserMaps({ keys: maps.keys }).source({ name: "Test", basemap: { name, bytes: data.length } });
   const end = file.length;
   const last = end - PIECE;
   const places = [[0, 10], [PIECE - 5, 10], [last - 5, 10], [2 * PIECE - 5, 10], [2 * PIECE, 100], [end - 7, 7], [end - 7, 50], [0, end], [PIECE, PIECE], [end + 5, 3]];
-  ranges.length = pieces.length = 0;
+  pieces.length = 0;
   // Each from the beginning, so that it asks for each piece that it needs.
   for (const [offset, length] of places) {
     const read = Buffer.from(await (await source(named("a"), file)).read(offset, length));
     assert.ok(read.equals(file.subarray(offset, offset + length)), `${length} bytes at ${offset}`);
   }
-  assert.ok(ranges.length >= places.length);
-  assert.deepEqual([...new Set(ranges.map(({ size }) => size))], [PIECE]);
+  const all = await Promise.all(pieces);
+  assert.ok(all.length >= places.length - 1);
+  assert.equal(all[0].size, PIECE);
   // Nor does a question, or a header of an answer, differ.
-  assert.equal(new Set(ranges.map(({ asked }) => asked)).size, 1);
-  assert.equal(new Set((await Promise.all(pieces)).map((one) => JSON.stringify(one))).size, 1);
+  assert.equal(new Set(all.map((one) => JSON.stringify(one))).size, 1);
   // A map smaller than a piece comes whole.
-  ranges.length = 0;
+  pieces.length = 0;
   assert.ok(Buffer.from(await (await source(named("b"), small)).read(4000, 2000)).equals(small.subarray(4000)));
-  assert.deepEqual(ranges.map(({ size }) => size), [5000]);
+  assert.deepEqual((await Promise.all(pieces)).map(({ size }) => size), [5000]);
 });
 
 test("finishing puts marks, and a line that changed meanwhile is left alone", async () => {

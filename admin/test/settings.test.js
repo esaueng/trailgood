@@ -17,9 +17,31 @@ test("one address, no logs, and every file goes through the lock", () => {
   assert.deepEqual(config.observability, { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } });
   assert.equal(config.logpush, false);
   assert.deepEqual(config.r2_buckets.map(({ binding, bucket_name: name }) => [binding, name]), [["HIKES", "trailgood-shared-hikes"], ["OWN", "trailgood-admin"]]);
+  // Nothing that could write to the public files: pieces of maps come from the helper.
+  assert.deepEqual(config.services, [{ binding: "MAPS", service: "trailgood-maps" }]);
   assert.deepEqual(config.vars, {});
   assert.equal(config.account_id, undefined);
   assert.deepEqual(config.triggers?.crons ?? [], []);
+});
+
+test("the helper has no address and no logs, is bound to nothing but the public files, and only reads them", () => {
+  const config = read({ config: here("../maps/wrangler.jsonc") });
+  assert.equal(config.name, "trailgood-maps");
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.deepEqual([config.route, config.routes ?? []], [undefined, []]);
+  assert.deepEqual(config.observability, { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } });
+  assert.equal(config.logpush, false);
+  // Whatever is written there, so that nothing is added unseen.
+  const written = JSON.parse(text("../maps/wrangler.jsonc").replace(/^\s*\/\/.*$/gm, ""));
+  assert.deepEqual(Object.keys(written).sort(), ["$schema", "compatibility_date", "logpush", "main", "name", "observability", "preview_urls", "r2_buckets", "workers_dev"]);
+  assert.deepEqual(written.r2_buckets, [{ binding: "DATA", bucket_name: "trailgood-data" }]);
+  // Wrangler leaves a folder of its own there.
+  assert.deepEqual(readdirSync(here("../maps/")).filter((name) => name !== ".wrangler").sort(), ["piece.js", "worker.js", "wrangler.jsonc"]);
+  const code = text("../maps/worker.js") + text("../maps/piece.js");
+  assert.doesNotMatch(code, /\.(put|delete|list|head|createMultipartUpload|resumeMultipartUpload)\b|fetch\((?!\) \{)|console\.|waitUntil|caches\./);
+  assert.equal(code.match(/env\./g).length, 1);
+  assert.equal(code.match(/bucket\./g).length, 1);
 });
 
 const ours = (folder) => readdirSync(here(folder), { withFileTypes: true }).flatMap((one) =>

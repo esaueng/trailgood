@@ -1,7 +1,7 @@
 # admin.trailgood.app
 
 The private site of TrailGood's owner: what waits, new trails, the state of the trail data, the servers and the app. It is a small
-Cloudflare Worker with plain pages. Only one person gets in.
+Cloudflare Worker with plain pages, and [a helper](#lines-that-hikers-sent) that reads maps. Only one person gets in.
 
 | Page | |
 |---|---|
@@ -41,23 +41,24 @@ lines are compared, what you can do with a place, and why a line is never delete
 - **A drawing** has nothing of the lines in it. It is kept in this site's own storage until it is [taken](#taking-drawings-into-the-trail-data).
 
 **Maps.** `pnpm review` fetches whole maps, so that nobody can tell from a request where a line is. That is up to 162 MB, too much for a phone. Here the
-page asks the Worker for pieces of a map, and the Worker gets them from data.trailgood.app. Where a piece begins stands in the body of the
-page's request, and in the `Range` header of the Worker's. Cloudflare keeps a list of some requests for about a month, with address, size, status and time,
-but with neither of these two. Every piece has 1 MB, toward the page and toward our server. The last one of a map begins earlier and has some of the one before, as its
-size would give it away else. The Worker has no binding to the storage of the maps, as a binding could also write there.
+page asks the Worker for pieces of a map. Which piece stands in the body of the request. Every piece has 1 MB. The last one of a map begins earlier and has some
+of the one before, as its size would give it away else.
 
-What that list can still show:
+The pieces don't come from data.trailgood.app. Cloudflare keeps a list of some of the requests for it, with [the size of the headers in it](https://developers.cloudflare.com/cache/troubleshooting/edge-vs-cache-response-bytes/), and
+one of those headers says where a piece begins and ends. So a small Worker of its own, `trailgood-maps` (`maps/`), reads them from the storage. It has no address. Only
+another Worker of the same account can call it, [without going over the internet](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/), and that is the one of this site. Its one method gives one piece of one base map. A binding to a storage could also write there, and we found
+no setting for one that only reads. So the Worker of this site has no binding to the public files, and in the helper a test looks for anything that would write.
 
-- **Which region.** That this site opened the map of one of 13 regions, each of them several counties large, and when. The same goes for the trails: they come as
-  whole files, and only those of the regions around the lines.
-- **About how many places.** The first piece always comes first, with the directory of the map. After that, each further piece is asked for once while it is in memory. So the number of
-  requests tells how much of the map was looked at, and not where.
-- **Roughly how far into the file.** The size that Cloudflare keeps [counts the headers of the answer too](https://developers.cloudflare.com/cache/troubleshooting/edge-vs-cache-response-bytes/). In what our
-  server answers to the Worker, one of them says where the piece begins and ends. Those numbers have one to nine digits, so a few bytes can tell the first 10 MB of a file from
-  the next 90, and these from the rest. The file is public, and its tiles are in an order that follows the map, so in a large region this can narrow down the part of it, and never to a piece. We can't
-  change that header from here.
+What Cloudflare still keeps (its pages were read on January 1, 2027):
 
-Address, status, cache status and compression are the same for all pieces, and so are the sizes of the questions and of what the page gets.
+- **Which region, about how many pieces, and when.** [For the storage](https://developers.cloudflare.com/r2/platform/metrics-analytics/) that is the name of the file, the operation, whether it worked, and the time, for 31 days. The name is that of the map of one of 13
+  regions, each of them several counties large. Each piece is one operation, and is asked for once while it is in the memory of the page. The trails of a region come as a whole file over data.trailgood.app, and say the same.
+- **That pieces were fetched.** The page's own requests to this site are in Cloudflare's list with an address that is the same for all, the time, and one size. [For both Workers](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) there is how often and when they
+  ran, whether it worked, and how long it took.
+- **How many bytes were read.** What is in a piece always has the same number. Cloudflare's page names "downloaded bytes" for a storage, and a [copy of its schema](https://pages.johnspurlock.com/graphql-schema-docs/cloudflare.html) "retrieved bytes" beside the name of the file. Neither says whether
+  only the content counts. If more did, such as where the piece begins, the number of its digits could tell very roughly how far into the file it is, and in some maps a single piece. We know of nothing that says so, and can't see it from here.
+
+We found no other field that differs from piece to piece, besides how long each took. That wasn't measured.
 
 The index and all whole files are checked in the page, by our signature and their hash. A piece of a map can't be: the hash is for the whole
 file. So a base map is as trustworthy as our own server, which is fine for looking at, and nothing of it goes into a drawing.
@@ -84,7 +85,7 @@ that very moment is never lost: the newer drawing is simply ready again, and the
 the drawing in it, shows up nowhere and stays. A thousand of them are 30 KB. To clear them out, delete whatever in `drawings/` has 27 bytes.
 
 **Live** is what the page says when the published trails have at least 80% of the line just as it was drawn (within 1 m), in stretches from its
-source. They don't name the drawing itself. When only some trail runs there, the page says that and no more.
+source. It goes by length, over all parts of the drawing. They don't name the drawing itself. When only some trail runs there, the page says that and no more.
 
 **trailgood-data's rules** for links, names and files of drawings that lines helped with are in `share/review/data-rules.js` too, so that you hear of a problem
 while you draw. `share/test/data-rules.json` has examples that both were run with.
@@ -106,9 +107,9 @@ pnpm check          # what a deploy would do, without doing it
 ```
 
 Lines, drawings, dates, issues, testers and totals are invented. No account is needed. Only the public trails and maps are real: they come from
-data.trailgood.app, and the first start fetches about 16 MB into `../share/.maps/`.
+data.trailgood.app, and the first start fetches about 16 MB into `../share/.maps/`. The map of another region is fetched whole when you open it, up to 162 MB.
 
-It is the Worker as it would be deployed, with the settings of `wrangler.jsonc` and its lock. `try/try.js` stands where Access stands, and signs tokens with a key that it
+It is the Worker and its helper as they would be deployed, with the settings of both `wrangler.jsonc` and the lock. `try/try.js` stands where Access stands, and signs tokens with a key that it
 makes for each run, for a team, a site and an owner that don't exist. None of that is in the Worker, so it can't be deployed by accident.
 
 `.github/workflows/admin.yml` runs the tests and the check.
@@ -152,10 +153,12 @@ Each step needs the owner's go. Do them in this order, in `admin/`:
    ```
 2. In Cloudflare, under Zero Trust, look at the Access application of `admin.trailgood.app`: one policy, "Allow", with only the owner's address, no "Bypass" and no "Service Auth". It has to
    cover the whole address, without a path. Copy its "Application Audience (AUD) Tag".
-3. Deploy. Nobody gets in yet, as the secrets are missing:
+3. Deploy the helper first, as the site is bound to it. Then the site. Nobody gets in yet, as the secrets are missing:
    ```sh
-   pnpm run packages && pnpm exec wrangler deploy
+   pnpm exec wrangler deploy --config maps/wrangler.jsonc
+   pnpm run packages && pnpm exec wrangler deploy --config wrangler.jsonc
    ```
+   The first command may not name any address. In the dashboard, `trailgood-maps` has no domain and no route, and `workers.dev` and preview addresses are off.
 4. Give it the three secrets. Each command asks for the value, so that it isn't in the history of the Terminal:
    ```sh
    pnpm exec wrangler secret put ACCESS_TEAM       # something.cloudflareaccess.com, without https://
@@ -169,7 +172,7 @@ Each step needs the owner's go. Do them in this order, in `admin/`:
    curl -sS -o /dev/null -w '%{http_code}\n' -H 'Cf-Access-Jwt-Assertion: a.b.c' https://admin.trailgood.app/api/lines
    ```
    Then sign in with the owner's account, and try another account: it may not get in.
-6. In the dashboard of the Worker, see that logs and traces are off and that it has no address besides `admin.trailgood.app`. Keep Web Analytics, Network Error Logging and Logpush for the zone off.
+6. In the dashboard, see that logs and traces are off for both Workers, and that the site has no address besides `admin.trailgood.app`. Keep Web Analytics, Network Error Logging and Logpush for the zone off.
 7. If you like, connect Cloudflare's totals and Apple:
    ```sh
    pnpm exec wrangler secret put CLOUDFLARE_ACCOUNT
@@ -180,9 +183,9 @@ Each step needs the owner's go. Do them in this order, in `admin/`:
    ```
    Then keep the `.p8` file somewhere safe, or delete it: Apple gives it out only once.
 
-**Later deploys** are best done by hand too: `pnpm run packages && pnpm exec wrangler deploy`. Whoever can deploy this Worker can read the lines, so a token for that at GitHub is one more thing that could get
+**Later deploys** are best done by hand too, both commands of step 3 in that order. Whoever can deploy these Workers can read the lines and change the public files, so a token for that at GitHub is one more thing that could get
 lost. The workflow can do it all the same, by hand and on `main` only. It needs a GitHub environment `admin` limited to `main`, with the
-environment secrets `CLOUDFLARE_ADMIN_API_TOKEN` (may edit this Worker and its domain, and nothing else) and `CLOUDFLARE_ADMIN_ACCOUNT_ID`.
+environment secrets `CLOUDFLARE_ADMIN_API_TOKEN` (may edit these two Workers and the domain, and nothing else) and `CLOUDFLARE_ADMIN_ACCOUNT_ID`.
 
 If the site ever has to go at once, `pnpm exec wrangler secret delete OWNER_EMAIL` shuts it for everyone.
 

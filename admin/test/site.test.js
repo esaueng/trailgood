@@ -261,37 +261,25 @@ test("dates are kept in order, and never over a list that wasn't seen", async ()
   }
 });
 
-test("maps come in pieces of one size, and nothing about the owner or the piece goes along in the address", async () => {
-  const name = `basemap-isle-royale-${"a".repeat(16)}.pmtiles`;
-  outside["https://data.trailgood.app/"] = () => new Response("piece", { status: 206, headers: { "Content-Range": "bytes 3145728-4194303/9000000" } });
-  const answer = await post("/api/files/piece", { name, from: "0003145728", bytes: 9_000_000 });
-  assert.equal(await answer.text(), "piece");
-  assert.equal(answer.headers.get("Content-Range"), null);
-  assert.equal(answer.headers.get("Cache-Control"), "no-store");
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0].url, `https://data.trailgood.app/app-files/${name}`);
-  assert.equal(asked[0].headers.range, "bytes=0003145728-0004194303");
-  for (const header of ["cf-access-jwt-assertion", "cookie", "origin", "referer"]) assert.equal(asked[0].headers[header], undefined);
-});
-
-test("only the public files of the app are there, and a whole map never comes as a piece", async () => {
+test("only the public files of the app are there, and a piece of a map is never asked for over the internet", async () => {
   outside["https://data.trailgood.app/"] = () => new Response("all of it", { status: 200 });
   for (const name of ["../secret", "basemap-a.pmtiles", "https://evil.example/", `basemap-a-${"a".repeat(16)}.pmtiles?x`, "", null]) {
     assert.equal((await post("/api/files/piece", { name, from: "0000000000", bytes: 9_000_000 })).status, 400, String(name));
     assert.equal((await post("/api/files/whole", { name })).status, 400, String(name));
   }
   const name = `basemap-a-${"a".repeat(16)}.pmtiles`;
+  assert.equal((await post("/api/files/whole", { name })).status, 400);
   for (const from of [0, "0", "-000000001", "0000000000-", "00000000001", null]) assert.equal((await post("/api/files/piece", { name, from, bytes: 9_000_000 })).status, 400, String(from));
   // One that would end after the map is shorter than the others, so it is never asked for.
   for (const [from, bytes] of [["0007951425", 9_000_000], ["0000000001", 1000], ["0000000000", 0], ["0000000000", "9000000"], ["0000000000", 2 ** 31], ["0000000000", undefined]]) {
     assert.equal((await post("/api/files/piece", { name, from, bytes })).status, 400, `${from} of ${bytes}`);
   }
-  assert.equal(asked.length, 0);
-  // All of it, or another part than was asked for.
-  const first = { name, from: "0000000000", bytes: 9_000_000 };
-  assert.equal((await post("/api/files/piece", first)).status, 502);
-  outside["https://data.trailgood.app/"] = () => new Response("part", { status: 206, headers: { "Content-Range": "bytes 0-3/9000000" } });
-  assert.equal((await post("/api/files/piece", first)).status, 502);
+  // A map that the helper doesn't have.
+  const answer = await post("/api/files/piece", { name, from: "0000000000", bytes: 9_000_000 });
+  assert.equal(answer.status, 502);
+  assert.equal(answer.headers.get("Cache-Control"), "no-store");
+  assert.doesNotMatch(await answer.text(), /basemap|0000|9000/);
+  assert.deepEqual(asked, []);
 });
 
 test("a service that is gone, broken or slow to say why leaks nothing", async () => {

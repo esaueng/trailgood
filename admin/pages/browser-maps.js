@@ -2,7 +2,8 @@
 // "Maps").
 import { RegionMaps } from "../../share/review/regions.js";
 import { Plain } from "../../share/plain.js";
-import { digits, PIECE } from "../files.js";
+import { digits } from "../files.js";
+import { PIECE } from "../maps/piece.js";
 import { ask } from "./ask.js";
 import { openIndex, unpacked, whole } from "./public-files.js";
 

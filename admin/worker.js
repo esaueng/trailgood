@@ -37,7 +37,7 @@ const POST = {
   "/api/drawings/remove": ({ OWN }, body) => drawings.remove(OWN, body),
   "/api/dates": ({ OWN }, body) => dates.save(OWN, body),
   "/api/files/whole": (_, body) => files.whole(body),
-  "/api/files/piece": (_, body) => files.piece(body),
+  "/api/files/piece": ({ MAPS }, body) => files.piece(MAPS, body),
 };
 
 /** Bytes. A drawing of 5,000 points has about 200,000. */

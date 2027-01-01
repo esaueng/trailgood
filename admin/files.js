@@ -1,8 +1,10 @@
 // The public files of the app, for the page: the two signed indexes, trails, and base maps in pieces.
 //
-// They come from data.trailgood.app over the internet and not through a binding to its storage, as a binding could also write there. What is
-// asked for stands in the body, and never in the address (README.md, "Maps").
+// Whole files come from data.trailgood.app, as for everybody. Pieces come from a helper without an address, as a request for one over the
+// internet would leave behind which it was. This Worker has no binding to that storage, as a binding could also write there. What is asked
+// for stands in the body, and never in the address (README.md, "Maps").
 import { Problem, say } from "./answers.js";
+import { lengthOf } from "./maps/piece.js";
 
 const DATA = "https://data.trailgood.app/";
 const SOURCE = "https://github.com/esaueng/trailgood-data/releases/download/";
@@ -14,22 +16,19 @@ const INDEXES = {
   "weather-source": `${SOURCE}weather/weather-1.json`,
 };
 const WHOLE = /^(?:(?:catalog|closures|trails-[a-z0-9-]{1,60})-[0-9a-f]{16}\.json\.gz|attribution-[0-9a-f]{16}\.txt)$/;
-const MAP = /^basemap-[a-z0-9-]{1,60}-[0-9a-f]{16}\.pmtiles$/;
-/** Bytes. Always the same, also for the last one, so that the size of an answer doesn't tell which piece of a map it was. */
-export const PIECE = 1 << 20;
 const fail = (status, words) => {
   throw new Problem(status, words);
 };
 
-async function pass(address, { headers = {}, wanted = 200, range = null } = {}) {
+async function pass(address) {
   let answer;
   try {
     // Only GitHub leads on to where its files are.
-    answer = await fetch(address, { headers, redirect: address.startsWith(SOURCE) ? "follow" : "manual", signal: AbortSignal.timeout(60_000) });
+    answer = await fetch(address, { redirect: address.startsWith(SOURCE) ? "follow" : "manual", signal: AbortSignal.timeout(60_000) });
   } catch {
     fail(502, "No answer from the server with the files.");
   }
-  if (answer.status !== wanted || (range && answer.headers.get("Content-Range") !== range)) {
+  if (answer.status !== 200) {
     await answer.body?.cancel();
     fail(502, "The server with the files doesn't have it for us now.");
   }
@@ -43,12 +42,12 @@ export const whole = ({ name }) => (typeof name === "string" && WHOLE.test(name)
 /** With as many digits as any other, so that the size of a question says nothing either. */
 export const digits = (from) => String(from).padStart(10, "0");
 
-/** A piece of a map that begins at `from`, which is written with `digits`. `bytes` is the size of the map, and only a smaller map than a piece is shorter. */
-export function piece({ name, from: written, bytes }) {
+/** A piece of a map that begins at `from`, which is written with `digits`. `maps` is the helper (maps/worker.js). */
+export async function piece(maps, { name, from: written, bytes }) {
   const from = typeof written === "string" && /^[0-9]{10}$/.test(written) ? Number(written) : NaN;
-  const length = Math.min(PIECE, bytes);
-  const isThere = Number.isInteger(bytes) && bytes > 0 && bytes <= 2 ** 30 && from + length <= bytes;
-  if (typeof name !== "string" || !MAP.test(name) || !isThere) fail(400, "There is no such file.");
-  const last = from + length - 1;
-  return pass(`${DATA}app-files/${name}`, { headers: { Range: `bytes=${written}-${digits(last)}` }, wanted: 206, range: `bytes ${from}-${last}/${bytes}` });
+  const length = lengthOf({ name, from, bytes });
+  if (length === null) fail(400, "There is no such file.");
+  const data = await maps.piece({ name, from, bytes }).catch(() => null);
+  if (data?.byteLength !== length) fail(502, "The server with the files doesn't have it for us now.");
+  return say(200, data, { "Content-Type": "application/octet-stream" });
 }

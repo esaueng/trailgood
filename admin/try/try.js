@@ -3,9 +3,10 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { make } from "../build.js";
-import { github, outside } from "./outside.js";
+import { lengthOf } from "../maps/piece.js";
+import { DATA, file, github, outside } from "./outside.js";
 import { seed } from "./seed.js";
-import { newKey, ORIGIN, SECRETS, start, token } from "./world.js";
+import { HELPER, newKey, ORIGIN, SECRETS, start, token } from "./world.js";
 
 export const STATES = {
   much: "much waits",
@@ -28,6 +29,19 @@ export async function serve(state, { port = 0 } = {}) {
     for (const [path, text] of Object.entries(all)) await bucket.put(path, text);
   }
 
+  /** The real map goes whole into the storage of the helper, the first time that a piece of it is asked for. */
+  const maps = new Map();
+  async function bring(question) {
+    const { name, bytes } = JSON.parse(question);
+    if (maps.has(name) || lengthOf({ name, from: 0, bytes }) === null) return maps.get(name);
+    maps.set(name, put(name).catch(() => maps.delete(name)));
+    return maps.get(name);
+  }
+  async function put(name) {
+    const answer = await file(`${DATA}app-files/${name}`);
+    if (answer.ok) await (await site.getR2Bucket("DATA", HELPER)).put(`app-files/${name}`, await answer.arrayBuffer());
+  }
+
   let host;
   const server = createServer(async (request, response) => {
     // Only under this name, so that no other website can reach it through one of its own.
@@ -39,6 +53,7 @@ export async function serve(state, { port = 0 } = {}) {
     }
     const parts = [];
     for await (const part of request) parts.push(part);
+    if (request.url === "/api/files/piece" && state !== "silent") await bring(Buffer.concat(parts)).catch(() => {});
     const headers = { "Cf-Access-Jwt-Assertion": token(key) };
     for (const name of ["content-type", "sec-fetch-site", "if-none-match"]) if (request.headers[name]) headers[name] = request.headers[name];
     if (request.headers.origin) headers.Origin = request.headers.origin === `http://${host}` ? ORIGIN : request.headers.origin;

@@ -23,6 +23,8 @@
     // Drawings and dates. Private: no public address, no domain of its own.
     { "binding": "OWN", "bucket_name": "trailgood-admin" }
   ],
+  // Gives pieces of the base maps, and can't be reached in any other way (maps/wrangler.jsonc).
+  "services": [{ "binding": "MAPS", "service": "trailgood-maps" }],
   // Nothing about any request is written down.
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
   "logpush": false

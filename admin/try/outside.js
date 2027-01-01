@@ -1,35 +1,27 @@
 // The servers outside, invented: Cloudflare Access, Cloudflare's totals, Apple, GitHub and our own addresses. Only the public maps and trails are
 // the real ones. They come from share/.maps or from data.trailgood.app, as for everybody.
-import { open, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { SECRETS } from "./world.js";
 
 const MAPS = fileURLToPath(new URL("../../share/.maps/", import.meta.url));
-const DATA = "https://data.trailgood.app/";
+export const DATA = "https://data.trailgood.app/";
 const DAY = 86_400_000;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const json = (what, status = 200) => Response.json(what, { status });
 
 /** A file of the app: from the folder of `pnpm review` if it is there, else from the real server. */
-async function file(address, range) {
+export async function file(address) {
   const name = address.slice(`${DATA}app-files/`.length);
   if (address.startsWith(`${DATA}app-files/`) && /^[a-z0-9-]+\.(json\.gz|pmtiles|txt)$/.test(name)) {
     try {
-      if (!range) return new Response(await readFile(MAPS + name));
-      const [from, to] = /^bytes=(\d+)-(\d+)$/.exec(range).slice(1).map(Number);
-      const there = await open(MAPS + name);
-      try {
-        const { bytesRead, buffer } = await there.read(Buffer.alloc(to - from + 1), 0, to - from + 1, from);
-        return new Response(buffer.subarray(0, bytesRead), { status: 206, headers: { "Content-Range": `bytes ${from}-${from + bytesRead - 1}/${(await there.stat()).size}` } });
-      } finally {
-        await there.close();
-      }
+      return new Response(await readFile(MAPS + name));
     } catch {
       // Not here yet.
     }
   }
-  const answer = await fetch(address, { headers: range ? { Range: range } : {} });
-  return new Response(answer.body, { status: answer.status, headers: range ? { "Content-Range": answer.headers.get("Content-Range") ?? "" } : {} });
+  const answer = await fetch(address);
+  return new Response(answer.body, { status: answer.status });
 }
 
 const LONG = "The sign at the second junction points the wrong way, and the app told me that I had left the trail when I was standing right on it. After that it was fine again for about two miles, and then the map jumped back to the parking lot.\nGreat app otherwise. Thank you for making it work without a connection.";
@@ -98,7 +90,7 @@ export const outside = (state, keys) => async (request) => {
   if (url.host === "data.trailgood.app") {
     if (state === "silent") throw new Error("no answer");
     if (state === "failing" && url.pathname.startsWith("/weather/")) return new Response("", { status: 500 });
-    return request.method === "HEAD" ? new Response(null) : file(request.url, request.headers.get("Range"));
+    return request.method === "HEAD" ? new Response(null) : file(request.url);
   }
   // Where the files are copied from. The same ones, as both are signed with a key that we don't have here.
   if (url.host === "github.com") return state === "silent" ? new Response("", { status: 504 }) : file(`${DATA}${url.pathname.split("/").slice(-2).join("/")}`);

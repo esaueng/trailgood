@@ -1,5 +1,5 @@
-// The Worker as it is deployed, in Cloudflare's own runtime on this computer, for the tests and for `pnpm try`. Its settings are those of
-// wrangler.jsonc, read by wrangler itself. Everything outside is invented: the keys of Access, and all servers that it asks.
+// The Worker and its helper as they are deployed, in Cloudflare's own runtime on this computer, for the tests and for `pnpm try`. Their settings
+// are those of the two wrangler.jsonc, read by wrangler itself. Everything outside is invented: the keys of Access, and all servers that it asks.
 //
 // The lock is the real one too. What gets in here are tokens signed with a key that is made anew for each run, for a team, an audience
 // and an owner that don't exist. So there is nothing in the Worker that would let anybody in without a token.
@@ -7,7 +7,7 @@ import { build } from "esbuild";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { fileURLToPath } from "node:url";
-import { unstable_getMiniflareWorkerOptions as optionsOf } from "wrangler";
+import { unstable_getMiniflareWorkerOptions as optionsOf, unstable_readConfig as readConfig } from "wrangler";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -38,9 +38,18 @@ export function token(key, body = claims(), head = {}) {
   return `${text}.${key.sign(text)}`;
 }
 
-let script;
-const bundled = () =>
-  (script ??= build({ entryPoints: [here("../worker.js")], bundle: true, write: false, format: "esm", target: "es2024", logLevel: "warning" }).then(({ outputFiles }) => outputFiles[0].text));
+/** The name of the helper, whose storage DATA has the base maps. */
+export const HELPER = "trailgood-maps";
+const scripts = new Map();
+/** The Worker in this folder, as Miniflare takes it. */
+async function worker(folder, more) {
+  const path = here(`${folder}worker.js`);
+  if (!scripts.has(path)) {
+    scripts.set(path, build({ entryPoints: [path], bundle: true, write: false, format: "esm", target: "es2024", external: ["cloudflare:workers"], logLevel: "warning" }).then(({ outputFiles }) => outputFiles[0].text));
+  }
+  const settings = here(`${folder}wrangler.jsonc`);
+  return { ...optionsOf(settings).workerOptions, name: readConfig({ config: settings }).name, rootPath: here(folder), modules: [{ type: "ESModule", path, contents: await scripts.get(path) }], ...more };
+}
 
 /**
  * @param {object} setup
@@ -49,13 +58,9 @@ const bundled = () =>
  * @param {string[]} [setup.said] Gets what the Worker logs.
  */
 export async function start({ outside, secrets = SECRETS, said = [] }) {
-  const { workerOptions } = optionsOf(here("../wrangler.jsonc"));
-  return new Miniflare(convertV4MiniflareOptions({
-    ...workerOptions,
-    rootPath: here(".."),
-    modules: [{ type: "ESModule", path: here("../worker.js"), contents: await bundled() }],
-    bindings: secrets,
-    outboundService: outside,
-    handleStructuredLogs: ({ message }) => said.push(message),
-  }));
+  const workers = await Promise.all([
+    worker("../", { bindings: secrets, outboundService: outside }),
+    worker("../maps/", { outboundService: () => new Response("The helper asks nobody.", { status: 500 }) }),
+  ]);
+  return new Miniflare(convertV4MiniflareOptions({ workers, handleStructuredLogs: ({ message }) => said.push(message) }));
 }
