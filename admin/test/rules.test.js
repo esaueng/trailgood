@@ -7,6 +7,7 @@ import { way } from "../../share/test/review-world.js";
 import { step } from "../pages/chart.js";
 import { askedFor, inTrails } from "../pages/drawn.js";
 import { jobWords, summary } from "../pages/trail-data.js";
+import { JOBS } from "../pages/github.js";
 import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
 import { day, daysUntil, moment, size, span } from "../pages/words.js";
 
@@ -48,6 +49,9 @@ test("days until a build runs out are those of a calendar, as it stands beside i
 test("files are late when they are old, or when newer ones aren't copied", () => {
   assert.equal(late(edition(3), edition(3), OLD_TRAILS, NOW), null);
   assert.equal(late(edition(3), undefined, OLD_TRAILS, NOW), null);
+  // Overnight, and a run that takes its time.
+  assert.equal(late(edition(16.5), edition(16.5), OLD_TRAILS, NOW), null);
+  assert.match(late(edition(19), edition(19), OLD_TRAILS, NOW), /old/);
   assert.equal(late(edition(3), edition(0.2), OLD_TRAILS, NOW), null);
   assert.match(late(edition(3), edition(1), OLD_TRAILS, NOW), /aren't copied/);
   assert.match(late(edition(50), edition(50), OLD_TRAILS, NOW), /2 days old/);
@@ -71,6 +75,9 @@ test("a job needs care when it failed last, or went well too long ago", () => {
   assert.equal(failing.care, true);
   assert.match(failing.words[0], /^Failed today/);
   assert.equal(jobWords({ every: 2 * HOUR, newest: good, good, failed: null }, NOW).care, true);
+  // The daily check is quiet for 16 hours overnight.
+  const daily = (hours) => jobWords({ ...JOBS[0], newest: run(hours, "success"), good: run(hours, "success"), failed: null }, NOW).care;
+  assert.deepEqual([JOBS[0].file, daily(16.5), daily(19)], ["daily.yml", false, true]);
   assert.equal(jobWords({ every: 2 * HOUR, newest: null, good: null, failed: null }, NOW).care, true);
 });
 
