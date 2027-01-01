@@ -234,7 +234,7 @@ test("one file that isn't JSON keeps no other route from the hikers, and stays a
         for (let turn = 0; turn < 3; turn += 1) {
           assert.deepEqual(await idsOf(storage), rest, step);
           assert.equal(storage.files.get(key).saved, text, step);
-          const isCounted = turn === 0 ? way !== "the account of a deletion" : ["a signature", "a route"].includes(way);
+          const isCounted = turn === 0 || ["a signature", "a route", "the account of a deletion"].includes(way);
           assert.equal(storage.files.get(AT.list).customMetadata.unreadable, isCounted ? "1" : undefined, step);
           age(storage);
         }

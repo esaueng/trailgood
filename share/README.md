@@ -333,7 +333,7 @@ ends with `.json`.
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
 | `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
-| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any |
+| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any ([Damaged files](#damaged-files)) |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |
@@ -346,6 +346,8 @@ ends with `.json`.
 - **One damaged file keeps nothing else from the hikers.** A signature or a route that can't be read is left out of the list, and an account
   that can't be read is left alone. They are only counted, in the metadata of the list, and never deleted or written over by that. Once such a file
   is mended, the next list has the route.
+- **What a hiker takes back goes even when the account can't be read.** If that was cut off, the next list deletes the route and its other
+  marks. Only `going/<id>` stays, and the account is counted each time, until it is mended and can be told.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
 - **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
@@ -361,6 +363,16 @@ ends with `.json`.
 | Routes | 20 for each account, those that were refused too, until they are taken back |
 | Requests | 20 a minute from one address, together with those for hikes. The list is counted by itself |
 
+#### Damaged files
+
+`pnpm routes` says how many there are, with the number that the service wrote when it last made the list. It counts a `published/<id>`
+whose signature or route can't be read, and an account that can't be told what became of its route. An approved route that can't be read
+is named when it is its turn to be signed. Nothing says what is in such a file.
+
+A damaged account is counted for as long as a route that was taken back waits for it. The mark of that route in `going/` has the account in its
+metadata. When it only couldn't be told that its route was refused, or that it was blocked, it is counted that one time, as the route is gone then. Mend
+the file by hand in the storage. The next list does the rest.
+
 ### The modules for the review
 
 Plain functions in `routes/`, for whatever page or command looks at routes. They write no log and ask no server. They use only
@@ -369,7 +381,7 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked }` | Lists of IDs, without reading a route. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
 | `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
@@ -377,7 +389,7 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
 | `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
-| `signApproved(storage, signer, look)` | `{ signed, left }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. One that can't be read is among `left` |
+| `signApproved(storage, signer, look)` | `{ signed, left, unreadable }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. `left` are the others, and `unreadable` those that can't be read, which nobody was asked about |
 
 | `routes/sign.js` | Gives | |
 |---|---|---|

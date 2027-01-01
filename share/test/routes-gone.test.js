@@ -237,6 +237,42 @@ test("a route whose taking back was cut off goes by itself", async () => {
   }
 });
 
+test("a route whose taking back was cut off goes also when the account can't be read", async () => {
+  for (const which of ["waiting", "published"]) {
+    for (const text of ["{", "null"]) {
+      let gone = 0;
+      for (let steps = 0, isOver = false; !isOver; steps += 1) {
+        const all = await begin();
+        const id = all[which];
+        ({ isOver } = await cutOff(steps, () => ask("POST", "routes/take-back", { id }, all.session)));
+        if (!storage.files.has(AT.going(id))) continue;
+        const step = `step ${steps}, ${which}, ${text}`;
+        gone += 1;
+        const key = AT.account(all.account);
+        const { saved } = storage.files.get(key);
+        storage.set(key, text);
+        const rest = which === "waiting" ? [all.published] : [];
+        // It says so each time, and not only once.
+        for (let turn = 0; turn < 3; turn += 1) {
+          mock.timers.tick(11 * MINUTE);
+          assert.deepEqual(await listed(), rest, step);
+          assert.deepEqual(names().filter((name) => name.includes(id)), [AT.going(id)], step);
+          assert.equal(storage.files.get(key).saved, text, step);
+          assert.equal(storage.files.get(AT.list).customMetadata.unreadable, "1", step);
+        }
+        // Once it is mended, the account hears of it.
+        storage.set(key, saved);
+        mock.timers.tick(11 * MINUTE);
+        assert.deepEqual(await listed(), rest, step);
+        fits(all.account, step);
+        assert.ok(own(all.account).gone.includes(id) && !names().some((name) => name.includes(id)), step);
+        assert.equal(storage.files.get(AT.list).customMetadata.unreadable, undefined, step);
+      }
+      assert.ok(gone > 3, String(gone));
+    }
+  }
+});
+
 test("without a list the service says not now, and never that there are no routes", async () => {
   await begin();
   storage.files.delete(AT.list);

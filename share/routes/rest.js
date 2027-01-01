@@ -30,7 +30,7 @@ export class RestStorage extends Api {
     const page = await this.json(`${await this.objects()}?${new URLSearchParams({ prefix, per_page: "1000", ...(cursor && { cursor }) })}`);
     if (!page?.success || !Array.isArray(page.result)) throw new Plain("Cloudflare's list can't be read.");
     const next = page.result_info?.is_truncated === false ? undefined : page.result_info?.cursor;
-    return { objects: page.result.map(({ key }) => ({ key })), truncated: Boolean(next), cursor: next || undefined };
+    return { objects: page.result.map(({ key, custom_metadata }) => ({ key, customMetadata: custom_metadata })), truncated: Boolean(next), cursor: next || undefined };
   }
 }
 

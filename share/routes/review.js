@@ -20,7 +20,14 @@ async function jsonAt(storage, key) {
   }
 }
 
-/** The IDs of what waits, is approved or published, and what was reported for what. Reads no route. */
+/** How many files the Worker couldn't read when it made the list. It says so in the metadata, which comes with the names. */
+async function unreadableIn(storage) {
+  const { objects } = await storage.list({ prefix: AT.list, include: ["customMetadata"] });
+  const number = Number(objects.find(({ key }) => key === AT.list)?.customMetadata?.unreadable);
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+/** The IDs of what waits, is approved or published, what was reported for what, and how many files are damaged. Reads no route. */
 export async function overview(storage) {
   const names = async (folder) => {
     const found = new Set();
@@ -43,6 +50,7 @@ export async function overview(storage) {
     published: routes.filter((id) => published.has(id)),
     reported: [...reported].map(([id, reasons]) => ({ id, reasons })),
     blocked: [...blocked].filter((account) => ACCOUNT.test(account)),
+    unreadable: await unreadableIn(storage),
   };
 }
 
@@ -115,13 +123,13 @@ export async function publish(storage, route, signature, keys = ROUTE_KEYS) {
 }
 
 /**
- * Signs and publishes what is approved.
+ * Signs and publishes what is approved. One that can't be read is `unreadable`, and not among those that were `left` on purpose.
  *
  * @param {{ key: string, privateKey: string | CryptoKey }} signer
  * @param {(route: object) => boolean | Promise<boolean>} look The last look at each. Whatever isn't `true` leaves it as it is.
  */
 export async function signApproved(storage, signer, look, keys = ROUTE_KEYS) {
-  const done = { signed: [], left: [] };
+  const done = { signed: [], left: [], unreadable: [] };
   for (const id of (await overview(storage)).approved) {
     let route;
     try {
@@ -129,7 +137,7 @@ export async function signApproved(storage, signer, look, keys = ROUTE_KEYS) {
     } catch (error) {
       if (error.code !== "unreadable") throw error;
       // The others are signed all the same.
-      done.left.push(id);
+      done.unreadable.push(id);
       continue;
     }
     if (route?.state !== "approved") continue;

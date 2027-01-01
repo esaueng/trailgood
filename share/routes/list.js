@@ -37,12 +37,13 @@ async function renew(storage, old) {
   const swept = String(Date.now());
   const isWhole = old && !old.customMetadata?.unfinished;
   if (!(await putList(storage, linesOf(text), numberOf(text), { swept, ...(!isWhole && UNFINISHED) }, old))) return;
-  await finish(storage);
+  const damaged = await finish(storage);
   for (let turn = 0; turn < 3; turn += 1) {
     const there = await storage.get(AT.list);
     const text = await there.text();
     const lines = linesOf(text);
-    const { next, isAll, unreadable } = await sweep(storage, lines);
+    const { next, isAll, unreadable: others } = await sweep(storage, lines);
+    const unreadable = new Set([...damaged, ...others]).size;
     const wasWhole = !there.customMetadata?.unfinished;
     if (wasWhole && !unreadable && next.join() === lines.join()) return;
     // More than one turn can do: whoever asks next goes on at once. A list that phones already have only gets longer with each turn.
@@ -56,7 +57,7 @@ async function renew(storage, old) {
 const isText = (value, form) => typeof value === "string" && form.test(value);
 
 /**
- * Carries out what was decided. Gives the lines of the new list, and whether that is all of them. What can't be read is left out, counted and
+ * Carries out what was decided. Gives the lines of the new list, whether that is all of them, and what can't be read. That is left out and
  * stays as it is: it may never keep the others from the hikers.
  */
 async function sweep(storage, lines) {
@@ -144,5 +145,5 @@ async function sweep(storage, lines) {
     else if (mark && text) unreadable.add(AT.published(id));
   });
   // By their IDs, which are random. So nothing tells which came first.
-  return { next: [...kept, ...fresh].sort(), isAll: missing.length <= AT_ONCE, unreadable: unreadable.size };
+  return { next: [...kept, ...fresh].sort(), isAll: missing.length <= AT_ONCE, unreadable };
 }

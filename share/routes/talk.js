@@ -31,6 +31,7 @@ export function about(route, found) {
 export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySigning = false }) {
   const all = await overview(storage);
   tell(`${count(all.waiting.length, "route waits", "routes wait")}, ${all.approved.length} approved, ${all.published.length} published, ${all.reported.length} reported.`);
+  if (all.unreadable) tell(`${count(all.unreadable, "file in the storage is", "files in the storage are")} damaged, as the service said when it last made the list (README.md, "Damaged files").`);
   const seen = new Set();
 
   /** Shows a route, and does what the person answers, until it is something. */
@@ -88,7 +89,7 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
   }
 
   if (!signer) return tell("\nThere is no key for the signatures here, so nothing is signed.");
-  const { signed, left } = await signApproved(storage, signer, async (route) => {
+  const { signed, left, unreadable } = await signApproved(storage, signer, async (route) => {
     const found = compareRoute(route, trails);
     // What is closed can have changed since somebody approved it.
     if (!found.isGood) return tell(`\nNot signed:\n${about(route, found)}`);
@@ -97,4 +98,5 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
     return (await ask("Sign it? yes, or nothing to leave it: ")).trim() === "yes";
   }, keys);
   tell(`\n${count(signed.length, "route", "routes")} signed${left.length ? `, ${left.length} left as they are` : ""}.${signed.length ? " On the list within 10 minutes." : ""}`);
+  if (unreadable.length) tell(`${count(unreadable.length, "approved route", "approved routes")} can't be read, so not signed. To be mended or deleted in the storage:\n${unreadable.map((id) => `  ${id}`).join("\n")}`);
 }

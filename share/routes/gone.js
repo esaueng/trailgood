@@ -47,11 +47,11 @@ export async function takeOff(storage, ids) {
   throw new Error("Too many at once");
 }
 
-/** Routes go first, so that nothing can put them on the list again, and last all marks. */
-export async function forget(storage, ids) {
+/** Routes go first, so that nothing can put them on the list again, and last all marks. The `open` ones keep the mark that they are being taken back. */
+export async function forget(storage, ids, open = []) {
   await each(ids, (id) => storage.delete(AT.route(id)));
   await takeOff(storage, new Set(ids));
-  await each(ids, (id) => storage.delete(marksOf(id)));
+  await each(ids, (id) => storage.delete(marksOf(id).filter((mark) => mark !== AT.going(id) || !open.includes(id))));
 }
 
 /** So many of an account are remembered as taken back. */
@@ -102,7 +102,10 @@ export async function leave(storage, account, seen) {
   await storage.delete(AT.account(account));
 }
 
-/** Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. */
+/**
+ * Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. Gives the accounts that a route was taken back from
+ * and that can't be read: the route goes all the same, and its mark stays until the account can be told.
+ */
 export async function finish(storage) {
   const begun = async (folder, isIt) => {
     const found = [];
@@ -111,7 +114,7 @@ export async function finish(storage) {
   };
   for (const [account, { deleting }] of (await begun("accounts", (more) => more?.deleting)).slice(0, 5)) await leave(storage, account, deleting).catch(() => {});
 
-  const going = [];
+  const [going, open, unreadable] = [[], [], new Set()];
   await each((await begun("going", () => true)).slice(0, 50), async ([id, more]) => {
     const route = await storage.head(AT.route(id));
     // The mark is made by whoever has the route. So this can only be one that came later, from somebody else.
@@ -119,9 +122,13 @@ export async function finish(storage) {
     try {
       if (more?.account) await edit(storage, AT.account(more.account), (own) => (own && !own.deleting ? takenBack(own, id) : undefined));
       going.push(id);
-    } catch {
-      // Too many at once.
+    } catch (error) {
+      // Else it was too many at once.
+      if (!(error instanceof Unreadable)) return;
+      unreadable.add(AT.account(more.account));
+      open.push(id);
     }
   });
-  if (going.length) await forget(storage, going);
+  if (going.length || open.length) await forget(storage, [...going, ...open], open);
+  return unreadable;
 }

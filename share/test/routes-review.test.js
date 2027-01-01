@@ -22,7 +22,7 @@ const fails = (code, work) => assert.rejects(work, (error) => error.code === cod
 test("approving publishes nothing, and signing is another step", async () => {
   const route = invented(1);
   const storage = storageWith(route);
-  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [] });
+  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [], unreadable: 0 });
   const read = await review.readRoute(storage, route.id);
   assert.deepEqual([read.name, read.length, read.line, read.account, read.state], [route.name, route.length, route.line, ACCOUNT, "waiting"]);
   assert.deepEqual(read.places[1], [44.5019, -84.6998]);
@@ -35,10 +35,10 @@ test("approving publishes nothing, and signing is another step", async () => {
 
   const seen = [];
   const done = await review.signApproved(storage, signer, ({ name }) => seen.push(name) && false, KEYS);
-  assert.deepEqual([done, seen], [{ signed: [], left: [route.id] }, [route.name]]);
+  assert.deepEqual([done, seen], [{ signed: [], left: [route.id], unreadable: [] }, [route.name]]);
   // Only a clear yes.
   assert.deepEqual((await review.signApproved(storage, signer, () => "yes", KEYS)).signed, []);
-  assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [route.id], left: [] });
+  assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [route.id], left: [], unreadable: [] });
   assert.equal((await review.readRoute(storage, route.id)).state, "published");
   const { key, ed25519 } = JSON.parse(storage.files.get(AT.published(route.id)));
   const text = `TrailGood route 1\ntest\n${route.id}\n${route.length}\n${route.line}\n${route.name}`;
