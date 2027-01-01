@@ -1,10 +1,10 @@
 # share.trailgood.app
 
 A small Cloudflare Worker that takes the hikes people send with the app ("Help the map with this hike"), so a person can look
-at them and use them for the trail data. It is the only thing that anybody sends to TrailGood.
+at them and use them for the trail data.
 
-It can also take the routes that people want to [publish](#publishing-a-route) for other hikers. **That is switched off**: nobody has agreed
-to it yet, and the Worker answers as if it weren't there.
+It also takes the routes that people want to [publish](#publishing-a-route) for other hikers, and gives every phone the list of them. Nobody
+sends anything else to TrailGood.
 
 ## What it takes and stores
 
@@ -490,33 +490,32 @@ Mac is gone. A second key can take over step by step, as the app and these modul
 
 ### Going live with routes
 
-Steps 2 to 7 were done on January 1, 2027, except for the deploy in step 6. Everything is still switched off. Each of the others
-needs the owner's go, in this order. Commands are for `share/`, unless they say otherwise.
+The owner said go on January 1, 2027, and all of it was done that day, but for the try on two iPhones in step 10. This is how, in this
+order, should it ever be needed again. Commands are for `share/`, unless they say otherwise.
 
-1. **Agree on the texts**: the [privacy policy](#draft-for-the-privacy-policy) below, and what the app says before publishing.
-2. **Make the key** (done): `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into
+1. **Agree on the texts**: the [privacy policy](https://trailgood.app/privacy#publish), and what the app says before publishing.
+2. **Make the key**: `pnpm routes:key`. Put the public part into `ROUTE_KEYS` in `routes/keys.js` and into
    `SigningKey.forRoutes` in `LibraryInApp.swift`. A test looks that both are the same. The private part is [only on the
    Mac](#approving-and-signing), and still needs a backup somewhere else.
-3. **Apple, the app** (done): in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In
+3. **Apple, the app**: in the developer account, under Identifiers, `app.trailgood`, turn on "Sign in with Apple". In
    `Project.swift`, add this line to the `entitlements` of the target `TrailGood`, then `tuist generate`:
    ```swift
    "com.apple.developer.applesignin": ["Default"],
    ```
-4. **Apple, the server** (done): under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be
+4. **Apple, the server**: under Keys, make one for "Sign in with Apple" with `app.trailgood` as its primary app. It can be
    downloaded only once. It is for ending a sign-in when somebody deletes their account. Whether Apple takes the key can't be seen
    from `/auth/token` with a made-up code or from `/auth/revoke`: both answer the same with a wrong key. Apple's request for moving
    users to another team does tell (`grant_type=client_credentials`, `scope=user.migration`): 200 with ours, `invalid_client` with
    another.
-5. **Make the storage** (done), without public access or a domain of its own:
+5. **Make the storage**, without public access or a domain of its own:
    ```sh
    pnpm exec wrangler r2 bucket create trailgood-routes
    pnpm exec wrangler r2 bucket lifecycle add trailgood-routes used-sign-ins v1/nonces/ --expire-days 2
    pnpm exec wrangler r2 bucket lifecycle list trailgood-routes
    ```
    Nothing else there ends by itself: a route stays until the hiker or we take it back.
-6. **In `wrangler.jsonc`**, add the storage `ROUTES` (done). A test holds on to what is there, here and in step 9, so change it
-   too. Leave `PUBLISHING` at `"off"`, merge, and deploy with the workflow (**not done yet**).
-7. **The secrets** (done), each typed or piped in and never on the command line:
+6. **In `wrangler.jsonc`**, add the storage `ROUTES`. A test holds on to what is there, here and in step 9, so change it too.
+7. **The secrets**, each typed or piped in and never on the command line:
    ```sh
    openssl rand -hex 32 | pnpm exec wrangler secret put ACCOUNT_KEY
    pnpm exec wrangler secret put APPLE_TEAM          # the ID of the team, 10 characters
@@ -526,54 +525,18 @@ needs the owner's go, in this order. Commands are for `share/`, unless they say 
    Nobody needs to know `ACCOUNT_KEY`, and it must never change: every account would be a new one, and nobody could take anything
    back. Cloudflare never shows a secret again, so both keys are also in the keychain of the owner's Mac, as "TrailGood route
    accounts" and "TrailGood Sign in with Apple" (the `.p8` file in base64). The file is gone from the downloads.
-8. **Put the privacy policy online**: the draft below goes into `site/public/privacy.html`. This has to be there before an app
-   that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App
-   Functionality**, **linked** to the user, **not** for tracking. Put the same into `App/Resources/PrivacyInfo.xcprivacy`.
+8. **Put the privacy policy online**: `site/public/privacy.html`. It has to be there before the service takes anything and before an
+   app that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App
+   Functionality**, **linked** to the user, **not** for tracking. `App/Resources/PrivacyInfo.xcprivacy` says the same.
 9. **Switch it on**: `"PUBLISHING": "on"` in `wrangler.jsonc`, with a pull request, then deploy with the workflow. Look that it
    answers:
    ```sh
    curl -s https://share.trailgood.app/v1/routes                                                                 # {"format":1,…
    curl -s -X POST -H 'Content-Type: application/json' -d '{"format":1}' https://share.trailgood.app/v1/routes   # signIn
    ```
-10. **The app**: `PublishedRoutes.isLive = true`, and a TestFlight build. Publish a route with it, approve and sign it, find it on
+10. **The app**: `PublishedRoutes.isLive = true`, and a TestFlight build. **Still to do:** publish a route with it, approve and sign it, find it on
     a second iPhone, take it back, and delete the account. Then look in the dashboard that only `list` is left in the storage, and
     what was used to sign in, which goes within two days.
 
 To switch it off again, set `PUBLISHING` to `"off"` and deploy. Phones keep the list they have, as an answer of 404 changes
 nothing there. To take all routes from the phones, leave it on and take them down.
-
-### Draft for the privacy policy
-
-For `site/public/privacy.html`, which goes live as soon as it is merged. So it is only here for now.
-
-> **Publishing a route**
->
-> On the page of a route you can tap "Publish", so that other hikers can find it. The app first shows exactly what they will get.
->
-> - **What others get.** The name you gave the route, its length, and its line along trails that are on our map anyway. Not who
->   made it, not when, and nothing about your hikes. Don't put your name or anything private into the name of the route. The app
->   only takes routes that stay on trails we know.
-> - **Signing in.** To publish, you sign in with Apple. We ask Apple for neither your name nor your email address. Apple tells us
->   a number that stands for you in TrailGood. We don't store that number, only a scrambled form of it, which lets us recognize
->   the same account again. It is there so that you can take your routes back, and so that we can block somebody who misuses this.
->   Everything else in the app works without an account.
-> - **What happens with it.** A person at TrailGood looks at each route before anybody else can see it. Until then it is in
->   private storage of ours at Cloudflare, share.trailgood.app. If we don't use it, we delete it there and keep only the reason,
->   so that the app can tell you.
-> - **Taking it back.** Tap "Take it back" whenever you want. The route is then gone from our server, and goes from other phones
->   the next time they get the list of routes, usually within a day of being opened with a connection. Whoever has saved a copy of
->   it keeps that.
-> - **Deleting your account.** In Settings, under "Your data" and "Published routes". It deletes everything you published or that
->   still waits, and ends the sign-in at Apple. Nothing of it stays, with one exception: if we have blocked an account for misuse,
->   we keep its scrambled number, or deleting it would be a way around that.
->
-> **Routes of other hikers.** The app gets the list of all published routes from share.trailgood.app, at most once a day, when you
-> open it. It is always the whole list, so nobody learns which route you look at or follow. When you report a route, we learn
-> which one and why, and not who reported it.
->
-> Cloudflare's server sees the IP address of your connection with each of these requests. We don't store it. Some requests can be
-> in the list that Cloudflare keeps for about a month, with the time and the IP address, but not with which route they were about.
-
-At the top of the page, "TrailGood has no accounts, no ads and no tracking" becomes "TrailGood has no ads and no tracking, and you
-need an account only to publish a route". The same goes for "There is no account" further down, for "Unless you send a hike, it
-connects to nothing else by itself", and for "The app and this website don't ask anyone for personal data" under "Children".

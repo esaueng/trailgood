@@ -4,12 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Privacy policy · TrailGood</title>
-    <meta name="description" content="TrailGood has no accounts, no ads and no tracking. Your hikes stay on your iPhone, on your Apple Watch and in their backups, unless you share or send one, or turn on Apple Health.">
+    <meta name="description" content="TrailGood has no ads and no tracking, and you need an account only to publish a route. Your hikes stay on your iPhone, on your Apple Watch and in their backups, unless you share or send one, or turn on Apple Health.">
     <link rel="canonical" href="https://trailgood.app/privacy">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="TrailGood">
     <meta property="og:title" content="Privacy policy · TrailGood">
-    <meta property="og:description" content="TrailGood has no accounts, no ads and no tracking. Your hikes stay on your iPhone, on your Apple Watch and in their backups, unless you share or send one, or turn on Apple Health.">
+    <meta property="og:description" content="TrailGood has no ads and no tracking, and you need an account only to publish a route. Your hikes stay on your iPhone, on your Apple Watch and in their backups, unless you share or send one, or turn on Apple Health.">
     <meta property="og:url" content="https://trailgood.app/privacy">
     <meta property="og:image" content="https://trailgood.app/og.png">
     <meta property="og:image:width" content="1200">
@@ -40,7 +40,7 @@
       <div class="lake head">
         <div class="wrap title">
           <h1>Privacy policy</h1>
-          <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share or send one, or allow Apple Health. TrailGood has no accounts, no ads and no tracking. The app sends us something only if you tap “Send” on a finished hike to help the map: a part of its line, and nothing that says it’s yours.</p>
+          <p class="lead">Your hikes stay on your iPhone, on your Apple Watch if you use it there, and in their backups, unless you share or send one, or allow Apple Health. TrailGood has no ads and no tracking, and you need an account only to publish a route. The app sends us something of yours only if you ask for it: if you tap “Send” on a finished hike to help the map, a part of its line, and nothing that says it’s yours. If you publish a route, its name, its length and its line, with a sign-in that gives us neither your name nor your email address.</p>
           <p class="date">January 1, 2027</p>
         </div>
       </div>
@@ -57,8 +57,10 @@
           <li><strong>Your favorites.</strong> Which trails and routes have a star, and since when.</li>
           <li><strong>Your settings.</strong> What you choose in Settings, such as light or dark, your units, which warnings you want, and when maps may be downloaded. Also whether finished hikes go to Apple Health, and since when, and whether you want to see your heart rate with them. The heart rate itself is never kept.</li>
           <li><strong>Hikes you sent to help the map.</strong> Which ones, the line that went, the key that can take it back, and a secret number that helps to hide where you started. These are not part of your backups, so they never leave your iPhone, apart from the line itself and, when you take a hike back, its key. When you delete a hike, the line goes from your iPhone too, and only the key stays until our server has deleted the line.</li>
+          <li><strong>Routes you publish.</strong> Which of your routes you published, what others get of them and what became of them. The key that keeps you signed in is in the keychain of your iPhone. None of this is in a backup that another iPhone could use.</li>
+          <li><strong>Routes from other hikers.</strong> The list of all published routes, which is the same for everyone, and which of them you have reported, so that you don’t see those again. This is not part of your backups.</li>
         </ul>
-        <p>We can’t see any of this, except the lines you <a href="#send">send us</a>. There is no account. Apart from that, the app only <a href="#downloads">gets files</a> from our server.</p>
+        <p>We can’t see any of this, except the lines you <a href="#send">send us</a>, the routes you <a href="#publish">publish</a>, and that somebody has reported a route. You need an account only to publish. Apart from that, the app only <a href="#downloads">gets files</a> from our server.</p>
 
         <h2 id="watch">On your Apple Watch</h2>
         <p>On Apple Watch, TrailGood uses your location to show the trails near you, to guide you and to record your hike, also with the screen off. The hike is kept on the watch until your iPhone has saved it, and then stays on your iPhone and in its backups. If you allow it, the watch also saves the hike in <a href="#health">Apple Health</a>. The watch app can’t connect to the internet. It hands your hikes to your iPhone, and to nobody else.</p>
@@ -75,7 +77,7 @@
         <p>Warnings are notifications that the app makes on your iPhone, and taps or notifications that it makes on your Apple Watch. They don’t come from a server.</p>
 
         <h2 id="downloads">Getting trails, closures, weather and maps</h2>
-        <p>The app on your iPhone gets these files from data.trailgood.app, which is our own storage at Cloudflare. Unless you <a href="#send">send a hike</a>, it connects to nothing else by itself: not to OpenStreetMap, and not to the agencies that the data comes from.</p>
+        <p>The app on your iPhone gets these files from data.trailgood.app, which is our own storage at Cloudflare. It gets the list of <a href="#others">routes from other hikers</a> from share.trailgood.app, which is ours too, and connects to that also when you <a href="#send">send a hike</a>, or <a href="#publish">publish or report a route</a>. It connects to nothing else by itself: not to OpenStreetMap, and not to the agencies that the data comes from.</p>
         <ul>
           <li><strong>Trails and closures.</strong> When you open the app, or come back to it after more than an hour, it asks there if there are newer ones, and gets them. It doesn’t do this during a hike. They are always for all of Michigan, so this doesn’t show which trails you look at.</li>
           <li><strong>Weather.</strong> The app gets it in the same way when you open it, and during a hike only if you ask for it. It too is always for all of Michigan. The app looks up the place on your iPhone, so nobody learns which place you look at.</li>
@@ -101,8 +103,22 @@
         </ul>
         <p>Cloudflare’s server sees the IP address of your connection when a line comes or is taken back. We don’t store it with the line or anywhere else. To stop abuse, Cloudflare counts for a minute how many requests come from one address. Some of these requests can also be in the <a href="#requests">list that Cloudflare keeps</a> for about a month, with the time, the IP address and the random name of the line. We never use that list to find out whose line it is.</p>
 
+        <h2 id="publish">Publishing a route</h2>
+        <p>On the page of a route of your own you can tap “Publish this route”, so that other hikers can find it. The app first shows exactly what they would get. Nothing goes until you tap “Publish”, for each route by itself.</p>
+        <ul>
+          <li><strong>What others get.</strong> The name you gave the route, its length, and its line along trails that are on our map anyway. Not who made it, not when, and nothing about your hikes. The app only takes routes that stay on trails we know. Everybody can read the name, so don’t put your own name or anything private into it.</li>
+          <li><strong>Signing in.</strong> To publish, you sign in with Apple. We ask Apple for neither your name nor your email address. Apple tells us a number that stands for you in TrailGood. We don’t store that number, only a scrambled form of it, which lets us recognize the same account again. It is there so that only you can take your routes back, and so that we can block somebody who misuses this. So we can tell which routes are from the same account, but not whose it is. Apple knows that you signed in to TrailGood, and handles that under <a href="https://www.apple.com/legal/privacy/">its own privacy policy</a>. Everything else in the app works without an account.</li>
+          <li><strong>What happens with it.</strong> A person at TrailGood looks at each route before anybody else can get it. It is in private storage of ours at Cloudflare, share.trailgood.app. If we don’t use it, we delete it there and keep only the reason, so that the app can tell you. If we publish it, it stays until you take it back or we take it down. While it waits, the app asks our server how it stands: when you open its page, and otherwise at most once a day when you open the app.</li>
+          <li><strong>What is there with your account.</strong> Which routes are yours, what it takes to recognize that you are signed in, and the random numbers of up to 100 routes you took back, so that one that was still on its way can’t come back. The storage notes when each of these files came. It also notes that a sign-in was used, without saying whose, and deletes that by itself after two days, which can take a day more.</li>
+          <li><strong>Taking it back.</strong> Open the route and tap “Take it back”, or delete the route. It is then gone from our server, and goes from other iPhones the next time they get the list of routes, usually within a day if TrailGood is opened there with a connection. If that doesn’t work at once, such as without a connection, the app tries again about once a minute while it is open, but never while it follows a hike on this iPhone. Until it has worked, others can still get the route. Whoever has saved a copy of it keeps that.</li>
+          <li><strong>Deleting your account.</strong> In the app’s Settings, open “Your data”, then “Published routes”, and tap “Delete your account”. To show that it’s you, you sign in once more. That deletes everything you published or that still waits, and ends the sign-in at Apple. If Apple doesn’t answer, the app says how you can end it yourself. Nothing of the account stays, with one exception: if we have blocked it for misuse, we keep its scrambled number, or deleting it would be a way around that.</li>
+          <li><strong>If you delete the app,</strong> your account and what you published stay. You can sign in again later, also on another iPhone, to take it back or to delete your account.</li>
+        </ul>
+        <p id="others"><strong>Routes from other hikers.</strong> The app gets the list of all published routes from share.trailgood.app, at most once a day, when you open it, and not during a hike. It is always the whole list and the same for everyone, so nobody learns which route you look at or follow. When you report a route, we learn which one and why, but not who reported it.</p>
+        <p>Cloudflare’s server sees the IP address of your connection with each of these requests. We don’t store it. To stop abuse, Cloudflare counts for a minute how many requests come from one address. Some of these requests can also be in the <a href="#requests">list that Cloudflare keeps</a> for about a month, with the time and the IP address, but not with which route they were about.</p>
+
         <h2 id="leaves">What else can leave your iPhone and Apple Watch</h2>
-        <p>The map on the screen is blocked from using the internet. Apart from the downloads above, the hikes you <a href="#send">send to help the map</a>, and what your iPhone and your Apple Watch hand each other, something leaves only in these ways:</p>
+        <p>The map on the screen is blocked from using the internet. Apart from the downloads above, the hikes you <a href="#send">send to help the map</a>, the routes you <a href="#publish">publish or report</a>, and what your iPhone and your Apple Watch hand each other, something leaves only in these ways:</p>
         <ul>
           <li><strong>You share a trail.</strong> The link says which trail it is, and nothing about you or where you are. You choose who gets it.</li>
           <li><strong>You share a hike, or save all hikes as files.</strong> The file of a hike has the name of the hike and the places where GPS found you well enough, with the height if it is known. That can give away where you started and ended, such as your home. When you were there is only in it if you tap “Share it with the times”. The files you get when you save all hikes always have the times. You choose who gets them.</li>
@@ -127,8 +143,10 @@
           <li><strong>A hike you sent to help the map:</strong> open it and tap “Take it back”. Deleting the hike does the same. More about that is <a href="#send">above</a>.</li>
           <li><strong>All hikes:</strong> open “Your data” in the app’s Settings and tap “Delete all hikes”. Their photos and what your pace has learned from them go too, and what you sent of them is taken back. The same page has “Save all hikes as files”, to take them along first.</li>
           <li><strong>What the app learned about your pace:</strong> open “Your pace” in Settings and tap “Forget what it learned”.</li>
-          <li><strong>A route:</strong> open it in Plan and tap “Delete this route”. Hikes you did on it stay, with their copy of the route. A route that you made of a hike stays when you delete the hike, so delete the route too if its line should go.</li>
-          <li><strong>Everything in TrailGood:</strong> delete the app from your iPhone and your Apple Watch. First take back the hikes you sent, as only the app can do that. A hike that your iPhone doesn’t have yet is then gone too. Hikes in Apple Health stay there. You can delete them in the Health app.</li>
+          <li><strong>A route:</strong> open it in Plan and tap “Delete this route”. Hikes you did on it stay, with their copy of the route. A route that you made of a hike stays when you delete the hike, so delete the route too if its line should go. If you published the route, deleting it takes that back too.</li>
+          <li><strong>A route you published:</strong> open it and tap “Publish this route”, then “Take it back”. It stays on your iPhone. More about that is <a href="#publish">above</a>.</li>
+          <li><strong>Your account for publishing:</strong> open “Your data” in Settings, then “Published routes”, and tap “Delete your account”. Everything you published goes with it.</li>
+          <li><strong>Everything in TrailGood:</strong> delete the app from your iPhone and your Apple Watch. First take back the hikes you sent, as only the app can do that. If you published routes and they should go, delete your account first too. A hike that your iPhone doesn’t have yet is then gone too. Hikes in Apple Health stay there. You can delete them in the Health app.</li>
         </ul>
         <p>Older backups can still hold what you deleted until they are replaced or you delete them. A file you have shared stays with whoever has it. After you share a hike or a route, or save all hikes as files, a copy can also stay in the app’s temporary storage. The app tries to remove these copies when it starts. iOS clears this storage from time to time, and deleting the app removes all of it.</p>
         <p>To stop the app from using your location, open Settings on your iPhone and change it for TrailGood. To stop your Apple Watch from saving hikes in Apple Health, change that for TrailGood in the Health settings. There you can also stop it from reading your heart rate.</p>
@@ -150,7 +168,7 @@
         <p>If you write to <!--email_off--><a href="mailto:support@trailgood.app">support@trailgood.app</a><!--/email_off-->, we get your email address and what you send. We use it to answer you and to fix what is wrong, and for nothing else. Ask us to delete it and we will. Please leave out anything we don’t need, such as where you live.</p>
 
         <h2 id="children">Children</h2>
-        <p>The app and this website don’t ask anyone for personal data, and that includes children. If a child has written to us and you want that deleted, tell us.</p>
+        <p>Apart from the sign-in with Apple for publishing a route, which gives us neither a name nor an email address, the app and this website don’t ask anyone for personal data, and that includes children. If a child has written to us or published a route and you want that deleted, tell us.</p>
 
         <h2 id="changes">Changes</h2>
         <p>When this policy changes, the new version is on this page with a new date. Before the app gets any feature that sends something about you, this policy will say what it sends.</p>

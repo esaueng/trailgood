@@ -128,8 +128,8 @@ struct RoutePublisherTests {
     }
     private var states: [OfferedRoutes.State] { get throws { try mine.entries.map(\.state) } }
 
-    @Test func isNotLiveYet() {
-        #expect(!PublishedRoutes.isLive)
+    @Test func isLive() {
+        #expect(PublishedRoutes.isLive)
         // A key that can't be read would be left out without a word.
         #expect(SigningKey.forRoutes.map(\.id) == ["routes-1"])
     }

@@ -151,12 +151,12 @@ Wishes from using the app, sorted on December 28, 2026:
 6. **The detailed map of all Michigan on the watch** ([step 4](#4-apple-watch)). Nobody picks an area: the iPhone gets the
    maps of all regions on Wi-Fi and hands them over. Built, and the maps are published since December 31, but it was not
    tried on a real iPhone and watch.
-7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review. Publishing is
-   built but switched off, and needs the owner for going live.
+7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review. Both are switched
+   on. Publishing still has to be tried on two real iPhones.
 8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
-The server parts of 7 and 8 can be built at the same time as the others. They stay switched off until the privacy policy
-says what is sent, and the owner has agreed to it.
+The server part of 8 can be built at the same time as the others. It stays switched off until the privacy policy says what is
+sent, and the owner has agreed to it.
 
 ## 1. Trust the tracker
 
@@ -506,7 +506,7 @@ published. That is already the rule in the data project, and it is what makes th
 
 An account lets you delete what you sent, and lets us block someone who misuses it. It is for nothing else. What other
 hikers will see needs one: photos, reports and published routes. Sending a hike needs none, as only the people who
-review it see it, and the phone keeps a key to take it back. It is built for routes, and switched off with them.
+review it see it, and the phone keeps a key to take it back. It is built for routes.
 
 - [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you share something with
       others, never when the app opens. With no signal, what you want to send waits and the app asks later.
@@ -581,8 +581,7 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 
 **Publish a route**
 
-Built on both sides, and switched off: the server answers as if it weren't there, and the app shows nothing of it. The sign-in at
-Apple, the storage and the keys are set up since January 1. What is left needs the owner, step by step, and is in [the service's
+Switched on since January 1, 2027, for the testers. What is left is in [the service's
 README](share/README.md#going-live-with-routes).
 
 - [x] On the page of a route you made, tap **Publish**. See first exactly what others will get: its name, its line and
@@ -600,7 +599,9 @@ README](share/README.md#going-live-with-routes).
       into the open data either. Someone who has saved it as their own keeps that copy, and the app says so before you
       publish.
 - [x] Report a route, and block someone who misuses this.
-- [ ] Switch it on, and try all of it with Apple's real sign-in on two iPhones.
+- [x] Switch it on.
+- [ ] Try all of it with Apple's real sign-in on two iPhones.
+- [ ] A page for it in the admin site. Until then, a route is looked at, approved and signed on the command line.
 
 **Photograph a sign or trail map**
 

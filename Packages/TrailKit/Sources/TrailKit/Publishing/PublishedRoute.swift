@@ -3,9 +3,9 @@ import Foundation
 
 /// Routes that hikers offer to others: share/README.md, "Publishing a route", has the contract with the service.
 public enum PublishedRoutes {
-    /// Turns the whole thing on. Until then the app shows nothing of it and asks for nothing. It needs the service, a key
-    /// (`SigningKey.forRoutes`) and the privacy policy: share/README.md, "Going live with routes".
-    public static let isLive = false
+    /// Without it the app shows nothing of all this and asks for nothing. It needs the service, a key (`SigningKey.forRoutes`) and
+    /// the privacy policy: share/README.md, "Going live with routes".
+    public static let isLive = true
 }
 
 /// A route as other hikers get it: a name, a length and a line on trails that are on everybody's map. Nobody can tell from it who
