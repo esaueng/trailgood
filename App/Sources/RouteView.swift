@@ -31,8 +31,10 @@ struct RouteView: View {
                     if plan.isReady { ShareRoute(plan: plan) }
                 }
             }
+            // One of another hiker is as long here as in the lists, and as whoever published it saw it.
             RouteNumbers(
-                length: plan.route.length, shape: plan.route.shape, climb: plan.climb, hasTime: plan.unknown.isEmpty
+                length: published.map { Double($0.length) } ?? plan.route.length, shape: plan.route.shape,
+                climb: plan.climb, hasTime: plan.unknown.isEmpty
             )
             .padding(.top, 12).padding(.bottom, 14)
         } content: {

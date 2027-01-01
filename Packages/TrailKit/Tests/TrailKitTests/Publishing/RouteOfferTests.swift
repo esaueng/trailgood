@@ -40,13 +40,25 @@ struct RouteOfferTests {
 
     /// What others get leads them along the same way on their own iPhones.
     @Test func othersGetTheSameWay() async throws {
-        let wave = (0...300).map { at(Double($0) * 10, 120 * sin(Double($0) / 9)) }
+        // With small bends that nobody needs for finding the way, as most trails have.
+        let wave = (0...300).map { at(Double($0) * 10, 120 * sin(Double($0) / 9) + Double($0 % 2) * 2.5) }
         let edition = try await Self.edition { $0.lines["a"] = wave }
         let offer = await offer(Array(wave[20...280]), on: edition)
         #expect(offer.problem == nil && offer.places.count < 120)
         let theirs = await edition.plan(try #require(offer.route.route))
         #expect(theirs.isReady && theirs.along.map(\.id) == ["a"])
-        #expect(abs(theirs.route.length - Double(offer.route.length)) < 0.02 * theirs.route.length)
+        // To the meter, so that nobody reads another number, in miles or in kilometers.
+        #expect(Int(theirs.route.length.rounded()) == offer.route.length)
+        // The line alone is shorter, and the service takes the length all the same.
+        #expect(Route.length(of: offer.places) < theirs.route.length - 10)
+        #expect(PublishedRoute.fits(offer.route.length, offer.places))
+    }
+
+    /// The same limits as in share/routes/route.js.
+    @Test func theLengthHasToFitTheLine() {
+        let line = [at(0, 0), at(1000, 0)]
+        #expect([956, 1000, 1249].allSatisfy { PublishedRoute.fits($0, line) })
+        #expect([954, 1251].allSatisfy { !PublishedRoute.fits($0, line) })
     }
 
     @Test func aClosedPartCannotBePublished() async throws {

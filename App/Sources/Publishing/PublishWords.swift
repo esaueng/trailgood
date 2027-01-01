@@ -78,6 +78,7 @@ extension RouteBoxProblem {
         case .noConnection: "There’s no connection right now. Try again when you have one."
         case .signIn: "The sign-in didn’t work. Try it again."
         case .blocked: "We don’t take routes from your account any more."
+        case .stopped: "That stopped when your hike began. Try it again after the hike."
         case .notNow, .tooMany, .refused: "Our server can’t do that right now. Try again later."
         }
     }
@@ -93,6 +94,10 @@ enum PublishWords {
         default: "That didn’t work. \(error.localizedDescription)"
         }
     }
+
+    /// After a deletion without an answer. Nobody knows more than that.
+    static let unfinished =
+        "Deleting your account didn’t finish, so we don’t know whether it’s gone. Delete it once more to be sure. It does no harm if it’s gone already."
 
     /// When the sign-in couldn't be ended at Apple.
     static let endAtApple =

@@ -31,6 +31,10 @@ struct PublishedView: View {
             if !routes.mine.isEmpty {
                 SettingsList { ForEach(routes.mine) { row($0) } }
             }
+            // Also after the hike that has stopped it, and when TrailGood was closed meanwhile.
+            if routes.isLeaving, !isBusy {
+                CareNotice(PublishWords.unfinished).padding(.top, 14).accessibilityIdentifier("account-unfinished")
+            }
             if let result {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 14)
                     .accessibilityIdentifier("account-result")
@@ -80,7 +84,9 @@ struct PublishedView: View {
     @ViewBuilder private func row(_ entry: OfferedRoutes.Entry) -> some View {
         let name = entry.name.isEmpty ? "A route without its name" : entry.name
         if let route = entry.route, model.routes.contains(where: { $0.id == route }) {
-            PageLine(name, entry.state.short, page: .publish(route), at: .half)
+            PageLine(name, routes.short(entry), page: .publish(route), at: .half)
+        } else if routes.isLeaving {
+            FactLine(name, routes.short(entry))
         } else if entry.state == .takingBack {
             FactLine(name, entry.state.short, "It may still be there until this has worked.")
         } else {
@@ -118,7 +124,8 @@ struct PublishedView: View {
                 // Closing Apple's sheet is no trouble.
                 guard let words = PublishWords.problem(error) else { return }
                 ask = nil
-                result = words
+                // The notice says it, and more than that nobody knows.
+                result = routes.isLeaving ? nil : words
             }
         }
     }

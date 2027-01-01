@@ -107,7 +107,7 @@ struct HikerRoutesTests {
         try off.publish(offer(), of: UUID())
         try off.report("x", for: .closed)
         try await off.signIn()
-        off.forget(UUID())
+        try off.forget(UUID()) {}
         #expect(!off.isOffered && !off.isBusy && !off.isSignedIn && off.mine.isEmpty && off.others.all.isEmpty)
         // As the app makes it, in a build like those that people get.
         #expect(!PublishedRoutes.isLive && !HikerRoutes().isOffered)
@@ -234,12 +234,66 @@ struct HikerRoutesTests {
         try routes.publish(offer(), of: id)
         try await until { routes.mine.first?.state == .waiting }
         #expect(routes.entry(of: id)?.name == "Evening loop" && routes.entry(of: UUID()) == nil)
-        routes.forget(id)
+        try routes.forget(id) {}
         try await until { routes.mine.isEmpty }
         #expect(asked.last == "take-back")
     }
 
     /// Apple's page can be open when a hike begins on the watch.
+    /// The list on this iPhone has it until the next one comes. It was never from another hiker.
+    @Test func onesOwnRouteIsGoneFromThoseOfOthersOnceItIsTakenBack() async throws {
+        try await routes.signIn()
+        let (id, offer, other) = (UUID(), offer(), route("Another"))
+        try routes.publish(offer, of: id)
+        try await until { routes.mine.map(\.state) == [.waiting] }
+        try give([offer.route, other])
+        routes.run(.others)
+        try await until { routes.others.all.count == 2 && !routes.isBusy }
+        try routes.takeBack(offer.route.id)
+        // At no moment it is neither the hiker's own nor left out.
+        try await until {
+            #expect(routes.isMine(offer.route.id) || routes.others[offer.route.id] == nil)
+            return routes.mine.isEmpty
+        }
+        #expect(routes.others.all.map(\.id) == [other.id])
+        await routes.open()
+        #expect(routes.others.all.map(\.id) == [other.id])
+    }
+
+    /// The question before promises that others don't get it any more.
+    @Test func aRouteStaysWhenTakingItBackCannotBeWrittenDown() async throws {
+        let isFull = Mutex(true)
+        var parts = HikerRoutes.parts(in: folder, keys: [key], box: box, safe: safe, signIn: Apple())
+        parts.mine.disk.willWrite = { if isFull.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) } }
+        let store = RouteStore(root: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        let hikers = HikerRoutes(parts)
+        hikers.mayConnect = { false }
+        let own = Route(name: "Evening loop", savedAt: 1, line: places)
+        try store.save(own)
+        isFull.withLock { $0 = false }
+        try hikers.publish(offer(), of: own.id)
+        isFull.withLock { $0 = true }
+
+        #expect(throws: HikerRoutes.StillThere.self) { try hikers.forget(own.id) { try store.delete(own) } }
+        #expect(store.all().map(\.id) == [own.id] && hikers.mine.map(\.state) == [.sending])
+        isFull.withLock { $0 = false }
+        try hikers.forget(own.id) { try store.delete(own) }
+        #expect(store.all().isEmpty && hikers.mine.map(\.state) == [.takingBack])
+    }
+
+    /// Not here either.
+    @Test func aDeletionWithoutAnAnswerClaimsNothing() async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.map(\.state) == [.waiting] }
+        box.problem.withLock { $0 = .notNow }
+        await #expect(throws: RouteBoxProblem.notNow) { try await routes.deleteAccount() }
+        #expect(routes.isLeaving && routes.mine.map(routes.short) == ["Not known"])
+        box.problem.withLock { $0 = nil }
+        _ = try await routes.deleteAccount()
+        #expect(!routes.isLeaving && routes.mine.isEmpty)
+    }
+
     @Test func aHikeThatBeginsMeanwhileStopsTheSignIn() async throws {
         let isOnAHike = Mutex(false)
         var parts = HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple())

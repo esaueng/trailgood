@@ -20,6 +20,8 @@ public enum RouteBoxProblem: Error, Sendable, Hashable {
     case noConnection
     /// The service can't do it now, or nobody knows whether it did. Trying the same again does no harm.
     case notNow
+    /// A hike has begun. What was on its way may have arrived or not.
+    case stopped
     /// The session has ended, or the sign-in wasn't good.
     case signIn
     case blocked, tooMany
@@ -59,7 +61,12 @@ public actor RoutePublisher {
     private let shelf: RouteShelf
     private let box: any RouteBox
     private let safe: any SessionSafe
-    private let last = Mutex<Task<RouteBoxProblem?, Never>?>(nil)
+    /// What was begun last. It waits for the one before, and ends that too when it is stopped.
+    private struct Step: Sendable {
+        var stop: @Sendable () -> Void
+        var end: @Sendable () async -> Void
+    }
+    private let last = Mutex<Step?>(nil)
 
     /// What a round is for, besides what waits.
     public struct Wish: OptionSet, Sendable {
@@ -84,27 +91,29 @@ public actor RoutePublisher {
     public func run(
         _ wish: Wish = [], mayConnect: @escaping @Sendable () async -> Bool
     ) async -> RouteBoxProblem? {
-        let round = last.withLock { last in
+        await next { await self.round(wish, mayConnect) }
+    }
+
+    /// Everything that connects goes through here: one after the other, and all of it can be stopped.
+    private nonisolated func next<Result: Sendable>(_ work: @escaping @Sendable () async -> Result) async -> Result {
+        let task = last.withLock { last in
             let before = last
-            let round = Task {
+            let task = Task {
                 await withTaskCancellationHandler {
-                    _ = await before?.value
+                    await before?.end()
                 } onCancel: {
-                    before?.cancel()
+                    before?.stop()
                 }
-                return await self.round(wish, mayConnect)
+                return await work()
             }
-            last = round
-            return round
+            last = Step(stop: { task.cancel() }, end: { _ = await task.value })
+            return task
         }
-        return await round.value
+        return await task.value
     }
 
     /// Stops at once, also in the middle of a request: a hike begins.
-    public nonisolated func stop() {
-        let round = last.withLock(\.self)
-        round?.cancel()
-    }
+    public nonisolated func stop() { last.withLock(\.self)?.stop() }
 
     private func round(_ wish: Wish, _ mayConnect: @Sendable () async -> Bool) async -> RouteBoxProblem? {
         var problem: RouteBoxProblem?
@@ -112,7 +121,10 @@ public actor RoutePublisher {
             try await send(mayConnect)
             if wish.contains(.standing), let session = safe.session {
                 try await check(mayConnect)
-                try mine.take(try await box.standing(as: session))
+                let standing = try await box.standing(as: session)
+                // As when it was taken back on another iPhone. The list here can still have it.
+                try shelf.leaveOut(mine.missing(in: standing))
+                try mine.take(standing)
             }
         } catch let error as RouteBoxProblem { problem = error } catch is CancellationError { return nil } catch {
             // The file can't be read or changed now.
@@ -144,7 +156,9 @@ public actor RoutePublisher {
             try await check(mayConnect)
             guard let session = safe.session else { throw RouteBoxProblem.signIn }
             // As it is now, not as it was when the round began.
+            // Nor for an account that is to be deleted.
             if let now = try mine.entries.first(where: { $0.id == entry.id }), now.state == .sending,
+                try !mine.isLeaving,
                 let route = now.published
             {
                 do throws(RouteBoxProblem) {
@@ -155,7 +169,7 @@ public actor RoutePublisher {
                     case .tooMany: try mine.became(entry.id, .notTaken(.tooMany))
                     case .blocked: try mine.became(entry.id, .notTaken(.blocked))
                     case .refused: try mine.became(entry.id, .notTaken(.other))
-                    case .noConnection, .notNow, .signIn: throw error
+                    case .noConnection, .notNow, .stopped, .signIn: throw error
                     }
                 }
             }
@@ -165,6 +179,7 @@ public actor RoutePublisher {
                 // It isn't ours, so there is nothing to take back.
                 if error != .refused { throw error }
             }
+            try shelf.leaveOut([entry.id])
             try mine.isGone(entry.id)
         }
     }
@@ -173,15 +188,55 @@ public actor RoutePublisher {
 
     public nonisolated var isSignedIn: Bool { safe.session != nil }
 
+    /// Throws `.stopped` when a hike begins meanwhile. Then the hiker isn't signed in.
     public func signIn(_ proof: SignInProof) async throws {
-        try safe.keep(try await box.signIn(proof))
+        try await next { [box, safe, mine] in
+            await Self.attempt {
+                try Self.goOn()
+                let session = try await box.signIn(proof)
+                try Self.goOn()
+                try safe.keep(session)
+                // Whoever signs in again wants the account.
+                try? mine.isToLeave(false)
+            }
+        }.get()
     }
 
-    /// Everything that was published or waits is gone with that.
+    /// Everything that was published or waits is gone with that. Without an answer nobody knows whether it is, and `OfferedRoutes.isLeaving` says so
+    /// until it has worked.
     public func deleteAccount(_ proof: SignInProof) async throws -> Bool {
-        let isEnded = try await box.deleteAccount(proof)
-        try safe.keep(nil)
-        try mine.forgetAll()
-        return isEnded
+        try await next { [box, safe, mine, shelf] in
+            await Self.attempt {
+                try Self.goOn()
+                // First what has to be known here if the answer never comes.
+                try shelf.leaveOut(mine.entries.map(\.id))
+                let wasLeaving = try mine.isLeaving
+                try mine.isToLeave(true)
+                let isEnded: Bool
+                do { isEnded = try await box.deleteAccount(proof) } catch {
+                    // Nothing has left, or the service has said no.
+                    let problem = error as? RouteBoxProblem
+                    if problem == .noConnection || problem == .signIn, !Task.isCancelled {
+                        try? mine.isToLeave(wasLeaving)
+                    }
+                    throw error
+                }
+                // It is deleted, whatever works here.
+                try? safe.keep(nil)
+                try? mine.forgetAll()
+                return isEnded
+            }
+        }.get()
+    }
+
+    private static func goOn() throws { if Task.isCancelled { throw RouteBoxProblem.stopped } }
+
+    /// A request that is stopped says only that it has failed.
+    private static func attempt<Value: Sendable>(
+        _ work: @Sendable () async throws -> Value
+    ) async -> Result<Value, any Error> {
+        do { return .success(try await work()) } catch {
+            return .failure(Task.isCancelled ? RouteBoxProblem.stopped : error)
+        }
     }
 }

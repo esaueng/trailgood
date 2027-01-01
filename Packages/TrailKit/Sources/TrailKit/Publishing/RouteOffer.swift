@@ -31,9 +31,10 @@ extension Edition {
     public func offer(_ plan: RoutePlan) async -> RouteOffer {
         let name = Route.clean(plan.route.name).precomposedStringWithCanonicalMapping
         let id = PublishedRoute.newID()
-        func offer(_ places: [Coordinate], _ problem: RouteOffer.Problem?) -> RouteOffer {
+        func offer(_ places: [Coordinate], _ problem: RouteOffer.Problem?, along: RoutePlan = plan) -> RouteOffer {
+            // Along the trails, as every other number of a route. The thinned line cuts the corners.
             let route = PublishedRoute(
-                id: id, name: name, length: Int(Route.length(of: places).rounded()), line: RouteLine.encode(places))
+                id: id, name: name, length: Int(along.route.length.rounded()), line: RouteLine.encode(places))
             return RouteOffer(
                 route: route, problem: problem ?? (PublishedRoute.isName(name) ? nil : .name), places: places)
         }
@@ -61,9 +62,21 @@ extension Edition {
             }
             // Another way than the one that is shown here, such as along a trail right beside it.
             guard abs(theirs.route.length - plan.route.length) <= max(0.02 * plan.route.length, 50) else { continue }
-            return offer(places, nil)
+            let offer = offer(places, nil, along: theirs)
+            if offer.route.length < PublishedRoute.lengths.lowerBound { return self.refused(offer, .tooShort) }
+            guard offer.route.length <= PublishedRoute.lengths.upperBound else {
+                last = .tooLong
+                continue
+            }
+            // A line with more of its places is closer to that.
+            guard PublishedRoute.fits(offer.route.length, places) else { continue }
+            return offer
         }
         return offer(whole, last)
+    }
+
+    private func refused(_ offer: RouteOffer, _ problem: RouteOffer.Problem) -> RouteOffer {
+        RouteOffer(route: offer.route, problem: problem, places: offer.places)
     }
 }
 

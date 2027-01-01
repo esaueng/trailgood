@@ -11,6 +11,7 @@ final class PublishUITests: XCTestCase {
         let app = app(edition, hikers, opening: "Evening walk")
         app.launch()
         saveTheRoute("Evening walk", in: app)
+        let own = figures(in: app)
         openPublishing(in: app)
         XCTAssertTrue(text("The name", in: app).label.contains("Evening walk"))
         XCTAssertTrue(
@@ -31,6 +32,11 @@ final class PublishUITests: XCTestCase {
         let sent = try XCTUnwrap(hikers.arrived().first)
         XCTAssertEqual(Set(sent.keys), ["id", "name", "length", "line"])
         XCTAssertEqual(sent["name"] as? String, "Evening walk")
+        // The same on the page of the route, here, and for everybody else.
+        let length = String(format: "%.1f mi", Double(try XCTUnwrap(sent["length"] as? Int)) / 1609.344)
+        XCTAssertEqual(sent["length"] as? Int, Self.partLength)
+        XCTAssertTrue(plain(text("The length", in: app).label).contains(length), text("The length", in: app).label)
+        XCTAssertTrue(own.contains(length), own)
 
         // What became of it, after a restart too. The keychain still has the session.
         let id = try XCTUnwrap(sent["id"] as? String)
@@ -101,7 +107,9 @@ final class PublishUITests: XCTestCase {
 
     func testFindsSavesAndReportsARouteOfAnotherHiker() throws {
         let (edition, hikers) = try world()
-        try hikers.publish([("Ridge in the morning", Self.part), ("Somewhere else", Self.far)])
+        // Not what the line has here. So whoever shows another number has it from somewhere else.
+        try hikers.publish([("Ridge in the morning", Self.part)], length: 3100)
+        try hikers.publish([("Somewhere else", Self.far)])
         // Nobody has signed this one.
         try hikers.publish([("Put there by somebody", Self.part)], badly: true)
         let app = app(edition, hikers)
@@ -110,7 +118,7 @@ final class PublishUITests: XCTestCase {
         let found = hikerRoute("Ridge in the morning", in: app)
         XCTAssertTrue(found.waitForExistence(timeout: 20), "Asked for: \(hikers.asked)")
         scroll(to: found, in: app)
-        XCTAssertTrue(found.label.contains("From a hiker"), found.label)
+        XCTAssertTrue(plain(found.label).contains("From a hiker, 1.9 mi"), found.label)
         XCTAssertFalse(hikerRoute("Somewhere else", in: app).exists)
         XCTAssertFalse(hikerRoute("Put there by somebody", in: app).exists)
         found.tap()
@@ -120,6 +128,7 @@ final class PublishUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Route from a hiker'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["Share"].exists)
+        XCTAssertTrue(hasLength("1.9 mi", in: app))
 
         // A copy is the hiker's own.
         raiseTheSheet(in: app)
@@ -224,12 +233,23 @@ final class PublishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Evening walk, Waiting"].waitForExistence(timeout: 5))
         let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete your account'")).firstMatch
         scroll(to: delete, in: app)
+        try hikers.set("full", true)
         delete.tap()
         tapApple(in: app)
+        // The service didn't answer. Nobody knows, so nothing says that it is deleted, or that it isn't.
+        let unfinished = app.staticTexts["account-unfinished"]
+        XCTAssertTrue(unfinished.waitForExistence(timeout: 10))
         let result = app.staticTexts["account-result"]
+        XCTAssertFalse(result.exists)
+        XCTAssertTrue(app.buttons["Evening walk, Not known"].exists)
+        try hikers.set("full", false)
+        scroll(to: delete, in: app)
+        delete.tap()
+        tapApple(in: app)
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         XCTAssertTrue(result.label.contains("couldn’t tell Apple"), result.label)
-        XCTAssertFalse(app.buttons["Evening walk, Waiting"].exists)
+        XCTAssertFalse(unfinished.exists)
+        XCTAssertFalse(app.buttons["Evening walk, Waiting"].exists || app.buttons["Evening walk, Not known"].exists)
         XCTAssertEqual(try hikers.arrived().count, 0)
     }
 
@@ -273,8 +293,10 @@ extension AccessibilityUITests {
 
     private func lookAtAll(_ textSize: String, _ colors: String) throws {
         let (edition, hikers) = try world()
+        // Like the hiker's own one in these pictures, so it has to look as long.
+        try hikers.publish([("Ridge in the morning", Self.part)], length: Self.partLength)
         try hikers.publish([
-            ("Ridge in the morning", Self.part), ("Around the whole ridge", Self.loop), ("Somewhere else", Self.far),
+            ("Around the whole ridge", Self.loop), ("Somewhere else", Self.far),
         ])
         let app = app(edition, hikers, opening: "Evening walk")
         app.launchArguments += [
@@ -370,6 +392,18 @@ extension AccessibilityUITests {
         all.tap()
         XCTAssertTrue(hikerRoute("Ridge in the morning", in: app).waitForExistence(timeout: 10))
         try look("15 Routes from hikers")
+
+        closePages(in: app)
+        try hikers.set("full", true)
+        openTheAccount(in: app)
+        bringUp(delete, in: app)
+        delete.tap()
+        bringUp(app.buttons["apple"].firstMatch, in: app)
+        tapApple(in: app)
+        let unfinished = app.staticTexts["account-unfinished"]
+        XCTAssertTrue(unfinished.waitForExistence(timeout: 10))
+        bringUp(unfinished, in: app)
+        try look("16 The account, not known")
     }
 }
 
@@ -379,6 +413,8 @@ extension XCTestCase {
 
     /// A walk on Norway Ridge, from the parking.
     fileprivate static var part: [Place] { Array(loop.prefix(24)) }
+    /// m. So long the app says it is, along the trail.
+    fileprivate static var partLength: Int { 2022 }
     /// A line that is on no trail there. The app would say so, and it is nowhere near the others.
     fileprivate static var far: [Place] { loop.prefix(24).map { ($0.latitude + 0.6, $0.longitude) } }
 
@@ -482,6 +518,18 @@ extension XCTestCase {
             .firstMatch
     }
 
+    /// The numbers at the top of the page of a route.
+    fileprivate func figures(in app: XCUIApplication) -> String {
+        let figures = app.descendants(matching: .any)["route-figures"].firstMatch
+        XCTAssertTrue(figures.waitForExistence(timeout: 10))
+        return plain(figures.descendants(matching: .any).allElementsBoundByIndex.map(\.label).joined(separator: ", "))
+    }
+    /// A number and its unit stay on one line, so the space between them isn't a usual one.
+    fileprivate func plain(_ text: String) -> String {
+        text.replacing("\u{A0}", with: " ").replacing("\u{202F}", with: " ")
+    }
+    fileprivate func hasLength(_ length: String, in app: XCUIApplication) -> Bool { figures(in: app).contains(length) }
+
     /// A line of a list, by how it begins.
     fileprivate func text(_ start: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
@@ -536,18 +584,23 @@ struct TestHikers {
     }
 
     /// Puts routes on the list that every iPhone gets, next to those that are there.
-    func publish(_ routes: [(name: String, places: [XCTestCase.Place])], badly: Bool = false) throws {
+    ///
+    /// - Parameter length: m, along the trails. Of the line alone when there is none.
+    func publish(_ routes: [(name: String, places: [XCTestCase.Place])], length: Int? = nil, badly: Bool = false) throws
+    {
         let file = folder.appending(path: "list.json")
         let old = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["routes"]
         let new = try routes.map { name, places -> [String: Any] in
             let id = UUID().uuidString.replacing("-", with: "").lowercased()
-            let length = Int(
-                zip(places, places.dropFirst()).reduce(0) { sum, pair in
-                    sum
-                        + hypot(
-                            (pair.1.latitude - pair.0.latitude) * 111_195,
-                            (pair.1.longitude - pair.0.longitude) * 78_600)
-                })
+            let length =
+                length
+                ?? Int(
+                    zip(places, places.dropFirst()).reduce(0) { sum, pair in
+                        sum
+                            + hypot(
+                                (pair.1.latitude - pair.0.latitude) * 111_195,
+                                (pair.1.longitude - pair.0.longitude) * 78_600)
+                    })
             let line = Self.encode(places)
             // share/README.md, "The signature".
             let message = Data("TrailGood route 1\ntest\n\(id)\n\(length)\n\(line)\n\(name)".utf8)

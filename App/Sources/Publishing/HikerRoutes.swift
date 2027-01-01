@@ -22,6 +22,8 @@ final class HikerRoutes {
     @ObservationIgnored private var reading = 0
     private(set) var mine: [OfferedRoutes.Entry] = []
     private(set) var isSignedIn = false
+    /// The account was to be deleted, and nobody knows whether that went through.
+    private(set) var isLeaving = false
     /// Why something of the hiker's own still waits, or isn't known.
     private(set) var problem: RouteBoxProblem?
     /// How many rounds there are now.
@@ -92,7 +94,7 @@ final class HikerRoutes {
     func report(_ id: PublishedRoute.ID, for reason: RouteReport) throws {
         guard let parts else { return }
         try parts.shelf.hide(id)
-        others = others.without(id)
+        others = others.without([id])
         // One that is being read right now may still have it, or is a newer one.
         reading += 1
         Task { await open() }
@@ -105,6 +107,12 @@ final class HikerRoutes {
     func entry(of route: Route.ID) -> OfferedRoutes.Entry? {
         // One that is still being taken back can be there next to the new one.
         mine.last { $0.route == route && $0.state != .takingBack } ?? mine.last { $0.route == route }
+    }
+
+    /// How it stands, on a line that leads to its page.
+    func short(_ entry: OfferedRoutes.Entry) -> String {
+        // Those that are over weren't there any more anyway.
+        isLeaving && !entry.state.isOver ? "Not known" : entry.state.short
     }
 
     /// Only with this the service knows whose routes they are. Apple asks the hiker.
@@ -132,19 +140,25 @@ final class HikerRoutes {
         run()
     }
 
-    /// The hiker's own route was deleted here, so what others can get of it goes too.
-    func forget(_ route: Route.ID) {
-        guard let parts, entry(of: route) != nil else { return }
-        try? parts.mine.forget(route)
-        run()
+    /// The hiker deletes a route of their own, so what others can get of it goes too, as the question before has promised. That is written down
+    /// first: without the route, nobody could try it again. When it can't be, the route stays.
+    func forget(_ route: Route.ID, delete: () throws -> Void) throws {
+        let isThere = entry(of: route) != nil
+        do { try parts?.mine.forget(route) } catch { throw StillThere(reason: error.localizedDescription) }
+        if isThere { run() }
+        try delete()
+    }
+
+    struct StillThere: LocalizedError {
+        var reason: String
+        var errorDescription: String? { "It’s still here, as we couldn’t take it back from other hikers. \(reason)" }
     }
 
     /// - Returns: Whether Apple has ended the sign-in too.
     func deleteAccount() async throws -> Bool {
         guard let parts else { return true }
-        let isEnded = try await parts.publisher.deleteAccount(try await proof(parts.signIn))
-        look()
-        return isEnded
+        defer { look() }
+        return try await parts.publisher.deleteAccount(try await proof(parts.signIn))
     }
 
     // MARK: Rounds
@@ -194,7 +208,11 @@ final class HikerRoutes {
     /// When they can't be read now, they are as they were.
     private func look() {
         guard let parts else { return }
+        // Before they are missing from the hiker's own.
+        let left = Set(parts.shelf.leftOut)
+        if others.all.contains(where: { left.contains($0.id) }) { others = others.without(left) }
         if let now = try? parts.mine.entries { mine = now }
+        if let now = try? parts.mine.isLeaving { isLeaving = now }
         isSignedIn = parts.publisher.isSignedIn
     }
 }

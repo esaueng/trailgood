@@ -8,12 +8,29 @@ enum RouteList {
     static let largest = 16 << 20
     static let most = 20_000
 
-    private struct File: Decodable {
+    /// What tests put into the decoder in place of `most`.
+    static let atMost = CodingUserInfoKey(rawValue: "most")!
+
+    struct File: Decodable {
         var format: Int
-        var routes: [Entry]
+        var routes: [Entry] = []
+
+        private enum Key: CodingKey { case format, routes }
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: Key.self)
+            format = try values.decode(Int.self, forKey: .format)
+            var all = try values.nestedUnkeyedContainer(forKey: .routes)
+            let most = decoder.userInfo[RouteList.atMost] as? Int ?? RouteList.most
+            // The others aren't even looked at.
+            while !all.isAtEnd, routes.count < most { routes.append(try all.decode(Entry.self)) }
+        }
     }
+    /// Which of two lists is the newer one. The service makes it, and nobody signs it: share/README.md, "The list", says what it is good for.
+    private struct Number: Decodable { var number: Int }
+    static func number(of data: Data) -> Int? { (try? JSONDecoder().decode(Number.self, from: data))?.number }
+
     /// One that can't be read is left out, and the others are used.
-    private struct Entry: Decodable {
+    struct Entry: Decodable {
         var route: PublishedRoute?
         var key: String?
         var signature: Data?
@@ -33,7 +50,7 @@ enum RouteList {
         let file = try JSONDecoder().decode(File.self, from: data)
         guard file.format == format else { throw CocoaError(.fileReadCorruptFile) }
         var ids: Set<String> = []
-        return file.routes.prefix(most).compactMap { entry in
+        return file.routes.compactMap { entry in
             guard let route = entry.route, let signature = entry.signature,
                 keys.contains(where: {
                     $0.id == entry.key && $0.key.isValidSignature(signature, for: route.message(key: $0.id))
@@ -55,6 +72,7 @@ public struct RouteShelf: Sendable {
     var disk = Disk()
     private var list: URL { folder.appending(path: "list.json") }
     private var hidden: URL { folder.appending(path: "hidden.json") }
+    private var left: URL { folder.appending(path: "left.json") }
     /// s. The list is for everybody the same, and asked for no more often than this.
     static let day = 86_400.0
 
@@ -66,7 +84,7 @@ public struct RouteShelf: Sendable {
     /// The ones to show. Each signature is checked again, so off the main thread.
     public func routes() -> [PublishedRoute] {
         guard let data = try? Data(contentsOf: list), let all = try? RouteList.read(data, keys: keys) else { return [] }
-        let hidden = hiddenOnes
+        let hidden = Set(ids(in: hidden)).union(ids(in: left))
         return all.filter { !hidden.contains($0.id) }
     }
 
@@ -77,21 +95,45 @@ public struct RouteShelf: Sendable {
         return !(0..<Self.day).contains(now.timeIntervalSince(date))
     }
 
-    /// In place of the old one, which stays when this isn't a list. What isn't in it is gone with that.
-    public func take(_ data: Data) throws {
-        _ = try RouteList.read(data, keys: keys)
+    /// In place of the old one, which stays when this isn't a list, or an older one. What isn't in it is gone with that.
+    public func take(_ data: Data, at now: Date = .now) throws {
+        let routes = try RouteList.read(data, keys: keys)
+        if let have = (try? Data(contentsOf: list)).flatMap(RouteList.number(of:)),
+            have > RouteList.number(of: data) ?? 0,
+            // The numbers are ms. One from the future is wrong, and would keep out every list for who knows how long.
+            Double(have) / 1000 < now.timeIntervalSince1970 + Self.day
+        {
+            // It has been asked for today all the same.
+            try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: list.path)
+            return
+        }
         try makeFolder()
         try disk.write(data, to: list)
+        // The service has taken them off, and a list from before that is never taken again.
+        let there = Set(routes.map(\.id))
+        let before = ids(in: left)
+        let after = before.filter(there.contains)
+        if after != before { try? disk.write(JSONEncoder().encode(after), to: left) }
     }
 
-    private var hiddenOnes: [String] {
-        (try? Data(contentsOf: hidden)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+    private func ids(in file: URL) -> [String] {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
     }
 
     /// For good, on this iPhone only.
-    public func hide(_ id: PublishedRoute.ID) throws {
+    public func hide(_ id: PublishedRoute.ID) throws { try add([id], to: hidden) }
+
+    /// The hiker's own ones that are taken back. The list here still has them until the next one comes, and nobody else knows by then
+    /// that they aren't from another hiker.
+    func leaveOut(_ ids: some Sequence<PublishedRoute.ID>) throws { try add(ids, to: left) }
+    public var leftOut: [PublishedRoute.ID] { ids(in: left) }
+
+    private func add(_ new: some Sequence<PublishedRoute.ID>, to file: URL) throws {
+        let before = ids(in: file)
+        let new = Set(new).subtracting(before)
+        guard !new.isEmpty else { return }
         try makeFolder()
-        try disk.write(JSONEncoder().encode(hiddenOnes.filter { $0 != id } + [id]), to: hidden)
+        try disk.write(JSONEncoder().encode(before + new.sorted()), to: file)
     }
 
     private func makeFolder() throws {
@@ -118,7 +160,9 @@ public struct RouteFinder: Sendable {
 
     private init(all: [Found]) { self.all = all }
 
-    public func without(_ id: PublishedRoute.ID) -> RouteFinder { RouteFinder(all: all.filter { $0.id != id }) }
+    public func without(_ ids: Set<PublishedRoute.ID>) -> RouteFinder {
+        RouteFinder(all: all.filter { !ids.contains($0.id) })
+    }
 
     public subscript(_ id: PublishedRoute.ID) -> PublishedRoute? { all.first { $0.id == id }?.published }
 

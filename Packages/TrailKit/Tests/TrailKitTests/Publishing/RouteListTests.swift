@@ -95,6 +95,16 @@ struct RouteListTests {
         }
     }
 
+    /// Whatever comes after as many as there may be isn't even decoded.
+    @Test func looksAtNoMoreThanItUses() throws {
+        let routes = (0..<10).map { testRoute("Route \($0)") }
+        let decoder = JSONDecoder()
+        decoder.userInfo[RouteList.atMost] = 3
+        let file = try decoder.decode(RouteList.File.self, from: testList(routes))
+        #expect(file.routes.compactMap(\.route) == Array(routes.prefix(3)))
+        #expect(try JSONDecoder().decode(RouteList.File.self, from: testList(routes)).routes.count == 10)
+    }
+
     @Test func linesComeBackAsTheyWere() {
         let line = [at(0, 0), at(300, -200), at(-5000, 7000), at(0, 0)]
         let rounded = RouteLine.rounded(line)
@@ -136,6 +146,55 @@ struct RouteListTests {
         // One that is taken back is missing from the next.
         try shelf.take(testList([two]))
         #expect(shelf.routes() == [two])
+    }
+
+    private func list(_ routes: [PublishedRoute], _ number: Any) throws -> Data {
+        var all = try #require(try JSONSerialization.jsonObject(with: testList(routes)) as? [String: Any])
+        all["number"] = number
+        return try JSONSerialization.data(withJSONObject: all)
+    }
+
+    /// As from a cache. But nothing may keep a newer one out for long.
+    @Test func anOlderListDoesNotTakeThePlaceOfANewerOne() throws {
+        let shelf = try shelf()
+        let (old, new) = (testRoute("Old"), testRoute("New"))
+        let now = Date.now
+        let number = Int(now.timeIntervalSince1970 * 1000)
+        try shelf.take(list([new], number), at: now)
+        #expect(shelf.routes() == [new])
+        for older in [try list([old, new], number - 1), try testList([old, new]), try list([old], "x")] {
+            try shelf.take(older, at: now + 90_000)
+            #expect(shelf.routes() == [new])
+            // It isn't asked for over and over.
+            #expect(!shelf.isOld(at: now + 90_001))
+        }
+        try shelf.take(list([old, new], number), at: now)
+        #expect(shelf.routes() == [old, new])
+        // The storage was made anew. That is later, so its number is higher.
+        try shelf.take(list([old], number + 1), at: now)
+        #expect(shelf.routes() == [old])
+        // The clock of the service was wrong by years. The next one that is right is taken all the same.
+        try shelf.take(list([new], number * 2), at: now)
+        #expect(shelf.routes() == [new])
+        try shelf.take(list([old], number + 2), at: now)
+        #expect(shelf.routes() == [old])
+    }
+
+    /// Nobody knows by then that it was the hiker's own.
+    @Test func whatTheHikerHasTakenBackIsLeftOutUntilTheListHasItNoMore() throws {
+        let shelf = try shelf()
+        let (mine, other) = (testRoute("Mine"), testRoute("Other"))
+        let number = Int(Date.now.timeIntervalSince1970 * 1000)
+        try shelf.take(list([mine, other], number))
+        try shelf.leaveOut([mine.id])
+        #expect(shelf.routes() == [other] && shelf.leftOut == [mine.id])
+        // One that was made before that, and an old one.
+        try shelf.take(list([mine, other], number + 1))
+        try shelf.take(list([other], number - 1))
+        #expect(shelf.routes() == [other] && shelf.leftOut == [mine.id])
+        // Then there is no need to remember it.
+        try shelf.take(list([other], number + 2))
+        #expect(shelf.routes() == [other] && shelf.leftOut.isEmpty)
     }
 
     @Test func aHiddenRouteStaysHidden() throws {

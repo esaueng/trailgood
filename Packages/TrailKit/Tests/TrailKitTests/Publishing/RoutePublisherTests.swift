@@ -22,6 +22,15 @@ final class FakeRouteBox: RouteBox {
     }
     let state = Mutex(State())
     let onPublish = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Before the service signs in or deletes the account.
+    let onAccount = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Whether it does what a stopped request has asked for. The app can't know.
+    let doesItAnyway = Mutex(false)
+    private func account() async throws(RouteBoxProblem) {
+        await onAccount.withLock { $0 }?()
+        if Task.isCancelled, !doesItAnyway.withLock({ $0 }) { throw .notNow }
+    }
+    private func isHeard() throws(RouteBoxProblem) { if Task.isCancelled { throw .notNow } }
     var asked: [String] { state.withLock(\.asked) }
 
     private func ask<Answer>(
@@ -38,10 +47,13 @@ final class FakeRouteBox: RouteBox {
 
     func list() async throws(RouteBoxProblem) -> Data { try ask("list") { .success($0.list) } }
     func signIn(_ proof: SignInProof) async throws(RouteBoxProblem) -> String {
-        try ask("sign-in") {
-            $0.session = "session \(proof.token)"
+        try await account()
+        let session = try ask("sign-in") { state -> Result<String, RouteBoxProblem> in
+            state.session = "session \(proof.token)"
             return .success("session \(proof.token)")
         }
+        // An answer can come at the last moment.
+        return session
     }
     func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
         await onPublish.withLock { $0 }?()
@@ -72,10 +84,13 @@ final class FakeRouteBox: RouteBox {
         }
     }
     func deleteAccount(_ proof: SignInProof) async throws(RouteBoxProblem) -> Bool {
-        try ask("delete") {
-            ($0.waiting, $0.standing, $0.session) = ([:], [], nil)
+        try await account()
+        let isEnded = try ask("delete") { state -> Result<Bool, RouteBoxProblem> in
+            (state.waiting, state.standing, state.session) = ([:], [], nil)
             return .success(proof.code == "code")
         }
+        try isHeard()
+        return isEnded
     }
 }
 
@@ -340,6 +355,122 @@ struct RoutePublisherTests {
         #expect(await problem == nil)
         #expect(box.asked == ["publish"])
         #expect(try states == [.sending])
+    }
+
+    // MARK: A hike begins while the account is in work
+
+    private let proof = SignInProof(token: "t", nonce: .init(), code: "code")
+    /// Stops everything as soon as the service has been asked.
+    private func stopping<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) async -> Result<
+        Value, any Error
+    > {
+        let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
+        box.onAccount.withLock {
+            $0 = {
+                hasBegun.yield()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+        let task = Task { try await work() }
+        for await _ in began { break }
+        publisher.stop()
+        defer { box.onAccount.withLock { $0 = nil } }
+        return await task.result
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func aHikeThatBeginsStopsTheSignIn(wentThrough: Bool) async throws {
+        try safe.keep(nil)
+        box.doesItAnyway.withLock { $0 = wentThrough }
+        let result = await stopping { [publisher, proof] in try await publisher.signIn(proof) }
+        #expect(throws: RouteBoxProblem.stopped) { try result.get() }
+        #expect(safe.session == nil && !publisher.isSignedIn)
+        // And it works after the hike.
+        try await publisher.signIn(proof)
+        #expect(publisher.isSignedIn)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func aHikeThatBeginsStopsTheDeletion(wentThrough: Bool) async throws {
+        try mine.offer(offer("There"), of: UUID())
+        await run()
+        try mine.offer(offer("Not sent yet"), of: UUID())
+        box.doesItAnyway.withLock { $0 = wentThrough }
+        let result = await stopping { [publisher, proof] in try await publisher.deleteAccount(proof) }
+        #expect(throws: RouteBoxProblem.stopped) { try result.get() }
+        // Nothing here says that it is deleted, or that it isn't.
+        #expect(try mine.isLeaving && mine.entries.map(\.name) == ["There", "Not sent yet"])
+        #expect(box.state.withLock(\.waiting).isEmpty == wentThrough)
+        // Nothing more is sent to an account that the hiker doesn't want.
+        let count = box.asked.count
+        await run()
+        #expect(try box.asked.count == count && !mine.isWaiting)
+        #expect(try await publisher.deleteAccount(proof))
+        #expect(try !mine.isLeaving && mine.entries.isEmpty && !publisher.isSignedIn)
+    }
+
+    /// It has to wait, and the hike begins before its turn comes.
+    @Test(.timeLimit(.minutes(1))) func whatWaitsForItsTurnIsStoppedToo() async throws {
+        try mine.offer(offer(), of: UUID())
+        let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
+        box.onPublish.withLock {
+            $0 = {
+                hasBegun.yield()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+        box.state.withLock { $0.problems = [.noConnection] }
+        async let round = publisher.run { true }
+        for await _ in began { break }
+        let deleting = Task { [publisher, proof] in try await publisher.deleteAccount(proof) }
+        try await Task.sleep(for: .milliseconds(200))
+        publisher.stop()
+        await #expect(throws: RouteBoxProblem.stopped) { _ = try await deleting.value }
+        #expect(await round == nil)
+        // It was never asked for, so nothing is open.
+        #expect(try box.asked == ["publish"] && !mine.isLeaving && publisher.isSignedIn)
+    }
+
+    @Test func aDeletionIsOnlyOpenWhenNobodyKnows() async throws {
+        for (problem, isOpen) in [(RouteBoxProblem.noConnection, false), (.signIn, false), (.notNow, true)] {
+            box.state.withLock { $0.problems = [problem] }
+            await #expect(throws: problem) { try await publisher.deleteAccount(proof) }
+            #expect(try mine.isLeaving == isOpen)
+        }
+        // A later try that never left says nothing about the one before.
+        box.state.withLock { $0.problems = [.noConnection] }
+        await #expect(throws: RouteBoxProblem.noConnection) { try await publisher.deleteAccount(proof) }
+        #expect(try mine.isLeaving)
+        // Whoever goes on with the account doesn't want that any more.
+        try await publisher.signIn(proof)
+        #expect(try !mine.isLeaving)
+    }
+
+    // MARK: The hiker's own in the list
+
+    /// The list on this iPhone has them until the next one comes, and they may not look like those of somebody else.
+    @Test(arguments: ["taken back", "deleted here", "account", "elsewhere"])
+    func onesOwnAreNeverThoseOfAnotherHiker(way: String) async throws {
+        let (offer, route) = (offer(), UUID())
+        try mine.offer(offer, of: route)
+        await run()
+        let secret = Curve25519.Signing.PrivateKey()
+        let key = try #require(SigningKey(id: "k", base64: secret.publicKey.rawRepresentation.base64EncodedString()))
+        let shelf = RouteShelf(folder: folder, keys: [key])
+        let other = testRoute("Another")
+        try shelf.take(testList([offer.route, other], key: "k", by: secret))
+        #expect(shelf.routes().count == 2)
+        switch way {
+        case "taken back": try mine.takeBack(offer.route.id)
+        case "deleted here": try mine.forget(route)
+        case "account": _ = try await publisher.deleteAccount(proof)
+        default: box.state.withLock { $0.standing = [] }
+        }
+        await run(way == "account" ? [] : .standing)
+        #expect(try mine.entries.isEmpty)
+        #expect(shelf.routes() == [other])
+        try shelf.take(testList([other], key: "k", by: secret))
+        #expect(shelf.leftOut.isEmpty)
     }
 
     /// As on a locked phone. Nothing may be lost by that.

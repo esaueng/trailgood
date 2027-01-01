@@ -37,6 +37,8 @@ struct PublishView: View {
     private var offer: RouteOffer? {
         made.flatMap { $0.route == plan.route && $0.edition == edition.number ? $0.offer : nil }
     }
+    /// Deleting the account didn't finish. Until it has, nobody knows what is still there.
+    private var isUnsure: Bool { routes.isLeaving && !isOpen }
     private var needsSignIn: Bool { !routes.isSignedIn && [.sending, .takingBack].contains(state) }
 
     var body: some View {
@@ -45,7 +47,7 @@ struct PublishView: View {
         let line = isOpen ? offer?.places : entry?.published?.route?.line
         // With the largest text it has no room next to the map.
         let isInPage = textSize.isAccessibilitySize && isOpen
-        SheetPage(hasButtons: !isInPage) {
+        SheetPage(hasButtons: !isInPage && !isUnsure) {
             PageTitle(
                 title: isOpen ? "Publish this route" : "Your published route", text: shown?.name ?? plan.route.name)
             news.padding(.top, 10).padding(.bottom, 16)
@@ -54,7 +56,7 @@ struct PublishView: View {
             facts
             if isInPage { publish.padding(.top, 24) }
         } buttons: {
-            if isOpen { publish } else { buttons }
+            if isOpen { publish } else if !isUnsure { buttons }
         }
         .onMap(
             MapScene(trails: nil, parting: .init(goes: line.map { [$0] } ?? []), label: "Map of what others get"),
@@ -78,6 +80,12 @@ struct PublishView: View {
 
     @ViewBuilder private var news: some View {
         switch state {
+        case _ where isUnsure:
+            Standing(
+                title: "Not known whether it’s there",
+                text:
+                    "Deleting your account didn’t finish. Delete it once more: in Settings, under “Your data” and “Published routes”."
+            )
         case nil: problem
         case .refused, .notTaken:
             VStack(alignment: .leading, spacing: 0) {
@@ -264,7 +272,8 @@ struct PublishLine: View {
         if model.hikers.isOffered {
             SettingsList {
                 PageLine(
-                    "Publish this route", model.hikers.entry(of: plan.id)?.state.short, page: .publish(plan.id),
+                    "Publish this route", model.hikers.entry(of: plan.id).map(model.hikers.short),
+                    page: .publish(plan.id),
                     at: .half)
             }
             .padding(.top, 10).padding(.bottom, 14)

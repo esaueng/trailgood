@@ -30,10 +30,12 @@ public struct OfferedRoutes: Sendable {
         public var published: PublishedRoute?
     }
 
-    fileprivate struct File: Codable {
+    fileprivate struct File: Codable, Equatable {
         var entries: [Entry] = []
         /// What was reported and hasn't left yet.
         var reports: [Report] = []
+        /// The hiker has asked for the account to be deleted, and nobody knows whether that went through.
+        var isLeaving: Bool?
     }
     struct Report: Codable, Hashable {
         var id: PublishedRoute.ID
@@ -56,10 +58,16 @@ public struct OfferedRoutes: Sendable {
         get throws {
             try Self.changes.withLock { _ in
                 let file = try read()
-                return !file.reports.isEmpty || file.entries.contains { [.sending, .takingBack].contains($0.state) }
+                return !file.reports.isEmpty
+                    || file.entries.contains {
+                        $0.state == .takingBack || $0.state == .sending && file.isLeaving != true
+                    }
             }
         }
     }
+
+    /// Whether the account was to be deleted, and that didn't finish.
+    public var isLeaving: Bool { get throws { try Self.changes.withLock { _ in try read().isLeaving == true } } }
 
     // MARK: What the hiker does
 
@@ -72,6 +80,8 @@ public struct OfferedRoutes: Sendable {
             // One that wasn't used is still there, and is taken back for the new one.
             guard old.allSatisfy(\.state.isOver) else { return false }
             for entry in old { file.letGo(entry.id) }
+            // Whoever publishes again wants the account.
+            file.isLeaving = nil
             file.entries.append(
                 Entry(
                     id: offer.route.id, name: offer.route.name, route: route, state: .sending, published: offer.route))
@@ -113,6 +123,12 @@ public struct OfferedRoutes: Sendable {
     func isGone(_ id: PublishedRoute.ID) throws { try change { $0.entries.removeAll { $0.id == id } } }
     func hasLeft(_ report: Report) throws { try change { $0.reports.removeAll { $0 == report } } }
 
+    /// Those that the service doesn't have any more.
+    func missing(in standing: Standing) throws -> [PublishedRoute.ID] {
+        let there = Set(standing.routes.map(\.id))
+        return try entries.filter { $0.state.isKnownThere && !there.contains($0.id) }.map(\.id)
+    }
+
     /// How each of them stands. What the service doesn't have isn't published any more, whatever was known here.
     func take(_ standing: Standing) throws {
         try change { file in
@@ -124,12 +140,7 @@ public struct OfferedRoutes: Sendable {
                 }
             }
             let there = Set(standing.routes.map(\.id))
-            file.entries.removeAll {
-                switch $0.state {
-                case .waiting, .published, .refused: !there.contains($0.id)
-                case .sending, .takingBack, .notTaken: false
-                }
-            }
+            file.entries.removeAll { $0.state.isKnownThere && !there.contains($0.id) }
             if standing.blocked {
                 for index in file.entries.indices where file.entries[index].state == .sending {
                     file.entries[index].state = .notTaken(.blocked)
@@ -138,8 +149,11 @@ public struct OfferedRoutes: Sendable {
         }
     }
 
+    /// Before the service is asked to delete the account, as its answer may never come.
+    func isToLeave(_ isLeaving: Bool) throws { try change { $0.isLeaving = isLeaving ? true : nil } }
+
     /// The account is deleted. What was reported goes all the same: nobody needs an account for that.
-    func forgetAll() throws { try change { $0.entries = [] } }
+    func forgetAll() throws { try change { ($0.entries, $0.isLeaving) = ([], nil) } }
 
     // MARK: The file
 
@@ -155,7 +169,7 @@ public struct OfferedRoutes: Sendable {
             var file = try read()
             let before = file
             let result = try change(&file)
-            if file.entries != before.entries || file.reports != before.reports {
+            if file != before {
                 try disk.makeFolder(folder)
                 try disk.excludeFromBackups(folder)
                 try disk.write(JSONEncoder().encode(file), to: self.file)
@@ -178,6 +192,14 @@ extension OfferedRoutes.File {
 }
 
 extension OfferedRoutes.State {
+    /// The service has it, as far as is known here.
+    fileprivate var isKnownThere: Bool {
+        switch self {
+        case .waiting, .published, .refused: true
+        case .sending, .takingBack, .notTaken: false
+        }
+    }
+
     /// Nobody will get it, so the same route can be offered again.
     public var isOver: Bool {
         switch self {

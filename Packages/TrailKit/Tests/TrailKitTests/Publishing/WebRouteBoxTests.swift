@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WaterKit
 
 @testable import TrailKit
 
@@ -16,7 +17,7 @@ struct WebRouteBoxTests {
             $0 = "HTTP/1.1 \(answer)\r\nSet-Cookie: who=you; Path=/\r\nContent-Length: \(body.utf8.count)"
         }
         // The server of the tests only has a head, and ends it itself.
-        if !body.isEmpty { server.body.withLock { $0 = body } }
+        if !body.isEmpty { server.body.withLock { $0 = Data(body.utf8) } }
         try await ask(WebRouteBox(base: server.base.deletingLastPathComponent()))
         #expect(server.got.count == 1)
         let parts = try #require(server.got.first).components(separatedBy: "\r\n\r\n")
@@ -134,6 +135,59 @@ struct WebRouteBoxTests {
         let box = WebRouteBox(base: server.base.deletingLastPathComponent())
         await #expect(throws: RouteBoxProblem.notNow) { try await box.publish(testRoute(), as: "s") }
         #expect(other.got.isEmpty)
+    }
+
+    /// Any server could send a small answer that becomes a huge one here.
+    @Test func stopsAnAnswerThatIsTooLong() async throws {
+        let server = try await Listener()
+        defer { server.stop() }
+        let box = WebRouteBox(base: server.base.deletingLastPathComponent())
+        func give(_ text: Data, _ status: String = "200 OK") throws {
+            let packed = try Gzip.compress(text)
+            server.body.withLock { $0 = packed }
+            server.answer.withLock {
+                $0 = "HTTP/1.1 \(status)\r\nContent-Encoding: gzip\r\nContent-Length: \(packed.count)"
+            }
+        }
+        func spaces(_ count: Int) -> Data { Data(repeating: 32, count: count) }
+        let account = Data(#"{"blocked":false,"routes":[],"session":"s","revoked":true}"#.utf8)
+
+        try give(spaces(RouteList.largest))
+        #expect(try await box.list().count == RouteList.largest)
+        try give(spaces(RouteList.largest + 1))
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.list() }
+        try give(spaces(WebRouteBox.longest + 1), "503 Service Unavailable")
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.list() }
+
+        try give(account + spaces(1000))
+        #expect(try await box.standing(as: "s").routes.isEmpty)
+        try give(account + spaces(WebRouteBox.longest))
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.standing(as: "s") }
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.signIn(proof) }
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.deleteAccount(proof) }
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.publish(testRoute(), as: "s") }
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.takeBack("a", as: "s") }
+        await #expect(throws: RouteBoxProblem.notNow) { try await box.report("a", for: "closed") }
+    }
+
+    /// The longest answer that the service gives is well below the limit.
+    @Test func theLongestAnswerFits() throws {
+        let name = String(repeating: "\u{1F332}", count: PublishedRoute.longestName)
+        let routes = (0..<20).map { _ in ["id": PublishedRoute.newID(), "name": name, "state": "published"] }
+        let data = try JSONSerialization.data(withJSONObject: ["format": 1, "blocked": false, "routes": routes])
+        #expect(data.count * 4 < WebRouteBox.longest)
+    }
+
+    /// A hike begins while it waits for an answer, or right before it asks.
+    @Test(.timeLimit(.minutes(1)), arguments: [0, 200]) func aStoppedRequestEnds(after pause: Int) async throws {
+        let server = try await Listener()
+        defer { server.stop() }
+        server.isSilent.withLock { $0 = true }
+        let box = WebRouteBox(base: server.base.deletingLastPathComponent())
+        let asking = Task { try await box.standing(as: "s") }
+        if pause > 0 { try await Task.sleep(for: .milliseconds(pause)) }
+        asking.cancel()
+        await #expect(throws: RouteBoxProblem.notNow) { _ = try await asking.value }
     }
 
     @Test func knowsThatNothingLeft() async throws {

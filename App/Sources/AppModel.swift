@@ -842,8 +842,7 @@ final class AppModel {
 
     func delete(_ route: Route) {
         do {
-            try routeStore.delete(route)
-            hikers.forget(route.id)
+            try hikers.forget(route.id) { try routeStore.delete(route) }
             frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
             if favorites.contains(.route(route.id)) { star(.route(route.id), false) }

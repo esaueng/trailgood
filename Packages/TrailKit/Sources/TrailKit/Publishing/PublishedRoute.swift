@@ -14,7 +14,7 @@ public struct PublishedRoute: Sendable, Hashable, Codable, Identifiable {
     /// Made by chance for publishing it. Not the one it has among the hiker's own routes, as that goes along in no other way.
     public let id: String
     public let name: String
-    /// Along the trails, whole m.
+    /// Along the trails, whole m. Everybody is shown this one: who publishes it, and who gets it.
     public let length: Int
     /// An encoded polyline (`RouteLine`).
     public let line: String
@@ -40,6 +40,12 @@ public struct PublishedRoute: Sendable, Hashable, Codable, Identifiable {
     static let mostPlaces = 4000
     /// Bytes of the whole request.
     static let largest = 40 * 1024
+
+    /// Whether the service takes this length for this line, which is thinned.
+    static func fits(_ length: Int, _ line: [Coordinate]) -> Bool {
+        let own = Route.length(of: line)
+        return (0.98 * own - 25...1.2 * own + 50).contains(Double(length))
+    }
 
     /// What is signed. None of the parts can have a line feed in it.
     func message(key: String) -> Data { Data("TrailGood route 1\n\(key)\n\(id)\n\(length)\n\(line)\n\(name)".utf8) }
