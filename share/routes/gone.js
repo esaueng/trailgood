@@ -1,6 +1,6 @@
 // How things leave the storage for good: a route that is taken back, and an account with all it has. Each is begun with a mark and ends with
 // that mark, so whatever is cut off in between is finished later, by the next try or when the list is made (list.js).
-import { AT, each, idOf, inFolder, isTakenBack, linesOf, listOf, marksOf, numberOf, random, Refused, storedAccount } from "./route.js";
+import { AT, each, idOf, inFolder, linesOf, listOf, marksOf, numberOf, random, Refused, storedAccount } from "./route.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 export const sameAs = (object) => (object ? { etagMatches: object.etag } : NOTHING_YET);
@@ -136,7 +136,7 @@ export async function leave(storage, account, seen) {
 }
 
 /** Begins somewhere else each time, so that all have a turn when only the first ones do. */
-export const turn = (all) => all.unshift(...all.splice(Math.floor(Math.random() * all.length)));
+export const turned = (all) => [...all.splice(Math.floor(Math.random() * all.length)), ...all];
 
 /**
  * Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. Gives the accounts that can't be read. A route that
@@ -154,14 +154,13 @@ export async function finish(storage) {
   }
 
   // Those first whose route is still there, as that always goes. The others only wait for their account, which can be for ever.
-  const marks = await begun("going", () => true);
+  const marks = turned(await begun("going", () => true));
   const routes = new Set((await begun("routes", () => true)).map(([id]) => id));
-  turn(marks);
   const isThere = ([id]) => routes.has(id);
   await each([...marks.filter(isThere), ...marks.filter((mark) => !isThere(mark))].slice(0, 50), async ([id, more]) => {
     const route = await storage.head(AT.route(id));
-    // This one came later than the mark, so the mark is done. Unless its account has taken it back too: it can have come just after the mark was made.
-    if (route && route.version !== more?.version && !(await isTakenBack(storage, route.customMetadata?.account, id))) return storage.delete(AT.going(id));
+    // This one came later than the mark, so the mark is done. Whether it counts is up to its account (list.js).
+    if (route && route.version !== more?.version) return storage.delete(AT.going(id));
     try {
       if (more?.account) await edit(storage, AT.account(more.account), (own) => (own && !own.deleting ? takenBack(own, id) : undefined));
       going.push(id);

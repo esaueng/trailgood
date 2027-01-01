@@ -1,6 +1,6 @@
 // Makes the list that phones get, from what the review has decided, and throws away what isn't needed any more.
-import { edit, finish, putList, sameAs, turn, Unreadable } from "./gone.js";
-import { AT, each, entry, idOf, inFolder, isTakenBack, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
+import { edit, finish, putList, sameAs, turned, Unreadable } from "./gone.js";
+import { AT, each, entry, idOf, inFolder, isListed, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
@@ -125,11 +125,14 @@ async function sweep(storage, lines) {
   });
   for (const [, ids] of [...emptied].slice(AT_ONCE)) for (const id of ids) waiting.add(id);
 
-  // Those that wait for the review or for their signature, and were taken back while they were still being sent.
-  const unsigned = [...routes].filter(([id]) => !published.has(id));
-  turn(unsigned);
-  await each(unsigned.slice(0, AT_ONCE), async ([id, account]) => {
-    if (!(await isTakenBack(storage, account, id))) return;
+  // What its account doesn't list goes. First those that would come onto the list now, as none does without this look. Then as many others as there is
+  // room for. When the account can't be read, the route stays: one damaged file may not take away what was approved.
+  const have = new Set(lines.map(idOf));
+  const missing = [...published].filter((id) => routes.has(id) && !have.has(id));
+  const added = new Set(missing.slice(0, AT_ONCE));
+  const others = turned([...routes.keys()].filter((id) => !added.has(id)));
+  await each([...added, ...others].slice(0, AT_ONCE), async (id) => {
+    if ((await isListed(storage, routes.get(id), id)) !== false) return;
     gone.push(AT.route(id));
     routes.delete(id);
   });
@@ -142,12 +145,8 @@ async function sweep(storage, lines) {
 
   const live = new Set([...published].filter((id) => routes.has(id)));
   const kept = lines.filter((line) => live.has(idOf(line)));
-  const have = new Set(kept.map(idOf));
-  const missing = [...live].filter((id) => !have.has(id));
   const fresh = [];
-  await each(missing.slice(0, AT_ONCE), async (id) => {
-    // The same for what is signed. Once it is on the list, taking it back takes it off.
-    if (await isTakenBack(storage, routes.get(id), id)) return storage.delete([AT.route(id), ...marksOf(id)]);
+  await each([...added].filter((id) => live.has(id)), async (id) => {
     const [mark, text] = [await storage.get(AT.published(id)), await storage.get(AT.route(id))];
     const route = text && storedRoute(await text.text(), id);
     const signature = mark && jsonOf(await mark.text());

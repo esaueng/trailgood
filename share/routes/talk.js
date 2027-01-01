@@ -98,5 +98,5 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
     return (await ask("Sign it? yes, or nothing to leave it: ")).trim() === "yes";
   }, keys);
   tell(`\n${count(signed.length, "route", "routes")} signed${left.length ? `, ${left.length} left as they are` : ""}.${signed.length ? " On the list within 10 minutes." : ""}`);
-  if (unreadable.length) tell(`${count(unreadable.length, "approved route", "approved routes")} can't be read, so not signed. To be mended or deleted in the storage:\n${unreadable.map((id) => `  ${id}`).join("\n")}`);
+  if (unreadable.length) tell(`${count(unreadable.length, "approved route", "approved routes")} not signed, as the route or its account can't be read. To be mended or deleted in the storage:\n${unreadable.map((id) => `  ${id}`).join("\n")}`);
 }

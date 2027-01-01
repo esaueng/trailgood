@@ -343,7 +343,7 @@ ends with `.json`.
 | `routes/<id>` | Worker | `account`, `name`, `length`, `line`. Written once and never changed. The account is in its metadata too |
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
-| `going/<id>` | Worker | That this route is being taken back, or goes with its account, which is in the metadata. So is the `version` that R2 gave this upload of the route, if it was there. The mark is done when there is another upload by now, unless the account has taken that back too. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
+| `going/<id>` | Worker | That this route is being taken back, or goes with its account, which is in the metadata. So is the `version` that R2 gave this upload of the route, if it was there. The mark is done when there is another upload by now. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
 | `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any ([Damaged files](#damaged-files)) |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
@@ -360,9 +360,13 @@ ends with `.json`.
 - **What a hiker takes back or deletes goes even when the account can't be read.** If that was cut off, the next list deletes the route and its other
   marks. Only `going/<id>` stays, and the account is counted each time, until it is mended and can be told, or is gone. Such marks take no turn from
   the others: routes that are still there come first.
-- **What was taken back while it was still being sent is never used.** If the sending breaks off right after the route was stored, it is still there.
-  But its account says that it was taken back. So nobody gets to see it in the review, it can't be approved or signed, and the next list leaves it out
-  and deletes it. With more than 150 that wait, that can take a few lists.
+- **A route counts only while its account lists it as its own.** An account lists a route before that is stored, and forgets it before it goes. So
+  what isn't listed is left over, such as from a sending that broke off after the route was taken back or the account deleted. Nobody gets to see it in
+  the review, it can't be approved or signed, and the next list leaves it out and deletes it. That needs no waiting time: one that is just being sent is
+  always listed, as the list looks at the routes first and at their accounts after that. It looks at 150 in a turn, those first that would come onto
+  the list, and begins somewhere else each time with the others.
+- **When the account can't be read, nobody knows.** Then a route that waits stays where it is, and can be neither approved nor signed. One that is
+  published stays on the list, unless it is being taken back (`going/<id>`), and can still be taken down.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
 - **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
@@ -381,8 +385,8 @@ ends with `.json`.
 #### Damaged files
 
 `pnpm routes` says how many there are, with the number that the service wrote when it last made the list. It counts a `published/<id>`
-whose signature or route can't be read, and an account that can't be told what became of its route. An approved route that can't be read
-is named when it is its turn to be signed. Nothing says what is in such a file.
+whose signature or route can't be read, and an account that can't be told what became of its route. A route that waits or is approved
+is named when it is its turn and it or its account can't be read. Nothing says what is in such a file.
 
 A damaged account is counted for as long as a route that was taken back waits for it. The mark of that route in `going/` has the account in its
 metadata. When it only couldn't be told that its route was refused, or that it was blocked, it is counted that one time, as the route is gone then. Mend
@@ -397,15 +401,15 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that was taken back, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
-| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or its account says that it was taken back | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that its account doesn't list, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or its account doesn't list it | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
 | `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
-| `signApproved(storage, signer, look)` | `{ signed, left, unreadable }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. `left` are the others, and `unreadable` those that can't be read, which nobody was asked about |
+| `signApproved(storage, signer, look)` | `{ signed, left, unreadable }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. `left` are the others, and `unreadable` those that can't be read, or whose account can't, which nobody was asked about |
 
 | `routes/sign.js` | Gives | |
 |---|---|---|
@@ -429,7 +433,7 @@ done. Each of these functions can simply be called again.
 | `blocked` | Its account is blocked |
 | `reason` | No such reason |
 | `key` | The app doesn't know this key, or the private key isn't the one for it |
-| `unreadable` | What is in the storage isn't what the service writes |
+| `unreadable` | What is in the storage isn't what the service writes: the route, or the account of one that isn't published yet |
 
 A page that uses them should show the **name** large and as plain text, the line on the map, and what `compareRoute` says, and
 offer "Publish" only when `isGood`. The names come from strangers.

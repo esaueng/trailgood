@@ -183,12 +183,17 @@ export function storedAccount(text) {
 }
 
 /**
- * Whether the account of a route says that it was taken back. Sending one can break off right after the route was stored, when it was taken back just
- * before. Then it is still there, and nobody may use it. An account that isn't there or can't be read says nothing.
+ * Whether the account of a route lists it as its own. Only then it counts. An account lists a route before that is stored, and forgets it before it
+ * goes. So one that isn't listed is left over, such as from a sending that broke off after the route was taken back or the account deleted. Look at
+ * the route first and then ask this, or one that is just being sent could seem left over.
+ *
+ * @returns Undefined when the account can't be read. Then nobody knows.
  */
-export async function isTakenBack(storage, account, id) {
+export async function isListed(storage, account, id) {
   const there = await storage.get(AT.account(account));
-  return Boolean(there && storedAccount(await there.text())?.gone.includes(id));
+  if (!there) return false;
+  const own = storedAccount(await there.text());
+  return own && Object.hasOwn(own.routes, id);
 }
 
 /** A route as it is in the storage, with its account. Null when the service can't have written it. */

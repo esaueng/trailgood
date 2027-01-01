@@ -60,7 +60,7 @@ test("a route that can't be read stops neither the talk nor the signing of the o
   assert.equal(said.match(/What is stored there isn't a route/g).length, 2);
   assert.ok(said.includes(`\n${waits}: What is stored there isn't a route.`) && said.includes(`\n${reported[0].id}: What is stored there isn't a route.`), said);
   // Apart from those that somebody left on purpose, with its ID and nothing of what is in it.
-  assert.ok(said.includes(`1 route signed. On the list within 10 minutes.\n1 approved route can't be read, so not signed. To be mended or deleted in the storage:\n  ${isApproved}`), said);
+  assert.ok(said.includes(`1 route signed. On the list within 10 minutes.\n1 approved route not signed, as the route or its account can't be read. To be mended or deleted in the storage:\n  ${isApproved}`), said);
   assert.equal((await setup.storage.get(`v1/routes/${waits}.json`).then((file) => file.text())), "{");
 });
 

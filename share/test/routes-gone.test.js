@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
 import { current } from "../routes/list.js";
-import { overview, readRoute } from "../routes/review.js";
+import { readRoute, signApproved } from "../routes/review.js";
 import { AT } from "../routes/route.js";
 import { publishing } from "../routes/service.js";
 import { Storage } from "./routes-storage.js";
@@ -312,62 +312,131 @@ test("a route that comes while it is being taken back goes with that, or the acc
   assert.ok(gone > 5 && kept > 0, `${gone} ${kept}`);
 });
 
-test("a route that was taken back while it was still being sent is never used", async () => {
-  let left = 0;
-  for (let steps = 0, isOver = false; !isOver; steps += 1) {
-    for (let at = steps, isWhole = false; !isWhole; at += 1) {
-      const { session, account, waiting, published } = await begin();
-      const late = invented(3);
-      const step = `step ${steps}, cut off at ${at}`;
-      let count = 0;
-      storage.before = async () => {
-        const now = count++;
-        if (now === steps) {
-          const { before } = storage;
-          storage.before = async () => {};
-          assert.equal((await ask("POST", "routes/take-back", { id: late.id }, session)).status, 204, step);
-          storage.before = before;
+test("a route that its account doesn't list is never used", async () => {
+  const takeBack = async ({ session }, id) => assert.equal((await ask("POST", "routes/take-back", { id }, session)).status, 204);
+  const comeBack = async () => assert.deepEqual([(await remove()).status, (await signIn()).status], [200, 200]);
+  let mended;
+  const spoil = ({ account }) => {
+    mended = storage.files.get(AT.account(account)).saved;
+    damage(account, "{", true);
+  };
+  // Between two steps of sending it, which then breaks off at any later one.
+  const ways = {
+    "taken back": takeBack,
+    "the account deleted and made again": comeBack,
+    "taken back, and the account can't be read": async (all, id) => (await takeBack(all, id), spoil(all)),
+    "made again, and the account can't be read": async (all) => (await comeBack(), spoil(all)),
+  };
+  for (const [way, between] of Object.entries(ways)) {
+    let left = 0;
+    for (let steps = 0, isOver = false; !isOver; steps += 1) {
+      for (let at = steps, isWhole = false; !isWhole; at += 1) {
+        const all = await begin();
+        const late = invented(3);
+        const step = `step ${steps}, cut off at ${at}, ${way}`;
+        let count = 0;
+        mended = undefined;
+        storage.before = async () => {
+          const now = count++;
+          if (now === steps) {
+            const { before } = storage;
+            storage.before = async () => {};
+            await between(all, late.id);
+            storage.before = before;
+          }
+          if (now >= at) throw new Error("Cut off");
+        };
+        await ask("POST", "routes", late, all.session);
+        storage.before = async () => {};
+        isOver = count <= steps;
+        isWhole = count <= at;
+        if (isOver || !storage.files.has(AT.route(late.id))) continue;
+        left += 1;
+        for (const isApproved of [false, true]) {
+          const files = new Map(storage.files);
+          if (isApproved) storage.set(AT.approved(late.id), '{"format":1}');
+          const others = way.startsWith("taken back") ? [all.published] : [];
+          if (mended) {
+            await assert.rejects(readRoute(storage, late.id), { code: "unreadable" }, step);
+            assert.deepEqual(await signApproved(storage, null, () => true), { signed: [], left: [], unreadable: isApproved ? [late.id] : [] }, step);
+            mock.timers.tick(11 * MINUTE);
+            assert.deepEqual(await listed(), others, step);
+            storage.set(AT.account(all.account), mended);
+          }
+          assert.equal(await readRoute(storage, late.id), null, step);
+          assert.deepEqual(await signApproved(storage, null, () => true), { signed: [], left: [], unreadable: [] }, step);
+          mock.timers.tick(11 * MINUTE);
+          assert.deepEqual(await listed(), others, step);
+          assert.ok(!names().some((name) => name.includes(late.id)), step);
+          fits(all.account, step);
+          storage.files = files;
         }
-        if (now >= at) throw new Error("Cut off");
-      };
-      await ask("POST", "routes", late, session);
-      storage.before = async () => {};
-      isOver = count <= steps;
-      isWhole = count <= at;
-      if (!own(account).gone.includes(late.id)) continue;
-      const isLeft = storage.files.has(AT.route(late.id));
-      left += isLeft;
-      assert.equal(await readRoute(storage, late.id), null, step);
-      // Also when somebody had approved or even signed it.
-      for (const mark of isLeft ? [null, AT.approved(late.id), AT.published(late.id)] : [null]) {
-        const files = new Map(storage.files);
-        if (mark) storage.set(mark, signature);
-        mock.timers.tick(11 * MINUTE);
-        assert.deepEqual(await listed(), [published], `${step}, ${mark}`);
-        assert.ok(!names().some((name) => name.includes(late.id)), `${step}, ${mark}`);
-        assert.deepEqual((await overview(storage)).waiting, [waiting], step);
+      }
+    }
+    assert.ok(left > 0, `${left} ${way}`);
+  }
+});
+
+test("a list that is made while a route is being sent doesn't take it away", async () => {
+  // At every step of sending it, and the other way round.
+  const turns = { "the list meanwhile": [(send) => send(), () => listed()], "sent meanwhile": [() => listed(), (send) => send()] };
+  for (const [way, [work, between]] of Object.entries(turns)) {
+    for (let steps = 0, isOver = false; !isOver; steps += 1) {
+      const { session, account } = await begin();
+      const late = invented(3);
+      const step = `step ${steps}, ${way}`;
+      const send = async () => assert.equal((await ask("POST", "routes", late, session)).status, 201, step);
+      if (way === "sent meanwhile") mock.timers.tick(11 * MINUTE);
+      ({ isOver } = await atStep(steps, () => work(send), async () => {
+        if (way !== "sent meanwhile") mock.timers.tick(11 * MINUTE);
+        await between(send);
+      }));
+      if (isOver && way === "sent meanwhile") continue;
+      for (let turn = 0; turn < 2; turn += 1) {
+        assert.ok(storage.files.has(AT.route(late.id)), step);
         fits(account, step);
-        storage.files = files;
+        assert.equal((await readRoute(storage, late.id)).state, "waiting", step);
+        mock.timers.tick(11 * MINUTE);
+        await listed();
       }
     }
   }
-  assert.ok(left > 0, String(left));
+});
+
+test("what is published goes when its account doesn't list it, and stays when that can't be read", async () => {
+  for (const isLost of [false, true]) {
+    const { account, waiting, published } = await begin();
+    const { saved } = storage.files.get(AT.account(account));
+    const next = async (text) => {
+      storage.set(AT.account(account), text);
+      if (isLost) storage.files.delete(AT.list);
+      mock.timers.tick(11 * MINUTE);
+      return listed();
+    };
+    assert.deepEqual(await next("{"), [published]);
+    assert.ok(storage.files.has(AT.route(waiting)));
+    // It can still be taken down.
+    assert.equal((await readRoute(storage, published)).state, "published");
+    assert.deepEqual(await next(saved), [published]);
+    assert.deepEqual(await next(JSON.stringify({ ...JSON.parse(saved), routes: { [waiting]: null } })), []);
+    assert.deepEqual(names(), [AT.account(account), AT.route(waiting)]);
+  }
 });
 
 test("such a route goes also when more wait than one turn looks at", async () => {
-  const { account, waiting } = await begin();
+  const { account, waiting, published } = await begin();
   const text = storage.files.get(AT.route(waiting)).saved;
-  // In front of it, whatever its ID is.
-  for (let number = 0; number < 200; number += 1) storage.set(AT.route(number.toString(16).padStart(32, "0")), text, { customMetadata: { account } });
+  const others = Array.from({ length: 200 }, (_, number) => number.toString(16).padStart(32, "0"));
+  storage.set(AT.account(account), JSON.stringify({ ...own(account), routes: Object.fromEntries([waiting, published, ...others].map((id) => [id, null])) }));
+  // Behind all others.
   const id = "f".repeat(32);
-  storage.set(AT.route(id), text, { customMetadata: { account } });
-  storage.set(AT.account(account), JSON.stringify({ ...own(account), gone: [id] }));
+  for (const name of [...others, id]) storage.set(AT.route(name), text, { customMetadata: { account } });
   for (let turn = 0; turn < 200 && storage.files.has(AT.route(id)); turn += 1) {
     mock.timers.tick(11 * MINUTE);
     await listed();
   }
   assert.ok(!storage.files.has(AT.route(id)));
-  assert.equal(names().filter((name) => name.startsWith("v1/routes/")).length, 202);
+  fits(account);
 });
 
 test("a late taking back takes no route from a new account", async () => {

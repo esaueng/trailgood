@@ -2,7 +2,7 @@
 // server, nothing but the storage that is given. The Worker carries out what is decided here (list.js).
 import { ROUTE_KEYS } from "./keys.js";
 import { Problem } from "./problem.js";
-import { AT, decode, inFolder, isID, isTakenBack, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
+import { AT, decode, inFolder, isID, isListed, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
 import { isSigned, signRoute } from "./sign.js";
 
 const ACCOUNT = /^[0-9a-f]{64}$/;
@@ -54,17 +54,20 @@ export async function overview(storage) {
   };
 }
 
-/** A route with its state, or null when it is gone, or still there although it was taken back. */
+/** A route with its state, or null when it is gone, or still there although its account doesn't list it. */
 export async function readRoute(storage, id) {
   const there = isID(id) ? await storage.get(AT.route(id)) : null;
   if (!there) return null;
   const route = storedRoute(await there.text(), id);
   if (!route) throw new Problem("unreadable", "What is stored there isn't a route.");
-  if (await isTakenBack(storage, route.account, id)) return null;
+  const isOwn = await isListed(storage, route.account, id);
+  if (isOwn === false) return null;
   const read = { ...route, places: decode(route.line) };
   const refused = await jsonAt(storage, AT.refused(id));
   if (refused) return { ...read, state: "refused", reason: REASONS.includes(refused.reason) ? refused.reason : "other" };
   if (await storage.get(AT.published(id))) return { ...read, state: "published" };
+  // One that is published stays, and can be taken down. But nobody decides about one that may have been taken back.
+  if (!isOwn) throw new Problem("unreadable", "The account of this route can't be read.");
   return { ...read, state: (await storage.get(AT.approved(id))) ? "approved" : "waiting" };
 }
 
@@ -124,7 +127,7 @@ export async function publish(storage, route, signature, keys = ROUTE_KEYS) {
 }
 
 /**
- * Signs and publishes what is approved. One that can't be read is `unreadable`, and not among those that were `left` on purpose.
+ * Signs and publishes what is approved. One that can't be read, or whose account can't, is `unreadable`, and not among those that were `left` on purpose.
  *
  * @param {{ key: string, privateKey: string | CryptoKey }} signer
  * @param {(route: object) => boolean | Promise<boolean>} look The last look at each. Whatever isn't `true` leaves it as it is.
