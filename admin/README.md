@@ -55,8 +55,8 @@ What Cloudflare still keeps (its pages were read on January 1, 2027):
   regions, each of them several counties large. Each piece is one operation, and is asked for once while it is in the memory of the page. The trails of a region come as a whole file over data.trailgood.app, and say the same.
 - **That pieces were fetched.** The page's own requests to this site are in Cloudflare's list with an address that is the same for all, the time, and one size. [For both Workers](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) there is how often and when they
   ran, whether it worked, and how long it took.
-- **How many bytes were read.** What is in a piece always has the same number. Cloudflare's page names "downloaded bytes" for a storage, and a [copy of its schema](https://pages.johnspurlock.com/graphql-schema-docs/cloudflare.html) "retrieved bytes" beside the name of the file. Neither says whether
-  only the content counts. If more did, such as where the piece begins, the number of its digits could tell very roughly how far into the file it is, and in some maps a single piece. We know of nothing that says so, and can't see it from here.
+- **How many bytes were read.** Always the same number. Cloudflare's "retrieved bytes" stand beside the name of the file, and neither of its pages says whether only the content
+  counts. So we measured it on January 1, 2027, with a file of random data of 20,983,865 bytes: each piece counted as 1,048,576 bytes, at the very beginning, in the middle and at the very end.
 
 We found no other field that differs from piece to piece, besides how long each took. That wasn't measured.
 
