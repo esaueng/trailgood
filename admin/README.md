@@ -134,8 +134,8 @@ shown: Apple sends it along, and it ends in the Worker.
 
 **Apple's role.** Apple names "Account Holder, Admin, App Manager, Developer, or Marketing" for seeing [testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-tester-information/),
 [the state and numbers of builds](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-builds-and-metrics/) and
-[their feedback](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-tester-feedback/) (read on December 31, 2026). Of these, Marketing can do the least: it can't upload a build, as Developer can. This is from Apple's
-pages and hasn't been tried with a key. If Apple refuses some of it, take Developer. A team key is for all apps of the account. Each token that the site makes of it is good for two minutes and for one
+[their feedback](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-tester-feedback/) (read on December 31, 2026). Of these, Marketing can do the least: it can't upload a build, as Developer can. With a key of
+that role all seven questions of the site were answered on January 1, 2027. A team key is for all apps of the account. Each token that the site makes of it is good for two minutes and for one
 question, and no question asks for names or email addresses.
 
 Put the day on which a token runs out into Dates.
