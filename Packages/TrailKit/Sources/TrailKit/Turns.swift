@@ -291,6 +291,16 @@ private struct TurnSearch {
             return course.path.point(at: offset)
         }
 
+        /// Both, and every corner of its line between them. Nowhere between two of these is it further to one side.
+        func corners(from start: Double, to end: Double) -> [Double] {
+            let length = course.length
+            let all = course.path.along.flatMap { along in
+                let offset = isForward ? along : length - along
+                return course.isClosed ? [offset - length, offset, offset + length] : [offset]
+            }
+            return [start, end] + all.filter { start < $0 && $0 < end }
+        }
+
         /// Where it is so far from `middle` for the first time, m, from `offset` on or back from there, and how far along it that is.
         func leaves(_ middle: Coordinate, by reach: Double, from offset: Double, isBack: Bool) -> (
             place: Coordinate, way: Double
@@ -372,7 +382,7 @@ private struct TurnSearch {
         let aside = hand == .left ? max(sight.on, 0) : min(sight.on, 0)
         // `comes` leads to the middle of the junction, and that can already be on the hook.
         let ahead = aside == 0 ? walk.point(first - Self.looks.main).bearing(to: from) : sight.comes + aside
-        return stride(from: first, through: last + Self.hook.within, by: 1).contains { offset in
+        return walk.corners(from: first, to: last + Self.hook.within).contains { offset in
             let place = walk.point(offset)
             let turn = TrailGraph.turn(from: ahead, to: from.bearing(to: place))
             let right = from.distance(to: place) * sin(turn * .pi / 180)
@@ -596,7 +606,7 @@ public struct TurnGuide: Sendable {
         var same = 25.0
     }
 
-    /// What it reads of a tracker. It is small, so that many can be kept.
+    /// What it reads of a tracker.
     fileprivate struct Moment {
         let course: RouteCourse
         let spots: [HikeTracker.Spot]
@@ -617,26 +627,6 @@ public struct TurnGuide: Sendable {
             (course, spots, self.left, self.fix) = (walk.course, walk.spots, left, fix)
             heading = tracker.isWalking ? tracker.heading : nil
             isUnderWay = tracker.progress?.isUnderWay ?? false
-        }
-    }
-
-    /// The last stretch of a saved hike. Followed again, it says what the hiker has been told: when that was depends on how fast they
-    /// were, and the last fix alone no longer knows.
-    public struct LastStretch: Sendable {
-        /// Far more than a turn is remembered for, and little enough to go through at once.
-        private static let most = 1200
-        private let start: Double
-        fileprivate private(set) var moments: [Moment] = []
-
-        /// - Parameter times: Of all fixes of the hike.
-        public init(of times: some BidirectionalCollection<Double>) {
-            start = times.suffix(Self.most).first ?? .infinity
-        }
-
-        /// Call after each fix.
-        public mutating func note(_ tracker: HikeTracker, at time: Double) {
-            guard time >= start, let moment = Moment(tracker, newest: time) else { return }
-            moments.append(moment)
         }
     }
 
@@ -666,21 +656,14 @@ public struct TurnGuide: Sendable {
     public var isAwaited: Bool { toldLast != nil }
     private var passed: Set<Key> = []
 
-    /// - Parameters:
-    ///   - before: The one until now, when the turns were worked out anew during a hike. What it has told isn't told again.
-    ///   - stretch: Of a hike that goes on. The hiker was told of every turn that was due there.
-    public init(_ turns: Turns, after before: TurnGuide? = nil, since stretch: LastStretch? = nil) {
+    /// - Parameter before: The one until now, when the turns were worked out anew during a hike. What it has told isn't told again.
+    public init(_ turns: Turns, after before: TurnGuide? = nil) {
         self.turns = turns
         if let before {
             told = Set(before.told.compactMap { same($0, in: before.turns) })
             passed = Set(before.passed.compactMap { same($0, in: before.turns) })
             toldLast = before.toldLast.flatMap { same($0, in: before.turns) }
         }
-        for moment in stretch?.moments ?? [] {
-            follow(moment)
-            if isDue { tell() }
-        }
-        forgetNext()
     }
 
     /// The same place on the walk, walked in the same direction.
@@ -713,6 +696,14 @@ public struct TurnGuide: Sendable {
     public mutating func follow(_ tracker: HikeTracker, newest: Double? = nil) {
         guard let moment = Moment(tracker, newest: newest) else { return forgetNext() }
         follow(moment)
+    }
+
+    /// Call in place of `follow` for each fix of a saved hike, before it goes on. The hiker was told of every turn that was due. When that
+    /// was depends on how fast they were, and nothing else knows it any more.
+    public mutating func followAgain(_ tracker: HikeTracker, at time: Double) {
+        follow(tracker, newest: time)
+        if isDue { tell() }
+        forgetNext()
     }
 
     /// Until when `next` may be shown if no other fix comes: without one a hiker who walks is soon somewhere else. Nil when there is none,

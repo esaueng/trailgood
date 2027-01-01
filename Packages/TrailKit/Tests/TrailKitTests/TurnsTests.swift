@@ -22,11 +22,14 @@ struct TurnWalker {
     var told: [Told] = []
     /// After each fix.
     var shown: [NextTurn?] = []
-    var stretch = TurnGuide.LastStretch(of: [0])
+    /// What is saved.
+    private var fixes: [GPSFix] = []
+    private let begun: HikeTracker
 
     init(_ course: RouteCourse, _ turns: Turns, trails: [[Coordinate]], closed: [[Coordinate]] = []) {
         (self.course, self.turns) = (course, turns)
-        tracker = HikeTracker(graph: TrailGraph(lines: trails, closed: closed), startedAt: 0, course: course)
+        begun = HikeTracker(graph: TrailGraph(lines: trails, closed: closed), startedAt: 0, course: course)
+        tracker = begun
         guide = TurnGuide(turns)
     }
 
@@ -40,12 +43,12 @@ struct TurnWalker {
     }
 
     mutating func fix(at place: Coordinate, really: Coordinate? = nil, speed: Double, accuracy: Double) {
-        _ = tracker.ingest(
+        fixes.append(
             GPSFix(
                 t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: accuracy,
                 speed: speed))
+        tracker.ingest(fixes[fixes.count - 1])
         guide.follow(tracker, newest: time)
-        stretch.note(tracker, at: time)
         shown.append(guide.next)
         if guide.isDue, let next = guide.next {
             told.append(
@@ -67,6 +70,16 @@ struct TurnWalker {
             let out = 3 * sin(Double(i)) / 111_195
             fix(
                 at: Coordinate(latitude: place.latitude + out, longitude: place.longitude), speed: 0, accuracy: 5)
+        }
+    }
+
+    /// The app was closed, and only what was saved is left.
+    mutating func openAgain() {
+        guide = TurnGuide(turns)
+        var tracker = begun
+        for fix in fixes {
+            tracker.ingest(fix)
+            guide.followAgain(tracker, at: fix.t)
         }
     }
 
@@ -138,6 +151,7 @@ struct TurnsTests {
         }
         #expect(try ways(at(6, -6)) == [.look])
         #expect(try ways(at(5, -5)) == [.look])
+        #expect(try ways(at(4.1, -4.1)) == [.look])
         #expect(try ways(at(6, 6)) == [.left])
         // Less than the lines are out themselves.
         #expect(try ways(at(6, -2)) == [.left])
@@ -395,7 +409,7 @@ struct TurnGuideTests {
             #expect(walker.ways == (isToldLater ? [] : [.right]))
             walker.told = []
             if isPaused { walker.tracker.pause(at: walker.time) }
-            walker.guide = TurnGuide(walker.turns, since: walker.stretch)
+            walker.openAgain()
             walker.time += 1
             if isPaused { walker.tracker.goOn(at: walker.time) }
             #expect(walker.guide.next == nil && walker.guide.isAwaited == !isToldLater)
@@ -405,17 +419,16 @@ struct TurnGuideTests {
     }
 
     /// Somebody faster is told earlier, and where they then stop to rest the turn wouldn't be due yet.
-    @Test func whoWasToldWhileFasterIsNotToldAgain() throws {
+    @Test(arguments: [5, 1500]) func whoWasToldWhileFasterIsNotToldAgain(rest: Int) throws {
         let line = fromWest + leg(90).dropFirst()
         var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
         walker.walk([at(-400, 0), at(-40, 0)], speed: 2)
         #expect(walker.ways == [.right])
-        walker.stand(at: at(-40, 0), 5)
-        walker.guide = TurnGuide(walker.turns, since: walker.stretch)
+        walker.stand(at: at(-40, 0), rest)
+        walker.openAgain()
         walker.walk([at(-40, 0), at(0, 0), at(0, -200)])
         #expect(walker.ways == [.right])
-        // Another time round it is a turn again.
-        walker.guide = TurnGuide(walker.turns, since: walker.stretch)
+        walker.openAgain()
         #expect(!walker.guide.isAwaited)
     }
 
