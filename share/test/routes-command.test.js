@@ -45,6 +45,23 @@ test("a whole talk: keeps, approves, declines, blocks and signs", async () => {
   assert.deepEqual([after.waiting.length, after.approved.length, after.published.length, after.reported.length, after.blocked.length], [2, 0, 2, 0, 1]);
 });
 
+test("a route that can't be read stops neither the talk nor the signing of the others", async () => {
+  const setup = await invent(features, trails);
+  const { waiting, reported } = await overview(setup.storage);
+  const { approve } = await import("../routes/review.js");
+  const names = new Map(await Promise.all(waiting.map(async (id) => [(await readRoute(setup.storage, id)).name, id])));
+  const good = names.get("Evening loop");
+  // In front of all others, whatever its ID is.
+  const [waits, isApproved] = ["0".repeat(31) + "1", "0".repeat(31) + "2"];
+  for (const id of [waits, isApproved, reported[0].id]) await setup.storage.put(`v1/routes/${id}.json`, "{");
+  await setup.storage.put(`v1/approved/${isApproved}.json`, '{"format":1,"sha256":"x"}');
+  await approve(setup.storage, await readRoute(setup.storage, good));
+  const said = await told(setup, [...Array(waiting.length - 1).fill(""), "yes"]);
+  assert.equal(said.match(/What is stored there isn't a route/g).length, 2);
+  assert.ok(said.includes("1 route signed, 1 left as they are"), said);
+  assert.equal((await setup.storage.get(`v1/routes/${waits}.json`).then((file) => file.text())), "{");
+});
+
 test("signing alone asks for each, and leaves out what was closed since", async () => {
   const setup = await invent(features, trails);
   const { waiting } = await overview(setup.storage);

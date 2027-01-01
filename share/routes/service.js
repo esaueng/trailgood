@@ -4,7 +4,7 @@ import { read, say } from "../request.js";
 import { accountOf, endSignIn, personOf } from "./apple.js";
 import { edit, forget, leave, takenBack } from "./gone.js";
 import { current } from "./list.js";
-import { AT, each, isID, random, REASONS, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
+import { AT, each, isID, random, reasonIn, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
 
 const JSON_TYPE = { "Content-Type": "application/json" };
 const tell = (status, what) => say(status, JSON_TYPE, JSON.stringify({ format: 1, ...what }));
@@ -186,10 +186,7 @@ async function standing(request, env) {
     const name = there && storedRoute(await there.text(), id)?.name;
     // Just decided: the list isn't made anew yet.
     const mark = await storage.get(AT.refused(id));
-    if (mark) {
-      const { reason } = JSON.parse(await mark.text());
-      return routes.set(id, { id, name, state: "refused", reason: REASONS.includes(reason) ? reason : "other" });
-    }
+    if (mark) return routes.set(id, { id, name, state: "refused", reason: reasonIn(await mark.text()) });
     if (there) routes.set(id, { id, name, state: (await storage.head(AT.published(id))) ? "published" : "waiting" });
   });
   return tell(200, { blocked: Boolean(await storage.head(AT.blocked(account))), routes: [...routes.values()].filter(Boolean) });

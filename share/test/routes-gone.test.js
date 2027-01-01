@@ -281,6 +281,58 @@ test("a list that isn't finished is given to nobody, and the next one who asks g
   }
 });
 
+test("whoever is unblocked and publishes while the list is made keeps the new route", async () => {
+  let [kept, went] = [0, 0];
+  for (let steps = 0, isOver = false; !isOver; steps += 1) {
+    const { session, account, waiting, published } = await begin();
+    storage.set(AT.blocked(account), '{"format":1}');
+    mock.timers.tick(11 * MINUTE);
+    const other = invented(3);
+    let [hasLooked, isEarly] = [false, false];
+    const { head } = storage;
+    storage.head = async (key) => {
+      const there = await head(key);
+      hasLooked ||= key === AT.blocked(account);
+      return there;
+    };
+    ({ isOver } = await atStep(steps, listed, async () => {
+      isEarly = !hasLooked;
+      await storage.delete(AT.blocked(account));
+      assert.equal((await ask("POST", "routes", other, session)).status, 201);
+    }));
+    const step = `step ${steps}`;
+    for (let turn = 0; turn < 2; turn += 1) {
+      fits(account, step);
+      const { routes } = own(account);
+      // Those from before are both gone or both there.
+      assert.equal(Object.hasOwn(routes, waiting), Object.hasOwn(routes, published), step);
+      if (!isOver) assert.ok(Object.hasOwn(routes, other.id), step);
+      mock.timers.tick(11 * MINUTE);
+      assert.equal((await listed()).includes(published), Object.hasOwn(routes, published), step);
+    }
+    if (isOver) continue;
+    // Until the account has its turn, unblocking keeps them all.
+    if (isEarly) assert.ok(Object.hasOwn(own(account).routes, published), step);
+    if (Object.hasOwn(own(account).routes, published)) kept += 1;
+    else went += 1;
+    // And it can be taken back.
+    assert.ok((await ask("GET", "account", undefined, session)).body.routes.some(({ id }) => id === other.id), step);
+    assert.equal((await ask("POST", "routes/take-back", { id: other.id }, session)).status, 204);
+    fits(account, step);
+  }
+  assert.ok(kept > 5 && went > 0, `${kept} ${went}`);
+});
+
+test("a mark that can't be read keeps nothing else from the hiker", async () => {
+  const { session, waiting, published } = await begin();
+  for (const text of ["{", "null", '{"format":1,"reason":"new"}']) {
+    storage.set(AT.refused(waiting), text);
+    const { status, body } = await ask("GET", "account", undefined, session);
+    assert.equal(status, 200);
+    assert.deepEqual(Object.fromEntries(body.routes.map(({ id, state, reason }) => [id, reason ?? state])), { [waiting]: "other", [published]: "published" });
+  }
+});
+
 test("a mark of somebody else takes nothing away", async () => {
   const { account, published } = await begin();
   for (const customMetadata of [{ account: "b".repeat(64) }, undefined]) {

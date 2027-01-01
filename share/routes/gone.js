@@ -1,15 +1,19 @@
 // How things leave the storage for good: a route that is taken back, and an account with all it has. Each is begun with a mark and ends with
 // that mark, so whatever is cut off in between is finished later, by the next try or when the list is made (list.js).
-import { AT, each, idOf, inFolder, linesOf, listOf, marksOf, numberOf, random, Refused } from "./route.js";
+import { AT, each, idOf, inFolder, linesOf, listOf, marksOf, numberOf, random, Refused, storedAccount } from "./route.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 export const sameAs = (object) => (object ? { etagMatches: object.etag } : NOTHING_YET);
 
-/** Changes a JSON file in the storage, and begins again when somebody else did meanwhile. `change` gets null when there is none, and undefined leaves it. */
+/** What is stored as an account isn't one. Nobody writes over it, as what is in it would be lost. */
+export class Unreadable extends Error {}
+
+/** Changes an account, and begins again when somebody else did meanwhile. `change` gets null when there is none, and undefined leaves it. */
 export async function edit(storage, key, change) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(key);
-    const before = there && JSON.parse(await there.text());
+    const before = there && storedAccount(await there.text());
+    if (before === undefined) throw new Unreadable("An account can't be read");
     const after = await change(before);
     if (after === undefined) return before;
     // An account that is being deleted says by which request in its metadata too. Those come with the names, without reading each account.
