@@ -1,43 +1,13 @@
 // How the list is made, with a storage that does one thing at a time and a clock that can be moved: `pnpm test`.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { test } from "node:test";
-import { current, edit, takeOff } from "../routes/list.js";
-import { AT, linesOf, listOf, toStore } from "../routes/route.js";
+import { mock, test } from "node:test";
+import { edit, takeOff } from "../routes/gone.js";
+import { current } from "../routes/list.js";
+import { AT, linesOf, listOf, numberOf, toStore } from "../routes/route.js";
+import { Storage } from "./routes-storage.js";
 import { invented } from "./routes-world.js";
 
 const ACCOUNT = "a".repeat(64);
-/** As R2 does it. `before` is called before each request, to do something in between. */
-class Storage {
-  files = new Map();
-  before = async () => {};
-  #do = async (what, key, work) => {
-    const before = this.before;
-    await before(what, key);
-    return work();
-  };
-  #isMet(key, onlyIf) {
-    if (!onlyIf) return true;
-    const there = this.files.get(key);
-    return onlyIf instanceof Headers ? !there : there?.etag === onlyIf.etagMatches;
-  }
-  set(key, text, { age = 0, customMetadata } = {}) {
-    const file = { key, etag: createHash("md5").update(text).digest("hex"), uploaded: new Date(Date.now() - age), customMetadata, saved: text };
-    this.files.set(key, file);
-    return file;
-  }
-  #object = (file, isWhole) => file && { ...file, ...(isWhole && { body: file.saved, text: async () => file.saved }) };
-  get = (key, { onlyIf } = {}) => this.#do("get", key, () => this.#object(this.files.get(key), this.#isMet(key, onlyIf)) ?? null);
-  head = (key) => this.#do("head", key, () => this.#object(this.files.get(key), false) ?? null);
-  put = (key, text, { onlyIf, ...more } = {}) => this.#do("put", key, () => (this.#isMet(key, onlyIf) ? this.set(key, text, more) : null));
-  delete = (keys) => this.#do("delete", keys, () => [keys].flat().forEach((key) => this.files.delete(key)));
-  // Two at a time, so that there is always another page.
-  list = ({ prefix, cursor }) => this.#do("list", prefix, () => {
-    const all = [...this.files.values()].filter(({ key }) => key.startsWith(prefix)).sort((a, b) => (a.key < b.key ? -1 : 1));
-    const rest = all.filter(({ key }) => !cursor || key > cursor);
-    return { objects: rest.slice(0, 2), truncated: rest.length > 2, ...(rest.length > 2 && { cursor: rest[1].key }) };
-  });
-}
 const signature = JSON.stringify({ format: 1, key: "routes-1", ed25519: `${"A".repeat(86)}==` });
 const add = (storage, route, { account = ACCOUNT, isPublished = true } = {}) => {
   storage.set(AT.route(route.id), toStore(route, account), { customMetadata: { account } });
@@ -48,7 +18,9 @@ const add = (storage, route, { account = ACCOUNT, isPublished = true } = {}) => 
 };
 const idsOf = async (storage) => JSON.parse((await current(storage)).body).routes.map(({ id }) => id);
 const HOUR = 3_600_000;
-const age = (storage) => storage.set(AT.list, storage.files.get(AT.list).saved, { age: HOUR });
+/** As if everything had last been looked at an hour ago. */
+const OLD = { age: HOUR, customMetadata: { swept: String(Date.now() - HOUR) } };
+const age = (storage) => storage.set(AT.list, storage.files.get(AT.list).saved, OLD);
 
 test("is only made anew when it is old", async () => {
   const storage = new Storage();
@@ -67,7 +39,7 @@ test("of many who ask at once, one makes it and nobody waits for that", async ()
   add(storage, invented(5));
   age(storage);
   let listed = 0;
-  storage.before = async (what, key) => void (listed += what === "list" && key === "v1/accounts/");
+  storage.before = async (what, key) => void (listed += what === "list" && key === "v1/blocked/");
   await Promise.all(Array.from({ length: 10 }, () => current(storage)));
   assert.equal(listed, 1);
   assert.equal((await idsOf(storage)).length, 6);
@@ -79,7 +51,7 @@ test("a route that is taken back while the list is made never comes onto it", as
   for (let at = 0; at < steps; at += 1) {
     const storage = new Storage();
     const [stays, goes] = [add(storage, invented(1)), add(storage, invented(2))];
-    storage.set(AT.list, listOf([], "old"), { age: HOUR });
+    storage.set(AT.list, listOf([], "old", 1), OLD);
     let count = 0;
     storage.before = async () => {
       if (count++ !== at) return;
@@ -100,6 +72,61 @@ test("a route that is taken back while the list is made never comes onto it", as
     assert.deepEqual(await idsOf(storage), [stays], `step ${at}`);
   }
   assert.ok(steps > 15, String(steps));
+});
+
+test("routes that are taken back all the time put nothing else off", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const storage = new Storage();
+    const go = Array.from({ length: 6 }, (_, number) => add(storage, invented(number)));
+    await current(storage);
+    const [signed, refused] = [add(storage, invented(7)), add(storage, invented(8))];
+    storage.set(AT.refused(refused), '{"format":1,"reason":"closed"}');
+    const seen = [];
+    for (const id of go) {
+      mock.timers.tick(4 * 60_000);
+      await storage.delete(AT.route(id));
+      await takeOff(storage, new Set([id]));
+      seen.push((await idsOf(storage)).includes(signed));
+    }
+    // After 4, 8, 12, … minutes.
+    assert.deepEqual(seen, [false, false, true, true, true, true]);
+    assert.ok(!storage.files.has(AT.route(refused)));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("each list has a higher number than the one before, whatever the clock says", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const storage = new Storage();
+    const numbers = [];
+    const put = storage.put;
+    storage.put = async (key, text, more) => {
+      const done = await put(key, text, more);
+      if (done && key === AT.list) numbers.push(numberOf(text));
+      return done;
+    };
+    const ids = [1, 2, 3].map((number) => add(storage, invented(number)));
+    await current(storage);
+    assert.equal(numbers[0], Date.now());
+    // Two at the same moment, and then one from before.
+    await Promise.all(ids.slice(0, 2).map((id) => takeOff(storage, new Set([id]))));
+    mock.timers.setTime(Date.now() - 2 * HOUR);
+    await takeOff(storage, new Set([ids[2]]));
+    await current(storage);
+    assert.ok(numbers.length >= 6, String(numbers));
+    assert.deepEqual(numbers, [...new Set(numbers)].sort((a, b) => a - b));
+    assert.equal(JSON.parse(storage.files.get(AT.list).saved).number, numbers.at(-1));
+    // A storage that is made anew goes on higher too, as these are milliseconds.
+    mock.timers.setTime(Date.now() + 3 * HOUR);
+    storage.files.clear();
+    await current(storage);
+    assert.ok(numbers.at(-1) > numbers.at(-3));
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("cut off at any step, the next time puts it right, and the hiker learns why", async () => {
@@ -169,7 +196,7 @@ test("a mark or a route that can't be read stops nothing", async () => {
 test("with a few thousand routes it is as large as README.md says", () => {
   const line = "abcdefgh".repeat(88);
   const lines = Array.from({ length: 3000 }, (_, number) => JSON.stringify({ ...invented(1), name: "Something, there and back", line, key: "routes-1", ed25519: "A".repeat(88), number }));
-  const list = listOf(lines, "0".repeat(16));
+  const list = listOf(lines, "0".repeat(16), 1);
   assert.equal(linesOf(list).length, 3000);
   assert.ok(list.length > 2_500_000 && list.length < 3_100_000, String(list.length));
 });

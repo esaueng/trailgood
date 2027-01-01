@@ -29,10 +29,11 @@ export const AT = {
   approved: (id) => `v1/approved/${id}.json`,
   published: (id) => `v1/published/${id}.json`,
   refused: (id) => `v1/refused/${id}.json`,
+  going: (id) => `v1/going/${id}.json`,
   report: (id, reason) => `v1/reports/${id}/${reason}.json`,
 };
 /** All that is about a route, but for the route itself. */
-export const marksOf = (id) => [AT.approved(id), AT.published(id), AT.refused(id), ...REPORTS.map((reason) => AT.report(id, reason))];
+export const marksOf = (id) => [AT.approved(id), AT.published(id), AT.refused(id), AT.going(id), ...REPORTS.map((reason) => AT.report(id, reason))];
 
 /** What is in the storage under a folder of v1/: the name without folder and ending, and the object. */
 export async function* inFolder(storage, folder, options = {}) {
@@ -63,7 +64,7 @@ export const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.t
 export const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 export const random = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 
-/** Why something can't be taken. `word` is for the app, and nothing else is ever said. */
+/** Why something can't be taken. `word` is for the app, and nothing else is ever said. Without one it isn't possible now. */
 export class Refused extends Error {
   constructor(status, word) {
     super(word);
@@ -181,7 +182,12 @@ export const message = ({ id, name, length, line }, key) =>
 /** A route of the list. `id` comes first, as `idOf` looks for it there. */
 export const entry = ({ id, name, length, line }, { key, ed25519 }) => JSON.stringify({ id, name, length, line, key, ed25519 });
 export const idOf = (line) => line.slice(7, 39);
-/** The list as text, from its lines. `mark` makes each version another one: the storage tells versions apart by what is in them. */
-export const listOf = (lines, mark) => [`{"format":1,"mark":"${mark}","routes":[`, lines.join(",\n"), "]}"].join("\n");
+/**
+ * The list as text, from its lines. `mark` makes each version another one: the storage tells versions apart by what is in them. `number` only grows, so
+ * that a phone can tell which of two is the newer one.
+ */
+export const listOf = (lines, mark, number) => [`{"format":1,"mark":"${mark}","number":${number},"routes":[`, lines.join(",\n"), "]}"].join("\n");
 /** The lines of a list. */
 export const linesOf = (list) => list.split("\n").slice(1, -1).filter(Boolean).map((line) => (line.endsWith(",") ? line.slice(0, -1) : line));
+/** The number of a list, or 0. */
+export const numberOf = (list) => Number(/^\{[^\n]*?"number":(\d{1,15}),/.exec(list)?.[1] ?? 0);

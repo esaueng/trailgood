@@ -93,6 +93,7 @@ export async function settle(storage, id) {
   await storage.delete(REPORTS.map((reason) => AT.report(id, reason)));
 }
 
+/** It can't publish any more. The Worker deletes its routes when it makes the list the next time. Unblocking before that keeps them, and after that brings nothing back. */
 export async function block(storage, account) {
   if (!ACCOUNT.test(account)) throw new Problem("gone", "That isn't an account.");
   await write(storage, AT.blocked(account), MARK);

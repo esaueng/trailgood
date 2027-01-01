@@ -38,7 +38,7 @@ test("a whole talk: keeps, approves, declines, blocks and signs", async () => {
     "Evening loop": ["yes"], "CALL 555-0100 FOR CHEAP BOOTS": ["no", "no nonsense", "no name"], "Shortcut I found": ["yes", "what", "block"], "My favorite": ["no closed"], "Around the lake": [""],
   };
   const said = await told(setup, ["keep", ...names.flatMap((name) => answers[name])]);
-  for (const text of ["5 routes wait, 0 approved, 1 published, 1 reported", "Reported for: danger", "on no trail we have", "on a closed trail (The shut)", "on land that may be private (The doubt)", "can't be published", "With one of these reasons: name,", "Not one of these", "1 route signed"]) {
+  for (const text of ["5 routes wait, 0 approved, 1 published, 1 reported", "Reported for: danger", "on no trail we have", "on a closed trail (The shut)", "on land that may be private (The doubt)", "can't be published", "With one of these reasons: name,", "Not one of these", "Only unblocking it before that keeps them", "1 route signed"]) {
     assert.ok(said.includes(text), `${text}\n${said}`);
   }
   const after = await overview(setup.storage);
