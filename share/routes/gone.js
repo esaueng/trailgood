@@ -5,20 +5,17 @@ import { AT, each, idOf, inFolder, linesOf, listOf, marksOf, numberOf, random, R
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 export const sameAs = (object) => (object ? { etagMatches: object.etag } : NOTHING_YET);
 
-/** What is stored as an account isn't one. Nobody writes over it, as what is in it would be lost, but for a deletion that the person asked for. */
+/** What is stored as an account isn't one. Nobody writes over it, as what is in it would be lost. */
 export class Unreadable extends Error {}
 
-/**
- * Changes an account, and begins again when somebody else did meanwhile. `change` gets null when there is none, and undefined leaves it. Only with
- * `isOver` it is also asked about an account that can't be read, and gets what is stored there after the null.
- */
-export async function edit(storage, key, change, { isOver = false } = {}) {
+/** Changes an account, and begins again when somebody else did meanwhile. `change` gets null when there is none, and undefined leaves it. */
+export async function edit(storage, key, change) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(key);
     const before = there && storedAccount(await there.text());
-    if (before === undefined && !isOver) throw new Unreadable("An account can't be read");
-    const after = await change(before ?? null, before === undefined ? there : null);
-    if (after === undefined) return before ?? null;
+    if (before === undefined) throw new Unreadable("An account can't be read");
+    const after = await change(before);
+    if (after === undefined) return before;
     // An account that is being deleted says by which request in its metadata too. Those come with the names, without reading each account.
     const more = after.deleting && { customMetadata: { deleting: after.deleting.by } };
     if (await storage.put(key, JSON.stringify(after), { onlyIf: sameAs(there), ...more })) return after;
@@ -75,58 +72,48 @@ const isTaken = (own) => Math.abs(Date.now() - own.deleting.at) < OWN;
 const notNow = () => new Refused(503);
 
 /**
- * Deletes an account and all it has. Until it is gone, nobody can sign in or send anything to it. Only the person may ask for that. Whoever just
- * goes on where it was cut off says which deletion was `seen`, and does nothing when it isn't there any more: then somebody else has finished it,
- * and the account can be a new one.
+ * Deletes an account and all it has, as it is now. Until it is gone, nobody can sign in or send anything to it. Only the person may ask for that.
+ * Whoever just goes on where it was cut off says which deletion was `seen`, and does nothing when it isn't there any more.
  *
- * What nobody can read goes too: all routes have the account in their metadata. That the person has asked for it is written down in the metadata of
- * the account, and before that in a mark of its own, as a file that is damaged can lose both what is in it and its metadata.
+ * First each route gets the mark that it is being taken back, and then the account is touched, only if it is still the very version that was read.
+ * So it can't be a new one of the same person, and what is published later has no mark. From then on the routes go whatever becomes of the account,
+ * also when nobody can read it. That never keeps anybody from deleting it: all routes have the account in their metadata.
+ *
+ * @returns Whether it couldn't be read.
  */
 export async function leave(storage, account, seen) {
-  const by = random(8);
-  if (!seen) await storage.put(AT.leaving(account), '{"format":1}');
-  // Also when there is no account, or one could come while this looks for what is left.
-  const begun = await edit(storage, AT.account(account), async (own, damaged) => {
-    const isIt = async () => (damaged ? damaged.customMetadata?.deleting || (await storage.head(AT.leaving(account))) : own?.deleting?.by === seen);
-    if (seen && !(await isIt())) return undefined;
-    if (own?.deleting && isTaken(own)) throw notNow();
-    // In a moment nothing is damaged any more, and the owner should know that something was.
-    if (damaged) await storage.put(AT.damaged, '{"format":1}');
-    return { format: 1, sessions: [], routes: own?.routes ?? {}, gone: [], deleting: { by, at: Date.now() } };
-  }, { isOver: true });
-  if (begun?.deleting?.by !== by) return;
-  /** Only if nobody else has taken it over, and with all of the time again for what comes next. */
-  const goOn = () => edit(storage, AT.account(account), (own) => {
-    if (own?.deleting?.by !== by) throw notNow();
-    return { ...own, deleting: { by, at: Date.now() } };
-  });
-  const ids = new Set(Object.keys(begun.routes));
+  const key = AT.account(account);
+  const there = await storage.get(key);
+  if (seen && there?.customMetadata?.deleting !== seen) return false;
+  const own = there && storedAccount(await there.text());
+  if (own?.deleting && isTaken(own)) throw notNow();
+  const routes = own?.routes ?? {};
+  const ids = new Set(Object.keys(routes));
   // Also what the account doesn't know of, such as from a try that was cut off.
   for (const folder of ["routes", "going"]) {
     for await (const [id, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (customMetadata?.account === account) ids.add(id);
   }
-  // What was found could already be from a new account, if this took so long that somebody else has finished it.
-  await goOn();
-  if (ids.size) await forget(storage, [...ids]);
-  // Before the account, so that none is left when the person comes back.
-  await storage.delete(AT.leaving(account));
-  await goOn();
-  await storage.delete(AT.account(account));
-}
+  // A route comes after its account. So what was found is from this one, unless there is another by now.
+  if ((await storage.head(key))?.etag !== there?.etag) throw notNow();
+  await each(ids, (id) => storage.put(AT.going(id), '{"format":1}', { customMetadata: { account } }));
 
-/** For a deletion that was cut off. When the account can't be read, it goes all the same. */
-async function goOnLeaving(storage, account) {
-  const there = await storage.get(AT.account(account));
-  const own = there && storedAccount(await there.text());
-  if (own === undefined || own?.deleting) return leave(storage, account, own?.deleting.by ?? "damaged");
-  // It was cut off before it began, so nothing was deleted and the person knows. But whoever made the mark just now may still be at it.
-  const mark = await storage.head(AT.leaving(account));
-  if (mark && Date.now() - mark.uploaded.getTime() > OWN) await storage.delete(AT.leaving(account));
+  const by = random(8);
+  const begun = { format: 1, sessions: [], routes, gone: [], deleting: { by, at: Date.now() } };
+  // Also when there is no account, or one could come while the rest goes.
+  if (!(await storage.put(key, JSON.stringify(begun), { onlyIf: sameAs(there), customMetadata: { deleting: by } }))) throw notNow();
+  if (ids.size) await forget(storage, [...ids]);
+  /** Only if nobody else has taken it over, and with all of the time again for the last step. */
+  await edit(storage, key, (now) => {
+    if (now?.deleting?.by !== by) throw notNow();
+    return { ...now, deleting: { by, at: Date.now() } };
+  });
+  await storage.delete(key);
+  return own === undefined;
 }
 
 /**
- * Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. Gives the accounts that a route was taken back from
- * and that can't be read: the route goes all the same, and its mark stays until the account can be told.
+ * Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. Gives the accounts that can't be read. A route that
+ * was taken back from one goes all the same, and its mark stays until the account can be told.
  */
 export async function finish(storage) {
   const begun = async (folder, isIt) => {
@@ -134,11 +121,18 @@ export async function finish(storage) {
     for await (const [name, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (isIt(customMetadata)) found.push([name, customMetadata]);
     return found;
   };
-  const leaving = new Set([...(await begun("accounts", (more) => more?.deleting)), ...(await begun("leaving", () => true))].map(([account]) => account));
-  for (const account of [...leaving].slice(0, 5)) await goOnLeaving(storage, account).catch(() => {});
-
   const [going, open, unreadable] = [[], [], new Set()];
-  await each((await begun("going", () => true)).slice(0, 50), async ([id, more]) => {
+  for (const [account, { deleting }] of (await begun("accounts", (more) => more?.deleting)).slice(0, 5)) {
+    if (await leave(storage, account, deleting).catch(() => false)) unreadable.add(AT.account(account));
+  }
+
+  // Those first whose route is still there, as that always goes. The others only wait for their account, which can be for ever. They begin somewhere
+  // else each time, so that all of them have a turn.
+  const marks = await begun("going", () => true);
+  const routes = new Set((await begun("routes", () => true)).map(([id]) => id));
+  marks.unshift(...marks.splice(Math.floor(Math.random() * marks.length)));
+  const isThere = ([id]) => routes.has(id);
+  await each([...marks.filter(isThere), ...marks.filter((mark) => !isThere(mark))].slice(0, 50), async ([id, more]) => {
     const route = await storage.head(AT.route(id));
     // The mark is made by whoever has the route. So this can only be one that came later, from somebody else.
     if (route && route.customMetadata?.account !== more?.account) return storage.delete(AT.going(id));

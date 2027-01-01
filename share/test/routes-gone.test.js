@@ -95,7 +95,11 @@ test("nothing can come into an account that is being deleted", async () => {
     });
     isOver = done.isOver;
     const step = `step ${steps}`;
-    assert.equal(done.result.status, 200, step);
+    // It deletes only what it has looked at. When somebody else has changed the account since, the app hears that it didn't work, and tries again.
+    if (done.result.status === 503) {
+      assert.equal(answers[0], 200, step);
+      assert.equal((await remove()).status, 200, step);
+    } else assert.equal(done.result.status, 200, step);
     fits(account, step);
     for (const id of [waiting, published]) assert.ok(!names().some((key) => key.includes(id)), step);
     assert.ok(!(await listed()).includes(published), step);
@@ -105,7 +109,7 @@ test("nothing can come into an account that is being deleted", async () => {
     // It came first, and is deleted with the rest, or it is there.
     else if (storage.files.has(AT.route(other.id))) late += 1;
   }
-  assert.ok(no > 10 && steps > no, `${no} of ${steps}`);
+  assert.ok(no > 5 && steps > no, `${no} of ${steps}`);
   assert.equal(late, 0);
   // Right after it, everything works again.
   const { session } = (await signIn()).body;
@@ -164,7 +168,7 @@ test("a deletion that was cut off is finished by the next try, the next sign-in 
       assert.deepEqual(await listed(), [], step);
       for (const id of [waiting, published]) assert.ok(![...storage.files.values()].some(({ key, saved }) => key.includes(id) || (key !== AT.account(account) && saved.includes(id))), step);
     }
-    assert.ok(marked > 10, `${marked} ${way}`);
+    assert.ok(marked > 5, `${marked} ${way}`);
   }
 });
 
@@ -274,44 +278,46 @@ test("a route whose taking back was cut off goes also when the account can't be 
 });
 
 /** Somebody is back after the deletion, with a route that is on the list. */
-async function back(id, step) {
+async function back(route, step) {
   const { status, body } = await signIn();
   assert.equal(status, 200, step);
-  assert.equal((await ask("POST", "routes", id, body.session)).status, 201, step);
-  storage.set(AT.published(id.id), signature);
+  assert.equal((await ask("POST", "routes", route, body.session)).status, 201, step);
+  storage.set(AT.published(route.id), signature);
 }
-/** As if something else had written it. Then the metadata is gone too. */
+/** As if something else had written it. With `isAll` the metadata is gone too. */
 const damage = (account, text, isAll) => {
   const key = AT.account(account);
-  storage.set(key, text, isAll ? {} : { customMetadata: storage.files.get(key).customMetadata });
+  if (storage.files.has(key)) storage.set(key, text, isAll ? {} : { customMetadata: storage.files.get(key).customMetadata });
 };
+/** Whether it is written down that this route has to go. */
+const isGoing = (account, id) => !storage.files.has(AT.route(id)) || storage.files.has(AT.going(id)) || Boolean(own(account)?.deleting);
 
-test("a deletion that was cut off is finished also when the account can't be read, and leaves a new one alone", async () => {
-  for (const [text, isAll] of [["{", false], ["{", true], ["null", true]]) {
-    let gone = 0;
+test("a deletion that was cut off takes all routes away, whatever becomes of the account, and no later one", async () => {
+  for (const [text, isAll] of [[null, false], ["{", false], ["{", true], ["null", true]]) {
+    let [gone, kept] = [0, 0];
     for (let steps = 0, isOver = false; !isOver; steps += 1) {
-      const { account, published } = await begin();
+      const { account, waiting, published } = await begin();
       ({ isOver } = await cutOff(steps, remove));
-      const isAsked = storage.files.has(AT.leaving(account)) || Boolean(storage.files.get(AT.account(account))?.customMetadata?.deleting);
-      if (!isAsked || !storage.files.has(AT.account(account))) continue;
       const step = `step ${steps}, ${text}, ${isAll}`;
-      // At the last step the mark is gone already, and with it all routes.
-      const isLast = !storage.files.has(AT.leaving(account));
-      damage(account, text, isAll);
+      const going = [waiting, published].filter((id) => isGoing(account, id));
+      const isDamaged = text !== null && storage.files.has(AT.account(account));
+      if (isDamaged) damage(account, text, isAll);
+      const isKnown = isDamaged && Boolean(storage.files.get(AT.account(account)).customMetadata?.deleting);
       for (let turn = 0; turn < 3; turn += 1) {
         mock.timers.tick(11 * MINUTE);
-        assert.deepEqual(await listed(), [], step);
-        assert.ok(!names().some((name) => name.includes(published)), step);
-        if (isLast && isAll) continue;
-        // Nothing is left but that something was damaged, and not whose it was.
-        assert.deepEqual(names(), [AT.damaged], step);
-        assert.ok(![...storage.files.values()].some(({ key, saved }) => key.includes(account) || saved.includes(account)), step);
+        assert.deepEqual(await listed(), going.includes(published) ? [] : [published], step);
+        const left = names().filter((name) => going.some((id) => name.includes(id)));
+        // The marks wait for the account, and as long as they do the owner hears of it.
+        assert.ok(left.every((name) => isDamaged && name.startsWith("v1/going/")), `${step} ${left}`);
+        if (left.length) kept += turn === 2;
+        // With its metadata the deletion is finished, and the owner hears that one time that it was damaged.
+        if (isKnown) assert.deepEqual([names(), storage.files.get(AT.list).customMetadata.unreadable], [[], turn === 0 ? "1" : undefined], step);
+        if (left.length) assert.equal(storage.files.get(AT.list).customMetadata.unreadable, "1", step);
       }
-      if (isLast && isAll) {
-        assert.equal((await remove()).status, 200, step);
-        assert.deepEqual(names(), [AT.damaged], step);
-      }
-      gone += 1;
+      gone += going.length === 2;
+      // Whoever asks once more gets rid of everything, and can come back.
+      assert.equal((await remove()).status, 200, step);
+      assert.deepEqual(names(), [], step);
       const other = invented(3);
       await back(other, step);
       for (let turn = 0; turn < 3; turn += 1) {
@@ -320,69 +326,129 @@ test("a deletion that was cut off is finished also when the account can't be rea
         fits(account, step);
       }
     }
-    assert.ok(gone > 10, String(gone));
+    assert.ok(gone > 5 && (kept > 0) === (text !== null), `${gone} ${kept}`);
   }
 });
 
-test("whoever finishes the deletion of a damaged account late leaves a new one alone", async () => {
-  // The new account can be damaged as well, and nobody has asked for the deletion of that one.
-  for (const [pause, isAgain] of [[0, false], [2 * MINUTE, false], [0, true], [2 * MINUTE, true]]) {
-    let count = 0;
-    for (let steps = 0, isOver = false; !isOver; steps += 1) {
-      const { account } = await begin();
-      // Right after it was asked for, with everything still there.
-      storage.set(AT.leaving(account), '{"format":1}');
-      damage(account, "{", true);
-      mock.timers.tick(11 * MINUTE);
-      const other = invented(3);
-      let [isLast, isBack] = [false, false];
-      const step = `step ${steps}, ${pause} ms, ${isAgain}`;
-      const done = await atStep(steps, async () => (await ask("GET", "routes")).status, async (what, key) => {
-        // As above: one request to the storage can't take longer than all of the deletion may.
-        isLast = what === "delete" && key === AT.account(account);
-        if (isLast && pause) return;
-        mock.timers.tick(pause);
-        if ((await remove()).status !== 200) return;
-        await back(other, step);
-        // Not with the same bytes as before: R2 tells two files apart by what is in them.
-        if (isAgain) damage(account, "{{", true);
-        isBack = true;
+test("whoever is late with a deletion leaves a new account alone, also when one of the two can't be read", async () => {
+  const late = {
+    "the deletion": async () => (await remove()).status,
+    "the next list": async () => (await ask("GET", "routes")).status,
+    "the next sign-in": async () => (await signIn()).status,
+  };
+  for (const [way, work] of Object.entries(late)) {
+    for (const [isFirst, isSecond] of [[false, false], [true, false], [false, true], [true, true]]) {
+      for (const pause of [0, 2 * MINUTE]) {
+        let count = 0;
+        for (let steps = 0, isOver = false; !isOver; steps += 1) {
+          let account;
+          if (way === "the deletion") ({ account } = await begin());
+          // Cut off right after it began, with everything still there.
+          else for (let at = 0; !own(account)?.deleting; at += 1) {
+            ({ account } = await begin());
+            await cutOff(at, remove);
+          }
+          if (isFirst) damage(account, "{", way === "the deletion");
+          mock.timers.tick(11 * MINUTE);
+          const other = invented(3);
+          const key = AT.account(account);
+          let [hasLooked, isEarly, isLast, isBack] = [false, false, false, false];
+          const { get } = storage;
+          storage.get = async (...what) => {
+            const there = await get(...what);
+            hasLooked ||= what[0] === key;
+            return there;
+          };
+          const step = `step ${steps}, ${way}, ${isFirst}, ${isSecond}, ${pause} ms`;
+          const done = await atStep(steps, work, async (what, which) => {
+            isEarly = !hasLooked;
+            isLast = what === "delete" && which === key;
+            // As above: one request to the storage can't take longer than all of the deletion may.
+            if (isLast && pause) return;
+            mock.timers.tick(pause);
+            await listed();
+            if ((await remove()).status !== 200) return;
+            await back(other, step);
+            // Not with the same bytes as before: R2 tells two files apart by what is in them.
+            if (isSecond) damage(account, "{{", true);
+            isBack = true;
+          });
+          isOver = done.isOver;
+          // A deletion is about the account as it is at its first look.
+          if (way === "the deletion" && isEarly) continue;
+          if (!isBack) continue;
+          for (let turn = 0; turn < 3; turn += 1) {
+            assert.ok(storage.files.has(key) && storage.files.has(AT.route(other.id)), step);
+            mock.timers.tick(11 * MINUTE);
+            assert.deepEqual(await listed(), [other.id], step);
+            if (!isSecond) fits(account, step);
+          }
+          count += 1;
+        }
+        assert.ok(count > 3, `${count} ${way}`);
+      }
+    }
+  }
+});
+
+test("a sign-in takes nothing away from a deletion that another phone has begun meanwhile", async () => {
+  let count = 0;
+  for (let steps = 0, isOver = false; !isOver; steps += 1) {
+    for (let at = 0, isWhole = false; !isWhole; at += 1) {
+      const { account, waiting, published } = await begin();
+      let going = [];
+      const done = await atStep(steps, signIn, async () => {
+        ({ isOver: isWhole } = await cutOff(at, remove));
+        going = [waiting, published].filter((id) => isGoing(account, id));
+        damage(account, "{", true);
       });
       isOver = done.isOver;
+      if (isOver) break;
+      const step = `step ${steps}, cut off at ${at}`;
       for (let turn = 0; turn < 3; turn += 1) {
         mock.timers.tick(11 * MINUTE);
-        assert.deepEqual(await listed(), isBack ? [other.id] : [], step);
-        if (!isAgain) fits(account, step);
+        assert.deepEqual(await listed(), going.includes(published) ? [] : [published], step);
+        assert.ok(!going.some((id) => storage.files.has(AT.route(id))), step);
       }
-      count += isBack;
+      count += going.length === 2;
     }
-    assert.ok(count > 5, String(count));
   }
+  assert.ok(count > 10, String(count));
 });
 
 test("a deletion can be asked for when the account can't be read", async () => {
   const { account } = await begin();
   damage(account, "{", true);
   assert.equal((await remove()).status, 200);
-  assert.deepEqual([names(), await listed()], [[AT.damaged], []]);
+  assert.deepEqual([names(), await listed()], [[], []]);
 });
 
-test("a deletion that never began doesn't count against who is back", async () => {
-  const ways = {
-    "signed in again": async () => assert.equal((await signIn()).status, 200),
-    "the next list": async () => (mock.timers.tick(11 * MINUTE), await listed()),
-  };
-  for (const [way, next] of Object.entries(ways)) {
-    const { account, published } = await begin();
-    storage.set(AT.leaving(account), '{"format":1}');
-    await next();
-    assert.ok(!storage.files.has(AT.leaving(account)), way);
-    // Damaged later, it is only an account that can't be read.
-    damage(account, "{", true);
-    mock.timers.tick(11 * MINUTE);
-    assert.deepEqual(await listed(), [published], way);
-    assert.equal(storage.files.get(AT.account(account)).saved, "{", way);
+test("marks that wait for an account that can't be read take no turn from the others", async () => {
+  const { account, waiting, published } = await begin();
+  // In front of all others.
+  for (let number = 0; number < 70; number += 1) {
+    const other = (number + 1).toString(16).padStart(64, "0");
+    storage.set(AT.account(other), "{");
+    storage.set(AT.going(number.toString(16).padStart(32, "0")), '{"format":1}', { customMetadata: { account: other } });
   }
+  const marks = () => names().filter((name) => name.startsWith("v1/going/")).length;
+  const { saved } = storage.files.get(AT.account(account));
+  damage(account, "{", true);
+  for (const id of [waiting, published]) storage.set(AT.going(id), '{"format":1}', { customMetadata: { account } });
+  mock.timers.tick(11 * MINUTE);
+  // At once, as it is still published.
+  assert.deepEqual(await listed(), []);
+  assert.ok(![waiting, published].some((id) => storage.files.has(AT.route(id))));
+  assert.equal(marks(), 72);
+  // And once it can be read, the account hears of both in one of the next lists.
+  storage.set(AT.account(account), saved);
+  for (let turn = 0; turn < 200 && marks() > 70; turn += 1) {
+    mock.timers.tick(11 * MINUTE);
+    await listed();
+  }
+  assert.equal(marks(), 70);
+  fits(account);
+  assert.deepEqual(own(account).gone.toSorted(), [waiting, published].sort());
 });
 
 test("without a list the service says not now, and never that there are no routes", async () => {

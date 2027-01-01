@@ -22,7 +22,7 @@ const fails = (code, work) => assert.rejects(work, (error) => error.code === cod
 test("approving publishes nothing, and signing is another step", async () => {
   const route = invented(1);
   const storage = storageWith(route);
-  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [], unreadable: 0, wasDamaged: false });
+  assert.deepEqual(await review.overview(storage), { waiting: [route.id], approved: [], published: [], reported: [], blocked: [], unreadable: 0 });
   const read = await review.readRoute(storage, route.id);
   assert.deepEqual([read.name, read.length, read.line, read.account, read.state], [route.name, route.length, route.line, ACCOUNT, "waiting"]);
   assert.deepEqual(read.places[1], [44.5019, -84.6998]);

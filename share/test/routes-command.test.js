@@ -74,13 +74,6 @@ test("says how many files the service found damaged", async () => {
   }
 });
 
-test("says once that a damaged account was deleted", async () => {
-  const setup = await invent(features, trails);
-  await setup.storage.put("v1/damaged.json", '{"format":1}');
-  assert.ok((await told(setup, [], { isOnlySigning: true })).includes("An account that couldn't be read was deleted"));
-  assert.ok(!(await told(setup, [], { isOnlySigning: true })).includes("An account that couldn't be read"));
-});
-
 test("signing alone asks for each, and leaves out what was closed since", async () => {
   const setup = await invent(features, trails);
   const { waiting } = await overview(setup.storage);
