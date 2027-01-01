@@ -207,6 +207,65 @@ test("a mark or a route that can't be read stops nothing", async () => {
   assert.deepEqual(await idsOf(storage), [fine]);
 });
 
+test("one file that isn't JSON keeps no other route from the hikers, and stays as it is", async () => {
+  const OTHER = "b".repeat(64);
+  const ways = {
+    "a signature": (_, id) => AT.published(id),
+    "a route": (_, id) => AT.route(id),
+    "the account of a refused route": (storage, id) => (storage.set(AT.refused(id), '{"format":1,"reason":"name"}'), AT.account(OTHER)),
+    "the account of a blocked one": (storage) => (storage.set(AT.blocked(OTHER), '{"format":1}'), AT.account(OTHER)),
+    "the account of a deletion": (storage) => (storage.set(AT.going("c".repeat(32)), "{", { customMetadata: { account: OTHER } }), AT.account(OTHER)),
+  };
+  for (const [way, damage] of Object.entries(ways)) {
+    for (const text of ["{", "", "null", "{}", "[]"]) {
+      for (const isLost of [true, false]) {
+        const step = `${way}, ${JSON.stringify(text)}, ${isLost ? "without" : "with"} a list`;
+        const storage = new Storage();
+        const before = add(storage, invented(1));
+        await current(storage);
+        const [fine, bad] = [add(storage, invented(2)), add(storage, invented(3), { account: OTHER })];
+        const key = damage(storage, bad);
+        const { saved, customMetadata } = storage.files.get(key);
+        storage.set(key, text, { customMetadata });
+        if (isLost) storage.files.delete(AT.list);
+        else age(storage);
+        const rest = [before, fine, ...(way === "the account of a deletion" ? [bad] : [])].sort();
+        // Not once, and not for ever.
+        for (let turn = 0; turn < 3; turn += 1) {
+          assert.deepEqual(await idsOf(storage), rest, step);
+          assert.equal(storage.files.get(key).saved, text, step);
+          const isCounted = turn === 0 ? way !== "the account of a deletion" : ["a signature", "a route"].includes(way);
+          assert.equal(storage.files.get(AT.list).customMetadata.unreadable, isCounted ? "1" : undefined, step);
+          age(storage);
+        }
+        if (!["a signature", "a route"].includes(way)) continue;
+        // Once it is mended, it comes by itself.
+        storage.set(key, saved, { customMetadata });
+        assert.deepEqual(await idsOf(storage), [before, fine, bad].sort(), step);
+        assert.equal(storage.files.get(AT.list).customMetadata.unreadable, undefined, step);
+      }
+    }
+  }
+});
+
+test("more blocked accounts than one turn can do lose nothing but their routes", async () => {
+  const storage = new Storage();
+  const accounts = Array.from({ length: 160 }, (_, number) => number.toString(16).padStart(64, "0"));
+  for (const account of accounts) {
+    add(storage, invented(1), { account });
+    storage.set(AT.blocked(account), '{"format":1}');
+  }
+  const fine = add(storage, invented(2));
+  assert.deepEqual(await idsOf(storage), [fine]);
+  // Nothing of the last ten is half done.
+  const marks = (folder) => [...storage.files.keys()].filter((key) => key.startsWith(`v1/${folder}/`)).length;
+  assert.deepEqual([marks("routes"), marks("published")], [11, 11]);
+  age(storage);
+  assert.deepEqual(await idsOf(storage), [fine]);
+  assert.deepEqual([marks("routes"), marks("published")], [1, 1]);
+  for (const account of accounts) assert.deepEqual(JSON.parse(storage.files.get(AT.account(account)).saved).routes, {});
+});
+
 test("with a few thousand routes it is as large as README.md says", () => {
   const line = "abcdefgh".repeat(88);
   const lines = Array.from({ length: 3000 }, (_, number) => JSON.stringify({ ...invented(1), name: "Something, there and back", line, key: "routes-1", ed25519: "A".repeat(88), number }));

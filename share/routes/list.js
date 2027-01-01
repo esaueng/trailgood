@@ -1,6 +1,6 @@
 // Makes the list that phones get, from what the review has decided, and throws away what isn't needed any more.
-import { edit, finish, putList, sameAs } from "./gone.js";
-import { AT, each, entry, idOf, inFolder, linesOf, marksOf, numberOf, REASONS, storedRoute } from "./route.js";
+import { edit, finish, putList, sameAs, Unreadable } from "./gone.js";
+import { AT, each, entry, idOf, inFolder, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
@@ -42,17 +42,23 @@ async function renew(storage, old) {
     const there = await storage.get(AT.list);
     const text = await there.text();
     const lines = linesOf(text);
-    const { next, isAll } = await sweep(storage, lines);
+    const { next, isAll, unreadable } = await sweep(storage, lines);
     const wasWhole = !there.customMetadata?.unfinished;
-    if (wasWhole && next.join() === lines.join()) return;
+    if (wasWhole && !unreadable && next.join() === lines.join()) return;
     // More than one turn can do: whoever asks next goes on at once. A list that phones already have only gets longer with each turn.
-    const state = wasWhole || isAll ? { swept } : { swept: "0", ...UNFINISHED };
+    const state = { ...(wasWhole || isAll ? { swept } : { swept: "0", ...UNFINISHED }), ...(unreadable && { unreadable: String(unreadable) }) };
     // Not when somebody took a route back meanwhile.
     if (await putList(storage, next, numberOf(text), state, there)) return;
   }
 }
 
-/** Carries out what was decided. Gives the lines of the new list, and whether that is all of them. */
+/** A pattern alone takes `undefined` for a word. */
+const isText = (value, form) => typeof value === "string" && form.test(value);
+
+/**
+ * Carries out what was decided. Gives the lines of the new list, and whether that is all of them. What can't be read is left out, counted and
+ * stays as it is: it may never keep the others from the hikers.
+ */
 async function sweep(storage, lines) {
   const names = async (folder) => {
     const found = new Set();
@@ -69,31 +75,58 @@ async function sweep(storage, lines) {
   const accounts = await names("accounts");
   const blocked = await names("blocked");
   const gone = [];
+  const unreadable = new Set();
+  /** Does nothing to an account that can't be read, and says so. */
+  const editIfReadable = async (account, change) => {
+    try {
+      await edit(storage, AT.account(account), change);
+      return true;
+    } catch (error) {
+      if (!(error instanceof Unreadable)) throw error;
+      unreadable.add(AT.account(account));
+      return false;
+    }
+  };
 
   // Refused: the account gets to know why, then the route goes, and last the mark. Cut off in between, all of it is done again.
   await each([...refused].slice(0, AT_ONCE), async (id) => {
     const account = routes.get(id);
     if (accounts.has(account)) {
-      const reason = await reasonIn(await storage.get(AT.refused(id)));
-      await edit(storage, AT.account(account), (own) => (own && Object.hasOwn(own.routes, id) ? { ...own, routes: { ...own.routes, [id]: reason } } : undefined));
+      const mark = await storage.get(AT.refused(id));
+      const reason = reasonIn(mark && (await mark.text()));
+      await editIfReadable(account, (own) => (own && Object.hasOwn(own.routes, id) ? { ...own, routes: { ...own.routes, [id]: reason } } : undefined));
     }
     await storage.delete(AT.route(id));
     await storage.delete(marksOf(id));
   });
   for (const id of refused) routes.delete(id);
 
-  const emptied = new Set();
+  const emptied = new Map();
   for (const [id, account] of routes) {
     if (accounts.has(account) && !blocked.has(account)) continue;
-    if (accounts.has(account)) emptied.add(account);
+    if (accounts.has(account)) emptied.set(account, [...(emptied.get(account) ?? []), id]);
+    else gone.push(AT.route(id));
     routes.delete(id);
-    gone.push(AT.route(id));
   }
-  await each([...emptied].slice(0, AT_ONCE), (account) => edit(storage, AT.account(account), (own) => own && { ...own, routes: {} }));
+  // Blocked: first the account forgets its routes, then they go. Only those that were seen here, and only while it is still blocked: it can have been
+  // unblocked since, and have published another one.
+  const waiting = new Set();
+  await each([...emptied].slice(0, AT_ONCE), async ([account, ids]) => {
+    let isBlocked;
+    const look = async () => (isBlocked = Boolean(await storage.head(AT.blocked(account))));
+    const isDone = await editIfReadable(account, async (own) => {
+      if (!(await look()) || !own || !ids.some((id) => Object.hasOwn(own.routes, id))) return undefined;
+      return { ...own, routes: Object.fromEntries(Object.entries(own.routes).filter(([id]) => !ids.includes(id))) };
+    });
+    if (!isDone) await look();
+    if (isBlocked) await storage.delete(ids.map(AT.route));
+    else for (const id of ids) routes.set(id, account);
+  });
+  for (const [, ids] of [...emptied].slice(AT_ONCE)) for (const id of ids) waiting.add(id);
 
-  // The refused ones are done, or have to wait for the next turn with their mark.
+  // The refused ones are done, or have to wait for the next turn with their mark. So do those of the blocked accounts that had no turn.
   const marked = new Set([...published, ...approved, ...[...reports].map((name) => name.split("/")[0])]);
-  for (const id of marked) if (!routes.has(id) && !refused.has(id)) gone.push(...marksOf(id));
+  for (const id of marked) if (!routes.has(id) && !refused.has(id) && !waiting.has(id)) gone.push(...marksOf(id));
   for await (const [hash, { uploaded }] of inFolder(storage, "nonces")) if (Date.now() - uploaded.getTime() > USED) gone.push(AT.nonce(hash));
   for (let index = 0; index < gone.length; index += 1000) await storage.delete(gone.slice(index, index + 1000));
 
@@ -105,18 +138,11 @@ async function sweep(storage, lines) {
   await each(missing.slice(0, AT_ONCE), async (id) => {
     const [mark, text] = [await storage.get(AT.published(id)), await storage.get(AT.route(id))];
     const route = text && storedRoute(await text.text(), id);
-    const signature = mark && JSON.parse(await mark.text());
-    if (route && /^[a-z0-9-]{1,40}$/.test(signature?.key) && /^[A-Za-z0-9+/]{86}==$/.test(signature.ed25519)) fresh.push(entry(route, signature));
+    const signature = mark && jsonOf(await mark.text());
+    if (route && isText(signature?.key, /^[a-z0-9-]{1,40}$/) && isText(signature.ed25519, /^[A-Za-z0-9+/]{86}==$/)) fresh.push(entry(route, signature));
+    // Not one that has just gone.
+    else if (mark && text) unreadable.add(AT.published(id));
   });
   // By their IDs, which are random. So nothing tells which came first.
-  return { next: [...kept, ...fresh].sort(), isAll: missing.length <= AT_ONCE };
-}
-
-async function reasonIn(mark) {
-  try {
-    const { reason } = JSON.parse(await mark.text());
-    return REASONS.includes(reason) ? reason : "other";
-  } catch {
-    return "other";
-  }
+  return { next: [...kept, ...fresh].sort(), isAll: missing.length <= AT_ONCE, unreadable: unreadable.size };
 }

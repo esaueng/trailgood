@@ -123,7 +123,15 @@ export async function publish(storage, route, signature, keys = ROUTE_KEYS) {
 export async function signApproved(storage, signer, look, keys = ROUTE_KEYS) {
   const done = { signed: [], left: [] };
   for (const id of (await overview(storage)).approved) {
-    const route = await readRoute(storage, id);
+    let route;
+    try {
+      route = await readRoute(storage, id);
+    } catch (error) {
+      if (error.code !== "unreadable") throw error;
+      // The others are signed all the same.
+      done.left.push(id);
+      continue;
+    }
     if (route?.state !== "approved") continue;
     const isWanted = (await look(route)) === true;
     if (isWanted) await publish(storage, route, await signRoute(route, signer), keys);

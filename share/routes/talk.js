@@ -35,7 +35,14 @@ export async function talk({ storage, trails, signer, keys, tell, ask, isOnlySig
 
   /** Shows a route, and does what the person answers, until it is something. */
   const decide = async (id, intro, answers) => {
-    const route = await readRoute(storage, id);
+    let route;
+    try {
+      route = await readRoute(storage, id);
+    } catch (error) {
+      if (error.code !== "unreadable") throw error;
+      // It stays as it is, and the others have their turn.
+      return tell(`\n${intro}${error.message}`);
+    }
     if (!route) return;
     const found = compareRoute(route, trails);
     tell(`\n${intro}${about(route, found)}`);

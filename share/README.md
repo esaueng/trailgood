@@ -330,7 +330,7 @@ ends with `.json`.
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
 | `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
-| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, and `unfinished` while routes may be missing and nobody gets it |
+| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |
@@ -340,12 +340,16 @@ ends with `.json`.
   says what was decided, and the Worker carries it out: when somebody asks for the list and the last look is more than 10 minutes ago, it looks
   at the names of all files, takes in what was signed and throws away what is refused, blocked or left over. So whatever was cut
   off in the middle is put right there.
+- **One damaged file keeps nothing else from the hikers.** A signature or a route that can't be read is left out of the list, and an account
+  that can't be read is left alone. They are only counted, in the metadata of the list, and never deleted or written over by that. Once such a file
+  is mended, the next list has the route.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
 - **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
   can be in a moment, as it is ten minutes after the last time, or later when nobody asks. Until then phones still get them, and unblocking keeps them all, which undoes a mistake. After that they are gone for good, and
   unblocking only lets the hiker publish again. The name of the account stays in `blocked/`, also when the account is deleted, or deleting it
-  would be the way around it. That is the only thing that ever stays of a deleted account.
+  would be the way around it. That is the only thing that ever stays of a deleted account. Only the routes that were seen go, and only if the
+  account is still blocked when its turn comes. So what the hiker publishes right after unblocking stays.
 - Nothing says when, but for the list as a whole. R2 itself notes when a file came, for all of them, and only the Worker and the owner can see that.
 - As everywhere here: no address, no header, no log.
 
@@ -370,7 +374,7 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 | `settle(storage, id)` | nothing | Forgets the reports of a route and leaves it as it is |
 | `block(storage, account)`, `unblock(storage, account)` | nothing | It can't publish any more. Its routes are deleted when the list is made the next time, which can be in a moment or in ten minutes, and then don't come back. Unblocking before that keeps them |
 | `publish(storage, route, signature)` | nothing | Puts a signature there, once it is checked. Only for an approved route that is still what was approved |
-| `signApproved(storage, signer, look)` | `{ signed, left }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true` |
+| `signApproved(storage, signer, look)` | `{ signed, left }`, IDs | `signRoute` and `publish` for each approved one for which `look(route)` says `true`. One that can't be read is among `left` |
 
 | `routes/sign.js` | Gives | |
 |---|---|---|

@@ -160,6 +160,28 @@ export function routeIn(sent) {
   return { id, name, length, line };
 }
 
+/** What is in a file of the storage, or undefined when that isn't JSON. One damaged file may never stop what is done with all others. */
+export function jsonOf(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Why a route was refused, from the mark of the review. */
+export function reasonIn(text) {
+  const reason = jsonOf(text)?.reason;
+  return REASONS.includes(reason) ? reason : "other";
+}
+
+/** An account as it is in the storage. Undefined when the service can't have written it. */
+export function storedAccount(text) {
+  const own = jsonOf(text);
+  const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  return isObject(own) && isObject(own.routes) && Array.isArray(own.sessions) && Array.isArray(own.gone) ? own : undefined;
+}
+
 /** A route as it is in the storage, with its account. Null when the service can't have written it. */
 export function storedRoute(text, id) {
   try {
