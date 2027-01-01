@@ -968,20 +968,26 @@ struct OneHikeTests {
         return hike
     }()
 
-    private func startWithTurn() async throws -> HikeSession {
-        let session = try await startHere(Self.withTurn)
-        var other = Self.hike
-        other.id = "other"
-        let (hike, all) = (Self.withTurn, [Self.withTurn, other])
-        #expect(hike.course != nil)
-        session.findTurns = { course, closed in Turns(along: course, among: all, closed: closed) }
-        try await Task.sleep(for: .milliseconds(200))
+    private func startWithTurn(ago: Int = 0) async throws -> HikeSession {
+        let session = try await startHere(Self.withTurn, ago: ago)
+        #expect(Self.withTurn.course != nil)
+        try await findTurns(for: session)
         return session
     }
 
-    /// Only one of the two devices taps, by the rule of the warnings.
-    @Test(arguments: [true, false]) func aTurnIsToldOnce(isToldThere: Bool) async throws {
+    private func findTurns(for session: HikeSession) async throws {
+        var other = Self.hike
+        other.id = "other"
+        let all = [Self.withTurn, other]
+        session.findTurns = { course, closed in Turns(along: course, among: all, closed: closed) }
+        try await Task.sleep(for: .milliseconds(200))
+    }
+
+    /// Only one of the two devices taps, also while somebody looks at the iPhone: there it is on the screen anyway.
+    @Test(arguments: [true, false], [true, false])
+    func aTurnIsToldOnce(isToldThere: Bool, isSeen: Bool) async throws {
         let session = try await startWithTurn()
+        if isSeen { session.watch(true, by: UUID()) }
         walkHere(0...60)
         await pass(3)
         #expect(host.turns.isEmpty)
@@ -1000,6 +1006,131 @@ struct OneHikeTests {
         #expect(host.turns.allSatisfy { $0.hasPrefix("Right in ") } && session.guidance.turn?.way == .right)
         walkHere(106...115)
         #expect(host.turns.count <= 1 && host.announced == 0)
+    }
+
+    /// Fixes that are too poor say that nobody knows where the hiker is by now, though the last good one was close to the turn.
+    @Test func aTurnGoesWithTheLastGoodFix() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn()
+        session.quietBeforeTurn = 0
+        session.watch(true, by: UUID())
+        walkHere(0...80)
+        #expect(session.guidance.turn?.way == .right)
+        for second in 81...100 {
+            var poor = fix(second)
+            poor.hacc = 60
+            host.places.onUpdate?(PlaceUpdate(line: poor))
+            #expect(session.guidance.turn == nil)
+        }
+        #expect(host.turns.isEmpty)
+        walkHere(101...102)
+        #expect(session.guidance.turn?.way == .right && host.turns.count == 1)
+    }
+
+    /// The app was closed right after it had told of the turn.
+    @Test(arguments: [true, false]) func aTurnIsNotToldAgainWhenTheHikeGoesOn(wasDue: Bool) async throws {
+        there.isReachable = false
+        let session = try await startWithTurn(ago: 120)
+        session.quietBeforeTurn = 0
+        // All of it a moment ago, as nobody goes on before that.
+        let end = wasDue ? 105 : 70
+        for second in 0...end { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2))) }
+        #expect(host.turns.count == (wasDue ? 1 : 0))
+        session.keepAll()
+        let (host, companion) = try await reopened()
+        let again = try #require(host.session)
+        #expect(again.id == session.id && again.tracker.lastFix != nil)
+        again.quietBeforeTurn = 0
+        try await findTurns(for: again)
+        again.watch(true, by: UUID())
+        for second in end + 1...112 { host.places.onUpdate?(PlaceUpdate(line: fix(second, ago: end + 2))) }
+        #expect(again.guidance.turn?.way == .right)
+        #expect(host.turns.count == (wasDue ? 0 : 1))
+        withExtendedLifetime(companion) {}
+    }
+
+    /// Something else turned out to be closed right after it was told, so the turns are worked out again.
+    @Test func aTurnIsNotToldAgainAfterAClosure() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn()
+        session.quietBeforeTurn = 0
+        walkHere(0...105)
+        #expect(host.turns.count == 1)
+        let far = [Coordinate(latitude: 45.04, longitude: -83.5), Coordinate(latitude: 45.05, longitude: -83.5)]
+        await session.learn(LaterClosures(edition: 5, parts: [far]))
+        try await Task.sleep(for: .milliseconds(200))
+        walkHere(106...112)
+        #expect(session.guidance.turn?.way == .right && host.turns.count == 1)
+    }
+
+    /// The other device has just warned of something this one knows nothing of, such as its battery. The iPhone says so when it begins
+    /// to wait for the watch.
+    @Test func aTurnNeverComesRightAfterAWarningOfTheOther() async throws {
+        let session = try await startWithTurn()
+        walkHere(0...80)
+        await pass(3)
+        session.quietBeforeTurn = 0
+        there.tell("battery", at: clock.now)
+        await there.tick()
+        walkHere(81...105)
+        await there.tick()
+        try await Task.sleep(for: .milliseconds(500))
+        clock.pass(6)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(session.guidance.turn?.way == .right && host.turns.isEmpty && session.mayTellTurnIn > 5)
+    }
+
+    @Test func anOldWarningOfTheOtherKeepsNoTurnBack() async throws {
+        let session = try await startWithTurn()
+        walkHere(0...80)
+        await pass(3)
+        session.quietBeforeTurn = 0
+        there.tell("battery", at: clock.now - 300)
+        await there.tick()
+        #expect(session.mayTellTurnIn == 0)
+        // Nor does another turn.
+        there.tell(HikeWord.Told.turn, at: clock.now)
+        await there.tick()
+        #expect(session.mayTellTurnIn == 0)
+    }
+
+    /// The watch has to know of a warning before the iPhone gives it, or a turn could come at the same moment.
+    @Test(.enabled(if: ThisDevice.side == .phone)) func theWatchHearsOfAWarningBeforeItIsGiven() async throws {
+        _ = try await startHere()
+        walkHere(0...120)
+        await pass(3)
+        walkHere(121...180, aside: 90)
+        await there.tick()
+        #expect(host.announced == 0 && there.pair.toldThere.contains { $0.what == "offTrail" })
+        clock.pass(6)
+        try await until { host.announced == 1 }
+        #expect(host.session.map { $0.mayTellTurnIn > 5 } == true)
+    }
+
+    /// A hand is as seen from the way the walk comes to the turn. Who stands there and faces elsewhere sees "Look at the map".
+    @Test func whoStandsAndFacesElsewhereLooksAtTheMap() async throws {
+        there.isReachable = false
+        let session = try await startWithTurn()
+        let compass = MadeUpCompass()
+        session.compass = compass
+        session.watch(true, by: UUID())
+        walkHere(0...110)
+        #expect(session.guidance.turn?.way == .right && session.lastFacing == session.facing)
+        // Walking, the compass says nothing.
+        compass.turn(to: 180)
+        #expect(session.guidance.turn?.way == .right)
+        for second in 111...130 {
+            var still = fix(110)
+            (still.ts, still.spd) = (fix(second).ts, 0)
+            host.places.onUpdate?(PlaceUpdate(line: still))
+        }
+        #expect(session.guidance.turn?.way == .look && session.facing == 180)
+        compass.turn(to: 5)
+        #expect(session.guidance.turn?.way == .right)
+        // What a compass once knew counts until it knows better, and so the map stays turned that way.
+        compass.turn(to: 100)
+        compass.turn(to: nil)
+        #expect(session.facing == nil && session.lastFacing == 100 && session.guidance.turn?.way == .look)
     }
 
     /// A warning just before it has the wrist for itself, and the turn is still told after that, if there is time.

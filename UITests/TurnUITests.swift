@@ -33,6 +33,19 @@ final class TurnUITests: XCTestCase {
         end(app)
     }
 
+    /// Who stands near the turn and faces back can't use a hand. Walking on, they can.
+    func testFacingElsewhereItIsForTheMap() throws {
+        let app = try startWalking(["-compass", "25"])
+        let status = app.staticTexts["status"]
+        walk(Array(Self.turningOff[...13]))
+        XCTAssertTrue(status.label.hasPrefix("Left in "), status.label)
+        stand(at: Self.turningOff[13], until: "Look at the map", in: app)
+        keepPicture(of: app, "Turn, facing back")
+        walk(Array(Self.turningOff[13...14]))
+        XCTAssertTrue(status.label.hasPrefix("Left in ") || status.label == "Turn left", status.label)
+        end(app)
+    }
+
     /// With another app in front it comes as a notification, once, and it goes away by itself.
     func testATurnIsANotificationWithoutTheScreen() throws {
         let app = try startWalking()

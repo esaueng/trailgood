@@ -66,6 +66,8 @@ final class HikeCompanion: HikePartner {
     private var hasTakenOver = false
     /// How it is with the device that records, by its last word.
     private var live: HikeWord.Live?
+    /// What the other device has told of this hike, by its last word.
+    @ObservationIgnored private var toldThere: [HikeWord.Told] = []
     /// Goes up each time the contact is lost or back.
     @ObservationIgnored private(set) var contact = 0
 
@@ -241,26 +243,35 @@ final class HikeCompanion: HikePartner {
     /// How long the iPhone waits for the watch to give the same warning, s.
     private static let warnsAfter = 5.0
     /// Both find something about the trail at the same fix, or nearly. What comes later each looks for in its own time, s.
-    private static let sameTime = (event: 10.0, caution: 60.0)
+    private static let sameTime = (event: 10.0, caution: 60.0, turn: 15.0)
 
     /// The wrist is the better place. So the iPhone stays quiet once the watch has said that the hiker got the same warning there, and
-    /// only then: rather two than none.
+    /// only then: rather two than none. Somebody who looks at the iPhone gets a warning there at once. A turn is on its screen anyway,
+    /// so only one of the two tells it, also then.
     func tell(_ warning: Warning, what: String, at time: Double) {
         guard let host, let hike = host.session?.id else { return }
-        if ThisDevice.side == .phone, pair.hasHeard, !pair.isLost, wire.isReachable, !isSeen {
+        if ThisDevice.side == .phone, pair.hasHeard, !pair.isLost, wire.isReachable, !isSeen || warning.isTurn {
+            // The watch may not tell a turn right before or after it, and has to know that in time.
+            if !warning.isTurn { pair.tell(what, at: time, of: hike) }
             // The watch finds the same in the same places, so it has to have them.
             pair.hurry()
             talk()
             let limit = now() + Self.warnsAfter
-            let margin = warning.caution == nil ? Self.sameTime.event : Self.sameTime.caution
+            let margin =
+                warning.isTurn
+                ? Self.sameTime.turn : warning.caution == nil ? Self.sameTime.event : Self.sameTime.caution
             Task { [weak self] in
                 while let self, now() < limit {
                     if pair.hasTold(what, at: time, within: margin) { return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                guard let host = self?.host else { return }
-                // What was told meanwhile goes before a turn, and the hiker may have taken it.
-                if warning.isTurn, host.session?.isTurnAwaited != true { return }
+                guard let host = self?.host, let session = host.session, session.id == hike else { return }
+                if warning.isTurn {
+                    // What was told meanwhile goes before a turn, and the hiker may have taken it.
+                    guard session.isTurnAwaited else { return session.turnWasNotTold() }
+                } else {
+                    session.isWarned()
+                }
                 host.announce(warning) {}
             }
         } else {
@@ -270,6 +281,19 @@ final class HikeCompanion: HikePartner {
             }
         }
     }
+
+    /// A warning of the other device counts here too: no turn comes right after it. The iPhone says that it warns when it begins to wait
+    /// for the watch.
+    private func noteWarnings() {
+        let told = pair.toldThere
+        defer { toldThere = told }
+        let isNew = told.contains {
+            !$0.isTurn && !toldThere.contains($0) && now() - $0.at <= Self.newFor
+        }
+        if isNew { host?.session?.isWarned(after: ThisDevice.side == .watch ? Self.warnsAfter : 0) }
+    }
+    /// One from longer ago, s, only comes now because there was no contact.
+    private static let newFor = 60.0
 
     // MARK: The link
 
@@ -345,7 +369,10 @@ final class HikeCompanion: HikePartner {
         // One from a newer app that can't be read, like one from an older one that says nothing, changes nothing here.
         guard let host, let word = try? HikeWord(encoded: data) else { return }
         let store = host.store
-        run(pair.hear(word, at: now(), isLate: arrived.map { $0 != contact } ?? false, known: store.known))
+        let steps = pair.hear(word, at: now(), isLate: arrived.map { $0 != contact } ?? false, known: store.known)
+        // Before the fixes that came with it, as one of them can be near a turn.
+        noteWarnings()
+        run(steps)
         host.heard(from: host.session)
         talk()
         keepTime()
