@@ -220,7 +220,7 @@ public struct HikeStore: Sendable {
     /// A hike cut off no longer ago than this, s, goes on by itself. After longer it may have been forgotten.
     private static let goesOnFor = 3600.0
     /// Reading a hike and writing it back changed is one step: a hike can come from the watch while Apple Health answers.
-    private static let changes = Mutex(())
+    static let changes = Mutex(())
     public let root: URL
     /// For what may not be half done.
     var disk = Disk()
@@ -516,6 +516,7 @@ public struct HikeStore: Sendable {
             {
                 try disk.write(Data(), to: mark(of: recording.id))
             }
+            try removeAll(photosOf: recording.id)
             try FileManager.default.removeItem(at: folder(of: recording))
         }
     }
@@ -535,6 +536,7 @@ public struct HikeStore: Sendable {
     func deleteFolder(of id: HikeRecording.ID) throws {
         try Self.changes.withLock { _ in
             if let recording = saved(id) { try? remember(recording) }
+            try removeAll(photosOf: id)
             try FileManager.default.removeItem(at: root.appending(path: id.uuidString, directoryHint: .isDirectory))
         }
     }

@@ -129,6 +129,8 @@ final class AppModel {
     let paces: Paces
     /// Hikes that go to TrailGood, to help the map.
     let sending: Sending
+    /// The hiker's own photos of finished hikes.
+    let photos: HikePhotos
     private let routeStore = RouteStore(
         root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
 
@@ -155,6 +157,7 @@ final class AppModel {
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
         sending = Sending(store)
+        photos = HikePhotos(store)
         favorites = stars.all
         let ownList: @Sendable () throws -> OwnList = { [routeStore, stars] in
             try OwnList(routes: routeStore, favorites: stars)
@@ -557,6 +560,7 @@ final class AppModel {
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
             sending.forget(recording.id)
+            photos.forget(recording.id)
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
         }
@@ -600,6 +604,7 @@ final class AppModel {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)
             sending.forget(id)
+            photos.forget(id)
         }
         try? FileManager.default.removeItem(at: Self.exports)
         reload()
@@ -737,6 +742,7 @@ final class AppModel {
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedFile.folder)
         try? FileManager.default.removeItem(at: Self.exports)
+        await photos.tidy()
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))

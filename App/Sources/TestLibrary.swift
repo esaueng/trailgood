@@ -44,6 +44,29 @@
             ProcessInfo.processInfo.environment["HIKES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
         }
 
+        /// What "Add photos" adds at once, in the order of their names, as a test can't rely on the photos of the simulator. Nil for
+        /// the system's picker.
+        static var photos: [any PhotoSource]? {
+            guard let folder = ProcessInfo.processInfo.environment["PHOTOS_FROM"] else { return nil }
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: nil)
+            return (files ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }.map(Photo.init)
+        }
+
+        private struct Photo: PhotoSource {
+            let original: URL
+
+            func file() async throws -> URL {
+                // As if it were only in iCloud, or came slowly from there.
+                let name = original.lastPathComponent
+                if name.contains("cloud") { throw URLError(.notConnectedToInternet) }
+                if name.contains("slow") { try await Task.sleep(for: .seconds(4)) }
+                let copy = try HikePhotos.newFile(original.pathExtension)
+                try FileManager.default.copyItem(at: original, to: copy)
+                return copy
+            }
+        }
+
         /// A hike that was finished two days ago, as no test can walk for hours. The first time only.
         ///
         /// - Returns: Whether there is a new one.

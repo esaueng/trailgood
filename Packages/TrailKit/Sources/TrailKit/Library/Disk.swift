@@ -143,9 +143,19 @@ struct Disk: Sendable {
     }
 
     private func secure(_ url: URL) throws {
+        // A folder can't be opened for writing. Its files were secured when they were written, and here only share their room.
+        var info = stat()
+        if stat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { return try secureFolder(url) }
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }
         try file.synchronize()
+    }
+
+    private func secureFolder(_ url: URL) throws {
+        let folder = open(url.path, O_RDONLY)
+        guard folder >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { close(folder) }
+        guard fsync(folder) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
     // MARK: Reading
