@@ -1,10 +1,10 @@
-// What this run knows: the lines that wait, only in memory, and what the comparison says about them.
-import { randomInt } from "node:crypto";
+// What this run knows: the lines that wait, only in memory, and what the comparison says about them. It runs on this computer, and
+// for the admin site (../../admin) in the browser.
 import { inWords, Plain } from "../plain.js";
 import { cellsOf, compare, metres, placesIn, placesOf, project, unproject, Ways } from "./compare.js";
-import { makeDraft, saveDraft } from "./draft.js";
-import { isIn } from "./maps.js";
-import { fetchLines, finishAll } from "./storage.js";
+import { makeDraft } from "./drawing.js";
+import { fetchLines, finishAll } from "./lines.js";
+import { isIn } from "./regions.js";
 
 /** m. Trails this near to a place are on its map, and those nearer than the second can be the one that it corrects. */
 const [AROUND, CLOSE] = [3000, 300];
@@ -15,7 +15,7 @@ export class Session {
   problem = null;
   #storage;
   #maps;
-  #drafts;
+  #save;
   #trails = [];
   /** By a number of this run. The page never hears the name of a line. */
   #lines = new Map();
@@ -31,7 +31,8 @@ export class Session {
   #unreadable = 0;
   #more = 0;
 
-  constructor({ storage, maps, drafts, invented = false }) {
+  /** `save` keeps a drawing, and returns what the page is told about it. */
+  constructor({ storage, maps, save, invented = false }) {
     this.invented = invented;
     this.#storage = storage;
     this.#maps = maps;
@@ -39,7 +40,7 @@ export class Session {
     maps.tell = (text) => {
       if (this.doing !== null) this.doing = text;
     };
-    this.#drafts = drafts;
+    this.#save = save;
   }
 
   /** Never throws: what went wrong is in `problem`. */
@@ -51,7 +52,7 @@ export class Session {
       const names = [...lines.keys()];
       // Not in the order of the storage, which says nothing, but neither should the page.
       for (let number = 1; names.length; number += 1) {
-        const [name] = names.splice(randomInt(names.length), 1);
+        const [name] = names.splice(crypto.getRandomValues(new Uint32Array(1))[0] % names.length, 1);
         this.#lines.set(number, { name, text: lines.get(name), pieces: JSON.parse(lines.get(name)).pieces });
       }
       if (this.#lines.size) await this.#compareAll();
@@ -64,7 +65,7 @@ export class Session {
   async #compareAll() {
     this.doing = "Getting the trails";
     await this.#maps.open();
-    this.#trails = (await this.#maps.trails()).map((hike) => ({ ...hike, bbox: around(hike.lines.flat()) }));
+    this.#trails = (await this.#maps.trails([...this.#lines.values()].flatMap(({ pieces }) => placesOf(pieces)))).map((hike) => ({ ...hike, bbox: around(hike.lines.flat()) }));
     const cells = cellsOf([...this.#lines.values()].map(({ pieces }) => pieces));
     const ways = new Ways(cells);
     for (const { id, name, lines } of this.#trails) for (const line of lines) ways.add(line, { id, name });
@@ -95,7 +96,7 @@ export class Session {
       const isOutside = ({ places }) => places.some(({ at }) => !regions.some(({ bbox }) => isIn(unproject(at), bbox)));
       this.#results.set(number, { ...result, outside: result.stretches.some(isOutside) });
       // So that the page can load meanwhile.
-      await new Promise((go) => setImmediate(go));
+      await new Promise((go) => setTimeout(go));
     }
     this.#group();
   }
@@ -214,7 +215,7 @@ export class Session {
     const place = this.#places.find((one) => one.id === id);
     if (!place) throw new Plain("This place isn't there any more.");
     const rules = { hikes: new Set(this.#trails.map((hike) => hike.id)), several: place.same > 1, year: new Date().getFullYear() };
-    return saveDraft(makeDraft(drawn, rules), this.#drafts);
+    return this.#save(makeDraft(drawn, rules));
   }
 
   attribution = () => this.#maps.attribution();

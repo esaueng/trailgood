@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { LIMITS } from "../hike.js";
 import { Plain } from "../plain.js";
 import { makeDraft, saveDraft } from "../review/draft.js";
+import { makeSurvey } from "../review/drawing.js";
 import { KEYS, Maps, readIndex } from "../review/maps.js";
 import { HERE, mapServer, way } from "./review-world.js";
 
@@ -149,6 +150,8 @@ test("a drawing becomes exactly the file that trailgood-data reads", async () =>
   assert.equal(await saveDraft(makeDraft(drawn, rules), target), `${target}/path-to-the-lake-2.geojson`);
   assert.equal(await saveDraft(makeDraft({ ...drawn, name: "../../x/.y" }, rules), target), `${target}/x-y.geojson`);
   assert.equal(await saveDraft(makeDraft({ ...drawn, name: "…" }, rules), target), `${target}/trail.geojson`);
+  // trailgood-data takes no name that begins with a number.
+  assert.equal(await saveDraft(makeDraft({ ...drawn, name: "2nd path" }, rules), target), `${target}/trail-2nd-path.geojson`);
   assert.equal(existsSync(`${target}/../x`), false);
 });
 
@@ -157,6 +160,18 @@ test("one line alone is no trail, unless another public source shows it", () => 
   assert.throws(() => makeDraft(drawn, alone), /One line alone/);
   assert.equal(makeDraft({ ...drawn, alsoShown: " https://example.org/map " }, alone).also_shown, "https://example.org/map");
   assert.equal(makeDraft({ ...drawn, corrects: "long-trail" }, alone).corrects, "long-trail");
+});
+
+test("a drawing from a public source alone says whose it is, and nothing about hikers", () => {
+  const { name, parts, accuracy } = drawn;
+  const from = { name, parts, accuracy, source: "https://example.org/map", owner: "Invented County", title: "Map of the trails", dated: "2024", terms: "Public domain" };
+  const made = makeSurvey(from);
+  assert.deepEqual([made.owner, made.title, made.dated, made.terms, made.source], ["Invented County", "Map of the trails", "2024", "Public domain", "https://example.org/map"]);
+  assert.equal("kind" in made, false);
+  assert.doesNotMatch(JSON.stringify(made), /hiker|field_report/);
+  for (const wrong of [{ source: "" }, { source: "http://example.org" }, { owner: " " }, { owner: "trailgood" }, { title: "" }, { dated: "" }, { terms: "" }, { parts: [] }]) {
+    assert.throws(() => makeSurvey({ ...from, ...wrong }), Plain, JSON.stringify(wrong));
+  }
 });
 
 test("refuses a drawing that can't be right", () => {

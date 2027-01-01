@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { LOOKED_AT, MARK } from "../hike.js";
 import { dice, walk } from "../review/invented.js";
+import { saveDraft } from "../review/draft.js";
 import { Maps } from "../review/maps.js";
 import { serve } from "../review/server.js";
 import { Session } from "../review/session.js";
@@ -58,10 +59,11 @@ const get = async (to) => JSON.parse((await ask(to, { headers: mine() })).text);
 const post = (to, body, headers = {}) => ask(to, { method: "POST", body: JSON.stringify(body), headers: mine({ Origin: `http://${host}`, "Content-Type": "application/json", ...headers }) });
 
 let started;
+const keep = (draft) => saveDraft(draft, `${cache}/drafts`);
 beforeEach(async () => {
   storage = new InMemory(texts());
   maps = new Maps({ folder: cache, server: world.server, keys: world.keys });
-  session = new Session({ storage, maps, drafts: `${cache}/drafts` });
+  session = new Session({ storage, maps, save: keep });
   server = await serve(session);
   host = new URL(server.address).host;
   started = await ask(new URL(server.address).pathname);
@@ -142,11 +144,11 @@ test("nothing is kept, and nothing comes from outside", async () => {
     assert.match(rules, /frame-ancestors 'none'/);
     assert.doesNotMatch(rules, /https?:|\*|unsafe/);
   }
-  for (const file of ["page.js", "map.js", "page.css", "index.html"]) {
+  for (const file of ["page.js", "views.js", "parts.js", "map.js", "page.css", "views.css", "index.html"]) {
     const text = readFileSync(new URL(`../review/page/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text.replaceAll('placeholder: "https://"', ""), /https?:\/\/|localStorage|indexedDB|document\.cookie|innerHTML|console\./, file);
   }
-  for (const file of ["session.js", "server.js", "storage.js", "compare.js", "maps.js", "draft.js"]) {
+  for (const file of ["session.js", "server.js", "storage.js", "lines.js", "compare.js", "maps.js", "regions.js", "draft.js", "drawing.js"]) {
     assert.doesNotMatch(readFileSync(new URL(`../review/${file}`, import.meta.url), "utf8"), /console\./, file);
   }
   for (const to of ["/../package.json", "/%2e%2e/package.json", "/fonts/../style-light.json", "/fonts/Noto Sans Medium/../../x.pbf", "/review.js", "/constructor", "/%"]) {
@@ -214,7 +216,7 @@ async function untilUnsure() {
 test("what nobody knows stays so while the storage says nothing, also when the page is loaded again", async () => {
   for (const isTaken of [true, false]) {
     storage = new InMemory(texts());
-    session = new Session({ storage, maps, drafts: `${cache}/drafts` });
+    session = new Session({ storage, maps, save: keep });
     await session.start();
     const state = losesLine1(isTaken);
     const lines = session.overview().places[0].lines;
@@ -236,7 +238,7 @@ test("what nobody knows stays so while the storage says nothing, also when the p
 test("what nobody knows is finished when any mark is there, or nothing", async () => {
   for (const [what, leave] of [["the mark", () => {}], ["the hiker's", () => storage.texts.set(nameOf(1), MARK)], ["nothing", () => storage.texts.delete(nameOf(1))]]) {
     storage.texts = new Map(Object.entries(texts()));
-    session = new Session({ storage, maps, drafts: `${cache}/drafts` });
+    session = new Session({ storage, maps, save: keep });
     await session.start();
     const state = losesLine1(true);
     await session.finish(session.overview().places[0].lines);
@@ -309,7 +311,7 @@ test("places have a number of their own, and keep it when other lines are finish
   // They begin at the same place to the last decimal.
   const [first] = JSON.parse(hikes[0]).pieces[0];
   hikes[0] = JSON.stringify({ format: 1, pieces: JSON.parse(hikes[0]).pieces.map((piece) => [first, ...piece.slice(1)]) });
-  const some = new Session({ storage: new InMemory(Object.fromEntries(hikes.map((text, number) => [nameOf(number), text]))), maps, drafts: `${cache}/drafts` });
+  const some = new Session({ storage: new InMemory(Object.fromEntries(hikes.map((text, number) => [nameOf(number), text]))), maps, save: keep });
   await some.start();
   const before = some.overview().places;
   assert.equal(before.length, 3);
@@ -372,7 +374,7 @@ test("without the map of a region nobody is told that something is new", async (
   world.files.delete(name);
   const empty = mkdtempSync(`${tmpdir()}/review-server-`);
   try {
-    const other = new Session({ storage, maps: new Maps({ folder: empty, server: world.server, keys: world.keys }), drafts: empty });
+    const other = new Session({ storage, maps: new Maps({ folder: empty, server: world.server, keys: world.keys }), save: keep });
     await other.start();
     const { places, nothingNew, uncompared, waiting } = other.overview();
     assert.deepEqual([places, nothingNew, waiting, uncompared.map(({ lines }) => lines)], [[], [], 4, [4]]);

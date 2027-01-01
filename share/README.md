@@ -73,7 +73,10 @@ pnpm review --count      # only says how many lines wait
 pnpm review --invented   # invented lines to try it with, and no Cloudflare
 ```
 
-Lines are where people walked, so this runs only on your own computer (`review/`):
+The owner can do the same on the phone, on [the private admin site](../admin/README.md#lines-that-hikers-sent), once that is live. It uses the
+modules of `review/` and keeps the same rules. There is no third place for lines.
+
+Lines are where people walked, so `pnpm review` runs only on your own computer (`review/`):
 
 - **The lines** are only in the memory of the command and of the page. They are never on the disk, in a log, in an address or in an error, and
   are gone when the command ends. Don't take pictures of the page with real ones, and don't hand them on.
@@ -110,7 +113,7 @@ that to one we have isn't found. Lines with nothing new are only counted, and ca
 
 **Never delete a line or a mark by hand**, in the dashboard or with `wrangler`. The name would be free again, and a line that
 is still on its way could come back after the hiker was told that it is gone. Only the rule after 365 days removes marks.
-Whatever else ever reads the storage has to leave out the marks (`isMark` in `hike.js`). `look.js` and `looked.js` do the same for files that were fetched
+Whatever else ever reads the storage has to leave out the marks (`isMark` in `hike.js`), as the admin site does. `look.js` and `looked.js` do the same for files that were fetched
 one by one, for when the page can't be used. Those are on the disk, in `waiting/`: delete them right after.
 
 If someone takes a hike back after a trail was drawn from it, the trail stays. The app says so before sending.
