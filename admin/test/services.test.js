@@ -35,7 +35,13 @@ test("totals are of whole days that are over, and only for a bucket", async () =
   const { query } = JSON.parse(asked[0].body);
   // Nothing by which one could tell who or what, and none of the lists with requests.
   assert.doesNotMatch(query, /httpRequests|clientIP|country|userAgent|objectName|ray|edgeResponse|clientRequest|colo/i);
-  assert.doesNotMatch(query, /dimensions/);
+  // No day is split by anything. Only the newest measure of a storage has its time, as Cloudflare refuses to sort by what isn't asked for.
+  const groups = [...query.matchAll(/\w+: (r2\w+)\((.*?)\) \{(.*?)\} \}/gs)].map(([, name, how, what]) => ({ name, sorted: /orderBy: \[(\w+)_DESC\]/.exec(how)?.[1], split: /dimensions \{ ([\w ]+) \}/.exec(what)?.[1] }));
+  assert.equal(groups.length, 17);
+  for (const { name, sorted, split } of groups) {
+    assert.deepEqual([sorted, split], name === "r2StorageAdaptiveGroups" ? ["datetime", "datetime"] : [undefined, undefined]);
+  }
+  assert.equal(query.match(/dimensions/g).length, 3);
   assert.equal(asked.length, 1);
 });
 

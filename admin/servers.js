@@ -34,8 +34,9 @@ export async function numbers({ CLOUDFLARE_ACCOUNT: account, CLOUDFLARE_ANALYTIC
   const days = Array.from({ length: DAYS }, (_, index) => DAYS - index);
   const fetched = days.map((ago) => `d${ago}: r2OperationsAdaptiveGroups(limit: 1, filter: { bucketName: "${BUCKETS.data}", actionType: "GetObject",
     datetime_geq: "${day(ago)}T00:00:00Z", datetime_lt: "${day(ago - 1)}T00:00:00Z" }) { sum { requests } }`);
+  // The newest measure. Cloudflare sorts only by what is asked for too, so its time comes along, and ends here.
   const stored = Object.entries(BUCKETS).map(([id, bucket]) => `${id}: r2StorageAdaptiveGroups(limit: 1, orderBy: [datetime_DESC], filter: { bucketName: "${bucket}",
-    datetime_geq: "${day(3)}T00:00:00Z", datetime_leq: "${new Date(now).toISOString()}" }) { max { payloadSize metadataSize } }`);
+    datetime_geq: "${day(3)}T00:00:00Z", datetime_leq: "${new Date(now).toISOString()}" }) { dimensions { datetime } max { payloadSize metadataSize } }`);
   const query = `query ($account: string!) { viewer { accounts(filter: { accountTag: $account }) { ${[...fetched, ...stored].join("\n")} } } }`;
   try {
     const answer = await fetch("https://api.cloudflare.com/client/v4/graphql", {
