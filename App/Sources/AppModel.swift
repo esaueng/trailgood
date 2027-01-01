@@ -580,8 +580,8 @@ final class AppModel {
     }
 
     func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) {
-        sending.stopSending { $0 == recording.id }
         do {
+            try sending.stopSending { $0 == recording.id }
             try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
@@ -598,7 +598,12 @@ final class AppModel {
     /// False when it is still there: once it is deleted here, nobody could try again to remove it from Apple Health. One that
     /// the watch saved there is deleted here all the same, as trying again may never help.
     func deleteAlsoFromHealth(_ recording: HikeRecording) async -> Bool {
-        await sending.deleting({ $0 == recording.id }) { await removeFromHealthAndDelete(recording) }
+        do {
+            return try await sending.deleting({ $0 == recording.id }) { await removeFromHealthAndDelete(recording) }
+        } catch {
+            problem = "Couldn’t delete the hike. \(error.localizedDescription)"
+            return false
+        }
     }
 
     private func removeFromHealthAndDelete(_ recording: HikeRecording) async -> Bool {
@@ -631,9 +636,10 @@ final class AppModel {
     /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
     func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
         let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
-        let deleted = await sending.deleting({ !underWay.contains($0) }) {
-            await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
-        }
+        let deleted =
+            (try? await sending.deleting({ !underWay.contains($0) }) {
+                await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)
+            }) ?? store.noneDeleted(except: underWay)
         for id in deleted.gone {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)

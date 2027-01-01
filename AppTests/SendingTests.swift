@@ -1,7 +1,8 @@
 import Foundation
 import Synchronization
 import Testing
-import TrailKit
+
+@testable import TrailKit
 
 /// When the app tries again by itself. What is sent and taken back is tested in TrailKit.
 @MainActor
@@ -50,7 +51,9 @@ struct SendingTests {
     }
 
     /// Two hikes that the hiker has sent. The first is on its way, and the service takes its time with it. The second waits behind it.
-    private func twoHikes() async throws -> (store: HikeStore, hikes: [HikeRecording], sending: Sending) {
+    private func twoHikes(_ disk: Disk = Disk()) async throws -> (
+        store: HikeStore, hikes: [HikeRecording], sending: Sending
+    ) {
         struct Content: Encodable {
             var made = Date()
             var line = [
@@ -63,15 +66,18 @@ struct SendingTests {
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         var hikes: [HikeRecording] = []
         for key in ["1b", "2c"] {
-            let hike = HikeRecording(hike: .withoutTrail(named: "Walk"), startedAt: 1_000_000)
+            var hike = HikeRecording(hike: .withoutTrail(named: "Walk"), startedAt: 1_000_000)
+            hike.endedAt = 1_003_600
             try store.save(hike)
             hikes.append(hike)
             let name = "\(String(repeating: key, count: 32)).\(hike.id.uuidString).waiting"
             try JSONEncoder().encode(Content()).write(to: place.appending(path: name))
         }
         box.isFull.withLock { $0 = false }
+        var sent = SentHikes(folder: place)
+        sent.disk = disk
         let sending = Sending(
-            store, sent: SentHikes(folder: place), box: box, isOffered: true, pause: .milliseconds(100))
+            store, sent: sent, box: box, isOffered: true, pause: .milliseconds(100))
         sending.mayConnect = { true }
         sending.run()
         try await until { box.puts.withLock(\.self) == 1 }
@@ -88,7 +94,7 @@ struct SendingTests {
     func aHikeIsNotSentWhileItIsDeleted(isDeleted: Bool, which: Int) async throws {
         let (store, hikes, sending) = try await twoHikes()
         let (hike, other) = (hikes[which], hikes[1 - which])
-        let canDelete = await sending.deleting({ $0 == hike.id }) {
+        let canDelete = try await sending.deleting({ $0 == hike.id }) {
             await slowHealth(sending)
             return isDeleted
         }
@@ -106,10 +112,35 @@ struct SendingTests {
         #expect(sending.states == (isDeleted ? [other.id: .sent] : [hike.id: .takenBack, other.id: .sent]))
     }
 
+    /// Apple Health could fail as well, and then a hike that is still here would be sent. So the deletion doesn't even begin.
+    @Test(.timeLimit(.minutes(1))) func nothingIsDeletedWhenStoppingCannotBeWrittenDown() async throws {
+        final class Full: Sendable { let isNow = Mutex(false) }
+        let full = Full()
+        let (store, hikes, sending) = try await twoHikes(
+            Disk(willWrite: { if full.isNow.withLock(\.self) { throw CocoaError(.fileWriteOutOfSpace) } }))
+        full.isNow.withLock { $0 = true }
+        for these in [Set([hikes[1].id]), Set(hikes.map(\.id))] {
+            var hasBegun = false
+            await #expect(throws: CocoaError.self) { try await sending.deleting(these.contains) { hasBegun = true } }
+            #expect(!hasBegun)
+        }
+        #expect(store.all().count == 2)
+        let written = SentHikes(folder: folder.appending(path: "Two", directoryHint: .isDirectory))
+        #expect(try written.states == [hikes[0].id: .leaving, hikes[1].id: .waiting])
+        #expect(store.noneDeleted().text == "2 hikes couldn’t be deleted. Try again.")
+        #expect(store.noneDeleted(except: [hikes[0].id]).left == [hikes[1].id])
+        // Once there is room, the next try works.
+        full.isNow.withLock { $0 = false }
+        try await sending.deleting({ _ in true }) { await slowHealth(sending) }
+        try await until { !sending.isBusy }
+        #expect(sending.states == [hikes[0].id: .takenBack, hikes[1].id: .takenBack])
+        #expect(box.puts.withLock(\.self) == 1)
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func whatWaitsIsNotSentWhileAllHikesAreDeleted(isDeleted: Bool) async throws {
         let (store, hikes, sending) = try await twoHikes()
-        let deleted: [HikeRecording] = await sending.deleting({ _ in true }) {
+        let deleted: [HikeRecording] = try await sending.deleting({ _ in true }) {
             await slowHealth(sending)
             return isDeleted ? hikes : []
         }

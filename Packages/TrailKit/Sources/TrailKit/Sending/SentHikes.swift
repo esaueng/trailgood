@@ -9,6 +9,9 @@ import Synchronization
 /// file or of any other. The service knows nothing but the hash of the key. A file goes only once the service has said that the
 /// line is gone, or if the line never left.
 ///
+/// What is to be deleted doesn't go any more. That is one more file, `stopped`, with the keys it is about: one write for all of them, which
+/// counts from then on, whatever becomes of the names. Each "Send" has a new key, so an old mark never holds one back.
+///
 /// The folder isn't in backups, so neither the keys nor the secret ever leave this iPhone.
 public struct SentHikes: Sendable {
     /// Turns the whole thing on. It needs the service, and the privacy policy has to say what is sent. When it is off, what was
@@ -34,10 +37,12 @@ public struct SentHikes: Sendable {
         /// Nil once the hike is deleted here. The line still has to be taken back.
         var hike: HikeRecording.ID?
         var state: State
+        /// What its file still says, when `stopped` has changed that.
+        var fileState: State?
 
         /// What the service calls it.
         var name: String { SHA256.hash(data: key).hex }
-        var fileName: String { "\(key.hex).\(hike?.uuidString ?? "gone").\(state.rawValue)" }
+        var fileName: String { "\(key.hex).\(hike?.uuidString ?? "gone").\((fileState ?? state).rawValue)" }
     }
 
     /// What is in the file.
@@ -53,6 +58,7 @@ public struct SentHikes: Sendable {
     private static let changes = Mutex(())
     private let folder: URL
     private var secretFile: URL { folder.appending(path: "secret") }
+    private var stoppedFile: URL { folder.appending(path: "stopped") }
     /// Where a file is written before it gets its name.
     private var next: URL { folder.appending(path: "next") }
     /// The service deletes a line 365 days after it came. One that may have arrived is tried again only for as long as it would still
@@ -119,6 +125,7 @@ public struct SentHikes: Sendable {
     public func send(_ cut: HikeCut, of hike: HikeRecording.ID) throws -> Bool {
         guard cut.problem == nil else { return false }
         return try Self.changes.withLock { _ in
+            try settle()
             let old = try list().filter { $0.hike == hike }
             guard old.allSatisfy({ [.takenBack, .refused].contains($0.state) }) else { return false }
             try makeFolder()
@@ -137,15 +144,29 @@ public struct SentHikes: Sendable {
         }
     }
 
-    /// The hiker wants these hikes deleted, and that can take a while or fail. Until then nothing more of them leaves, and what may have arrived
+    /// The hiker wants these hikes deleted, and that can take a while or fail. From here on nothing more of them leaves, and what may have arrived
     /// without an answer is taken back. What was sent goes once its hike is gone (`forget`). Afterwards it takes another tap on "Send".
-    public func stopSending(_ isToGo: (HikeRecording.ID) -> Bool) {
-        Self.changes.withLock { _ in
-            for entry in (try? list()) ?? []
-            where [.waiting, .leaving].contains(entry.state) && entry.hike.map(isToGo) ?? false {
-                try? takeBack(entry)
+    ///
+    /// Throws when that can't be written down. Then nothing has changed, and nothing may be deleted.
+    public func stopSending(_ isToGo: (HikeRecording.ID) -> Bool) throws {
+        try Self.changes.withLock { _ in
+            let all = try list()
+            let stops = all.filter {
+                [.waiting, .leaving].contains($0.state) && $0.hike.map(isToGo) ?? false
             }
+            guard !stops.isEmpty else { return }
+            let keys = (all.filter { $0.fileState != nil } + stops).map(\.key.hex)
+            try disk.write(Data(keys.joined(separator: "\n").utf8), to: stoppedFile)
+            // It counts already. What doesn't work now is done with the next round.
+            try? settle()
         }
+    }
+
+    /// Gives the files of what was stopped their new names. Then `stopped` has done its work.
+    private func settle() throws {
+        guard try read(stoppedFile) != nil else { return }
+        for entry in try list() where entry.fileState != nil { try move(entry, to: entry.state) }
+        try disk.remove(stoppedFile)
     }
 
     private func takeBack(_ entry: Entry) throws {
@@ -160,11 +181,14 @@ public struct SentHikes: Sendable {
     /// is done the next time.
     public func forget(_ isGone: (HikeRecording.ID) -> Bool) {
         Self.changes.withLock { _ in
+            try? settle()
             for entry in (try? list()) ?? [] where entry.hike.map(isGone) ?? false { try? letGo(entry) }
             for entry in (try? list()) ?? [] where entry.hike == nil && disk.size(of: file(of: entry)) != 0 {
                 try? disk.empty(file(of: entry))
             }
-            for file in [next, next.appendingPathExtension("new")] { try? disk.remove(file) }
+            for file in [next, next.appendingPathExtension("new"), stoppedFile.appendingPathExtension("new")] {
+                try? disk.remove(file)
+            }
         }
     }
 
@@ -219,11 +243,21 @@ public struct SentHikes: Sendable {
         do { return try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
-    /// Whatever else is in the folder is left alone.
+    /// As it is now, also when a file still has its old name. Whatever else is in the folder is left alone.
     private func list() throws -> [Entry] {
+        let isStopped = try stopped()
         do {
             return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted().compactMap(Entry.init)
+                .map { isStopped($0) ? $0.stopped : $0 }
         } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    /// If the file is damaged, nobody knows what it was about, so nothing that waits goes without another tap.
+    private func stopped() throws -> (Entry) -> Bool {
+        guard let data = try read(stoppedFile) else { return { _ in false } }
+        let keys = String(decoding: data, as: UTF8.self).split(separator: "\n").map { Data(hex: String($0)) }
+        guard !keys.isEmpty, keys.allSatisfy({ $0?.count == 32 }) else { return { _ in true } }
+        return { keys.contains($0.key) }
     }
 
     /// Nil when it is damaged.
@@ -246,6 +280,15 @@ public struct SentHikes: Sendable {
 }
 
 extension SentHikes.Entry {
+    /// The same once its hike is to be deleted: what never left stays here, and what may be there is taken back.
+    fileprivate var stopped: Self {
+        switch state {
+        case .waiting: Self(key: key, hike: hike, state: .takenBack, fileState: .waiting)
+        case .leaving: Self(key: key, hike: hike, state: .takingBack, fileState: .leaving)
+        case .sent, .takingBack, .takenBack, .refused: self
+        }
+    }
+
     init?(_ fileName: String) {
         let parts = fileName.split(separator: ".").map(String.init)
         guard parts.count == 3, let key = Data(hex: parts[0]), key.count == 32,
