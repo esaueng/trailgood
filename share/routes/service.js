@@ -70,7 +70,7 @@ async function session(request, { ROUTES: storage }) {
 
 async function list(_, { ROUTES: storage }) {
   const there = await current(storage);
-  // Not an empty one: phones would take it for the newest, and throw away what they have.
+  // Not an empty one, or one that lacks some: phones would take it for the newest, and throw away what they have.
   return there ? say(200, JSON_TYPE, there.body) : say(503);
 }
 
@@ -87,7 +87,8 @@ async function signIn(request, env) {
   const name = await sha256(secret);
   const there = await env.ROUTES.head(AT.account(account));
   // A deletion that was cut off is finished first. While one is under way, this says "not now".
-  if (there?.customMetadata?.deleting) await leave(env.ROUTES, account);
+  const seen = there?.customMetadata?.deleting;
+  if (seen) await leave(env.ROUTES, account, seen);
   await edit(env.ROUTES, AT.account(account), (own) => {
     if (own?.deleting) throw new Refused(503);
     return { format: 1, routes: {}, gone: [], ...own, sessions: [...(own?.sessions ?? []), name].slice(-SESSIONS) };

@@ -193,7 +193,7 @@ The session goes into the header `Authorization: Bearer …`. What isn't done sa
 | 409 | `tooMany` | The account has 20 routes. One has to be taken back first |
 | 410 | `takenBack` | It was taken back. It never comes again under this ID |
 | 413 | `tooLarge` | |
-| 404, 405, 429, 503 | none | Not there or not now. The app tries again later. Signing in also gets a 503 while the account is being deleted |
+| 404, 405, 429, 503 | none | Not there or not now. The app tries again later. Signing in also gets a 503 while the account is being deleted, and the list while the service has none with all routes |
 
 #### A route
 
@@ -257,6 +257,10 @@ that overtake each other. **It doesn't protect from somebody who controls the se
 giving out an old list, or leave routes out, and could give an old one a new number. They could never add a route, as each of those is signed.
 A signature for the whole list would have to be made by the service itself, so it would prove no more than that.
 
+**Nobody gets a list that lacks published routes because it isn't finished.** Phones would take it for the newest and throw the others away.
+So when there is no list, the first time or because it was lost, it is made under a mark that says "unfinished", and everybody gets a 503
+until all routes are on it. One turn adds 150, and the next request goes on at once. If a turn breaks off, another one begins after a minute.
+
 A phone gets it at most once a day, together with new trails, and sends
 nothing with that. So nobody can tell who looks at which route, and it is all there without a connection.
 
@@ -311,7 +315,8 @@ more.
 It begins with a mark in the account, and while that is there nobody can sign in or send anything, from any phone. So nothing can come
 in behind its back. Whatever cuts it off, the rest is done by the next try, by the next sign-in, or when the list is made the next time. For one
 minute it belongs to the request that began it, which says so again before each part, and everybody else gets a 503. That is because R2 can't delete
-something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account.
+something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account. For the same reason only
+the person can begin a deletion. Whoever finishes one that was cut off goes on only while the account still has the mark of that very deletion.
 
 ### What is stored
 
@@ -325,7 +330,7 @@ ends with `.json`.
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
 | `going/<id>` | Worker | That this route is being taken back, with the account in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
-| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at |
+| `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, and `unfinished` while routes may be missing and nobody gets it |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before the two above, so this also takes one down |

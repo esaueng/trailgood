@@ -168,6 +168,49 @@ test("a deletion that was cut off is finished by the next try, the next sign-in 
   }
 });
 
+test("whoever finishes a deletion late leaves a new account alone", async () => {
+  const late = {
+    "the next sign-in": async () => (await signIn()).status,
+    "the next list": async () => (await ask("GET", "routes")).status,
+  };
+  for (const [way, work] of Object.entries(late)) {
+    for (const pause of [0, 2 * MINUTE]) {
+      let back = 0;
+      for (let steps = 0, isOver = false; !isOver; steps += 1) {
+        // Cut off right after it was begun, with everything still there.
+        let account;
+        for (let at = 0; !own(account)?.deleting; at += 1) {
+          ({ account } = await begin());
+          await cutOff(at, remove);
+        }
+        mock.timers.tick(11 * MINUTE);
+        const other = invented(3);
+        let isLast = false;
+        let status;
+        const done = await atStep(steps, work, async (what, key) => {
+          isLast = what === "delete" && key === AT.account(account);
+          // As above: one request to the storage can't take longer than all of the deletion may.
+          if (isLast && pause) return;
+          mock.timers.tick(pause);
+          // Somebody else finishes it, and the person is back with a route.
+          const second = await signIn();
+          status = second.status;
+          if (status === 200) assert.equal((await ask("POST", "routes", other, second.body.session)).status, 201);
+        });
+        isOver = done.isOver;
+        const step = `step ${steps}, ${pause} ms, ${way}`;
+        fits(account, step);
+        assert.ok(!own(account)?.deleting, step);
+        if (status !== 200) continue;
+        back += 1;
+        assert.ok(own(account) && storage.files.has(AT.route(other.id)), step);
+        assert.ok([200, 503].includes(done.result), step);
+      }
+      assert.ok(back > 0, `${way}, ${pause} ms`);
+    }
+  }
+});
+
 test("a route whose taking back was cut off goes by itself", async () => {
   for (const which of ["waiting", "published"]) {
     let gone = 0;
@@ -204,6 +247,38 @@ test("without a list the service says not now, and never that there are no route
   assert.equal((await ask("GET", "routes")).status, 503);
   storage.put = put;
   assert.equal((await ask("GET", "routes")).body.routes.length, 1);
+});
+
+test("a list that isn't finished is given to nobody, and the next one who asks goes on with it", async () => {
+  // It breaks off at every single step, or somebody asks or takes another route back there.
+  const ways = {
+    "cut off": (at, work) => cutOff(at, work),
+    "asked meanwhile": (at, work, { check }) => atStep(at, work, check),
+    "taken back meanwhile": (at, work, { check, all }) => atStep(at, work, async () => {
+      assert.equal((await ask("POST", "routes/take-back", { id: all.waiting }, all.session)).status, 204);
+      await check();
+    }),
+  };
+  for (const [way, go] of Object.entries(ways)) {
+    let no = 0;
+    for (let steps = 0, isOver = false; !isOver; steps += 1) {
+      const all = await begin();
+      // The list is lost while a route is published.
+      storage.files.delete(AT.list);
+      const step = `step ${steps}, ${way}`;
+      const check = async () => {
+        const { status, body } = await ask("GET", "routes");
+        if (status === 503) no += 1;
+        else assert.deepEqual([status, body.routes.map(({ id }) => id)], [200, [all.published]], step);
+      };
+      ({ isOver } = await go(steps, () => check(), { check, all }));
+      await check();
+      // Not after ten minutes.
+      mock.timers.tick(MINUTE + 1);
+      assert.deepEqual((await ask("GET", "routes")).body?.routes.map(({ id }) => id), [all.published], step);
+    }
+    assert.ok(no > 10, `${no} ${way}`);
+  }
 });
 
 test("a mark of somebody else takes nothing away", async () => {

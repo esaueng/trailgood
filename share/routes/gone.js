@@ -12,22 +12,25 @@ export async function edit(storage, key, change) {
     const before = there && JSON.parse(await there.text());
     const after = await change(before);
     if (after === undefined) return before;
-    // An account that is being deleted says so in its metadata too. Those come with the names, without reading each account.
-    const more = after.deleting && { customMetadata: { deleting: "yes" } };
+    // An account that is being deleted says by which request in its metadata too. Those come with the names, without reading each account.
+    const more = after.deleting && { customMetadata: { deleting: after.deleting.by } };
     if (await storage.put(key, JSON.stringify(after), { onlyIf: sameAs(there), ...more })) return after;
   }
   throw new Error("Too many at once");
 }
 
-/** The next version of the list. Its number is higher than that of the one before, whatever the clock says. `swept` is when everything was last looked at. */
-export async function putList(storage, lines, before, swept, there) {
+/**
+ * The next version of the list. Its number is higher than that of the one before, whatever the clock says. Its state goes into the metadata:
+ * `swept` is when everything was last looked at, and `unfinished` is there while it may lack routes that are published, so that nobody gets it.
+ */
+export async function putList(storage, lines, before, state, there) {
   const number = Math.max(Date.now(), before + 1);
-  return storage.put(AT.list, listOf(lines, random(8), number), { onlyIf: sameAs(there), customMetadata: { swept: String(swept) } });
+  return storage.put(AT.list, listOf(lines, random(8), number), { onlyIf: sameAs(there), customMetadata: state });
 }
 
 /**
  * Takes routes off the list. It is written anew even when they aren't on it: `renew` may be about to add them, and sees by that
- * that it has to look again. That isn't a look at everything, so the time of the last one stays as it is.
+ * that it has to look again. That isn't a look at everything, so the state of the list stays as it is.
  */
 export async function takeOff(storage, ids) {
   for (let turn = 0; turn < 8; turn += 1) {
@@ -35,7 +38,7 @@ export async function takeOff(storage, ids) {
     if (!there) return;
     const text = await there.text();
     const lines = linesOf(text).filter((line) => !ids.has(idOf(line)));
-    if (await putList(storage, lines, numberOf(text), there.customMetadata?.swept ?? 0, there)) return;
+    if (await putList(storage, lines, numberOf(text), there.customMetadata ?? {}, there)) return;
   }
   throw new Error("Too many at once");
 }
@@ -64,20 +67,26 @@ const isTaken = (own) => Math.abs(Date.now() - own.deleting.at) < OWN;
 /** The app says that it isn't possible now. */
 const notNow = () => new Refused(503);
 
-/** Deletes an account and all it has, or goes on where that was cut off. Until it is gone, nobody can sign in or send anything to it. */
-export async function leave(storage, account) {
+/**
+ * Deletes an account and all it has. Until it is gone, nobody can sign in or send anything to it. Only the person may ask for that. Whoever just
+ * goes on where it was cut off says which deletion was `seen`, and does nothing when it isn't there any more: then somebody else has finished it,
+ * and the account can be a new one.
+ */
+export async function leave(storage, account, seen) {
   const by = random(8);
   // Also when there is no account, or one could come while this looks for what is left.
-  const { routes } = await edit(storage, AT.account(account), (own) => {
+  const begun = await edit(storage, AT.account(account), (own) => {
+    if (seen && own?.deleting?.by !== seen) return undefined;
     if (own?.deleting && isTaken(own)) throw notNow();
     return { format: 1, sessions: [], routes: own?.routes ?? {}, gone: [], deleting: { by, at: Date.now() } };
   });
+  if (begun?.deleting?.by !== by) return;
   /** Only if nobody else has taken it over, and with all of the time again for what comes next. */
   const goOn = () => edit(storage, AT.account(account), (own) => {
     if (own?.deleting?.by !== by) throw notNow();
     return { ...own, deleting: { by, at: Date.now() } };
   });
-  const ids = new Set(Object.keys(routes));
+  const ids = new Set(Object.keys(begun.routes));
   // Also what the account doesn't know of, such as from a try that was cut off.
   for (const folder of ["routes", "going"]) {
     for await (const [id, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (customMetadata?.account === account) ids.add(id);
@@ -96,7 +105,7 @@ export async function finish(storage) {
     for await (const [name, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (isIt(customMetadata)) found.push([name, customMetadata]);
     return found;
   };
-  for (const [account] of (await begun("accounts", (more) => more?.deleting)).slice(0, 5)) await leave(storage, account).catch(() => {});
+  for (const [account, { deleting }] of (await begun("accounts", (more) => more?.deleting)).slice(0, 5)) await leave(storage, account, deleting).catch(() => {});
 
   const going = [];
   await each((await begun("going", () => true)).slice(0, 50), async ([id, more]) => {
