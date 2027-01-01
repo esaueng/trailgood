@@ -1,0 +1,343 @@
+/* What is said about the lines, the map and the drawing (views.js, map.js). The colors come from whoever shows it. */
+
+h1,
+h2,
+h3,
+button,
+.number {
+  font-family: var(--display);
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+h2 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+h1:focus {
+  outline: none;
+}
+
+p {
+  margin: 0.5rem 0;
+}
+
+.soft,
+details {
+  color: var(--soft);
+}
+
+.soft {
+  font-size: 0.95rem;
+}
+
+.care {
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.75rem;
+  background: var(--care-ground);
+  color: var(--care);
+}
+
+ul,
+ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+li + li {
+  margin-top: 0.375rem;
+}
+
+.places {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select {
+  font-size: 1rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--lake);
+  border-radius: 0.875rem;
+  background: transparent;
+  color: var(--lake);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.main {
+  background: var(--lake);
+  color: var(--on-lake);
+}
+
+button.stop {
+  border-color: var(--stop);
+  color: var(--stop);
+}
+
+button.stop.main {
+  background: var(--stop);
+  color: var(--on-stop);
+}
+
+button:disabled,
+button.stop.main:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--soft);
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--you);
+  outline-offset: 2px;
+}
+
+.steps {
+  display: grid;
+  gap: 0.625rem;
+  margin: 1.25rem 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.back {
+  min-height: 0;
+  margin: 0 0 0.75rem;
+  padding: 0.25rem 0;
+  border: 0;
+}
+
+.place {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+  column-gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+
+.place:hover {
+  background: var(--mist);
+}
+
+.place small {
+  grid-column: 2;
+  color: var(--soft);
+  font: 0.95rem/1.35 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.number {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--lake);
+  color: var(--on-lake);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.place .number {
+  grid-row: span 2;
+}
+
+#map .number {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 2px solid var(--paper);
+}
+
+label,
+legend {
+  display: block;
+  padding: 0;
+  font-weight: 600;
+}
+
+fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-top: 0.375rem;
+  font-weight: 400;
+}
+
+.field {
+  margin: 1rem 0;
+}
+
+input:not([type="radio"]),
+select {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--soft);
+  border-radius: 0.625rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+}
+
+code {
+  display: block;
+  padding: 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--mist);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  font: 0.8rem/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  white-space: pre-wrap;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 1rem 0;
+  padding: 0;
+  color: var(--soft);
+  font-size: 0.9rem;
+  list-style: none;
+}
+
+.key li {
+  margin: 0;
+}
+
+.key li::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  margin-right: 0.4rem;
+  border-top: 4px solid var(--lake);
+  vertical-align: middle;
+}
+
+.key .sent::before {
+  border-top: 4px dashed var(--you);
+}
+
+.key .drawn::before {
+  border-top-color: var(--ink);
+}
+
+footer {
+  margin-top: 2rem;
+  color: var(--soft);
+  font-size: 0.85rem;
+}
+
+#map .maplibregl-canvas:focus-visible {
+  outline-offset: -4px;
+}
+
+/* Where Enter puts a point */
+#map.drawing:has(.maplibregl-canvas:focus-visible)::after {
+  content: "+";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: var(--ink);
+  font: 2rem/1 var(--display);
+  text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+#map {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+#map.drawing .maplibregl-canvas {
+  cursor: crosshair;
+}
+
+/* Small to see, and large enough to hit */
+#map .dot {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  cursor: grab;
+}
+
+#map .dot::before {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+#map .dot.last::before {
+  background: var(--ink);
+}
+
+#map .maplibregl-ctrl-group {
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow: none;
+}
+
+#map .maplibregl-ctrl-group button {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0;
+}
+
+dialog {
+  max-width: 27rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+dialog h2 {
+  margin-top: 0;
+}

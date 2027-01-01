@@ -57,6 +57,9 @@ const api = createServer(async (request, response) => {
   }
   return say(405, {});
 });
+// A test that starts wrangler blocks this process for longer than the 5 s after which a server closes an idle connection. The next
+// request would then go into one that is being closed.
+api.keepAliveTimeout = 0;
 await new Promise((ready) => api.listen(0, "127.0.0.1", ready));
 after(() => {
   api.close();

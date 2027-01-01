@@ -1,0 +1,14 @@
+// The helper of admin.trailgood.app for pieces of base maps (../README.md, "Maps"). It has no address: only the Worker of the site
+// reaches it, through a service binding. So it is the only one of the two with a binding to the public files, and it only reads them.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "trailgood-maps",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "trailgood-data" }],
+  // Nothing about any call is written down.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
+  "logpush": false
+}

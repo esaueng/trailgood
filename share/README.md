@@ -76,7 +76,10 @@ pnpm review --count      # only says how many lines wait
 pnpm review --invented   # invented lines to try it with, and no Cloudflare
 ```
 
-Lines are where people walked, so this runs only on your own computer (`review/`):
+The owner can do the same on the phone, on [the private admin site](../admin/README.md#lines-that-hikers-sent), once that is live. It uses the
+modules of `review/` and keeps the same rules. There is no third place for lines.
+
+Lines are where people walked, so `pnpm review` runs only on your own computer (`review/`):
 
 - **The lines** are only in the memory of the command and of the page. They are never on the disk, in a log, in an address or in an error, and
   are gone when the command ends. Don't take pictures of the page with real ones, and don't hand them on.
@@ -103,7 +106,7 @@ that to one we have isn't found. Lines with nothing new are only counted, and ca
 - **Draw a line.** By hand, point by point. **A line is never published as it was sent**, so nothing here takes one over or snaps to it. Leave out what
   leads to a house or over private land. A trail that we don't have needs more than one line, or the link of another public source: one hike
   alone doesn't show that a trail is there or that it is allowed. Several lines can still all be from one person, and nobody can know.
-  The drawing is saved in `drafts/`, with nothing of the lines in it. Take it to `surveys/` in trailgood-data with a pull request, which a person reviews.
+  The drawing is saved in `drafts/`, with nothing of the lines in it. A name or a link that trailgood-data would refuse is refused here already. Take it to `surveys/` in trailgood-data with a pull request, which a person reviews.
 - **Nothing to use** finishes the lines, and so do the buttons after a drawing and for lines with nothing new. A mark takes the place of
   each. That can't be undone. A mark that is there already stays, and so does a line that is no longer the one that was looked at. When
   Cloudflare's answer is lost, the page looks again, and says so when it still can't know. That stays so until Cloudflare says what is
@@ -113,7 +116,7 @@ that to one we have isn't found. Lines with nothing new are only counted, and ca
 
 **Never delete a line or a mark by hand**, in the dashboard or with `wrangler`. The name would be free again, and a line that
 is still on its way could come back after the hiker was told that it is gone. Only the rule after 365 days removes marks.
-Whatever else ever reads the storage has to leave out the marks (`isMark` in `hike.js`). `look.js` and `looked.js` do the same for files that were fetched
+Whatever else ever reads the storage has to leave out the marks (`isMark` in `hike.js`), as the admin site does. `look.js` and `looked.js` do the same for files that were fetched
 one by one, for when the page can't be used. Those are on the disk, in `waiting/`: delete them right after.
 
 If someone takes a hike back after a trail was drawn from it, the trail stays. The app says so before sending.
@@ -349,7 +352,7 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/compare.js` | Gives | |
 |---|---|---|
-| `new Trails(features, closures)` | | `features`: those of all `trails-….json.gz` files. `closures`: what is in `closures-….json.gz`. Check the signature and the hashes first, as `Maps` does |
+| `new Trails(features, closures)` | | `features`: those of the `trails-….json.gz` files of every region around the route, or of all. `closures`: what is in `closures-….json.gz`. `RegionMaps` of `review/regions.js` has both, `features(regions)` and `closures()`, from files that were checked |
 | `compareRoute(route, trails)` | `{ isGood, along, off, closed, private }` | `along` has `{ id, name, length }` for each trail it uses, the longest first. The others are stretches, `{ length, places, trails }`, in m and `[lat, lon]`s: on no trail we have, on a closed one, on land that may be private. All three are empty when `isGood` |
 
 Reasons are in `REASONS` and `REPORTS` of `routes/route.js`. What can't be done throws a `Problem` (`routes/problem.js`) with a
@@ -368,6 +371,18 @@ done. Each of these functions can simply be called again.
 
 A page that uses them should show the **name** large and as plain text, the line on the map, and what `compareRoute` says, and
 offer "Publish" only when `isGood`. The names come from strangers.
+
+**In the admin site** (`../admin`) they fit like this. Nothing of it is there yet:
+
+- Its Worker gets a binding `ROUTES` to the bucket `trailgood-routes`, once [that exists](#going-live-with-routes): a deploy with a
+  binding to a bucket that isn't there fails. `worker.js` passes it on, as in `({ ROUTES }) => overview(ROUTES)`. An ID or an account
+  only ever stands in the body of a POST, never in an address. Nor does a name.
+- `overview` lists names of files and `readRoute` reads one small route, so both are little work for the Worker. `compareRoute` belongs in
+  the browser: `new Trails(await maps.features(maps.trailRegions(places)), await maps.closures())`, with `[lon, lat]`s for
+  `trailRegions`. For that `BrowserMaps` still needs `closuresFile()`, which gives the unpacked bytes of `index.closures`.
+- A `Problem` of these modules has a `code` where the one of `answers.js` has a status, so it has to be made into that: `gone` is a 404,
+  `reason` and `key` a 400, and the others a 409.
+- Say on the page that it is a name from a stranger, and never let the page with routes ask GitHub.
 
 ### Approving and signing
 

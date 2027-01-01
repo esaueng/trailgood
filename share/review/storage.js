@@ -1,16 +1,12 @@
-// Where sent lines wait: Cloudflare's storage, or one in memory. There is no way to delete a line here, on purpose.
+// Where sent lines wait: Cloudflare's storage. There is no way to delete a line here, on purpose.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { finish, isLine } from "../finish.js";
-import { isMark, LIMITS, LOOKED_AT, MARK } from "../hike.js";
-import { inWords, Plain, Unsure } from "../plain.js";
+import { LIMITS } from "../hike.js";
+import { Plain } from "../plain.js";
+
+export { fetchLines, finishAll, InMemory, waiting } from "./lines.js";
 
 const BUCKET = "trailgood-shared-hikes";
-const KEY = /^v1\/([0-9a-f]{64})\.json$/;
-/** More than this at once is too much to look at, and Cloudflare allows 1,200 requests in 5 minutes. */
-const AT_ONCE = 300;
-/** Bytes. Whatever is as small as a mark is one: the shortest line has more. So it needn't be fetched to be counted. */
-const markSize = Math.max(MARK.length, LOOKED_AT.length);
 
 /** Cloudflare's REST API. The token goes into the header of these requests, and nowhere else. */
 export class Api {
@@ -99,22 +95,24 @@ export class Api {
     if (having.length === 1) return having[0];
     throw new Plain(`${having.length ? "More than one account" : "No account"} of this sign-in has the storage. Set CLOUDFLARE_ACCOUNT_ID.`);
   }
-
 }
 
-/** The storage of the lines. */
+/** The storage of the lines, or another one with its `folder`: the drawings of the admin site. */
 export class Cloudflare extends Api {
-  constructor(setup) {
-    super({ ...setup, bucket: BUCKET });
+  #folder;
+
+  constructor({ bucket = BUCKET, folder = "v1/", ...setup }) {
+    super({ ...setup, bucket });
+    this.#folder = folder;
   }
 
-  /** Everything under v1/, a page at a time. The last page can come without `result_info`. */
+  /** Everything in the folder, a page at a time. The last page can come without `result_info`. */
   async list() {
     const objects = await this.objects();
     const all = [];
     const seen = new Set();
     for (let cursor = ""; ; ) {
-      const query = new URLSearchParams({ prefix: "v1/", per_page: "1000", ...(cursor && { cursor }) });
+      const query = new URLSearchParams({ prefix: this.#folder, per_page: "1000", ...(cursor && { cursor }) });
       const page = await this.json(`${objects}?${query}`);
       if (!page?.success || !Array.isArray(page.result)) throw new Plain("Cloudflare's list can't be read.");
       all.push(...page.result.map(({ key, size }) => ({ key, size })));
@@ -126,7 +124,7 @@ export class Cloudflare extends Api {
   }
 
   async get(name) {
-    const answer = await this.ask(`${await this.objects()}/v1/${name}.json`);
+    const answer = await this.ask(`${await this.objects()}/${this.#folder}${name}.json`);
     if (answer === null) return null;
     if (Number(answer.headers.get("Content-Length")) > LIMITS.body) {
       await answer.body?.cancel();
@@ -140,96 +138,18 @@ export class Cloudflare extends Api {
   }
 
   async put(name, text) {
-    if ((await this.ask(`${await this.objects()}/v1/${name}.json`, { body: text })) === null) {
+    if ((await this.ask(`${await this.objects()}/${this.#folder}${name}.json`, { body: text })) === null) {
       throw new Plain("Cloudflare doesn't have the storage any more.");
     }
   }
 }
 
-/** For invented lines and tests. */
-export class InMemory {
-  constructor(texts = {}) {
-    this.texts = new Map(Object.entries(texts));
-  }
-  async list() {
-    return [...this.texts].map(([name, text]) => ({ key: `v1/${name}.json`, size: text.length }));
-  }
-  async get(name) {
-    return this.texts.get(name) ?? null;
-  }
-  async put(name, text) {
-    this.texts.set(name, text);
-  }
-}
-
-/** The names of what waits. Whatever else is in the storage is left alone. */
-export async function waiting(storage) {
-  const names = [];
-  for (const { key, size } of await storage.list()) {
-    const name = KEY.exec(key)?.[1];
-    if (name && !(size <= markSize)) names.push(name);
-  }
-  // By their names, which are random. So nothing here tells which came first.
-  return names.sort();
-}
-
-/** What waits, in memory: the texts of the `lines` by name, how many `more` there are, and how many are `unreadable` and stay as they are. */
-export async function fetchLines(storage, tell = () => {}) {
-  const names = await waiting(storage);
-  const now = names.slice(0, AT_ONCE);
-  const lines = new Map();
-  let unreadable = 0;
-  let done = 0;
-  await each(now, async (name) => {
-    const text = await storage.get(name);
-    tell((done += 1), now.length);
-    if (text === null || isMark(text)) return;
-    if (isLine(text)) lines.set(name, text);
-    else unreadable += 1;
-  });
-  return { lines, unreadable, more: names.length - now.length };
-}
-
-/**
- * Finishes these lines, as many as it can. `seen` has the text that was looked at, by name, and `before` the names of which
- * nobody knows since an earlier try.
- * `done` are the names whose line is gone, `unsure` those of which nobody knows, and `problems` say why others are still there.
- */
-export async function finishAll(seen, storage, before = new Set()) {
-  const done = [];
-  const unsure = [];
-  const problems = new Set();
-  await each(seen, async ([name, text]) => {
-    try {
-      await finish(name, text, storage, before.has(name));
-      done.push(name);
-    } catch (error) {
-      if (error instanceof Unsure) unsure.push(name);
-      else problems.add(inWords(error));
-    }
-  });
-  return { done, unsure, problems: [...problems] };
-}
-
-/** A few at a time. Stops at the first that throws. */
-async function each(items, work) {
-  const left = [...items];
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    try {
-      while (left.length) await work(left.shift());
-    } catch (error) {
-      left.length = 0;
-      throw error;
-    }
-  }));
-}
-
 /** From CLOUDFLARE_API_TOKEN, or the sign-in that wrangler has on this computer and renews by itself. */
-export async function signIn() {
+export async function signIn(folder = new URL("..", import.meta.url)) {
   if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
-  const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
+  const wrangler = fileURLToPath(new URL("node_modules/wrangler/bin/wrangler.js", folder));
   const child = spawn(process.execPath, [wrangler, "auth", "token", "--json"], {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    cwd: fileURLToPath(folder),
     // It writes whatever it says into a file, unless it is told not to. That would be the token.
     env: { ...process.env, WRANGLER_WRITE_LOGS: "false", WRANGLER_LOG: "log", WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "ignore"],
@@ -248,5 +168,5 @@ export function tokenIn(said) {
   } catch {
     // Its text could have the token.
   }
-  throw new Plain("Not signed in at Cloudflare. In share/, run: pnpm install --ignore-scripts && pnpm exec wrangler login");
+  throw new Plain("Not signed in at Cloudflare. Run: pnpm install --ignore-scripts && pnpm exec wrangler login");
 }
