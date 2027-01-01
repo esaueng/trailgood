@@ -216,8 +216,9 @@ test("gives trails with all that is known about them, and what is closed", async
   const some = maps();
   await some.open();
   const features = await some.features();
-  assert.deepEqual(new Set(features.map(({ properties }) => properties.id)), new Set(["long-trail"]));
-  assert.equal((await some.features([some.index.regions[0]])).length * some.index.regions.length, features.length);
+  assert.deepEqual(features.map(({ properties }) => properties.id), ["long-trail"]);
+  const counts = await Promise.all(some.index.regions.map(async (region) => (await some.features([region])).length));
+  assert.deepEqual(counts.sort(), [0, 0, 1]);
   // An index from before there was such a list.
   await assert.rejects(some.closures(), /can't be read/);
 
