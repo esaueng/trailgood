@@ -116,7 +116,7 @@ struct HikerRoutesBlock: View {
 
     private struct Wish: Equatable {
         var hike: Hike.ID
-        var routes: Int
+        var change: Int
         var mine: Int
     }
 
@@ -132,7 +132,7 @@ struct HikerRoutesBlock: View {
                 }
             }
         }
-        .task(id: Wish(hike: hike.id, routes: model.hikers.others.all.count, mine: model.hikers.mine.count)) {
+        .task(id: Wish(hike: hike.id, change: model.hikers.change, mine: model.hikers.mine.count)) {
             guard model.hikers.isOffered else { return }
             let new = await model.hikers.others.along(hike).filter { !model.hikers.isMine($0.id) }
             if !Task.isCancelled { found = new }
@@ -193,7 +193,7 @@ struct HikerRoutesView: View {
             }
         }
         .onMap(MapScene())
-        .task(id: model.hikers.others.all.count) {
+        .task(id: model.hikers.change) {
             if place == nil {
                 place = model.whereabouts.place
                 order = "The nearest first"

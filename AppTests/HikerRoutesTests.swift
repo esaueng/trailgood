@@ -58,14 +58,16 @@ struct HikerRoutesTests {
     private let box = Box()
     private let safe = Safe()
     private let secret = Curve25519.Signing.PrivateKey()
+    private let key: SigningKey
     private let routes: HikerRoutes
     private var asked: [String] { box.asked.withLock { $0 } }
 
     init() throws {
-        let key = try #require(
+        let own = try #require(
             SigningKey(id: "test", base64: secret.publicKey.rawRepresentation.base64EncodedString()))
+        key = own
         routes = HikerRoutes(
-            HikerRoutes.parts(in: folder, keys: [key], box: box, safe: safe, signIn: Apple()),
+            HikerRoutes.parts(in: folder, keys: [own], box: box, safe: safe, signIn: Apple()),
             pause: .milliseconds(100))
         routes.mayConnect = { true }
     }
@@ -126,6 +128,36 @@ struct HikerRoutesTests {
         routes.cameToFront()
         try await until { !routes.isBusy }
         #expect(asked == ["list"])
+    }
+
+    /// Reading a long list takes a while. On opening the app that is the one of yesterday, and the new one comes meanwhile.
+    @Test func anOldListReadSlowlyDoesNotReplaceTheNewOne() async throws {
+        let shelf = RouteShelf(folder: folder, keys: [key])
+        let new = route("New")
+        try give((0..<1500).map { route("Old \($0)") })
+        try shelf.take(box.given.withLock { $0 })
+        let slow = Task { await routes.open() }
+        try await Task.sleep(for: .milliseconds(50))
+        try give([new])
+        try shelf.take(box.given.withLock { $0 })
+        await routes.open()
+        #expect(routes.others.all.map(\.id) == [new.id])
+        await slow.value
+        #expect(routes.others.all.map(\.id) == [new.id])
+    }
+
+    /// The same for one that is reported while the list is being read.
+    @Test func aReportedRouteDoesNotComeBack() async throws {
+        let all = (0..<1500).map { route("Number \($0)") }
+        try give(all)
+        try RouteShelf(folder: folder, keys: [key]).take(box.given.withLock { $0 })
+        await routes.open()
+        let slow = Task { await routes.open() }
+        try await Task.sleep(for: .milliseconds(50))
+        try routes.report(all[0].id, for: .danger)
+        await slow.value
+        #expect(routes.others[all[0].id] == nil)
+        try await until { routes.others.all.count == all.count - 1 }
     }
 
     @Test func neverConnectsDuringAHike() async throws {

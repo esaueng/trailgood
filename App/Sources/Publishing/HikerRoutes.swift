@@ -15,7 +15,11 @@ final class HikerRoutes {
     }
 
     /// Those of others that may be shown.
-    private(set) var others = RouteFinder()
+    private(set) var others = RouteFinder() { didSet { change += 1 } }
+    /// Another number each time they are others.
+    private(set) var change = 0
+    /// Counts the times that they were read, or that one was hidden.
+    @ObservationIgnored private var reading = 0
     private(set) var mine: [OfferedRoutes.Entry] = []
     private(set) var isSignedIn = false
     /// Why something of the hiker's own still waits, or isn't known.
@@ -74,7 +78,11 @@ final class HikerRoutes {
     /// Reads what is on this iPhone. Each signature is checked again, so off the main thread.
     func open() async {
         guard let parts else { return }
-        others = await Self.read(parts.shelf)
+        reading += 1
+        let this = reading
+        let read = await Self.read(parts.shelf)
+        // A long list takes a while, and meanwhile a newer one can have come, or the hiker has hidden one of these.
+        if this == reading { others = read }
     }
 
     @concurrent
@@ -85,6 +93,9 @@ final class HikerRoutes {
         guard let parts else { return }
         try parts.shelf.hide(id)
         others = others.without(id)
+        // One that is being read right now may still have it, or is a newer one.
+        reading += 1
+        Task { await open() }
         try parts.mine.report(id, for: reason.rawValue)
         run()
     }

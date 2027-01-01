@@ -108,6 +108,7 @@ final class PublishUITests: XCTestCase {
         app.launch()
         openTheTrail(in: app)
         let found = hikerRoute("Ridge in the morning", in: app)
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "Asked for: \(hikers.asked)")
         scroll(to: found, in: app)
         XCTAssertTrue(found.label.contains("From a hiker"), found.label)
         XCTAssertFalse(hikerRoute("Somewhere else", in: app).exists)
@@ -168,6 +169,8 @@ final class PublishUITests: XCTestCase {
         app.launch()
         openTheTrail(in: app)
         let found = hikerRoute("Ridge in the morning", in: app)
+        // The list comes with the other trail files, a moment after the app opens.
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "Asked for: \(hikers.asked)")
         scroll(to: found, in: app)
         found.tap()
         XCTAssertTrue(app.descendants(matching: .any)["from-a-hiker"].firstMatch.waitForExistence(timeout: 20))
@@ -189,6 +192,8 @@ final class PublishUITests: XCTestCase {
         letItKnowWhere(app, at: start)
         openTheTrail(in: app)
         let found = hikerRoute("Ridge in the morning", in: app)
+        // The list comes with the other trail files, a moment after the app opens.
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "Asked for: \(hikers.asked)")
         scroll(to: found, in: app)
         found.tap()
         XCTAssertTrue(app.buttons["Start hike"].firstMatch.waitForExistence(timeout: 20))
@@ -353,6 +358,10 @@ extension AccessibilityUITests {
         // The name of the trail is still there, and no route has it.
         bringUp(app.buttons["Clear"].firstMatch, in: app)
         app.buttons["Clear"].firstMatch.tap()
+        // The field has the keyboard again.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let all = app.buttons["Routes from hikers"]
         XCTAssertTrue(all.waitForExistence(timeout: 10))
         bringUp(all, in: app)
