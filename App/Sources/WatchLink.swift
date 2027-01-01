@@ -89,6 +89,11 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
 
     /// The hike is over here too, or isn't open any more, so the file that came before that can be taken now.
     func settle(_ hike: HikeRecording.ID) {
+        // Its photos then need all of it followed again, and this is the main thread.
+        if store.hasPhotos(hike) { Task.detached { self.takeWaiting(hike) } } else { takeWaiting(hike) }
+    }
+
+    private func takeWaiting(_ hike: HikeRecording.ID) {
         guard let parcel = store.waitingParcel(of: hike), (try? store.receive(parcel, isOpen: false)) == true else {
             return
         }

@@ -257,6 +257,7 @@ final class PublishUITests: XCTestCase {
     func testWhatStillWaitedIsNotPublishedAfterADeletion() throws {
         let (edition, hikers) = try world()
         let app = app(edition, hikers, opening: "Evening walk")
+        app.launchEnvironment["ROUTES_PAUSE"] = "2"
         app.launch()
         saveTheRoute("Evening walk", in: app)
         openPublishing(in: app)
@@ -279,8 +280,8 @@ final class PublishUITests: XCTestCase {
         XCTAssertTrue(row.exists)
         let count = hikers.asked.count { $0 == "publish" }
         try hikers.set("offline", false)
-        // Longer than until the next try.
-        sleep(5)
+        // Longer than until the next tries.
+        sleep(6)
         XCTAssertEqual(hikers.asked.count { $0 == "publish" }, count)
         XCTAssertEqual(try hikers.arrived().count, 0)
 

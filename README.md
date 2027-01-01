@@ -58,6 +58,9 @@ the [roadmap](ROADMAP.md).
 - Takes breaks. Ending needs a second tap, and a hike that hardly began isn't saved.
 - Shows a hike when it is over, and later from Hikes: where you walked, how far, how long and how much up, the pace mile
   by mile, and what it has learned from that.
+- Puts your own photos on the map of a finished hike, where you took them, by the time they were taken. You pick them in the
+  system's picker, so the app needs no permission and sees no others. It keeps a smaller copy of each on the phone with
+  nothing hidden in it, and sends them nowhere.
 - Draws closed sections and reroutes, warns near a closed one and again on it, and never leads you along it.
 - Records the hike with the screen off, goes on after a crash or dead battery, and shares it as GPX. A drive home with
   the hike still running is not counted.
@@ -227,6 +230,10 @@ warn once) are the model for the off-trail warning.
   It has no climb or elevation where it leaves the trails, though the hike has heights from GPS. A part without GPS is
   bridged along an open trail or for up to 100 m, and one after a break for up to 25 m. Else only the longest part becomes
   the route. Tried with simulated walks on real trails, and by nobody on the ground.
+- A photo whose camera writes no time zone, and no time from GPS, is taken to have the one this iPhone has for that day. With a
+  camera that is set to another one, or whose clock is off, the photo can be at the wrong place of the hike, unless it has a
+  location of its own that is more than 500 m from there. Photos have only been tried with drawn pictures in the simulator. They can't
+  be zoomed yet.
 - A file that is opened during a hike shows once the hike has ended.
 - The height lines come from a model of the ground with a point about every 15 yards, made smoother to keep the files
   small. A small cliff or a sharp dune can be missing or lie a little off.

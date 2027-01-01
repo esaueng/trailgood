@@ -413,6 +413,70 @@ final class AccessibilityUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The hiker's own photos: one and many, and a few of which one has no place.
+    func testScreensOfPhotos() throws { try auditPhotos([1, 30], "L", "light") }
+    func testScreensOfAFewPhotos() throws { try auditPhotos([5], "L", "light") }
+
+    func testScreensOfPhotosInDarkColors() throws { try auditPhotos([1, 30], "L", "dark") }
+    func testScreensOfAFewPhotosInDarkColors() throws { try auditPhotos([5], "L", "dark") }
+
+    func testScreensOfPhotosWithTheLargestText() throws { try auditPhotos([1, 30], "AccessibilityXXXL", "light") }
+    func testScreensOfAFewPhotosWithTheLargestText() throws { try auditPhotos([5], "AccessibilityXXXL", "light") }
+
+    private func auditPhotos(_ counts: [Int], _ textSize: String, _ colors: String) throws {
+        for count in counts {
+            let edition = try editionWithAHike()
+            let app = edition.app([
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ])
+            var photos = (0..<count).map { (at: Optional((Double($0) + 0.6) / (Double(count) + 0.4)), name: "") }
+            if count == 5 {
+                photos[4].at = nil
+                photos.append((at: 0.5, name: "cloud"))
+            }
+            try use(photos: photos, isPlain: false, in: app)
+            func check(_ screen: String, isSheet: Bool = false) throws {
+                sleep(2)
+                let name = "\(screen), \(count == 1 ? "1 photo" : "\(count) photos"), \(colors), \(textSize)"
+                keepPicture(of: app, name)
+                try audit(app, name, isSheet: isSheet)
+            }
+            app.launch()
+            openTheHike(in: app)
+            raiseTheSheet(in: app)
+            if count == 1 {
+                reveal(add(in: app), in: app)
+                try check("Add photos")
+            }
+            addPhotos(in: app)
+            let first = small(1, of: count, in: app)
+            XCTAssertTrue(first.waitForExistence(timeout: 60))
+            reveal(first, in: app)
+            try check("Photos of a hike")
+            // The check with other text sizes moves the page.
+            reveal(first, in: app)
+            // And it leaves a button that is there and works as one that can't be hit, so a finger has to do it.
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+            XCTAssertTrue(app.images["large-photo"].waitForExistence(timeout: 5))
+            try check("Large photo")
+            if count == 5 {
+                for _ in 0..<4 { app.swipeLeft() }
+                try check("Large photo without a place")
+                app.buttons["Remove this photo"].tap()
+                try check("Before removing a photo", isSheet: true)
+                app.buttons["Keep it"].tap()
+            }
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(app.images["large-photo"].waitForNonExistence(timeout: 5))
+            for _ in 0..<5 where sheet(in: app).value as? String != "Low" {
+                sheet(in: app).swipeDown()
+                sleep(1)
+            }
+            try check("Photos on the map")
+            app.terminate()
+        }
+    }
+
     /// What of a hike goes to TrailGood, before and after it was sent.
     func testScreensOfSendingAHike() throws { try auditSending("L", "light") }
 
@@ -678,6 +742,12 @@ final class AccessibilityUITests: XCTestCase {
             // The kinds of map have a picture over their name, and the check takes its colors for those of the word. That is
             // Ink or Lake on Paper.
             if ["Map", "Mountain"].contains(element.label), element.frame.height > 66, issue.auditType == .contrast {
+                return true
+            }
+            // The same for the small photos in a row. Under them it is Ink on Paper.
+            if screen.hasPrefix("Photos of a hike"), issue.auditType == .contrast,
+                element.label.hasSuffix("mi in") || element.label == "No place"
+            {
                 return true
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")

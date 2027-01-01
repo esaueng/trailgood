@@ -49,6 +49,29 @@
             ProcessInfo.processInfo.environment["ROUTES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
         }
 
+        /// What "Add photos" adds at once, in the order of their names, as a test can't rely on the photos of the simulator. Nil for
+        /// the system's picker.
+        static var photos: [any PhotoSource]? {
+            guard let folder = ProcessInfo.processInfo.environment["PHOTOS_FROM"] else { return nil }
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: nil)
+            return (files ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }.map(Photo.init)
+        }
+
+        private struct Photo: PhotoSource {
+            let original: URL
+
+            func file() async throws -> URL {
+                // As if it were only in iCloud, or came slowly from there.
+                let name = original.lastPathComponent
+                if name.contains("cloud") { throw URLError(.notConnectedToInternet) }
+                if name.contains("slow") { try await Task.sleep(for: .seconds(4)) }
+                let copy = try HikePhotos.newFile(original.pathExtension)
+                try FileManager.default.copyItem(at: original, to: copy)
+                return copy
+            }
+        }
+
         /// A hike that was finished two days ago, as no test can walk for hours. The first time only.
         ///
         /// - Returns: Whether there is a new one.
@@ -84,6 +107,27 @@
             } catch {
                 return false
             }
+        }
+
+        /// A longer recording of the last hike comes, as from the watch: back again on the same way. It comes once the test has made
+        /// the file that it names.
+        static func walkBack(in store: HikeStore) async -> Bool {
+            guard let sign = ProcessInfo.processInfo.environment["WALKS_BACK_ON"] else { return false }
+            while !FileManager.default.fileExists(atPath: sign) { try? await Task.sleep(for: .milliseconds(300)) }
+            return await Task.detached {
+                guard let recording = store.all().first, let old = try? store.copy(of: recording),
+                    let last = old.lines.last
+                else { return false }
+                let back = old.lines.dropLast().reversed().map { line in
+                    var line = line
+                    line.ts = last.ts + (last.ts - line.ts)
+                    return line
+                }
+                var copy = HikeCopy(recording, lines: old.lines + back)
+                let end = store.tracker(of: copy, on: TrailGraph(lines: [])).end(at: copy.lines.last?.ts ?? last.ts)
+                copy.recording.end(end, fixes: copy.lines.count)
+                return (try? store.take(copy)) != nil
+            }.value
         }
 
         func putMaps() async {

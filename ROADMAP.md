@@ -461,9 +461,11 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 
 **Remember**
 
-- [ ] Photos on the map where you took them. The app places them by the time they were taken along your path, so even a
+- [x] Photos on the map where you took them. The app places them by the time they were taken along your path, so even a
       photo without a location finds its spot. The app sees only the photos you pick, not your whole library. They stay
-      on your phone unless you [share one](#8-hikers-add-data).
+      on your phone. Sharing one [comes later](#8-hikers-add-data). Tried with drawn pictures in the simulator only.
+- [ ] Try that on an iPhone with real photos of a real hike: from its own camera, from another one, and from iCloud without a
+      connection.
 - [ ] A summary worth keeping: map, photos, distance, climb and time, to share as a picture. Say so when the map in it
       shows where you started.
 - [x] Phone: climb, time without the breaks, the pace mile by mile, and totals for each year.

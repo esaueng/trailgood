@@ -157,9 +157,13 @@ final class SmallMaps {
 
     /// Of a hike that is deleted nothing stays.
     func forget(_ id: HikeRecording.ID) {
-        let start = Self.walked(id)
-        gone.insert(start)
-        for key in images.keys where key.hasPrefix(start) { drop(key) }
+        gone.insert(Self.walked(id))
+        renew(id)
+    }
+
+    /// The hike has another line now.
+    func renew(_ id: HikeRecording.ID) {
+        for key in images.keys where key.hasPrefix(Self.walked(id)) { drop(key) }
     }
 
     // MARK: Files

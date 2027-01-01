@@ -93,10 +93,12 @@ final class AppModel {
     private(set) var opened: Opened?
     /// A file that came before the trails were open.
     private var waiting: URL?
-    /// Where the saved hikes went that were on screen. A saved hike doesn't change.
+    /// Where the saved hikes went that were on screen. Gone when another recording of one comes.
     private var walked: [HikeRecording.ID: [[Coordinate]]] = [:]
     /// How much the saved hikes went up, m, as far as it is known.
     private var climbs: [HikeRecording.ID: Double] = [:]
+    /// Which recording there is of each saved hike. Another one can come from the watch, also while the page of the hike is open.
+    private(set) var versions: [HikeRecording.ID: HikeStore.Version] = [:]
     /// Those that were looked at with this edition, also without finding anything.
     @ObservationIgnored private var hasLookedForClimb: Set<HikeRecording.ID> = []
     @ObservationIgnored private var climbsFrom: Int?
@@ -132,6 +134,8 @@ final class AppModel {
     let sending: Sending
     /// Routes that hikers offer to each other. Switched off: `PublishedRoutes.isLive`.
     let hikers = HikerRoutes()
+    /// The hiker's own photos of finished hikes.
+    let photos: HikePhotos
     private let routeStore: RouteStore
 
     private let stars = Favorites(
@@ -162,6 +166,7 @@ final class AppModel {
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
         sending = Sending(store)
+        photos = HikePhotos(store)
         favorites = stars.all
         let ownList: @Sendable () throws -> OwnList = { [routeStore, stars] in
             try OwnList(routes: routeStore, favorites: stars)
@@ -230,6 +235,7 @@ final class AppModel {
             #if DEBUG
                 await test?.putMaps()
                 if let test, test.putHike(on: edition, in: store) { reload() }
+                Task { if await TestLibrary.walkBack(in: store) { reload() } }
             #endif
             await maps.follow()
             nearby = Order(hikes: await Self.sorted(edition.hikes, from: nil), edition: edition.number)
@@ -506,6 +512,7 @@ final class AppModel {
     private func save(_ recording: HikeRecording) -> Bool {
         do {
             try store.close(recording)
+            placePhotos(of: recording)
             // The file from the watch can have waited for that.
             onHikeOver?(recording.id)
             return true
@@ -513,6 +520,11 @@ final class AppModel {
             problem = "Couldn’t save \(recording.yourHike). \(error.localizedDescription)"
             return false
         }
+    }
+
+    /// A hike that was over can have gone on, and it has its photos from before.
+    private func placePhotos(of recording: HikeRecording) {
+        Task { await photos.recordingHasChanged(recording.id) }
     }
 
     /// Ends the hike without keeping it.
@@ -552,6 +564,7 @@ final class AppModel {
 
     private func close(saved: HikeRecording?) {
         frame.endHike(saved)
+        if let saved { placePhotos(of: saved) }
         if let id = session?.id { onHikeOver?(id) }
         if session?.id == forgotten?.id { forgotten = nil }
         session = nil
@@ -572,8 +585,11 @@ final class AppModel {
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
             sending.forget(recording.id)
+            photos.forget(recording.id)
         } catch {
             problem = "Couldn’t delete the hike. \(error.localizedDescription)"
+            // Some of it can be gone.
+            placePhotos(of: recording)
         }
         reload()
     }
@@ -615,7 +631,9 @@ final class AppModel {
             (walked[id], climbs[id]) = (nil, nil)
             SmallMaps.shared.forget(id)
             sending.forget(id)
+            photos.forget(id)
         }
+        for id in deleted.left { await photos.recordingHasChanged(id) }
         try? FileManager.default.removeItem(at: Self.exports)
         reload()
         return deleted
@@ -638,9 +656,12 @@ final class AppModel {
     /// Where the hiker went, for a map. Empty when nothing usable was recorded.
     func lines(of recording: HikeRecording) async -> [[Coordinate]] {
         if let lines = walked[recording.id] { return lines }
+        let version = versions[recording.id]
         guard let lines = try? await Self.readLines(of: recording, in: store) else { return [] }
-        // Not of one that was deleted meanwhile.
-        if recordings.contains(where: { $0.id == recording.id }) { walked[recording.id] = lines }
+        // Not of one that was deleted meanwhile, or that has another recording by now.
+        if version == versions[recording.id], recordings.contains(where: { $0.id == recording.id }) {
+            walked[recording.id] = lines
+        }
         return lines
     }
 
@@ -684,10 +705,12 @@ final class AppModel {
         guard case .ready(let edition) = state else { return }
         if climbsFrom != edition.number { (climbsFrom, hasLookedForClimb) = (edition.number, []) }
         for recording in recordings where climbs[recording.id] == nil && !hasLookedForClimb.contains(recording.id) {
+            let version = versions[recording.id]
             let heights = await heights(for: recording)
             let climb = try? await Self.climb(of: recording, over: heights, in: store)
             // The page is gone, or a newer edition has come.
             guard !Task.isCancelled, climbsFrom == edition.number else { return }
+            guard version == versions[recording.id] else { continue }
             hasLookedForClimb.insert(recording.id)
             if let climb { climbs[recording.id] = climb.up }
         }
@@ -707,7 +730,18 @@ final class AppModel {
         health.saveWaiting()
     }
 
-    private func readHikes() { recordings = store.all().filter { $0.endedAt != nil } }
+    private func readHikes() {
+        recordings = store.all().filter { $0.endedAt != nil }
+        for recording in recordings {
+            let version = store.version(of: recording)
+            guard let old = versions.updateValue(version, forKey: recording.id), old != version else { continue }
+            // All that was read of the old one.
+            (walked[recording.id], climbs[recording.id]) = (nil, nil)
+            hasLookedForClimb.remove(recording.id)
+            SmallMaps.shared.renew(recording.id)
+            placePhotos(of: recording)
+        }
+    }
 
     // MARK: Routes
 
@@ -752,6 +786,7 @@ final class AppModel {
         // What was shared last time has been read by now.
         try? FileManager.default.removeItem(at: SharedFile.folder)
         try? FileManager.default.removeItem(at: Self.exports)
+        await photos.tidy()
         #if DEBUG
             // A UI test looks at the screens until then.
             try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "routesWait")))

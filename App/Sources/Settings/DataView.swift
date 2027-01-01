@@ -35,6 +35,12 @@ struct DataView: View {
             GroupName("What is on this iPhone")
             SettingsList {
                 FactLine("Hikes", "\(hikes)", "Where you walked and when, and your breaks.")
+                if let total = model.photos.total {
+                    FactLine(
+                        "Photos", PhotoWords.total(total),
+                        "Smaller copies of those you added to a hike. Each has only the picture, and beside it when and where on the hike it was. TrailGood sends them nowhere."
+                    )
+                }
                 if model.hasReadRoutes {
                     FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
                 }
@@ -91,7 +97,7 @@ struct DataView: View {
                     "Read only to show it with a hike. TrailGood keeps none of it and gives it to nobody.")
                 FactLine(
                     "Backups", nil,
-                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not."
+                    "Your hikes, their photos, your routes and settings are part of the backups of this iPhone, if you make any. The maps are not."
                 )
             }
             GroupName("Your location")
@@ -108,9 +114,10 @@ struct DataView: View {
                     ActionLine(
                         isSaving ? "Making the files" : "Save all hikes as files",
                         "Each hike is a GPX file. Other hiking apps can open it."
+                            + (model.photos.total?.count ?? 0 > 0 ? " Your photos aren’t in it." : "")
                     ) { Task { await save() } }
                     .disabled(isSaving || isDeleting)
-                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { asksToDelete = true }
+                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { ask() }
                         .disabled(isSaving || isDeleting)
                 } else {
                     FactLine("There are no hikes to save or delete.")
@@ -130,6 +137,9 @@ struct DataView: View {
             }
             SmallPrint(
                 "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
+                    + (model.hikers.isOffered
+                        ? " What you published stays on our server, until you take it back or delete your account."
+                        : "")
             )
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
                 .padding(.top, 14)
@@ -137,6 +147,7 @@ struct DataView: View {
         .onMap(MapScene())
         .onChange(of: phase) { location = CLLocationManager().authorizationStatus }
         .task { await model.hurryRoutes() }
+        .task { await model.photos.count() }
         .sheet(item: $export) { export in
             AskSheet(title: "Save all hikes", texts: [export.made.text]) {
                 if !export.made.files.isEmpty {
@@ -173,6 +184,14 @@ struct DataView: View {
 
     // MARK: Deleting
 
+    /// Some photos can have come in since the page was opened, and the question says how many go too.
+    private func ask() {
+        Task {
+            await model.photos.count()
+            asksToDelete = true
+        }
+    }
+
     private var question: some View {
         let hikes = model.recordings
         let inHealth = hikes.filter { $0.healthWorkout != nil }
@@ -190,7 +209,11 @@ struct DataView: View {
                         canTry
                             ? "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too. Remove \(inHealth.count == 1 ? "it" : "them") there as well? If that doesn’t work from your iPhone, TrailGood tells you."
                             : "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too, and \(inHealth.count == 1 ? "stays" : "stay") there. You can delete \(inHealth.count == 1 ? "it" : "them") in the Health app."
-                    ]) + [model.sending.textBeforeDeleting(hikes)].compactMap(\.self)
+                    ])
+                + [
+                    PhotoWords.beforeDeleting(model.photos.total?.count ?? 0, ofAllHikes: true),
+                    model.sending.textBeforeDeleting(hikes),
+                ].compactMap(\.self)
         ) {
             if canTry {
                 Button("Delete here and in Apple Health") { delete(alsoFromHealth: true) }
@@ -206,6 +229,7 @@ struct DataView: View {
         (asksToDelete, isDeleting, result) = (false, true, nil)
         Task {
             result = await model.deleteAllHikes(alsoFromHealth: alsoFromHealth).text
+            await model.photos.count()
             isDeleting = false
         }
     }
