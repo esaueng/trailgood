@@ -26,10 +26,11 @@ enum ThisDevice {
 enum Announcer {
     /// Built from Apple's own taps, as a watch offers no others. See the table in DESIGN.md.
     enum Taps {
-        case closed, offTrail, lost, arrived
+        case closed, offTrail, lost, arrived, turn
 
         init?(_ warning: Warning) {
             if warning.isClosure { self = .closed; return }
+            if warning.isTurn { self = .turn; return }
             switch warning.event {
             // Something to look at, and nothing to do at once. The face says what.
             case nil: self = .lost
@@ -51,6 +52,8 @@ enum Announcer {
             case .offTrail: [short, short]
             case .lost: [long]
             case .arrived: [short]
+            // The ones for left and right only play while an app navigates with a system session, and this one records a workout.
+            case .turn: [(.success, .seconds(0.9))]
             }
         }
     }
@@ -78,6 +81,7 @@ enum Announcer {
 
     /// The watch has its own switch for sounds, and taps in any case.
     nonisolated static var sound: UNNotificationSound { .default }
+    nonisolated static var turnSound: UNNotificationSound { .default }
 
     /// Whether watchOS has been given an answer. An answer on the iPhone can count for the watch too: Apple says that either
     /// app asks. So the watch only asks while this says that nobody has answered.
@@ -112,6 +116,8 @@ enum Announcer {
 /// Plays taps one after the other. Only one about a closed part doesn't wait. What that cuts off comes again after it, from the
 /// beginning, so that no warning is ever lost to another one. Whether the wrist can be tapped is only known when it is one's turn, and
 /// can change while it is played. When it can't be, the warning goes its other way.
+///
+/// A turn is no warning. It is only played when nothing else is, a warning cuts it off, and it doesn't come again after that.
 @MainActor
 final class TapQueue {
     private struct Item {
@@ -141,6 +147,12 @@ final class TapQueue {
         otherwise: @escaping @MainActor () -> Void = {}
     ) {
         let item = Item(taps: taps, given: given, otherwise: otherwise)
+        if taps == .turn {
+            if isOn || !waiting.isEmpty || playing != nil { return }
+        } else {
+            waiting.removeAll { $0.taps == .turn }
+            if let playing, playing.item.taps == .turn { playing.task.cancel() }
+        }
         if taps == .closed {
             putAfterClosed(item)
             if mayTap(), let playing, playing.item.taps != .closed { playing.task.cancel() }
@@ -179,7 +191,7 @@ final class TapQueue {
             let item = waiting.removeFirst()
             let task = Task { await play(item) }
             playing = (item, task, false)
-            if await !task.value, playing != nil { putAfterClosed(item) }
+            if await !task.value, playing != nil, item.taps != .turn { putAfterClosed(item) }
             playing = nil
         }
         isOn = false

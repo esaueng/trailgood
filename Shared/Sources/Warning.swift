@@ -11,6 +11,8 @@ struct Warning {
     let isTry: Bool
     /// About all of the trail, wherever the hiker is on it.
     private var isShut = false
+    /// The next turn, which is no warning. Whatever is one goes before it.
+    private(set) var isTurn = false
     private let title: String
     private let text: String
 
@@ -41,6 +43,13 @@ struct Warning {
         (title, text) = (caution.title, caution.line)
     }
 
+    /// - Parameter guidance: With a turn, and without a way the hiker faces.
+    init(turn guidance: Guidance) {
+        (event, caution, isTry, isTurn) = (nil, nil, false, true)
+        let words = guidance.turn.map(TurnWords.init)
+        (title, text) = (words?.title ?? "Look at the map", words?.line ?? "")
+    }
+
     private init(tried band: BandText) {
         (event, caution, isTry) = (.offTrail, nil, true)
         (title, text) = (band.title, band.line ?? "")
@@ -59,14 +68,23 @@ struct Warning {
         if [.reachedTrail, .backOnTrail, .gpsBack].contains(event) { return nil }
         let content = UNMutableNotificationContent()
         (content.title, content.body) = (title, text)
-        content.sound = Announcer.sound
+        content.sound = isTurn ? Announcer.turnSound : Announcer.sound
         return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    private static let turn = "turn"
+
+    /// A turn that was taken isn't among the notifications any more.
+    @MainActor static func forgetTurn() {
+        // Tests of what the app works out run without one.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [turn])
     }
 
     /// A new warning replaces the last of its kind. One about a closed part and one about what comes later are only replaced by
     /// another such.
     private var identifier: String {
-        isTry ? "try" : isClosure ? "closure" : caution.map { $0.kind.rawValue } ?? "hike"
+        isTry ? "try" : isTurn ? Self.turn : isClosure ? "closure" : caution.map { $0.kind.rawValue } ?? "hike"
     }
 }
 

@@ -460,6 +460,48 @@ struct OwnWayText {
     }
 }
 
+/// The next turn of a walk, in the words of DESIGN.md.
+struct TurnWords: Equatable {
+    /// "Turn left", for when it is here.
+    let word: String
+    /// How far the arrow turns, degrees. It shows how the walk goes on for who comes along it, whichever way they face. Nil where
+    /// an arrow could be taken for another trail.
+    let arrow: Double?
+    /// "240 ft".
+    let distance: String
+    /// "Left in 240 ft", or "Turn left" when it is here.
+    let title: String
+    /// What else there is to say about it.
+    let line: String?
+    /// The same on the wrist, under the distance: "turn left", or "left onto Shore Trail".
+    let brief: String
+    /// What of it is worth saying aloud again: that it comes, that it is near and that it is here, and not every few steps.
+    let news: String
+
+    init(_ turn: NextTurn) {
+        distance = Units.short(turn.distance)
+        let onto = turn.onto.map { "onto \($0)" }
+        let ahead: String
+        switch turn.way {
+        case .left: (word, ahead, arrow) = ("Turn left", "Left", -90)
+        case .right: (word, ahead, arrow) = ("Turn right", "Right", 90)
+        case .keepLeft: (word, ahead, arrow) = ("Keep left", "Keep left", -45)
+        case .keepRight: (word, ahead, arrow) = ("Keep right", "Keep right", 45)
+        case .straight: (word, ahead, arrow) = ("Go straight on", "Straight on", 0)
+        case .around: (word, ahead, arrow) = ("Turn around", "Turn around", 180)
+        case .look:
+            (word, title, arrow, brief) = ("Look at the map", "Look at the map", nil, "look at the map")
+            line = "\(turn.isHere ? "" : "In \(distance). ")Follow the green line."
+            news = "\(turn.place) \(turn.isHere)"
+            return
+        }
+        title = turn.isHere ? word : "\(ahead) in \(distance)"
+        line = onto.map { "\($0.prefix(1).uppercased())\($0.dropFirst())." }
+        brief = onto.map { "\(ahead.lowercased()) \($0)" } ?? word.lowercased()
+        news = "\(turn.way) \(turn.place) \(turn.isHere ? "here" : turn.isNear ? "near" : "far")"
+    }
+}
+
 /// What the band says during a hike, in the words of DESIGN.md's table.
 struct BandText: Equatable {
     /// Green: you are right. Amber: look. Red: closed. Ink: the app isn't guiding you now.
@@ -472,13 +514,17 @@ struct BandText: Equatable {
     var turn = 0.0
     let title: String
     let line: String?
+    /// VoiceOver says it again when this is another one. Nil where the title is what tells.
+    private(set) var news: String?
 
     /// - Parameter estimate: How long it still takes, when that is known.
     init(_ guidance: Guidance, _ estimate: Estimate?) {
         let nearby = Self.nearby(guidance)
         if let caution = guidance.caution, Self.isCalm(guidance) {
             (tone, title) = (.amber, caution.title)
-            line = caution.line
+            // What to do next is never left out.
+            let turn = guidance.turn.flatMap { $0.isNear ? "\(TurnWords($0).title)." : nil }
+            line = [caution.line, turn].compactMap(\.self).joined(separator: " ")
             return
         }
         let later = Self.later(guidance)
@@ -573,9 +619,17 @@ struct BandText: Equatable {
             title = guidance.isOwnRoute ? "End of your route" : "End of the walk"
             line = all(Self.back(guidance), Self.time(estimate, guidance))
         case .onRoute(let place):
-            (tone, sign) = (.green, .tick)
-            title = guidance.isOwnRoute ? "On your route" : "On the trail"
+            tone = .green
+            let turn = guidance.turn.map(TurnWords.init)
+            if let turn {
+                (sign, self.turn, title, news) = (
+                    turn.arrow.map { _ in .arrow }, turn.arrow ?? 0, turn.title, turn.news
+                )
+            } else {
+                (sign, title) = (.tick, guidance.isOwnRoute ? "On your route" : "On the trail")
+            }
             line = all(
+                turn?.line,
                 guidance.isAtStart
                     ? "You’re at the start." : "\(Units.share(left: place.left, of: place.total)) along it.",
                 guidance.wayBack == nil ? noWayBack : nil

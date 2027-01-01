@@ -8,7 +8,7 @@ struct SmallSign: Equatable {
     let title: String
     /// Nil where the numbers on the sheet say it all.
     var text: String?
-    /// It leads back.
+    /// It leads back, or a turn is near.
     var leads = false
     /// The text is under the title.
     var isHigh = false
@@ -33,6 +33,16 @@ struct SmallSign: Equatable {
                 text = "You’re at the start"
             } else if case .onRoute(let place) = guidance.now {
                 text = Units.share(left: place.left, of: place.total)
+            }
+            // The sign and the words of a turn are larger, and close to it there is nothing else to know.
+            if let next = guidance.turn {
+                isHigh = true
+                // The hiker knows that, and with large text it covers the map.
+                if guidance.isAtStart { text = nil }
+                if next.isNear {
+                    leads = true
+                    if let line = TurnWords(next).line { text = line.hasSuffix(".") ? String(line.dropLast()) : line }
+                }
             }
         case .onOwnWay(let toStart):
             if let toStart {

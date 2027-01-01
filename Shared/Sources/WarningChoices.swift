@@ -9,6 +9,8 @@ struct WarningChoices: Hashable, Sendable {
     var dark = true
     /// Rain or a storm comes. Not on the watch, which has no weather.
     var rain = true
+    /// Where the walk turns off. The screen says so all the same.
+    var turns = true
     /// The battery gets low, each device for its own.
     var battery = true
     /// Only on the iPhone. It vibrates without it too, and on the watch the sound goes with the tap.
@@ -21,9 +23,9 @@ struct WarningChoices: Hashable, Sendable {
     /// Whether to tell the hiker about something the tracker has noticed.
     func wants(_ event: HikeTracker.Event) -> Bool { offTrail || ![.offTrail, .offRoute].contains(event) }
 
-    /// In one line of Settings: "On", or "2 of 4 on".
+    /// In one line of Settings: "On", or "2 of 5 on".
     var summary: String {
-        let all = [offTrail, dark, rain, battery]
+        let all = [offTrail, turns, dark, rain, battery]
         let on = all.count { $0 }
         return on == all.count ? "On" : on == 0 ? "Only for closed parts" : "\(on) of \(all.count) on"
     }
@@ -34,13 +36,13 @@ struct WarningChoices: Hashable, Sendable {
 
 /// It also comes from another version of the app, on the other device. A warning this one doesn't find there is on.
 extension WarningChoices: Codable {
-    private enum CodingKeys: CodingKey { case offTrail, dark, rain, battery, sound }
+    private enum CodingKeys: CodingKey { case offTrail, turns, dark, rain, battery, sound }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read(_ key: CodingKeys) -> Bool { (try? values.decode(Bool.self, forKey: key)) ?? true }
         (offTrail, dark, rain) = (read(.offTrail), read(.dark), read(.rain))
-        (battery, sound) = (read(.battery), read(.sound))
+        (turns, battery, sound) = (read(.turns), read(.battery), read(.sound))
     }
 }
 

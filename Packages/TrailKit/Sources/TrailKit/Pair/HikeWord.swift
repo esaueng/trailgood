@@ -43,12 +43,16 @@ public struct HikeWord: Sendable, Codable {
         }
     }
 
-    /// A warning that the hiker has got.
+    /// A warning or a turn that the hiker has got. From the iPhone also a warning that it is about to give.
     public struct Told: Sendable, Hashable, Codable {
+        /// `turn` for one of those, and else what it is about.
         public var what: String
         public var at: Double
 
         public init(what: String, at: Double) { (self.what, self.at) = (what, at) }
+
+        public static let turn = "turn"
+        public var isTurn: Bool { what == Self.turn }
     }
 
     struct Subject: Sendable, Hashable, Codable {

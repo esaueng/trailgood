@@ -453,8 +453,10 @@ openly, and 100 hikes chosen beforehand, some from every region, are checked by 
 - [x] Phone: make a route of a hike you did and hike it again, on trails or off them. It stays on the phone. Tried with
       simulated walks only.
 - [ ] Its climb where it leaves the trails, from the hike's own heights. And the same from a hike of the watch, on the watch.
-- [ ] Follow a plan, with the next turn, on the phone and the watch. The phone says when you are off your route, but not
-      yet where to turn.
+- [x] Phone and watch: say where to turn next, on your own routes and on the hikes with only one way to walk them. Told once
+      in time, and "Look at the map" where the lines don't make it clear. Measured with made-up GPS over all of those hikes and
+      a few hundred routes, and tried in the simulator only.
+- [ ] Try that on a real trail with a phone and a watch: whether it comes in time, and whether its tap can be told from a warning.
 
 **Remember**
 

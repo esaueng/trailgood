@@ -8,6 +8,11 @@ struct DrawnMap: View {
         var place: Coordinate
         /// Degrees true. Nil when the watch doesn't know.
         var facing: Double?
+        /// The last one it knew. A map around the hiker stays turned that way: with north up all of a sudden, the arrow of a turn would
+        /// point elsewhere than the line.
+        var lastFacing: Double?
+        /// Which way is up on a map around the hiker. North only while there has never been a direction.
+        var up: Double { facing ?? lastFacing ?? 0 }
         /// Only where the hiker was when they were last seen.
         var isOld = false
     }
@@ -111,7 +116,7 @@ struct DrawnMap: View {
         }
         switch (sight, me) {
         // Up is the way the hiker walks.
-        case (.around(let scale, let height), let me?): return around(me, scale, height: height, turn: me.facing ?? 0)
+        case (.around(let scale, let height), let me?): return around(me, scale, height: height, turn: me.up)
         default:
             let (box, scale) = whole(size)
             return CGAffineTransform(

@@ -724,18 +724,23 @@ public struct HikeStore: Sendable {
     public typealias Later = (hike: Hike, learned: [LearnedClosures])
 
     /// The tracker as it was after the last saved fix and break.
-    /// - Parameter later: It is told of these again when the hike was, so that it knows what the hiker has been warned of.
+    /// - Parameters:
+    ///   - later: It is told of these again when the hike was, so that it knows what the hiker has been warned of.
+    ///   - onStep: Shown the tracker at the time of each fix, and at both ends of each break.
     public func tracker(
-        of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil
+        of recording: HikeRecording, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil,
+        onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) throws -> HikeTracker {
-        Self.replay(try fixes(of: recording), of: recording, on: graph, along: course, later: later)
+        Self.replay(try fixes(of: recording), of: recording, on: graph, along: course, later: later, onStep: onStep)
     }
 
     /// The same of a hike from the other device, before it is on the disk. So nothing can go wrong any more once it is.
     public func tracker(
-        of copy: HikeCopy, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil
+        of copy: HikeCopy, on graph: TrailGraph, along course: RouteCourse? = nil, later: Later? = nil,
+        onStep: (_ time: Double, _ tracker: HikeTracker) -> Void = { _, _ in }
     ) -> HikeTracker {
-        Self.replay(copy.lines.map(\.fix), of: copy.recording, on: graph, along: course, later: later)
+        Self.replay(
+            copy.lines.map(\.fix), of: copy.recording, on: graph, along: course, later: later, onStep: onStep)
     }
 
     /// - Parameter onStep: Shown the tracker at the time of each fix, and at both ends of each break.

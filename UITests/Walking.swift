@@ -15,6 +15,18 @@ extension XCTestCase {
         ]
     }
     static var onTrail: Place { trail[0] }
+    /// Along the Wildcat East Trail from its start. After 165 m, at `turnHere`, it turns left, and another trail goes on.
+    static var turningOff: [Place] {
+        [
+            (44.450669, -83.516104), (44.450551, -83.516044), (44.450463, -83.515967), (44.450421, -83.515937),
+            (44.450388, -83.515917), (44.450325, -83.515941), (44.450267, -83.516022), (44.450252, -83.516089),
+            (44.450265, -83.516139), (44.450295, -83.516179), (44.450187, -83.51623), (44.450163, -83.516242),
+            (44.450075, -83.516295), (44.44997, -83.51636), (44.449723, -83.51646), (44.449441, -83.516554),
+            (44.449413, -83.516458), (44.449332, -83.5163), (44.4493, -83.516198), (44.449238, -83.515952),
+            (44.449209, -83.515649), (44.449171, -83.515511), (44.448943, -83.514916),
+        ]
+    }
+    static var turnHere: Int { 15 }
     static var offTrail: Place { (44.6465, -83.2985) }
 
     func place(_ place: Place, accuracy: Double = 5, course: Double = -1, speed: Double = -1) {
@@ -281,7 +293,10 @@ extension XCTestCase {
     }
 
     /// From the hike's screen to the one on the trail, while standing at one of its ends.
-    func startHike(in app: XCUIApplication, withoutItsMap: Bool = false, withOldClosures: Bool = false) {
+    func startHike(
+        in app: XCUIApplication, at start: Place = XCTestCase.onTrail, withoutItsMap: Bool = false,
+        withOldClosures: Bool = false
+    ) {
         app.buttons["Start hike"].tap()
         if withOldClosures {
             // The sheet that warns has the same button as the page behind it.
@@ -299,7 +314,7 @@ extension XCTestCase {
         var quietSeconds = 0
         // The second prompt can come a little after the hike has begun.
         for second in 0..<30 where quietSeconds < 3 {
-            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
+            place((start.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), start.longitude))
             quietSeconds = status.exists ? quietSeconds + 1 : 0
             for name in ["Allow While Using App", "Allow"] where prompts[name].exists {
                 prompts[name].tap()

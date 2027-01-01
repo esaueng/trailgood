@@ -239,6 +239,21 @@ public final class Edition: Sendable {
         return Set(near.filter { $0.lines.contains(where: corridor.meets) }.map(\.id))
     }
 
+    /// Where a walk could be left for another trail. It reads the trails around it, so once for a walk.
+    /// - Parameter closed: What else is known to be closed on it.
+    @concurrent
+    public func turns(along course: RouteCourse, closed: [[Coordinate]] = []) async throws -> Turns {
+        let line = course.path.points
+        let around = Bounds(line)
+        let corridor = Corridor([line], size: Turns.corridor)
+        let near = hikes.filter { hike in
+            hike.lines.contains {
+                around.meets(Bounds($0), margin: Self.outlineMargin) && corridor.meets($0)
+            }
+        }
+        return Turns(along: course, among: try await inFull(Set(near.map(\.id))), closed: closed)
+    }
+
     /// Degrees. No route that can be walked in a day is longer than this from one end to the other.
     private static let longestDay = 0.5
 

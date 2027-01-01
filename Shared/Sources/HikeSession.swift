@@ -113,6 +113,24 @@ final class HikeSession: Identifiable {
     @ObservationIgnored var findTrails: (@MainActor (Coordinate, [[Coordinate]]) async -> Surroundings?)? {
         didSet { lookAround() }
     }
+    /// Finds where the walk could be left for another trail. Set by whoever has the trails.
+    @ObservationIgnored var findTurns: (@MainActor (RouteCourse, [[Coordinate]]) async -> Turns?)? {
+        didSet { lookForTurns() }
+    }
+    /// Nil until they are found, and without a walk to follow.
+    @ObservationIgnored private var turns: TurnGuide?
+    /// The one until now, while they are looked for again: what it has told isn't told again.
+    @ObservationIgnored private var turnsBefore: TurnGuide?
+    /// Of a hike that goes on, until they are found.
+    @ObservationIgnored private var followAgain: FollowAgain?
+    /// Takes the turn away in time when no other fix comes.
+    @ObservationIgnored private var freshness: Task<Void, Never>?
+    /// When the last fix was, also when it was too poor for the tracker.
+    @ObservationIgnored private var newestFix: Double?
+    @ObservationIgnored private var turnLook: (task: Task<Void, Never>, at: Double)?
+    @ObservationIgnored private var turnLooks = 0
+    /// There can be a notification of one that is still to come.
+    @ObservationIgnored private var hasToldTurn = false
     @ObservationIgnored private var isLookingAround = false
     @ObservationIgnored private var fromOther: Surroundings?
     @ObservationIgnored private var isStill = false
@@ -123,6 +141,8 @@ final class HikeSession: Identifiable {
     @ObservationIgnored private var isLookingBack = false
     /// Which way the hiker faces, degrees true. Nil when the phone doesn't know.
     private(set) var facing: Double?
+    /// The last one that was known, for a map that is turned that way. Nil only while there has never been one.
+    private(set) var lastFacing: Double?
     /// The hiker has asked for the way back.
     private(set) var wantsWayBack = false
     private(set) var issue: Issue?
@@ -154,7 +174,8 @@ final class HikeSession: Identifiable {
     /// What had been recorded when the hike was opened, for `HikeCompanion`. Only until that has taken it.
     @ObservationIgnored private var opened: [RawFormat.GPSLine]
     @ObservationIgnored private var wayAt = -Double.infinity
-    private let compass = Compass()
+    /// Only set by tests.
+    @ObservationIgnored var compass: any CompassSource = Compass.source
     /// The hiker is back at the start, or at the end of the walk, but goes on.
     private var walksOn = false
     private var warnings = Warnings()
@@ -165,6 +186,8 @@ final class HikeSession: Identifiable {
     private(set) var cautions: [Caution] = []
     /// When something was last told, and when it was last looked at what comes.
     @ObservationIgnored private var toldAt = -Double.infinity
+    /// Until then no turn is told: a warning of the other device counts as one of this one.
+    @ObservationIgnored private var quietUntil = -Double.infinity
     @ObservationIgnored private var lookedOutAt = -Double.infinity
     /// `recording` has changed and could not be saved yet.
     private var isUnsaved = false
@@ -247,7 +270,11 @@ final class HikeSession: Identifiable {
         var paper: HikePaper?
         /// As it is saved now. Only of one that came from the other device.
         var recording: HikeRecording?
+        var followAgain: FollowAgain?
     }
+
+    /// Shows a guide all of the hike as it was saved, so that it knows what the hiker has been told.
+    private typealias FollowAgain = @Sendable (inout TurnGuide) -> Void
 
     /// A hike with all that is known to be closed on it, and what follows from that.
     private struct Way: Sendable {
@@ -286,7 +313,7 @@ final class HikeSession: Identifiable {
         return Ready(
             way: way, learned: learned, writer: store.writer(forTaken: copy), tracker: tracker,
             closedWalk: closedWalk(on: way.hike, after: copy.lines), lines: copy.lines, paper: paper,
-            recording: recording)
+            recording: recording, followAgain: followAgain(copy, on: hike, learned, way, store))
     }
 
     /// Repairs and replays what was saved, off the main thread: a day's hike is tens of thousands of fixes.
@@ -295,7 +322,8 @@ final class HikeSession: Identifiable {
         _ recording: HikeRecording, hike: Hike, store: HikeStore, isNew: Bool = false
     ) async throws -> Ready {
         let writer = try store.writer(for: recording)
-        let lines = try store.copy(of: recording).lines
+        let copy = try store.copy(of: recording)
+        let lines = copy.lines
         // Without it the hike is only on this device, as on a full one.
         let paper = isNew ? try? HikePaper(.hike, HandedHike(hike, recording)) : store.paper(of: recording.id)
         if isNew, let paper { try? store.save(paper, of: recording.id) }
@@ -308,7 +336,27 @@ final class HikeSession: Identifiable {
         return Ready(
             way: way, learned: learned, writer: writer, tracker: tracker,
             closedWalk: closedWalk(on: way.hike, after: lines),
-            lines: lines, paper: paper)
+            lines: lines, paper: paper, followAgain: followAgain(copy, on: hike, learned, way, store))
+    }
+
+    private nonisolated static func followAgain(
+        _ copy: HikeCopy, on hike: Hike, _ learned: [LearnedClosures], _ way: Way, _ store: HikeStore
+    ) -> FollowAgain? {
+        guard way.course != nil, !copy.lines.isEmpty else { return nil }
+        return { guide in
+            _ = way.tracker(of: hike, learned) {
+                store.tracker(of: copy, on: $0, along: $1, later: $2) { guide.followAgain($1, at: $0) }
+            }
+        }
+    }
+
+    /// As long as opening the hike took, so not on the main thread either.
+    @concurrent
+    private static func guide(_ turns: Turns, after before: TurnGuide?, _ followAgain: FollowAgain?) async -> TurnGuide
+    {
+        var guide = TurnGuide(turns, after: before)
+        followAgain?(&guide)
+        return guide
     }
 
     /// Only the watch draws it.
@@ -335,7 +383,7 @@ final class HikeSession: Identifiable {
         isFollowing = recording.writer == ThisDevice.side.other
         (self.places, opened, paper) = (places, ready.lines, ready.paper)
         (tracker, writer, course, heights) = (ready.tracker, ready.writer, ready.way.course, ready.way.heights)
-        closedWalk = ready.closedWalk
+        (closedWalk, followAgain) = (ready.closedWalk, ready.followAgain)
         self.store = store
         savedStretches = recording.stretches
         guidance = Guidance(ready.tracker, on: ready.way.hike, facing: nil, wantsWayBack: false, walksOn: false)
@@ -381,6 +429,8 @@ final class HikeSession: Identifiable {
             writer.append(line)
             closedWalk?.ingest(line.fix)
             let new = tracker.ingest(line.fix)
+            newestFix = line.ts
+            turns?.follow(tracker, newest: line.ts)
             if last - line.ts <= Self.tellsFor {
                 events += new
                 for event in new { times["\(event)"] = line.ts }
@@ -401,6 +451,7 @@ final class HikeSession: Identifiable {
         if !lines.isEmpty { guide() }
         tell(events, at: times)
         if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
+        tellTurn()
     }
 
     /// The hike goes on as the other device has it, or is over there. Only once that is on the disk: when it throws, this one goes on
@@ -512,6 +563,8 @@ final class HikeSession: Identifiable {
         let events = tracker.learn(way.graph, keepsWalk: way.course != nil)
         ahead = tracker.ahead
         hillAt = nil
+        turnLooks = 0
+        lookForTurns()
         if closedWalk == nil, course == nil {
             (line, lineLength, closedIn, hill) = (nil, nil, nil, nil)
         }
@@ -764,6 +817,10 @@ final class HikeSession: Identifiable {
     private func stop() {
         isEnded = true
         ticks?.cancel()
+        turnLook?.task.cancel()
+        freshness?.cancel()
+        turns = nil
+        forgetTurn()
         compass.stop()
         stopLocating()
     }
@@ -819,6 +876,8 @@ final class HikeSession: Identifiable {
                 partner?.recorded(line, on: id)
                 closedWalk?.ingest(line.fix)
                 let events = tracker.ingest(line.fix)
+                newestFix = line.ts
+                turns?.follow(tracker, newest: line.ts)
                 let ahead = tracker.ahead
                 if ahead != self.ahead { self.ahead = ahead }
                 tell(events)
@@ -831,6 +890,7 @@ final class HikeSession: Identifiable {
         if mustGuide { guide() }
         // Led back to the start of a walk that goes on from there.
         if wantsWayBack, guidance.now == .back, !wasBack { announce(.backAtStart) }
+        tellTurn()
     }
 
     /// With the screen off nobody reads it, and every warning works it out for itself. Then it is only kept in step.
@@ -843,6 +903,7 @@ final class HikeSession: Identifiable {
         let now = Date.now.timeIntervalSince1970
         // While the other device records, only that knows whether GPS is lost.
         if !isFollowing { tell(tracker.tick(at: now)) }
+        if turns?.tick(at: now, tracker) == true { guide() }
         reckon(at: now)
         renewWeather(at: now)
         lookOut(at: now)
@@ -857,10 +918,28 @@ final class HikeSession: Identifiable {
         guidedAt = Date.now.timeIntervalSince1970
         if !tracker.isBackAtStart, !tracker.isAtEnd { walksOn = false }
         facing = recording.isPaused ? nil : tracker.isWalking ? tracker.heading : compass.direction
-        guidance = guidance(facing: facing)
+        if let known = facing ?? (lastFacing == nil ? tracker.heading : nil), known != lastFacing { lastFacing = known }
+        turns?.tick(at: guidedAt, tracker)
+        turns?.face(facing, isWalking: tracker.isWalking)
+        var new = guidance(facing: facing)
+        // What is told says what comes. Only who looks at the screen now could take a hand there for another way.
+        new.turn = turns?.seen
+        guidance = new
         lookBack()
         reckon(at: Date.now.timeIntervalSince1970)
         if ThisDevice.side == .watch { draw() }
+        keepFresh()
+    }
+
+    /// `tick` comes too seldom for that on the watch. With the screen off nobody reads it.
+    private func keepFresh() {
+        guard freshness == nil, isWatched, !isEnded, let end = turns?.isFresh(until: tracker) else { return }
+        freshness = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(end - Date.now.timeIntervalSince1970, 0) + 0.05))
+            guard !Task.isCancelled, let self else { return }
+            freshness = nil
+            guide()
+        }
     }
 
     /// Works out what the watch draws of the walk.
@@ -928,6 +1007,7 @@ final class HikeSession: Identifiable {
             tracker, on: hike, facing: facing, wantsWayBack: wantsWayBack, walksOn: walksOn
         ) { _ in climb }
         guidance.caution = caution?.what
+        guidance.turn = turns?.next
         return guidance
     }
 
@@ -967,6 +1047,8 @@ final class HikeSession: Identifiable {
         let now = warnings.toTell(events, by: tracker)
         guard !now.isEmpty else { return }
         guide()
+        // Whatever it is, a turn from before is no longer the next thing to know.
+        forgetTurn()
         for event in now { announce(event, at: times["\(event)"]) }
     }
 
@@ -985,6 +1067,85 @@ final class HikeSession: Identifiable {
 
     private func announce(_ warning: Warning, what: String, at time: Double) {
         if let partner { partner.tell(warning, what: what, at: time) } else { Announcer.announce(warning) }
+    }
+
+    // MARK: Turns
+
+    /// Once for the whole walk, and again when something on it turns out to be closed. Until then no turn is said.
+    private func lookForTurns() {
+        turnLook?.task.cancel()
+        (turnsBefore, turns) = (turns ?? turnsBefore, nil)
+        guard !isEnded, let findTurns, let course else { return }
+        turnLooks += 1
+        let closed = hike.lines(.closed)
+        let task = Task { [weak self] in
+            let found = await findTurns(course, closed)
+            guard let self, !Task.isCancelled, !isEnded, let found else { return }
+            let guide = await Self.guide(found, after: turnsBefore, followAgain)
+            guard !Task.isCancelled, !isEnded else { return }
+            (turns, turnsBefore, followAgain) = (guide, nil, nil)
+            // There can still be a notification of that one.
+            if guide.isAwaited { hasToldTurn = true }
+            turns?.follow(tracker, newest: newestFix)
+            self.guide()
+        }
+        turnLook = (task, Date.now.timeIntervalSince1970)
+    }
+
+    /// The trails may not have been there yet. It is tried again so often, s, and only a few times.
+    private static let looksForTurns = (every: 60.0, times: 5)
+
+    /// A turn that is still to come, with nothing else told just before. So it is never felt or heard together with a warning.
+    private var mayTellTurn: Bool { guidance.turn != nil && mayTellTurnIn <= 0 }
+    /// How long it is still too soon after a warning, s.
+    var mayTellTurnIn: Double {
+        let now = Date.now.timeIntervalSince1970
+        return max(toldAt + quietBeforeTurn, quietUntil, now) - now
+    }
+
+    /// A warning is told now that isn't counted here yet: by the other device, or here after a wait for that. No turn comes right after it.
+    /// - Parameter wait: It can take that much longer until the hiker gets it, s.
+    func isWarned(after wait: Double = 0) {
+        quietUntil = max(quietUntil, Date.now.timeIntervalSince1970 + wait + Self.quiet)
+    }
+
+    /// So long after a warning, s. Tests walk faster than anybody.
+    @ObservationIgnored var quietBeforeTurn = HikeSession.quiet
+
+    /// The turn the hiker was to be told of a moment ago still is.
+    var isTurnAwaited: Bool { mayTellTurn && turns?.isAwaited == true && turns?.next != nil }
+
+    /// It wasn't told, as something else went before it. While there is still time it can be.
+    func turnWasNotTold() {
+        turns?.takeBack()
+        turnsBefore?.takeBack()
+    }
+
+    private func tellTurn() {
+        let now = Date.now.timeIntervalSince1970
+        guard let turns else {
+            if course != nil, let last = turnLook?.at, now - last >= Self.looksForTurns.every,
+                turnLooks < Self.looksForTurns.times
+            {
+                lookForTurns()
+            }
+            return
+        }
+        if !turns.isAwaited { forgetTurn() }
+        // Many fixes from the other device can come at once, and the last one can be from a while ago.
+        guard turns.isDue, let at = tracker.lastFix?.t, now - at <= Self.quiet else { return }
+        guide()
+        guard mayTellTurn else { return }
+        self.turns?.tell()
+        guard WarningChoices.choice.value.turns else { return }
+        hasToldTurn = true
+        announce(Warning(turn: guidance(facing: nil)), what: HikeWord.Told.turn, at: at)
+    }
+
+    private func forgetTurn() {
+        guard hasToldTurn else { return }
+        hasToldTurn = false
+        Warning.forgetTurn()
     }
 
     // MARK: What comes later
@@ -1036,33 +1197,4 @@ final class HikeSession: Identifiable {
 
 extension Guidance.Now {
     fileprivate var isOffRoute: Bool { if case .offRoute = self { true } else { false } }
-}
-
-/// Which way the top of the phone points.
-@MainActor
-private final class Compass: NSObject, @preconcurrency CLLocationManagerDelegate {
-    /// Degrees true. Nil when the phone can't tell.
-    private(set) var direction: Double?
-    private let manager = CLLocationManager()
-    private var onTurn: (() -> Void)?
-
-    func start(onTurn: @escaping () -> Void) {
-        guard CLLocationManager.headingAvailable() else { return }
-        self.onTurn = onTurn
-        manager.delegate = self
-        manager.headingFilter = 5
-        manager.startUpdatingHeading()
-    }
-
-    func stop() {
-        manager.stopUpdatingHeading()
-        (direction, onTurn) = (nil, nil)
-    }
-
-    func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
-        // Near a car or a magnet it can be far out, and then says so.
-        let isGood = (0...45).contains(heading.headingAccuracy) && heading.trueHeading >= 0
-        direction = isGood ? heading.trueHeading : nil
-        onTurn?()
-    }
 }

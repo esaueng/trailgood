@@ -79,6 +79,10 @@ public struct Guidance: Sendable, Hashable {
     public let isOwnWay: Bool
     /// Something that comes later, for as long as it is to be read. It takes the band only while all is well on the trail.
     public var caution: Caution?
+    /// The next turn. Only along the walk, so there is none whenever something about the trail matters more.
+    public var turn: NextTurn? {
+        didSet { if case .onRoute = now {} else { turn = nil } }
+    }
     /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
     /// be wrong or says no more than the distance does.
     public private(set) var forecast: TimeForecast?

@@ -265,7 +265,7 @@ struct WristTests {
     }
 
     @Test func theTapsCanBeToldApart() {
-        let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived]
+        let all: [Announcer.Taps] = [.closed, .offTrail, .lost, .arrived, .turn]
         let patterns = all.map { $0.pattern.map(\.tap) }
         #expect(Set(patterns).count == all.count)
         // A closed part begins with a long one, and off the trail has none.

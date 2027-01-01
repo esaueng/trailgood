@@ -60,6 +60,14 @@ final class WatchRoutesUITests: XCTestCase {
             (45.115507, -84.376982), (45.114894, -84.376967), (45.114374, -84.37705), (45.114162, -84.37804),
         ]
     }
+    /// From the end of one trail onto another one, "Trail 3: Power line", 260 m on.
+    private static var ontoAnother: [Place] {
+        [
+            (45.326115, -83.499982), (45.326012, -83.499962), (45.325661, -83.50007), (45.325375, -83.500361),
+            (45.325114, -83.500591), (45.324941, -83.500771), (45.324752, -83.500846), (45.32438, -83.500984),
+            (45.324174, -83.501036), (45.323992, -83.501186), (45.323844, -83.500939), (45.32236, -83.498487),
+        ]
+    }
     /// In a field, on no trail.
     private static var field: [Place] { (0..<30).map { (43.5, -84.9 + Double($0) * 0.0004) } }
 
@@ -128,6 +136,37 @@ final class WatchRoutesUITests: XCTestCase {
         walk(Array(Self.trail.prefix(5)))
         XCTAssertTrue(face(app).label.contains("left"), face(app).label)
         picture("on-the-route")
+        endAnyHike(app)
+    }
+
+    /// The name of the trail that comes next is on the screen, also with large text.
+    func testARouteTurnsOntoAnotherTrail() throws { try turnOnto() }
+    func testARouteTurnsOntoAnotherTrailWithLargeText() throws { try turnOnto(largeText: true) }
+
+    private func turnOnto(largeText: Bool = false) throws {
+        endAnyHike(launch())
+        let way = Self.ontoAnother
+        let (edition, own) = (
+            try TestEdition(), try TestOwnList(trails: [], starred: [("Along the power line", way)], walked: [])
+        )
+        addTeardownBlock { @MainActor in
+            edition.remove()
+            own.remove()
+        }
+        place(way[0])
+        let app = launch(largeText: largeText, with: edition, and: own.use)
+        allow(in: app, standingAt: way[0]) { isSorted(app) }
+        reach(app.descendants(matching: .any).matching(identifier: "Favorites"), in: app)
+        reach(button("Along the power line", in: app), in: app).tap()
+        let notice = app.descendants(matching: .any)["notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
+        reach(app.buttons.matching(identifier: "Start hike"), in: app).tap()
+        if app.buttons["Allow and start"].waitForExistence(timeout: 6) { tap("Allow and start", in: app) }
+        allow(in: app, standingAt: way[0]) { face(app).exists }
+        stand(at: way[0], untilFaceSays: "On ", in: app)
+        walk(Array(way[...7]))
+        stand(at: way[7], untilFaceSays: "left onto Trail 3", in: app)
+        picture("turn-onto" + (largeText ? "-large" : ""))
         endAnyHike(app)
     }
 

@@ -256,8 +256,13 @@ public struct HikePair: Sendable {
     /// Whether the other one has given the same warning on the same hike.
     /// - Parameter margin: How far apart both can say that it was, s.
     public func hasTold(_ what: String, at time: Double, within margin: Double) -> Bool {
-        guard let theirs, let mine, theirs.hike?.outline.id == mine.recording.id else { return false }
-        return theirs.told.contains { $0.what == what && abs($0.at - time) <= margin }
+        toldThere.contains { $0.what == what && abs($0.at - time) <= margin }
+    }
+
+    /// What the other one has told of the same hike.
+    public var toldThere: [HikeWord.Told] {
+        guard let theirs, let mine, theirs.hike?.outline.id == mine.recording.id else { return [] }
+        return theirs.told
     }
 
     // MARK: What happens here
@@ -323,7 +328,8 @@ public struct HikePair: Sendable {
         changed()
     }
 
-    /// The hiker has got this warning. Never before they have.
+    /// The hiker has got this warning. On the watch never before they have, as the iPhone is quiet then. The iPhone, whose word keeps no
+    /// warning back, says it once it is going to warn.
     public mutating func tell(_ what: String, at time: Double, of hike: UUID) {
         guard isMine(hike) else { return }
         my.told = (my.told + [.init(what: what, at: time)]).suffix(8)

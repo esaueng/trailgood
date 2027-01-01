@@ -56,6 +56,8 @@ enum Announcer {
     }
 
     private static func buzz(_ warning: Warning) {
+        // Nothing like a warning, and without its sound.
+        if warning.isTurn { return UIImpactFeedbackGenerator(style: .heavy).impactOccurred() }
         UINotificationFeedbackGenerator().notificationOccurred(warning.isGoodNews ? .success : .warning)
         if !warning.isGoodNews, WarningChoices.choice.value.sound { AudioServicesPlaySystemSound(chime) }
     }
@@ -70,6 +72,11 @@ enum Announcer {
     /// Of a notification. iOS plays none while the iPhone is set to silent.
     nonisolated static var sound: UNNotificationSound {
         UNNotificationSound(named: .init(WarningChoices.choice.value.sound ? chimeFile : silentFile))
+    }
+
+    /// Of a turn: never the one of a warning.
+    nonisolated static var turnSound: UNNotificationSound {
+        WarningChoices.choice.value.sound ? .default : UNNotificationSound(named: .init(silentFile))
     }
 
     /// The same with the app open.
