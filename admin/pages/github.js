@@ -18,9 +18,12 @@ async function ask(path) {
 }
 
 const HOUR = 3_600_000;
-/** `every` is how long there is between two runs at most, with some time for a run to take. */
-const JOBS = [
-  { file: "daily.yml", name: "Daily check", every: 10 * HOUR },
+/**
+ * `every` is how long there is between two runs at most, with some time for a run to take. The daily check is started at 9:20 and 17:20 UTC,
+ * so 16 hours pass overnight. GitHub's own schedule comes hours late, and can't be counted on.
+ */
+export const JOBS = [
+  { file: "daily.yml", name: "Daily check", every: 18 * HOUR },
   { file: "weather.yml", name: "Weather", every: 2 * HOUR },
 ];
 

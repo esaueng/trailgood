@@ -5,8 +5,8 @@ import { capital, day, dayOf, daysTo, daysUntil, moment, span } from "./words.js
 const HOUR = 3_600_000;
 /** Days ahead of which a date is told. */
 export const AHEAD = 30;
-/** ms. After these the files are late: the trail data is made at least three times a day, and the weather about every hour. */
-export const [OLD_TRAILS, OLD_WEATHER] = [14 * HOUR, 3 * HOUR];
+/** ms. After these the files are late: the trail data is made twice a day, with 16 hours between overnight, and the weather about every hour. */
+export const [OLD_TRAILS, OLD_WEATHER] = [18 * HOUR, 3 * HOUR];
 /** ms. The copying runs every 5 minutes. */
 const COPYING = 0.5 * HOUR;
 
