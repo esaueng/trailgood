@@ -321,12 +321,20 @@ below it says otherwise, the rule wins.
     "Follow the green line", without an arrow, and only from 330 ft on. There is nothing while we aren't sure where on the
     walk you are or which way round you go, when GPS is less exact than 65 ft, and within 100 ft of a closed part.
   - We don't know every path. So never write that there is no other junction before it, and never "the next junction".
+    Neither is there a hand where the walk leaves the junction to the other side at first, as a hook in its line does.
+  - It goes as soon as fixes get too poor to use, or stop for some seconds while you walk. The last good one says nothing any
+    more then. Who stands still keeps it.
   - Its arrow shows how the walk goes on for who comes along it, not where to point the phone. So it is the one arrow that
-    doesn't turn with you, and that is there also while we don't know which way you face.
+    doesn't turn with you, and that is there also while we don't know which way you face. But who stands near a turn and by
+    the compass faces more than about 60° away from the way the walk comes there would take the arrow for another trail. They
+    see "Look at the map", until they face that way again or walk on.
   - **Everything else goes first.** Whatever is higher up in the table takes its place, and so do a break, the way back and
     being off the route. Only under something that comes later does a near turn stay, in the line: "Right in 240 ft."
-  - You are told of it once, about 20 seconds before, and never within 10 seconds after a warning. A warning that comes
-    then cuts it off. A missed turn is "Off your route", and nothing more.
+  - You are told of it once, about 20 seconds before, and never within 10 seconds after a warning, whichever device that came
+    from. A warning that comes then cuts it off, and no warning ever waits for a turn. A missed turn is "Off your route", and
+    nothing more. When the app was closed on the way, or a part of the trail turned out to be closed, you aren't told again.
+  - Only one device tells it: the watch, when it says that it has, also with the iPhone's screen on, which shows it all the
+    same. That is unlike a warning, of which two are better than none.
 - **Without a trail** there is no "On the trail" and no "Off the trail", as the app can't know where you want to go. The
   way back is the way you came, without the loops in it, and "You're back" is where you began. Closed trails around you
   count as everywhere: a warning near one and on it, and no way back along one. A line from GPS is too rough to tell which
@@ -859,6 +867,8 @@ long for there stands over the number.
 - Nobody walks around the ring without a walk to follow. It is quiet then, and an amber mark on it points where the way
   back leads. So it is when the way back goes over other trails than the walk, or nobody can tell which way around it goes: the
   ring never shows another way than the map.
+- The map of the hike screen has the way you go up. When we don't know that any more, as you stand and the compass can't say, it
+  stays turned as it was, and only the arrow of the dot goes. North is up only while there has never been a direction.
 - When GPS is gone, the dot is hollow and stays at the last place, and the screen says how long ago that was. Nothing moves
   as if it still knew.
 - A time always has its "~", and "on level ground" when no heights are known. That has no room next to a second number, so
@@ -869,8 +879,9 @@ long for there stands over the number.
 - On a walk to follow the sign is the tick, and the number is what is left. The arrow back would point away from what the
   number counts.
 - **The next turn** is an arrow and a distance next to the clock, in place of the tick: "0.4 mi". From 330 ft on the large number
-  is how far it is, with the arrow, and under it "turn left" or "left onto Shore Trail". Where it isn't clear, it is "look at the
-  map" without an arrow. It is on all three hike screens, never has the whole screen, and goes back to what is left by itself.
+  is how far it is, with the arrow, and under it "turn left" or "left onto Shore Trail". Where it isn't clear, or as you stand
+  there and face elsewhere, it is "look at the map" without an arrow. It is on all three hike screens, never has the whole
+  screen, and goes back to what is left by itself.
 - Ending takes two taps, also at the parking: the first is on the face and the second in a question. The double tap
   gesture does what the main button does, but never the tap that ends a hike.
 - Before the first hike one question says why: "A tap when you leave the trail", "With the screen off too, by a
@@ -916,8 +927,9 @@ long for there stands over the number.
 - The lines on the map of the watch have the colors of the map. On the ring and on the climb they are the same ones, so
   blue, green and red mean one thing. Closed is dashed there too, so it can be told without seeing red.
 - The watch warns for both. The iPhone only stays quiet once the watch has said that it gave the same warning, and
-  otherwise warns too, some seconds later. Without a workout the wrist can't be tapped once it is down. Whatever hasn't been
-  played to the end by then comes as a notification.
+  otherwise warns too, some seconds later, or at once for who looks at its screen. A turn always waits for the watch.
+  Without a workout the wrist can't be tapped once it is down. Whatever hasn't been played to the end by then comes as a
+  notification.
 - A tap on the wrist is one of Apple's own: the long buzz is `notification`, the short tap `directionUp`, and a turn `success`.
   Apple's taps for left and right only play while an app navigates with a system session, and ours records a workout. So
   the tap says that a turn comes, and a glance says which way.
