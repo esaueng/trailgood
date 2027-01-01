@@ -15,13 +15,13 @@ const INDEXES = {
 };
 const WHOLE = /^(?:(?:catalog|closures|trails-[a-z0-9-]{1,60})-[0-9a-f]{16}\.json\.gz|attribution-[0-9a-f]{16}\.txt)$/;
 const MAP = /^basemap-[a-z0-9-]{1,60}-[0-9a-f]{16}\.pmtiles$/;
-/** Bytes. Always the same, so that the size of an answer doesn't tell which piece of a map it was. */
+/** Bytes. Always the same, also for the last one, so that the size of an answer doesn't tell which piece of a map it was. */
 export const PIECE = 1 << 20;
 const fail = (status, words) => {
   throw new Problem(status, words);
 };
 
-async function pass(address, { headers = {}, wanted = 200 } = {}) {
+async function pass(address, { headers = {}, wanted = 200, range = null } = {}) {
   let answer;
   try {
     // Only GitHub leads on to where its files are.
@@ -29,7 +29,7 @@ async function pass(address, { headers = {}, wanted = 200 } = {}) {
   } catch {
     fail(502, "No answer from the server with the files.");
   }
-  if (answer.status !== wanted) {
+  if (answer.status !== wanted || (range && answer.headers.get("Content-Range") !== range)) {
     await answer.body?.cancel();
     fail(502, "The server with the files doesn't have it for us now.");
   }
@@ -40,8 +40,15 @@ export const index = (which) => pass(INDEXES[which]);
 
 export const whole = ({ name }) => (typeof name === "string" && WHOLE.test(name) ? pass(`${DATA}app-files/${name}`) : fail(400, "There is no such file."));
 
-export function piece({ name, piece: number }) {
-  if (typeof name !== "string" || !MAP.test(name) || !Number.isInteger(number) || number < 0 || number > 1023) fail(400, "There is no such file.");
-  const from = number * PIECE;
-  return pass(`${DATA}app-files/${name}`, { headers: { Range: `bytes=${from}-${from + PIECE - 1}` }, wanted: 206 });
+/** With as many digits as any other, so that the size of a question says nothing either. */
+export const digits = (from) => String(from).padStart(10, "0");
+
+/** A piece of a map that begins at `from`, which is written with `digits`. `bytes` is the size of the map, and only a smaller map than a piece is shorter. */
+export function piece({ name, from: written, bytes }) {
+  const from = typeof written === "string" && /^[0-9]{10}$/.test(written) ? Number(written) : NaN;
+  const length = Math.min(PIECE, bytes);
+  const isThere = Number.isInteger(bytes) && bytes > 0 && bytes <= 2 ** 30 && from + length <= bytes;
+  if (typeof name !== "string" || !MAP.test(name) || !isThere) fail(400, "There is no such file.");
+  const last = from + length - 1;
+  return pass(`${DATA}app-files/${name}`, { headers: { Range: `bytes=${written}-${digits(last)}` }, wanted: 206, range: `bytes ${from}-${last}/${bytes}` });
 }

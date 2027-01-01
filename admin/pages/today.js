@@ -41,7 +41,7 @@ await load("Today", async () => {
     catalog && ["Trails in the app", number(catalog.hikes.length)],
     closures && ["Closed or partly closed", number(Object.values(closures.hikes).filter(isClosed).length)],
     found.app?.testers != null && ["Testers", number(found.app.testers)],
-    found.app?.build && ["Installs of the newest build", number(found.app.build.installs)],
+    found.app?.build && found.app.build.installs !== null && ["Installs of the newest build", number(found.app.build.installs)],
   ].filter(Boolean);
   const all = Object.values(ASKED).filter(([words]) => words).map(([words]) => words);
   const notRead = missing.length > 0 && text(

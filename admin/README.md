@@ -17,7 +17,7 @@ Cloudflare Worker with plain pages. Only one person gets in.
 
 - **Cloudflare Access** stands before the address and lets in one account.
 - **The Worker checks again** (`lock.js`), on every request, for pages and pictures too: the signed token of Access has to be there, signed with a
-  key of the team (RS256 and nothing else), for this site, in force, and for the owner's address. So a wrong setting in Access alone
+  key of the team (RS256 and nothing else), for this site, in force with a beginning and an end, and for the owner's address. So a wrong setting in Access alone
   opens nothing.
 - **Without its three secrets it lets nobody in.** Whatever is wrong, the answer is 403 and says no more. There is no switch that turns this
   off: trying it out on your own computer uses [the same lock with invented keys](#trying-it-out).
@@ -41,11 +41,24 @@ lines are compared, what you can do with a place, and why a line is never delete
 - **A drawing** has nothing of the lines in it. It is kept in this site's own storage until it is [taken](#taking-drawings-into-the-trail-data).
 
 **Maps.** `pnpm review` fetches whole maps, so that nobody can tell from a request where a line is. That is up to 162 MB, too much for a phone. Here the
-page asks the Worker for pieces of a map, and the Worker gets them from data.trailgood.app. Which piece it is stands in the body of the
-page's request, and in the `Range` header of the Worker's. Cloudflare keeps a list of some requests for about a month, with address, size and
-status, but neither of these two. All pieces are 1 MB, so the size doesn't give it away either. What the list can show is that this site opened the map of one of
-13 regions at some time, each of them several counties large, and not where in it. The same goes for the trails: they come as whole
-files, and only those of the regions around the lines. The Worker has no binding to the storage of the maps, as a binding could also write there.
+page asks the Worker for pieces of a map, and the Worker gets them from data.trailgood.app. Where a piece begins stands in the body of the
+page's request, and in the `Range` header of the Worker's. Cloudflare keeps a list of some requests for about a month, with address, size, status and time,
+but with neither of these two. Every piece has 1 MB, toward the page and toward our server. The last one of a map begins earlier and has some of the one before, as its
+size would give it away else. The Worker has no binding to the storage of the maps, as a binding could also write there.
+
+What that list can still show:
+
+- **Which region.** That this site opened the map of one of 13 regions, each of them several counties large, and when. The same goes for the trails: they come as
+  whole files, and only those of the regions around the lines.
+- **About how many places.** The first piece always comes first, with the directory of the map. After that, each further piece is asked for once while it is in memory. So the number of
+  requests tells how much of the map was looked at, and not where.
+- **Roughly how far into the file.** The size that Cloudflare keeps [counts the headers of the answer too](https://developers.cloudflare.com/cache/troubleshooting/edge-vs-cache-response-bytes/). In what our
+  server answers to the Worker, one of them says where the piece begins and ends. Those numbers have one to nine digits, so a few bytes can tell the first 10 MB of a file from
+  the next 90, and these from the rest. The file is public, and its tiles are in an order that follows the map, so in a large region this can narrow down the part of it, and never to a piece. We can't
+  change that header from here.
+
+Address, status, cache status and compression are the same for all pieces, and so are the sizes of the questions and of what the page gets.
+
 The index and all whole files are checked in the page, by our signature and their hash. A piece of a map can't be: the hash is for the whole
 file. So a base map is as trustworthy as our own server, which is fine for looking at, and nothing of it goes into a drawing.
 
@@ -62,7 +75,19 @@ pnpm take ~/trailgood-data               # writes the files into surveys/, and m
 ```
 
 It makes no commit. Look at the files, commit them on a new branch there, and open a pull request. When more than one account has the storage, set
-`CLOUDFLARE_ACCOUNT_ID`. New trails then shows each as taken, and as live once the published trails have a stretch from it.
+`CLOUDFLARE_ACCOUNT_ID`. New trails then shows each as taken.
+
+**The command never writes a drawing.** What it took stands beside it (`taken/`), with the hash of exactly the text that it took. So a change that you save in
+that very moment is never lost: the newer drawing is simply ready again, and the next run says which file is left of the older one.
+
+**Removing** puts a small mark in place of the drawing, only if it is still the one you saw, as the storage can't delete with such a condition. The mark has nothing of
+the drawing in it, shows up nowhere and stays. A thousand of them are 30 KB. To clear them out, delete whatever in `drawings/` has 27 bytes.
+
+**Live** is what the page says when the published trails have at least 80% of the line just as it was drawn (within 1 m), in stretches from its
+source. They don't name the drawing itself. When only some trail runs there, the page says that and no more.
+
+**trailgood-data's rules** for links, names and files of drawings that lines helped with are in `share/review/data-rules.js` too, so that you hear of a problem
+while you draw. `share/test/data-rules.json` has examples that both were run with.
 
 A drawing that lines helped with says so, as a `field_report`. One from a public source alone says whose source it is, when it is from and which
 terms let us use it, and nothing about hikers.
@@ -72,7 +97,7 @@ terms let us use it, and nothing about hikers.
 ```sh
 pnpm install --ignore-scripts
 pnpm try            # the whole site with invented data, on http://127.0.0.1:8790
-pnpm try nothing    # nothing waits
+pnpm try nothing    # nothing waits, and there are only 4 testers
 pnpm try failing    # jobs fail, and keys aren't taken
 pnpm try silent     # no service answers
 pnpm try nokeys     # without the keys for Cloudflare and Apple
@@ -101,6 +126,10 @@ The last two are optional. Without them the page says that it isn't connected.
 **The totals** are of R2, which counts how many files were fetched from a bucket and knows no address of anybody. The site asks for one number for
 each day that is over. A day with fewer than 10 is never sent as a number. It never asks for addresses, countries, devices, single requests, or which files. There are
 no numbers by region on purpose: a region with few hikers would come close to telling about one of them.
+
+**Few testers.** With fewer than 10 testers, or when Apple doesn't say how many there are, a number can be about one person. Then the Worker holds back the installs, and says only "iPhone" or "Apple Watch" instead of the
+model. Crashes of a build are always shown, as they are there to be fixed, and never with anything that says whose they are. How often somebody opened the app is never
+shown: Apple sends it along, and it ends in the Worker.
 
 **Apple's role.** Apple names "Account Holder, Admin, App Manager, Developer, or Marketing" for seeing [testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-tester-information/),
 [the state and numbers of builds](https://developer.apple.com/help/app-store-connect/test-a-beta-version/view-builds-and-metrics/) and

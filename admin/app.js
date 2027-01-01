@@ -3,9 +3,13 @@
 // Each question has a token of its own that is good for two minutes and for that question alone. Names and email addresses of testers are
 // never asked for: every question names the fields it wants.
 import { tell } from "./answers.js";
+import { kindOf, nameOf } from "./devices.js";
 
 const API = "https://api.appstoreconnect.apple.com";
 const BUNDLE = "app.trailgood";
+
+/** With fewer testers than this, a number of installs or the model of a phone can be about one person. */
+const FEW = 10;
 
 const text = new TextEncoder();
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -35,9 +39,9 @@ async function asker({ APPLE_KEY_ID: kid, APPLE_ISSUER: iss, APPLE_KEY: pem }) {
 
 const plain = (value, most = 4000) => (typeof value === "string" ? value.slice(0, most) : null);
 
-/** Only these. An address that Apple would send all the same ends here. */
-const feedback = (kind) => ({ attributes: { createdDate, comment, deviceModel, osVersion } }) =>
-  ({ kind, when: plain(createdDate, 40), words: plain(comment), device: plain(deviceModel, 60), system: plain(osVersion, 30) });
+/** Only these. An address that Apple would send all the same ends here, and with few testers the model too. */
+const feedback = (kind, isFew) => ({ attributes: { createdDate, comment, deviceModel, osVersion } }) =>
+  ({ kind, when: plain(createdDate, 40), words: plain(comment), device: (isFew ? kindOf : nameOf)(deviceModel), system: plain(osVersion, 30) });
 
 export async function about(env) {
   if (!env.APPLE_KEY_ID || !env.APPLE_ISSUER || !env.APPLE_KEY) return tell({ connected: false });
@@ -58,6 +62,9 @@ export async function about(env) {
       ask(`/v1/apps/${app}/betaFeedbackScreenshotSubmissions`, { limit: 20, sort: "-createdDate", "fields[betaFeedbackScreenshotSubmissions]": fields }),
       ask(`/v1/apps/${app}/betaFeedbackCrashSubmissions`, { limit: 20, sort: "-createdDate", "fields[betaFeedbackCrashSubmissions]": fields }),
     ]);
+    const total = testers.meta?.paging?.total;
+    const count = Number.isInteger(total) ? total : null;
+    const isFew = !(count >= FEW);
     const newest = builds.data[0];
     const usage = newest ? (await ask(`/v1/builds/${newest.id}/metrics/betaBuildUsages`)).data?.[0]?.dataPoints : [];
     const sum = (what) => (usage ?? []).reduce((all, { values }) => all + (values?.[what] ?? 0), 0);
@@ -69,11 +76,12 @@ export async function about(env) {
         version: plain(included("preReleaseVersions").version, 30), number: plain(version, 30), uploaded: plain(uploadedDate, 40), expires: plain(expirationDate, 40),
         expired: expired === true, processing: plain(processingState, 40),
         inside: plain(included("buildBetaDetails").internalBuildState, 60), outside: plain(included("buildBetaDetails").externalBuildState, 60),
-        installs: sum("installCount"), crashes: sum("crashCount"), sessions: sum("sessionCount"),
+        // Null when they are held back. Crashes are there to be fixed, so they always come. How often somebody opened the app is nobody's business.
+        installs: isFew ? null : sum("installCount"), crashes: sum("crashCount"),
       } : null,
-      testers: testers.meta?.paging?.total ?? null,
+      testers: count,
       store: versions.data[0] ? { version: plain(versions.data[0].attributes.versionString, 30), state: plain(versions.data[0].attributes.appVersionState, 60) } : null,
-      feedback: [...screenshots.data.map(feedback("feedback")), ...crashes.data.map(feedback("crash"))].sort((a, b) => String(b.when).localeCompare(String(a.when))),
+      feedback: [...screenshots.data.map(feedback("feedback", isFew)), ...crashes.data.map(feedback("crash", isFew))].sort((a, b) => String(b.when).localeCompare(String(a.when))),
     });
   } catch (error) {
     return tell({ connected: true, problem: error instanceof Refused ? "refused" : "silent" });

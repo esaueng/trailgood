@@ -62,11 +62,13 @@ export async function isOwner(request, { ACCESS_TEAM: team, ACCESS_AUDIENCE: aud
     const key = await keyOf(team, kid, now);
     if (!key || !(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, bytes(signature), text.encode(`${head}.${body}`)))) return false;
     const { iss, aud, exp, nbf, iat, email } = read(body);
+    // The token of a person who signed in has both `nbf` and `iat`: developers.cloudflare.com/cloudflare-one/access-controls/applications/
+    // http-apps/authorization-cookie/application-token/, "Identity-based authentication". That of a service has no `nbf` there.
     return (
       iss === `https://${team}` &&
       (Array.isArray(aud) ? aud : [aud]).includes(audience) &&
       Number.isFinite(exp) && exp > now &&
-      [nbf, iat].every((from) => from === undefined || (Number.isFinite(from) && from <= now + AHEAD)) &&
+      [nbf, iat].every((from) => Number.isFinite(from) && from <= now + AHEAD) &&
       typeof email === "string" && email.toLowerCase() === owner.toLowerCase()
     );
   } catch {

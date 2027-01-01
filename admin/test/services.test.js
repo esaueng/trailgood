@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { after, test } from "node:test";
 import { about } from "../app.js";
+import { kindOf, nameOf } from "../devices.js";
 import { numbers } from "../servers.js";
 
 const real = globalThis.fetch;
@@ -54,22 +55,22 @@ test("a key that Cloudflare doesn't take, and answers that can't be read", async
 const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const APPLE = { APPLE_KEY_ID: "KEY", APPLE_ISSUER: "issuer", APPLE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }) };
 const person = { firstName: "Alex", lastName: "Someone", email: "alex@example.com" };
-const apple = ({ pathname }) => {
-  const attributes = { createdDate: "2026-12-30T10:00:00Z", comment: "Good", deviceModel: "iPhone", osVersion: "27", ...person };
+const apple = ({ pathname }, total = 12, deviceModel = "iPhone18_1") => {
+  const attributes = { createdDate: "2026-12-30T10:00:00Z", comment: "Good", deviceModel, osVersion: "27", ...person };
   const data = pathname === "/v1/apps" ? [{ id: "7" }]
     : pathname === "/v1/builds" ? [{ id: "b", attributes: { version: "1", expirationDate: "2027-03-01T00:00:00Z", uploadedDate: "2026-12-01T00:00:00Z" } }]
     : pathname.endsWith("betaBuildUsages") ? [{ dataPoints: [{ values: { installCount: 2, crashCount: 1, sessionCount: 5 } }, { values: { installCount: 1 } }] }]
     : [{ attributes }];
-  return Response.json({ data, meta: { paging: { total: 12 } }, included: [{ type: "betaTesters", attributes: person }] });
+  return Response.json({ data, meta: { paging: { total } }, included: [{ type: "betaTesters", attributes: person }] });
 };
 
 test("Apple: each question has a short token for itself alone, and no name or address comes through", async () => {
-  const asked = answerWith(apple);
+  const asked = answerWith((url) => apple(url));
   const text = await (await about(APPLE)).text();
   assert.doesNotMatch(text, /Alex|Someone|@/);
   const said = JSON.parse(text);
   assert.equal(said.testers, 12);
-  assert.deepEqual([said.build.installs, said.build.crashes, said.build.sessions], [3, 1, 5]);
+  assert.deepEqual([said.build.installs, said.build.crashes], [3, 1]);
   assert.equal(said.feedback[0].words, "Good");
   for (const { url, headers, method } of asked) {
     assert.equal(method, undefined);
@@ -81,6 +82,33 @@ test("Apple: each question has a short token for itself alone, and no name or ad
     assert.ok(verify("sha256", Buffer.from(`${head}.${body}`), { key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url")));
     assert.doesNotMatch(decodeURIComponent(url.search), /email|firstName|lastName/i);
   }
+});
+
+test("Apple: with few testers, nothing comes that can be about one of them", async () => {
+  const told = async (...given) => {
+    answerWith((url) => apple(url, ...given));
+    return (await about(APPLE)).text();
+  };
+  for (const total of [9, 1, 0, null, "12 or so"]) {
+    const text = await told(total);
+    const said = JSON.parse(text);
+    assert.equal(said.build.installs, null, String(total));
+    // Crashes are there to be fixed.
+    assert.equal(said.build.crashes, 1);
+    assert.deepEqual([said.feedback[0].device, said.feedback[0].system], ["iPhone", "27"]);
+    assert.doesNotMatch(text, /iPhone18|iPhone 17/);
+  }
+  const many = JSON.parse(await told(10));
+  assert.deepEqual([many.build.installs, many.feedback[0].device], [3, "iPhone 17 Pro"]);
+  // How often somebody opened the app is never passed on.
+  for (const total of [3, 500]) assert.doesNotMatch(await told(total), /session|opened|[^0-9]5[^0-9]/i);
+});
+
+test("devices are called what people call them, or only by their kind", () => {
+  for (const [model, name, kind] of [
+    ["iPhone18_1", "iPhone 17 Pro", "iPhone"], ["iPhone17,5", "iPhone 16e", "iPhone"], ["Watch6_18", "Apple Watch Ultra", "Apple Watch"], ["Watch7_5", "Apple Watch Ultra 2", "Apple Watch"],
+    ["iPhone99_1", "iPhone", "iPhone"], ["iPhone19_1", "iPhone", "iPhone"], ["Watch99,1", "Apple Watch", "Apple Watch"], ["iPad16_3", "iPad", "iPad"], ["constructor_1", null, null], ["Alex's phone", null, null], [null, null, null], [["iPhone18_1"], null, null],
+  ]) assert.deepEqual([nameOf(model), kindOf(model)], [name, kind], String(model));
 });
 
 test("Apple: a wrong key or no answer says nothing about why", async () => {

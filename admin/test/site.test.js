@@ -4,6 +4,8 @@ import { after, before, beforeEach, test } from "node:test";
 import { LOOKED_AT, MARK } from "../../share/hike.js";
 import { inStorage, nameOf, sent, way } from "../../share/test/review-world.js";
 import { PAGES } from "../answers.js";
+import { list as listed } from "../drawings.js";
+import { hashOf, REMOVED } from "../taken.js";
 import { newKey, ORIGIN, SECRETS, start, token } from "../try/world.js";
 
 const key = newKey("one");
@@ -218,11 +220,30 @@ test("a drawing is changed and removed only as it was seen, and a taken one isn'
   assert.equal((await post("/api/drawings/remove", { id, etag })).status, 409);
   const now = await drawing(id);
   assert.equal(now.draft.features[0].properties.name, "Better path");
-  const { etag: taken } = await own.put(`drawings/${id}.json`, JSON.stringify({ ...now, state: "taken" }));
+  const { etag: taken } = now;
+  const text = await textAt(own, `drawings/${id}.json`);
+  const beside = { format: 1, sha256: await hashOf(text), file: "surveys/better-path.geojson", taken: "2026-12-31T12:00:00.000Z" };
+  // Of another text, damaged, or of this one.
+  for (const [record, state] of [[{ ...beside, sha256: await hashOf(`${text} `) }, "ready"], [{ sha256: beside.sha256 }, "ready"], [beside, "taken"]]) {
+    await own.put(`taken/${id}.json`, JSON.stringify(record));
+    assert.equal((await drawing(id)).state, state);
+  }
   assert.equal((await post("/api/drawings/save", { ...better, etag: taken })).status, 409);
   assert.equal((await post("/api/drawings/remove", { id, etag: taken })).status, 200);
   assert.deepEqual(await (await get("/api/drawings")).json(), []);
   assert.equal((await post("/api/drawings/remove", { id: "../dates", etag: taken })).status, 400);
+});
+
+test("all drawings are listed, however many marks come before them", async () => {
+  const id = (number) => number.toString(16).padStart(16, "0");
+  const all = Array.from({ length: 7 }, (_, number) => ({ key: `drawings/${id(number)}.json`, size: number < 4 ? REMOVED.length : 900 }));
+  // The storage gives a page at a time.
+  const list = async ({ prefix, cursor = "0" }) => {
+    assert.equal(prefix, "drawings/");
+    const next = Number(cursor) + 2;
+    return { objects: all.slice(Number(cursor), next), truncated: next < all.length, cursor: String(next) };
+  };
+  assert.deepEqual(await (await listed({ list })).json(), [4, 5, 6].map(id));
 });
 
 test("dates are kept in order, and never over a list that wasn't seen", async () => {
@@ -242,25 +263,35 @@ test("dates are kept in order, and never over a list that wasn't seen", async ()
 
 test("maps come in pieces of one size, and nothing about the owner or the piece goes along in the address", async () => {
   const name = `basemap-isle-royale-${"a".repeat(16)}.pmtiles`;
-  outside["https://data.trailgood.app/"] = () => new Response("piece", { status: 206 });
-  const answer = await post("/api/files/piece", { name, piece: 3 });
+  outside["https://data.trailgood.app/"] = () => new Response("piece", { status: 206, headers: { "Content-Range": "bytes 3145728-4194303/9000000" } });
+  const answer = await post("/api/files/piece", { name, from: "0003145728", bytes: 9_000_000 });
   assert.equal(await answer.text(), "piece");
+  assert.equal(answer.headers.get("Content-Range"), null);
   assert.equal(answer.headers.get("Cache-Control"), "no-store");
   assert.equal(asked.length, 1);
   assert.equal(asked[0].url, `https://data.trailgood.app/app-files/${name}`);
-  assert.equal(asked[0].headers.range, "bytes=3145728-4194303");
+  assert.equal(asked[0].headers.range, "bytes=0003145728-0004194303");
   for (const header of ["cf-access-jwt-assertion", "cookie", "origin", "referer"]) assert.equal(asked[0].headers[header], undefined);
 });
 
 test("only the public files of the app are there, and a whole map never comes as a piece", async () => {
   outside["https://data.trailgood.app/"] = () => new Response("all of it", { status: 200 });
   for (const name of ["../secret", "basemap-a.pmtiles", "https://evil.example/", `basemap-a-${"a".repeat(16)}.pmtiles?x`, "", null]) {
-    assert.equal((await post("/api/files/piece", { name, piece: 0 })).status, 400, String(name));
+    assert.equal((await post("/api/files/piece", { name, from: "0000000000", bytes: 9_000_000 })).status, 400, String(name));
     assert.equal((await post("/api/files/whole", { name })).status, 400, String(name));
   }
-  for (const piece of [-1, 1.5, "0", 1024, null]) assert.equal((await post("/api/files/piece", { name: `basemap-a-${"a".repeat(16)}.pmtiles`, piece })).status, 400);
+  const name = `basemap-a-${"a".repeat(16)}.pmtiles`;
+  for (const from of [0, "0", "-000000001", "0000000000-", "00000000001", null]) assert.equal((await post("/api/files/piece", { name, from, bytes: 9_000_000 })).status, 400, String(from));
+  // One that would end after the map is shorter than the others, so it is never asked for.
+  for (const [from, bytes] of [["0007951425", 9_000_000], ["0000000001", 1000], ["0000000000", 0], ["0000000000", "9000000"], ["0000000000", 2 ** 31], ["0000000000", undefined]]) {
+    assert.equal((await post("/api/files/piece", { name, from, bytes })).status, 400, `${from} of ${bytes}`);
+  }
   assert.equal(asked.length, 0);
-  assert.equal((await post("/api/files/piece", { name: `basemap-a-${"a".repeat(16)}.pmtiles`, piece: 0 })).status, 502);
+  // All of it, or another part than was asked for.
+  const first = { name, from: "0000000000", bytes: 9_000_000 };
+  assert.equal((await post("/api/files/piece", first)).status, 502);
+  outside["https://data.trailgood.app/"] = () => new Response("part", { status: 206, headers: { "Content-Range": "bytes 0-3/9000000" } });
+  assert.equal((await post("/api/files/piece", first)).status, 502);
 });
 
 test("a service that is gone, broken or slow to say why leaks nothing", async () => {

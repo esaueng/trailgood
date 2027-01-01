@@ -5,7 +5,7 @@ import { isIn } from "../../share/review/regions.js";
 import { inWords } from "../../share/plain.js";
 import { get } from "./ask.js";
 import { BrowserMaps } from "./browser-maps.js";
-import { askedFor, isLive } from "./drawn.js";
+import { askedFor, inTrails } from "./drawn.js";
 import { json } from "./public-files.js";
 import { Sent } from "./sent.js";
 
@@ -39,15 +39,16 @@ const can = {
     return { trails, region: { id, bbox: region.bbox, zooms: maps.zooms(id) } };
   },
   tile: async (...which) => (await maps.tile(...which))?.buffer ?? null,
-  /** Which of these drawings the published trails have. */
+  /** What the published trails have of each of these drawings (drawn.js). */
   async live(drafts) {
     await maps.open();
-    const found = drafts.map(() => false);
-    for (const region of maps.index.regions) {
-      const here = drafts.map((draft, index) => [draft, index]).filter(([draft, index]) => !found[index] && isIn(draft.features[0].geometry.coordinates[0], region.bbox));
-      if (!here.length) continue;
-      const { features } = await json(region.trails);
-      for (const [draft, index] of here) found[index] = isLive(draft, features);
+    const trails = new Map();
+    const found = [];
+    for (const draft of drafts) {
+      const places = draft.features.flatMap(({ geometry }) => geometry.coordinates);
+      const regions = maps.index.regions.filter(({ bbox }) => places.some((place) => isIn(place, bbox)));
+      for (const { id, trails: file } of regions) if (!trails.has(id)) trails.set(id, (await json(file)).features);
+      found.push(inTrails(draft, regions.flatMap(({ id }) => trails.get(id))));
     }
     return found;
   },

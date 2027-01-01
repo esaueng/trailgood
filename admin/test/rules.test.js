@@ -1,10 +1,11 @@
 // The rules of the pages, without a page: what waits, how the trail data is counted and worded, and where a drawing is.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ABOUT } from "../../share/review/data-rules.js";
 import { makeDraft, makeSurvey } from "../../share/review/drawing.js";
 import { way } from "../../share/test/review-world.js";
 import { step } from "../pages/chart.js";
-import { askedFor, isLive } from "../pages/drawn.js";
+import { askedFor, inTrails } from "../pages/drawn.js";
 import { jobWords, summary } from "../pages/trail-data.js";
 import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
 import { day, daysUntil, moment, size, span } from "../pages/words.js";
@@ -86,14 +87,38 @@ test("a kept drawing can be asked for again and stays the same", () => {
   assert.equal(askedFor({ ...report, also_shown: "https://www.example.com/" }).several, false);
 });
 
-test("a drawing is live only when the published trail has a stretch from that source beside it", () => {
-  const trail = (more) => [{ properties: { from_map: [{ line: way([100, 40], [300, 90]), url: "https://www.example.com/a", ...more }] } }];
-  assert.equal(isLive(survey, trail()), true);
-  assert.equal(isLive(survey, trail({ url: "https://www.example.com/b" })), false);
-  assert.equal(isLive(survey, trail({ line: way([100, 40], [300, 300]) })), false);
-  assert.equal(isLive(report, trail()), false);
-  assert.equal(isLive(report, trail({ kind: "field_report" })), true);
-  assert.equal(isLive(survey, [{ properties: { from_map: [] } }, { properties: {} }]), false);
+const FROM = { url: "https://www.example.com/a", map: "Park, map, 2024" };
+/** A published trail along this line, with the stretch of it that says where it is from. */
+const trail = (line, from) => [{ geometry: { type: "LineString", coordinates: line }, properties: { from_map: from ? [{ line, ...from }] : [] } }];
+/** The line of the drawing from one of its points to another. */
+const some = (from, to) => way([0, 0], [300, 100], [700, 0]).slice(from, to);
+const beside = (off) => way([0, off], [300, 100 + off], [700, off]);
+
+test("a drawing is live only when most of its very line is published, from its own source", () => {
+  assert.equal(inTrails(survey, trail(some(), FROM)), "all");
+  // Another trail can have the rest.
+  assert.equal(inTrails(survey, [...trail(some(0, 2), FROM), ...trail(some(1, 3), FROM)]), "all");
+  const [, middle, end] = way([0, 0], [300, 100], [700, 0]);
+  const shorter = [some(0, 1)[0], middle, middle.map((value, index) => value + 0.75 * (end[index] - value))];
+  assert.equal(inTrails(survey, trail(shorter, FROM)), "most");
+  for (const other of [{ url: "https://www.example.com/b" }, { map: "Park, map, 2023" }, { kind: "field_report" }]) {
+    assert.equal(inTrails(survey, trail(some(), { ...FROM, ...other })), "near", JSON.stringify(other));
+  }
+  assert.equal(inTrails(survey, [{ geometry: { type: "MultiLineString", coordinates: [beside(500)] }, properties: {} }]), null);
+});
+
+test("a stretch of another field report nearby doesn't make a drawing live", () => {
+  const from = { kind: "field_report", url: ABOUT, map: "TrailGood, with the help of hikers' GPS" };
+  // A tenth of the length, 11 m beside it.
+  assert.equal(inTrails(report, trail(way([100, 44], [170, 67]), from)), null);
+  // All of the length, 11 m beside it: some trail is there, and no more is known.
+  assert.equal(inTrails(report, trail(beside(11), from)), "near");
+  assert.equal(inTrails(report, trail(some(0, 2), from)), null);
+  assert.equal(inTrails(report, trail(some(), from)), "all");
+  // For a better line of a trail we have, a trail nearby is no news.
+  const better = { ...report, corrects: "a" };
+  assert.equal(inTrails(better, trail(beside(11), from)), null);
+  assert.equal(inTrails(better, trail(some(), from)), "all");
 });
 
 test("days and amounts as DESIGN.md says them", () => {

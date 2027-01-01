@@ -37,7 +37,8 @@ await load("App", async () => {
             title: `Build ${[build.version, build.number && `(${build.number})`].filter(Boolean).join(" ")}`,
             words: [`Uploaded on ${day(new Date(build.uploaded))}. ${ending}`, `${say(INSIDE, build.inside)}. ${say(OUTSIDE, build.outside)}.`],
           }]),
-          numbers([["Testers", testers === null ? "Not known" : number(testers)], ["Installs of this build", number(build.installs)], ["Crashes", number(build.crashes)], ["Times it was opened", number(build.sessions)]]),
+          numbers([["Testers", testers === null ? "Not known" : number(testers)], build.installs !== null && ["Installs of this build", number(build.installs)], ["Crashes of this build", number(build.crashes)]].filter(Boolean)),
+          build.installs === null && text(testers === null ? "We don't know how many testers there are, so installs aren't shown." : "Fewer than 10 testers, so installs aren't shown.", "soft"),
           text("Apple counts these, and only of testers who share them.", "soft"),
         ]
       : text("There is no build yet."),

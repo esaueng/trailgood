@@ -248,13 +248,14 @@ function drawnList(all, live) {
   if (!all.length) return text("Nothing is drawn yet.");
   return element("ul", { className: "states" }, all.map((one) => {
     const { id, etag, state, saved, taken, file, draft } = one;
-    const isLive = live?.get(id);
+    const found = live?.get(id);
+    const isLive = found === "all" || found === "most";
     const { name } = draft.features[0].properties;
     const link = draft.kind === "field_report" ? draft.also_shown : draft.source;
     const isReady = state === "ready";
     const where = isReady ? `Drawn on ${day(new Date(saved))}. It waits for pnpm take on your computer.`
-      : isLive ? "Live: the published trails have it."
-        : `Taken into the trail data on ${day(new Date(taken))}, as ${file}. ${live ? "The published trails don't have it yet." : "We couldn't check whether the published trails have it."}`;
+      : isLive ? `Live: the published trails have ${found === "all" ? "this line" : "most of this line"}.`
+        : `Taken into the trail data on ${day(new Date(taken))}, as ${file}. ${!live ? "We couldn't check whether the published trails have it." : found === "near" ? "The app has a trail here, but not with this line." : "The published trails don't have this line yet."}`;
     return element("li", {},
       sign(false, isReady ? "1" : isLive ? "3" : "2"),
       element("div", {},

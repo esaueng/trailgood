@@ -1,37 +1,54 @@
 // The trails that the owner has drawn, in the site's own private storage. Each is kept in exactly the format of surveys/ in trailgood-data, made
 // anew here from the numbers and words that were checked. `pnpm take` (take.js) brings them into a checkout of that project. This site can't
-// write there.
-//
-//   drawings/<id>.json   { format: 1, state: "ready" | "taken", saved, taken, file, draft }    `saved` and `taken` are times
+// write there. What is in the storage, and when a drawing counts as taken or removed, is in taken.js.
 import { makeDraft, makeSurvey } from "../share/review/drawing.js";
 import { Plain } from "../share/plain.js";
 import { Problem, say, tell } from "./answers.js";
+import { DRAWINGS, isMark, REMOVED, TAKEN, takenAs } from "./taken.js";
 
-export const FOLDER = "drawings/";
 const ID = /^[0-9a-f]{16}$/;
 const ETAG = /^[0-9a-f]{32}$/;
 const HIKE = /^[a-z0-9-]{1,120}$/;
-const MOST = 500;
-const place = (id) => `${FOLDER}${id}.json`;
+const place = (id) => `${DRAWINGS}${id}.json`;
+const beside = (id) => `${TAKEN}${id}.json`;
 const fail = (status, words) => {
   throw new Problem(status, words);
 };
 const known = ({ id }) => (typeof id === "string" && ID.test(id) ? id : fail(400, "That isn't a drawing."));
 const seen = ({ etag }) => (typeof etag === "string" && ETAG.test(etag) ? etag : fail(400, "It isn't clear which drawing is meant."));
 const CHANGED = "This drawing was changed meanwhile. Load the page again.";
+const GONE = "This drawing was removed meanwhile. Load the page again.";
 
 /** In Michigan, where the evening of December 31 isn't next year yet. */
 const yearOf = (now) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", year: "numeric" }).format(now));
 
 /** Which there are. The page reads each by itself, so that no request here has much to do. */
 export async function list(own) {
-  const { objects } = await own.list({ prefix: FOLDER, limit: MOST });
-  return tell(objects.map(({ key }) => key.slice(FOLDER.length, -".json".length)).filter((id) => ID.test(id)));
+  const found = [];
+  for (let cursor; ; ) {
+    const page = await own.list({ prefix: DRAWINGS, cursor });
+    found.push(...page.objects.filter((one) => !isMark(one)).map(({ key }) => key.slice(DRAWINGS.length, -".json".length)));
+    if (!page.truncated) return tell(found.filter((id) => ID.test(id)));
+    cursor = page.cursor;
+  }
 }
 
+/** The drawing as it is now, and what is beside it. Null when there is none, or only the mark. */
+async function there(own, id) {
+  const [drawing, record] = await Promise.all([place(id), beside(id)].map(async (key) => {
+    const object = await own.get(key);
+    return object && { etag: object.etag, text: await object.text() };
+  }));
+  if (!drawing || drawing.text === REMOVED) return null;
+  return { ...drawing, taken: await takenAs(drawing.text, record?.text) };
+}
+
+/** With `state`, "ready" or "taken", and as which `file` and when it was `taken`. */
 export async function read(own, body) {
-  const drawing = await own.get(place(known(body)));
-  return drawing ? say(200, drawing.body, { "Content-Type": "application/json", "TrailGood-Etag": drawing.etag }) : say(404);
+  const now = await there(own, known(body));
+  if (!now) return say(404);
+  const { file = null, taken = null } = now.taken ?? {};
+  return say(200, JSON.stringify({ ...JSON.parse(now.text), state: now.taken ? "taken" : "ready", file, taken }), { "Content-Type": "application/json", "TrailGood-Etag": now.etag });
 }
 
 /** `kind` is "hikers" when lines helped, and "source" when it is from a public source alone. With `id` and `etag` it replaces one. */
@@ -55,19 +72,22 @@ export async function save(own, body, now = new Date()) {
   const id = isNew ? Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("") : known(body);
   const onlyIf = isNew ? new Headers({ "If-None-Match": "*" }) : { etagMatches: seen(body) };
   if (!isNew) {
-    const there = await (await own.get(place(id)))?.json();
-    if (there?.state !== "ready") fail(409, "This drawing is already taken. Draw a new one.");
+    const old = await there(own, id);
+    if (!old) fail(409, GONE);
+    if (old.taken) fail(409, "This drawing is already taken. Draw a new one.");
   }
-  const text = JSON.stringify({ format: 1, state: "ready", saved: now.toISOString(), taken: null, file: null, draft });
+  const text = JSON.stringify({ format: 1, saved: now.toISOString(), draft });
   if (!(await own.put(place(id), text, { onlyIf }))) fail(409, CHANGED);
   return tell({ id });
 }
 
-/** For good. These are the owner's own, and what was taken is in trailgood-data. */
+/** For good, and only the drawing that was seen. These are the owner's own, and what was taken is in trailgood-data. */
 export async function remove(own, body) {
   const [id, etag] = [known(body), seen(body)];
-  const there = await own.head(place(id));
-  if (there && there.etag !== etag) fail(409, CHANGED);
-  if (there) await own.delete(place(id));
+  const now = await own.head(place(id));
+  if (!now || isMark(now)) return tell({});
+  if (!(await own.put(place(id), REMOVED, { onlyIf: { etagMatches: etag } }))) fail(409, CHANGED);
+  // Only now, as nothing is ever saved under this name again.
+  await own.delete(beside(id));
   return tell({});
 }

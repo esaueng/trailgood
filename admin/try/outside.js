@@ -20,7 +20,7 @@ async function file(address, range) {
       const there = await open(MAPS + name);
       try {
         const { bytesRead, buffer } = await there.read(Buffer.alloc(to - from + 1), 0, to - from + 1, from);
-        return new Response(buffer.subarray(0, bytesRead), { status: 206 });
+        return new Response(buffer.subarray(0, bytesRead), { status: 206, headers: { "Content-Range": `bytes ${from}-${from + bytesRead - 1}/${(await there.stat()).size}` } });
       } finally {
         await there.close();
       }
@@ -29,7 +29,7 @@ async function file(address, range) {
     }
   }
   const answer = await fetch(address, { headers: range ? { Range: range } : {} });
-  return new Response(answer.body, { status: answer.status });
+  return new Response(answer.body, { status: answer.status, headers: range ? { "Content-Range": answer.headers.get("Content-Range") ?? "" } : {} });
 }
 
 const LONG = "The sign at the second junction points the wrong way, and the app told me that I had left the trail when I was standing right on it. After that it was fine again for about two miles, and then the map jumped back to the parking lot.\nGreat app otherwise. Thank you for making it work without a connection.";
@@ -47,10 +47,9 @@ function apple(url, state) {
       ],
     });
   }
-  if (path === "/v1/betaTesters") return page([{ attributes: { inviteType: "EMAIL" } }], { meta: { paging: { total: 23 } } });
+  if (path === "/v1/betaTesters") return page([{ attributes: { inviteType: "EMAIL" } }], { meta: { paging: { total: isQuiet ? 4 : 23 } } });
   if (path.endsWith("/appStoreVersions")) return page([{ attributes: { versionString: "1.0", appVersionState: "PREPARE_FOR_SUBMISSION" } }]);
   if (path.endsWith("/metrics/betaBuildUsages")) return page([{ dataPoints: [{ values: { installCount: 31, crashCount: 2, sessionCount: 204 } }] }]);
-  if (isQuiet && path.includes("/betaFeedback")) return page([]);
   const feedback = (days, comment, deviceModel) => ({ attributes: { createdDate: ago(days * DAY), comment, deviceModel, osVersion: "27.2", email: "tester@example.com" } });
   if (path.endsWith("/betaFeedbackScreenshotSubmissions")) return page([feedback(1, LONG, "iPhone18_1"), feedback(4, "<b>Nice</b> & quick", "Watch7_5")]);
   if (path.endsWith("/betaFeedbackCrashSubmissions")) return page([feedback(2, null, "iPhone16_2")]);

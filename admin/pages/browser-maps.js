@@ -2,7 +2,7 @@
 // "Maps").
 import { RegionMaps } from "../../share/review/regions.js";
 import { Plain } from "../../share/plain.js";
-import { PIECE } from "../files.js";
+import { digits, PIECE } from "../files.js";
 import { ask } from "./ask.js";
 import { openIndex, unpacked, whole } from "./public-files.js";
 
@@ -38,11 +38,13 @@ export class BrowserMaps extends RegionMaps {
   attribution = async () => new TextDecoder().decode(await whole(this.index.attribution));
 
   async source({ name, basemap }) {
+    /** The last piece begins earlier and has some of the one before, as all are of one size. */
+    const begins = (number) => Math.min(number * PIECE, Math.max(0, basemap.bytes - PIECE));
     /** Those asked for last are at the end. */
     const pieces = new Map();
     const piece = (number) => {
       const known = pieces.get(number);
-      const one = known ?? this.#piece(basemap, number).catch((error) => {
+      const one = known ?? this.#piece(basemap, begins(number)).catch((error) => {
         // Asked for again the next time.
         pieces.delete(number);
         throw error instanceof Plain ? error : new Plain(`The map of ${name} can't be read.`);
@@ -59,7 +61,7 @@ export class BrowserMaps extends RegionMaps {
         const numbers = [];
         for (let number = Math.floor(offset / PIECE); number * PIECE < end; number += 1) numbers.push(number);
         await Promise.all(numbers.map(async (number) => {
-          const from = number * PIECE;
+          const from = begins(number);
           const part = (await piece(number)).subarray(Math.max(0, offset - from), end - from);
           data.set(part, Math.max(0, from - offset));
         }));
@@ -69,9 +71,9 @@ export class BrowserMaps extends RegionMaps {
     };
   }
 
-  async #piece({ name, bytes }, number) {
-    const data = new Uint8Array(await (await ask("/api/files/piece", { name, piece: number })).arrayBuffer());
-    if (data.length !== Math.min(PIECE, bytes - number * PIECE)) throw new Plain("A piece of the map came damaged, so it isn't used.");
+  async #piece({ name, bytes }, from) {
+    const data = new Uint8Array(await (await ask("/api/files/piece", { name, from: digits(from), bytes })).arrayBuffer());
+    if (data.length !== Math.min(PIECE, bytes)) throw new Plain("A piece of the map came damaged, so it isn't used.");
     return data;
   }
 }
