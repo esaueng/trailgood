@@ -169,6 +169,7 @@ let project = Project(
                 "App/Sources/TrailsAround.swift", "App/Sources/MapStyle.swift", "App/Sources/WatchWire.swift",
                 "App/Sources/ToWatch.swift", "App/Sources/TrailLook.swift", "App/Sources/TrailLines.swift",
                 "App/Sources/Lookup.swift", "App/Sources/HeartRates.swift", "App/Sources/HeartWords.swift",
+                "App/Sources/Photos/HikePhotos.swift", "App/Sources/Photos/PhotoWords.swift",
                 "App/Sources/Sending/Sending.swift", "App/Sources/Settings/WatchMapWords.swift",
             ],
             dependencies: [.external(name: "TrailKit")]),

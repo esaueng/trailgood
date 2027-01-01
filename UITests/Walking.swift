@@ -220,9 +220,14 @@ extension XCTestCase {
     /// Until the main button at the bottom doesn't cover it.
     func scroll(to button: XCUIElement, in app: XCUIApplication) {
         let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
+        // At the bottom of a finished hike, but not where another page covers it.
+        let delete = app.buttons["Delete this hike"].firstMatch
         // With the largest text a page is four screens high.
         for _ in 0..<15 {
-            let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            var bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            if delete.exists, delete.isHittable, !button.exists || delete.frame != button.frame {
+                bar = min(bar, delete.frame.minY)
+            }
             if button.isHittable, button.frame.maxY < bar { return }
             guard bar < .infinity else {
                 app.scrollViews.firstMatch.swipeUp(velocity: .slow)

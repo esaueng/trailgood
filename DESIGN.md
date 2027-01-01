@@ -610,6 +610,22 @@ sheet and the camera. The map itself is never a new one.
   walk and leads you back." under it. It asks only what isn't clear yet: for the map of where you are, and for the
   location. Find has the same as "Start a hike without a trail" where it found no trail. It isn't on the map, which stays
   clear. Such a hike is called "Hike near Alpena", after the park or town of the nearest trail.
+- **The hiker's own photos** are on the page of a finished hike, also right after it. Until there are some, one quiet line offers
+  it: "Add photos", with "They stay on this iPhone. TrailGood keeps a smaller copy, and changes nothing in Photos." under it.
+  It opens the system's picker, so nothing asks for the photo library, and the app sees only what was picked.
+  - Under the heading "Photos" they are in a row, in the order of the walk: squares of 92 points, and under each where it was,
+    "1.2 mi in". A tap opens it as large as the screen, swiping goes to the next one, and "Remove this photo" asks first.
+  - The place comes from the time the photo was taken, and from its own location only when the time doesn't fit. Never guess one.
+    Without a place it says "No place", stands last in the row, and isn't on the map. Under the row: "1 of them has no place on the
+    map. We don't know where on the hike it was taken." Where the hiker came by more than once and only the location is known, it
+    says "1.2 mi in or later".
+  - On the map a photo is a round picture of 40 points with the edge that everything there has, and it lies on the line of the
+    walk. Closer together than 50 points they are one picture, with how many in its corner on Lake. Names go out of their way. A
+    tap opens the first one.
+  - They come in one after the other: "Adding photo 3 of 12", with "Stop". What didn't come in is said in a sentence, and the
+    others are there all the same: "Couldn't load 2 photos. They may only be in iCloud. Try again with a connection."
+  - When the watch brings more of the hike, its photos get their places anew on that line, by the same rules, also on an open page.
+  - Say "changes nothing in Photos", never that the original is still there: the hiker can have deleted it.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also
   right after the hike. Nothing else ever asks: no question, no badge, and nothing during a hike. The line says how it
   stands: "Waiting", "Sent", "Taken back".

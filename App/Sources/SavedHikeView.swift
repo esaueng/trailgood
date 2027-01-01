@@ -16,12 +16,23 @@ struct SavedHikeView: View {
     @State private var full: Hike?
     @State private var looked: Looked?
     @State private var lesson: PaceLesson?
+    /// The photo that is open large.
+    @State private var photo: OpenPhoto?
+    @Environment(\.isOpen) private var isOpen
 
     /// Nil inside when the recording can't be read.
     private struct Looked { var review: HikeReview? }
+    /// The page reads all of it again for another recording of the hike. Its parts are miles or kilometers.
+    private struct Occasion: Hashable {
+        let version: HikeStore.Version?
+        var isMetric = false
+    }
+    private struct OpenPhoto: Identifiable { let id: HikePhoto.ID }
 
     var body: some View {
+        let version = model.versions[recording.id]
         let walked = walked ?? model.knownLines(of: recording) ?? []
+        let photos = model.photos.of(recording.id) ?? []
         SheetPage {
             if isNew { SavedTitle(name: recording.hikeName) } else { title }
             figures.padding(.top, 12).padding(.bottom, 14)
@@ -30,6 +41,7 @@ struct SavedHikeView: View {
             if recording.distance ?? 0 >= 100 {
                 RouteOfHike(recording: recording).padding(.bottom, 14)
             }
+            PhotosBlock(recording: recording) { photo = OpenPhoto(id: $0) }
             if let review = looked?.review, let pace = review.pace, !review.parts.isEmpty { paces(review, pace) }
             HeartBlock(recording: recording)
             if let lesson { learned(lesson) }
@@ -53,14 +65,27 @@ struct SavedHikeView: View {
             MapScene(
                 // Until all of the trail is there it is one of the others on the map.
                 trails: .init(without: Set([full?.id].compactMap(\.self))),
-                walk: MapScene.Walk(hike: full, walked: walked, isOver: true), label: "Map of where you walked"),
+                walk: MapScene.Walk(hike: full, walked: walked, isOver: true),
+                photos: photos.isEmpty ? nil : scene(of: photos),
+                label: "Map of where you walked\(PhotoWords.onMap(photos))"),
             MapArea(around: walked.joined()).map(MapCamera.around) ?? .free
         )
-        .task { self.walked = await model.lines(of: recording) }
+        .onChange(of: model.frame.map.tappedPhoto) {
+            guard isOpen, let tapped = model.frame.map.tappedPhoto else { return }
+            (photo, model.frame.map.tappedPhoto) = (OpenPhoto(id: tapped), nil)
+        }
+        .fullScreenCover(item: $photo) { PhotoViewer(hike: recording.id, shown: $0.id) }
+        .task { await model.photos.read(recording.id) }
+        .task(id: Occasion(version: version)) {
+            let lines = await model.lines(of: recording)
+            if !Task.isCancelled { self.walked = lines }
+        }
         .task { full = try? await edition?.hike(recording.hikeID) }
-        // The parts are miles or kilometers.
-        .task(id: Units.isMetric) { looked = Looked(review: await model.review(of: recording)) }
-        .task { lesson = await model.paces.lesson(of: recording.id) }
+        .task(id: Occasion(version: version, isMetric: Units.isMetric)) {
+            let review = await model.review(of: recording)
+            if !Task.isCancelled { looked = Looked(review: review) }
+        }
+        .task(id: Occasion(version: version)) { lesson = await model.paces.lesson(of: recording.id) }
         .sheet(isPresented: $asksToDelete) {
             let isOfWatch = recording.isWorkoutOfWatch == true
             // What the watch saved may be out of reach here, and is for sure while TrailGood may not add anything.
@@ -79,7 +104,9 @@ struct SavedHikeView: View {
                                 : canTry
                                     ? "Your Apple Watch also saved it to Apple Health. Remove it there too? If that doesn’t work from your iPhone, TrailGood tells you."
                                     : "Your Apple Watch also saved it to Apple Health, where it stays. You can delete it in the Health app."
-                        ]) + [model.sending.textBeforeDeleting([recording])].compactMap(\.self)
+                        ])
+                    + [PhotoWords.beforeDeleting(photos.count), model.sending.textBeforeDeleting([recording])]
+                    .compactMap(\.self)
             ) {
                 if canTry {
                     Button("Delete here and in Apple Health") {
@@ -97,6 +124,13 @@ struct SavedHikeView: View {
                 Button("Keep it") { asksToDelete = false }.buttonStyle(.main)
             }
         }
+    }
+
+    private func scene(of photos: [HikePhoto]) -> MapScene.Photos {
+        MapScene.Photos(
+            hike: recording.id, photos: photos,
+            files: Dictionary(
+                photos.map { ($0.id, model.photos.picture(of: $0.id, in: recording.id)) }, uniquingKeysWith: { $1 }))
     }
 
     private func done() {

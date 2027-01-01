@@ -72,6 +72,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     let trails: TrailsPart
+    private let photos = PhotosPart()
     private let quiet = QuietPart()
     private var makingRoom: Task<Void, Never>?
     /// From the bottom to the top.
@@ -110,7 +111,8 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         self.edition = edition
         trails = TrailsPart(edition)
         parts = [
-            RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), SendPart(), DrawPart(), SpotPart(), quiet,
+            RainPart(), RegionsPart(), trails, RoutesPart(), WalkPart(), SendPart(), DrawPart(), SpotPart(), photos,
+            quiet,
         ]
         super.init()
         map.host = self
@@ -530,6 +532,7 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
 
     private func tellScale() {
         guard let pose else { return }
+        photos.see(metres: pose.metres)
         if map.direction != pose.direction { map.direction = pose.direction }
         if map.isFar != (pose.metres > Self.far) { map.isFar.toggle() }
         if abs(map.metres - pose.metres) > map.metres * 0.001 { map.metres = pose.metres }
@@ -604,6 +607,9 @@ final class MapHost: NSObject, @preconcurrency MLNMapViewDelegate {
         let coordinate = Coordinate(latitude: place.latitude, longitude: place.longitude)
         // Nobody opens another trail in the middle of a hike.
         if map.scene.isOnTrail { return map.onBareMap(coordinate) }
+        if let pose, let photo = photos.photo(at: coordinate, within: Finger.reach * pose.metres) {
+            return map.tappedPhoto = photo
+        }
         if let pose, map.onPlace(coordinate, Finger.reach * pose.metres) { return }
         let trails = trails(under: finger, in: view)
         guard let nearest = trails.first else { return map.onPick?(coordinate) ?? map.onBareMap(coordinate) }
