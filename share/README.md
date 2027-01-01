@@ -231,6 +231,9 @@ that has to be gets another first line.
 The app has the public part, drops each route without a good signature, and uses the others. So whoever gets into the server can
 leave routes out, and can bring back one that was signed once and then taken back, but can never put anything else on a phone.
 
+`test/route-example.json` has an invented route with its signature, and names that are fine and names that aren't. The tests of
+the app and of this service both use it, so neither can change any of this alone.
+
 #### The list
 
 ```json

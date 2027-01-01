@@ -7,16 +7,19 @@ struct RouteView: View {
     let edition: Edition
     /// Opened from a file and not saved. `hasMore` when the file has other lines too.
     var opened: AppModel.Opened?
+    /// From another hiker.
+    var published: PublishedRoute?
     @Environment(AppModel.self) private var model
     @Environment(\.isOpen) private var isOpen
     @State private var asksToDelete = false
     @State private var asksForName = false
+    @State private var asksToReport = false
     @State private var name = ""
     @State private var saved: Route.ID?
     /// The place under the finger on the elevation.
     @State private var spot: Coordinate?
 
-    private var isSaved: Bool { opened == nil }
+    private var isSaved: Bool { opened == nil && published == nil }
 
     var body: some View {
         let time = plan.time(for: model.paces.pace)
@@ -33,6 +36,7 @@ struct RouteView: View {
             )
             .padding(.top, 12).padding(.bottom, 14)
         } content: {
+            if published != nil { FromHikerBlock().padding(.bottom, 10) }
             NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
             if let own = OwnWayText(plan) {
                 UnsureBlock(title: OwnWayText.title, text: own.text).padding(.bottom, 10)
@@ -48,7 +52,11 @@ struct RouteView: View {
                 DaylightBlock(hike: plan.hike, time: time, isToldAbove: plan.hike.access.status != .closed)
             }
             facts
-            if isSaved { changes }
+            if isSaved {
+                PublishLine(plan: plan)
+                changes
+            }
+            if published != nil { choices }
         } buttons: {
             dock
         }
@@ -60,6 +68,7 @@ struct RouteView: View {
         )
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
         .sheet(isPresented: $asksToDelete) { deleteSheet }
+        .sheet(isPresented: $asksToReport) { ReportSheet(name: plan.route.name) { report(for: $0) } }
         .sheet(isPresented: $asksForName) {
             if let saved { model.show(saved) }
             saved = nil
@@ -69,7 +78,7 @@ struct RouteView: View {
     }
 
     private var whereText: String {
-        let what = isSaved ? "Your route" : "From a file, not saved yet"
+        let what = isSaved ? "Your route" : published != nil ? "Route from a hiker" : "From a file, not saved yet"
         guard let place = model.whereabouts.place, plan.isReady else { return what }
         let away = plan.hike.distance(from: place)
         return "\(what), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
@@ -126,6 +135,26 @@ struct RouteView: View {
         }
     }
 
+    /// With a route of another hiker.
+    private var choices: some View {
+        VStack(spacing: 0) {
+            row("Save to your routes", "square.and.arrow.down") {
+                name = plan.route.name
+                asksForName = true
+            }
+            row("Report this route", "flag", color: .stop) { asksToReport = true }
+        }
+    }
+
+    private func report(for reason: RouteReport) {
+        guard let published else { return }
+        asksToReport = false
+        do {
+            try model.hikers.report(published.id, for: reason)
+            model.frame.close()
+        } catch { model.problem = PublishWords.problem(error) }
+    }
+
     private func row(_ text: String, _ sign: String, color: Color = .lake, act: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(.rule).frame(height: 1)
@@ -152,7 +181,7 @@ struct RouteView: View {
             } else {
                 Button("Draw another route") { model.draw() }.buttonStyle(.main)
             }
-        } else if isSaved {
+        } else if opened == nil {
             StartDock(hike: plan.hike, notice: NoticeText(plan), regions: plan.regions)
         } else {
             Button("Save route") {
@@ -169,6 +198,10 @@ struct RouteView: View {
         NameSheet(title: "Name your route", name: $name) {
             // Renamed, the line stays as it was saved: only the hiker changes that.
             var route = model.savedRoute(plan.id) ?? plan.route
+            // A copy is the hiker's own, and nothing leads from it to the one that is published.
+            if published != nil {
+                route = Route(name: "", savedAt: Date.now.timeIntervalSince1970, line: plan.route.line)
+            }
             route.name = Route.clean(name)
             Task {
                 if await model.save(route) { saved = route.id }
@@ -183,6 +216,8 @@ struct RouteView: View {
             texts: [
                 "\(plan.route.name), \(Units.long(plan.route.length)). You can’t undo this. Hikes you did on it stay."
             ]
+                + (model.hikers.entry(of: plan.id) == nil
+                    ? [] : ["What others can get of it is taken back too. Whoever has saved a copy keeps it."])
         ) {
             Button("Delete") {
                 asksToDelete = false

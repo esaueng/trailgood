@@ -15,6 +15,7 @@ struct StartDock: View {
     /// Whose maps show it.
     let regions: Set<Region.ID>
     @Environment(AppModel.self) private var model
+    @Environment(\.isOpen) private var isOpen
     @State private var ask: Ask?
     /// Finds the hiker, and then starts.
     @State private var starting: Task<Void, Never>?
@@ -79,7 +80,9 @@ struct StartDock: View {
     private var away: Double? { model.whereabouts.place.map(hike.distance) }
 
     private var startButton: some View {
-        Button(starting == nil ? "Start hike" : "Finding you") { start() }.disabled(starting != nil)
+        Button(starting == nil ? "Start hike" : "Finding you") { start() }
+            // iOS 27 still finds this one on a page under another, hidden or not. There it would start the wrong hike.
+            .disabled(starting != nil || !isOpen)
     }
 
     private func drive() { hike.drive(from: model.whereabouts.place) }

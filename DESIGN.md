@@ -111,6 +111,7 @@ letter: "Start hike". No exclamation marks.
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
 | Your own way (the part of a route that goes where you once walked, on no trail we know) | Off-trail, custom path |
+| From a hiker, Routes from hikers | Community, user route, by Anna |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
 | Dirt path | Dirt Natural |
@@ -518,6 +519,22 @@ sheet and the camera. The map itself is never a new one.
 - **A route made of a hike** looks like any other. "Made from" says which hike. It has no "Change the route" while a part of
   it is your own way, as only trails can be drawn along. Deleting the hike leaves the route, and the question says so.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
+- **Publishing a route** is one quiet line, "Publish this route", at the end of the page of a route of the hiker's own. Nothing
+  else ever asks. The line says how it stands: "Waiting", "Published", "Not used". It is switched off so far.
+  - Its page shows exactly what others get, and nothing else: the line alone on the map, the name and the length. Then, in short
+    lines: a person looks at it first, it can be taken back, who has saved a copy keeps it, and what our server sees.
+  - When a route can't be published, one notice says why, and there is no button. Say "may be on private land", as we don't
+    know it. Only a route that stays on our trails, without a closed part, can be published.
+  - "Sign in with Apple" comes only after a tap on "Publish". Over Apple's own button, which nothing may change, it says that we
+    ask for neither the name nor the email address.
+  - "Not used" always comes with its reason. Without a signal it says "Waiting for a connection", never that something went wrong.
+  - "Delete your account" is under "Your data", and asks first. It says what goes and what stays.
+- **A route from a hiker never looks like one of our trails.** "From a hiker" is on its line in every list, with the sign of a
+  person. On its page it stands right under the name, and again in a notice before the closures: that it isn't one of our
+  trails, and that we haven't walked it. Never say who made it, or when.
+  - It is in a group of its own, "Routes from hikers", after what we say about a trail, and is never mixed into a list of ours.
+  - What we know about its closures is worked out each time it is opened, as for every route.
+  - Saved, it is a route of one's own and looks like one. Reported, it is gone from that iPhone at once.
 
 ### On the trail
 

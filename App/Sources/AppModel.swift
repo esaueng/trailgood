@@ -36,6 +36,7 @@ final class AppModel {
             if session !== oldValue { toWatch.lookAtMaps() }
             guard let session, session !== oldValue else { return }
             sending.stop()
+            hikers.stop()
             frame.beginHike()
             // As the page of the trail has it.
             let place = session.hike.start ?? session.hike.mark
@@ -129,8 +130,9 @@ final class AppModel {
     let paces: Paces
     /// Hikes that go to TrailGood, to help the map.
     let sending: Sending
-    private let routeStore = RouteStore(
-        root: URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory))
+    /// Routes that hikers offer to each other. Switched off: `PublishedRoutes.isLive`.
+    let hikers = HikerRoutes()
+    private let routeStore: RouteStore
 
     private let stars = Favorites(
         folder: URL.applicationSupportDirectory.appending(path: "Later", directoryHint: .isDirectory))
@@ -151,6 +153,11 @@ final class AppModel {
         #if DEBUG
             hikes = TestLibrary.hikes ?? hikes
         #endif
+        var routes = URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory)
+        #if DEBUG
+            routes = TestLibrary.routes ?? routes
+        #endif
+        routeStore = RouteStore(root: routes)
         store = HikeStore(root: hikes)
         health = HealthHikes(store: store)
         paces = Paces(hikes: store)
@@ -198,6 +205,7 @@ final class AppModel {
 
     private func openLibrary() async {
         sending.mayConnect = { [weak self] in self.map { !$0.isOnAHike } ?? false }
+        hikers.mayConnect = sending.mayConnect
         toWatch.forMaps = { [weak self] in
             let isSaving = ProcessInfo.processInfo.isLowPowerModeEnabled
             return ToWatch.ForMaps(
@@ -236,6 +244,7 @@ final class AppModel {
             #endif
             search = await Self.search(in: edition)
             openingRoutes = Task(priority: .utility) { await openRoutes() }
+            Task(priority: .utility) { await hikers.open() }
             following = Task { for await edition in await library.editions() { await use(edition) } }
         } catch {
             // Saved hikes do not need the trails.
@@ -294,6 +303,7 @@ final class AppModel {
     func cameToFront() async {
         // Before anything that takes a while, as the app can be left meanwhile.
         sending.isInFront = true
+        hikers.isInFront = true
         await open()
         hasChanged()
         await library.appIsInFront(true)
@@ -303,12 +313,14 @@ final class AppModel {
         // What has failed or was waited for too long.
         toWatch.lookAtMaps()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
+        hikers.cameToFront()
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
     /// Lets iOS go on with the maps.
     func wentAway() {
         sending.isInFront = false
+        hikers.isInFront = false
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()
@@ -385,6 +397,7 @@ final class AppModel {
         guard session == nil, !isBeginning, case .ready(let edition) = state else { return }
         isBeginning = true
         sending.stop()
+        hikers.stop()
         await releasing?.value
         // From here on nothing changes under the hike.
         await library.hikeBegan(in: Set(edition.regions.map(\.id)))
@@ -454,6 +467,7 @@ final class AppModel {
         (isBeginning, reopened) = (true, recording.id)
         defer { (isBeginning, reopened) = (false, nil) }
         sending.stop()
+        hikers.stop()
         await releasing?.value
         guard let hike = await hike(of: recording, in: edition) else { return }
         do {
@@ -473,6 +487,7 @@ final class AppModel {
         await forecasts.hikeEnded()
         if let edition = await library.hikeEnded() { await use(edition) }
         sending.run()
+        hikers.run()
     }
 
     /// Ends and saves a hike that does not go on.
@@ -828,6 +843,7 @@ final class AppModel {
     func delete(_ route: Route) {
         do {
             try routeStore.delete(route)
+            hikers.forget(route.id)
             frame.show(.plan, [])
             routes.removeAll { $0.id == route.id }
             if favorites.contains(.route(route.id)) { star(.route(route.id), false) }
@@ -1021,6 +1037,7 @@ extension AppModel: HikeHost {
         (isBeginning, reopened) = (true, copy.recording.id)
         defer { (isBeginning, reopened) = (false, nil) }
         sending.stop()
+        hikers.stop()
         if forgotten?.id == copy.recording.id { forgotten = nil }
         let regions = regions(of: handed.hike, in: edition)
         await library.hikeBegan(in: regions)

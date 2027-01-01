@@ -112,7 +112,8 @@ when you allow it on the watch. Your heart rate stays in Apple Health: TrailGood
 **Helping the map** is up to you, for each finished hike. After a tap on "Send" its line goes to `share.trailgood.app`,
 without both ends, a time, a name, an account or anything about the phone (`HikeCut.swift`). The app shows it first on the
 map, and can take it back. A person looks at each line, and only a trail drawn with its help is published. The service is in
-[`share/`](share/README.md).
+[`share/`](share/README.md). Publishing a route for other hikers is built on the same service, but it is switched off: nothing of it
+shows in the app, and the service doesn't answer it.
 
 Apart from that, the iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends
 nothing about you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
@@ -189,7 +190,7 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with both apps, and maps for the tests (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
-| `share/` | The service that takes the hikes people send, share.trailgood.app. It also has the page for looking at them, which runs only on your own computer. What it stores, and how to look at a hike and deploy, is in [its README](share/README.md). |
+| `share/` | The service that takes the hikes people send, share.trailgood.app. It also has the page for looking at them, which runs only on your own computer, and the service for published routes, which is switched off. What it stores, and how to look at a hike and deploy, is in [its README](share/README.md). |
 | `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
 ## What comes from MadeGood

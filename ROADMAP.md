@@ -151,7 +151,8 @@ Wishes from using the app, sorted on December 28, 2026:
 6. **The detailed map of all Michigan on the watch** ([step 4](#4-apple-watch)). Nobody picks an area: the iPhone gets the
    maps of all regions on Wi-Fi and hands them over. Built, and the maps are published since December 31, but it was not
    tried on a real iPhone and watch.
-7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review.
+7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review. Publishing is
+   built but switched off, and needs the owner for going live.
 8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
 
 The server parts of 7 and 8 can be built at the same time as the others. They stay switched off until the privacy policy
@@ -503,7 +504,7 @@ published. That is already the rule in the data project, and it is what makes th
 
 An account lets you delete what you sent, and lets us block someone who misuses it. It is for nothing else. What other
 hikers will see needs one: photos, reports and published routes. Sending a hike needs none, as only the people who
-review it see it, and the phone keeps a key to take it back.
+review it see it, and the phone keeps a key to take it back. It is built for routes, and switched off with them.
 
 - [ ] One button: **Sign in with Apple**. No form and no password. It comes up the first time you share something with
       others, never when the app opens. With no signal, what you want to send waits and the app asks later.
@@ -578,20 +579,25 @@ It needs no account: a random key that only the phone has takes a hike back, so 
 
 **Publish a route**
 
-- [ ] On the page of a route you made, tap **Publish**. See first exactly what others will get: its name, its line and
-      its length. Never when you walked it, and your name only if you type one.
-- [ ] At first only routes that stay on trails we know, on parts where walking is allowed. Your own way beside them can
+Built on both sides, and switched off: the server answers as if it weren't there, and the app shows nothing of it. What is left
+needs the owner, step by step, and is in [the service's README](share/README.md#going-live-with-routes).
+
+- [x] On the page of a route you made, tap **Publish**. See first exactly what others will get: its name, its line and
+      its length. Never when you walked it, and not who you are.
+- [x] At first only routes that stay on trails we know, on parts where walking is allowed. Your own way beside them can
       lead over private land or into danger, so that is sent as a hike instead, and can become a trail once it is
       checked.
-- [ ] The name goes through the same check as a photo, and a person approves each route.
-- [ ] Others find it on the pages of its trails and in Find. It always says that it is from a hiker, and never looks
+- [x] A person approves each route and reads its name. No AI looks at it for now. Each approved one is signed, and the app
+      takes none without that.
+- [x] Others find it on the pages of its trails and in Find. It always says that it is from a hiker, and never looks
       official. The closure rules hold each time it is opened.
-- [ ] It reaches the phones with the files that are published every day. So it works with no signal, and nobody can tell
+- [x] Every phone gets the whole list, at most once a day. So it works with no signal, and nobody can tell
       who looked at which route.
-- [ ] Take it back whenever you want. It leaves the server, and other phones at their next update. So routes don't go
+- [x] Take it back whenever you want. It leaves the server, and other phones at their next update. So routes don't go
       into the open data either. Someone who has saved it as their own keeps that copy, and the app says so before you
       publish.
-- [ ] Report a route, and block someone who misuses this.
+- [x] Report a route, and block someone who misuses this.
+- [ ] Switch it on, and try all of it with Apple's real sign-in on two iPhones.
 
 **Photograph a sign or trail map**
 

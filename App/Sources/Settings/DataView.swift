@@ -27,8 +27,8 @@ struct DataView: View {
             SettingsTitle(title: "Your data")
             Text(
                 hikes == 0
-                    ? "There are no hikes on this iPhone yet. No account, no ads, no tracking."
-                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood gives \(hikes == 1 ? "it" : "them") to nobody else unless you share or send one. No account, no ads, no tracking."
+                    ? "There are no hikes on this iPhone yet. \(promise)"
+                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood gives \(hikes == 1 ? "it" : "them") to nobody else unless you share or send one. \(promise)"
             )
             .foregroundStyle(.ink).padding(.top, 6)
         } content: {
@@ -60,6 +60,16 @@ struct DataView: View {
                     "Helping the map", sent == 0 ? nil : "\(sent) sent",
                     "Only when you tap “Send” on a hike: its line without both ends, and nothing that says it’s yours. A person looks at it, and it’s never published. You can take it back on the page of the hike."
                 )
+                if model.hikers.isOffered {
+                    FactLine(
+                        "Publishing a route", nil,
+                        "Only when you tap “Publish”: its name, its length and its line. For that you sign in with Apple, without your name and your email address. Nobody sees who published it."
+                    )
+                    FactLine(
+                        "Routes from hikers", nil,
+                        "Every iPhone gets the whole list, about once a day. So nobody learns which of them you look at."
+                    )
+                }
                 FactLine(
                     "What our server sees", nil,
                     "The IP address of your connection and which file it gets. Of your hikes it gets only what you send. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."
@@ -110,6 +120,14 @@ struct DataView: View {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 10)
                     .accessibilityIdentifier("data-result")
             }
+            if model.hikers.isOffered {
+                SettingsList {
+                    PageLine(
+                        "Published routes",
+                        model.hikers.mine.isEmpty ? nil : model.hikers.mine.count.formatted(), page: .published)
+                }
+                .padding(.top, 14)
+            }
             SmallPrint(
                 "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
             )
@@ -128,6 +146,11 @@ struct DataView: View {
             }
         }
         .sheet(isPresented: $asksToDelete) { question }
+    }
+
+    private var promise: String {
+        model.hikers.isOffered
+            ? "No ads, no tracking, and an account only if you publish a route." : "No account, no ads, no tracking."
     }
 
     private var locationName: String {

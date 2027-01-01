@@ -9,6 +9,8 @@ import Testing
 final class Listener: Sendable {
     let requests = Mutex<[String]>([])
     let answer = Mutex("HTTP/1.1 201 Created\r\nContent-Length: 0")
+    /// What comes after that, as long as `answer` says.
+    let body = Mutex("")
     /// It keeps the connection for the next request, takes that one, and is gone before it answers.
     let breaksDown = Mutex(false)
     /// It takes a request and never answers.
@@ -61,7 +63,7 @@ final class Listener: Sendable {
                     completion: .contentProcessed { _ in self.read(connection, Data()) })
             }
             connection.send(
-                content: Data("\(answer)\r\nConnection: close\r\n\r\n".utf8),
+                content: Data("\(answer)\r\nConnection: close\r\n\r\n\(self.body.withLock { $0 })".utf8),
                 completion: .contentProcessed { _ in connection.cancel() })
         }
     }

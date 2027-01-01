@@ -42,11 +42,14 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                 // What scrolls has to be hidden from within.
                 .accessibilityHidden(!isOpen)
             }
-            .contentMargins(.bottom, max(showsButtons ? buttonsHeight : 0, room.home, room.bar) + 16, for: .scrollContent)
+            .contentMargins(
+                .bottom, max(showsButtons ? buttonsHeight : 0, room.home, room.bar) + 16, for: .scrollContent
+            )
             .frame(height: max(room.height, 0))
             .modifier(GoesToItsTop(frame: model.frame))
             if showsButtons {
-                Dock { buttons }
+                // Like what scrolls. Or those of the page under this one could still be reached.
+                Dock { buttons.accessibilityHidden(!isOpen) }
                     .padding(.bottom, max(room.home - 12, 0))
                     .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
@@ -144,8 +147,12 @@ struct PageTitle<More: View>: View {
 
     private func close(_ sign: String, _ label: String) -> some View {
         // The sign is hidden, or iOS 26 finds it instead of the button once another page was on top of this one.
-        Button { model.frame.close() } label: { Image(systemName: sign).accessibilityHidden(true) }
-            .buttonStyle(CircleButton()).accessibilityLabel(label)
+        Button {
+            model.frame.close()
+        } label: {
+            Image(systemName: sign).accessibilityHidden(true)
+        }
+        .buttonStyle(CircleButton()).accessibilityLabel(label)
     }
 }
 

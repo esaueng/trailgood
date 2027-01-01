@@ -1,0 +1,245 @@
+import CryptoKit
+import Foundation
+import Synchronization
+import Testing
+
+@testable import TrailKit
+
+/// When the app asks for routes of others, and sends the hiker's own. What is sent and what comes back is tested in TrailKit.
+@MainActor
+struct HikerRoutesTests {
+    private final class Box: RouteBox {
+        let asked = Mutex<[String]>([])
+        let problem = Mutex<RouteBoxProblem?>(nil)
+        let given = Mutex(Data(#"{"format":1,"routes":[]}"#.utf8))
+
+        private func ask(_ what: String) throws(RouteBoxProblem) {
+            asked.withLock { $0.append(what) }
+            if let problem = problem.withLock({ $0 }) { throw problem }
+        }
+        func list() async throws(RouteBoxProblem) -> Data {
+            try ask("list")
+            return given.withLock { $0 }
+        }
+        func signIn(_ proof: SignInProof) async throws(RouteBoxProblem) -> String {
+            try ask("sign-in")
+            return "session"
+        }
+        func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) { try ask("publish") }
+        func takeBack(_ id: PublishedRoute.ID, as session: String) async throws(RouteBoxProblem) {
+            try ask("take-back")
+        }
+        func standing(as session: String) async throws(RouteBoxProblem) -> Standing {
+            try ask("standing")
+            return Standing(blocked: false, routes: [])
+        }
+        func report(_ id: PublishedRoute.ID, for reason: String) async throws(RouteBoxProblem) {
+            try ask("report \(id) \(reason)")
+        }
+        func deleteAccount(_ proof: SignInProof) async throws(RouteBoxProblem) -> Bool {
+            try ask("delete")
+            return false
+        }
+    }
+    private final class Safe: SessionSafe {
+        let kept = Mutex<String?>("old")
+        var session: String? { kept.withLock { $0 } }
+        func keep(_ session: String?) throws { kept.withLock { $0 = session } }
+    }
+    private struct Apple: AppleSignIn {
+        var meanwhile: @MainActor @Sendable () -> Void = {}
+        func ask() async throws(SignInTrouble) -> SignInProof {
+            await meanwhile()
+            return SignInProof(token: "token", nonce: .init(), code: "code")
+        }
+    }
+
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    private let box = Box()
+    private let safe = Safe()
+    private let secret = Curve25519.Signing.PrivateKey()
+    private let routes: HikerRoutes
+    private var asked: [String] { box.asked.withLock { $0 } }
+
+    init() throws {
+        let key = try #require(
+            SigningKey(id: "test", base64: secret.publicKey.rawRepresentation.base64EncodedString()))
+        routes = HikerRoutes(
+            HikerRoutes.parts(in: folder, keys: [key], box: box, safe: safe, signIn: Apple()),
+            pause: .milliseconds(100))
+        routes.mayConnect = { true }
+    }
+
+    private let places = [
+        Coordinate(latitude: 44.5, longitude: -84.7), Coordinate(latitude: 44.51, longitude: -84.7),
+    ]
+    private func route(_ name: String) -> PublishedRoute {
+        PublishedRoute(id: PublishedRoute.newID(), name: name, length: 1112, line: RouteLine.encode(places))
+    }
+    private func offer(_ name: String = "Evening loop") -> RouteOffer {
+        RouteOffer(route: route(name), problem: nil, places: places)
+    }
+    private func give(_ all: [PublishedRoute]) throws {
+        let entries = try all.map { route in
+            [
+                "id": route.id, "name": route.name, "length": route.length, "line": route.line, "key": "test",
+                "ed25519": try secret.signature(for: route.message(key: "test")).base64EncodedString(),
+            ] as [String: Any]
+        }
+        let list = try JSONSerialization.data(withJSONObject: ["format": 1, "routes": entries])
+        box.given.withLock { $0 = list }
+    }
+    private func until(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isTrue())
+    }
+
+    /// Merging all of this may change nothing for anybody.
+    @Test func switchedOffItDoesNothing() async throws {
+        let off = HikerRoutes(nil)
+        off.mayConnect = { true }
+        off.isInFront = true
+        off.cameToFront()
+        off.run([.standing, .others])
+        await off.open()
+        try off.publish(offer(), of: UUID())
+        try off.report("x", for: .closed)
+        try await off.signIn()
+        off.forget(UUID())
+        #expect(!off.isOffered && !off.isBusy && !off.isSignedIn && off.mine.isEmpty && off.others.all.isEmpty)
+        // As the app makes it, in a build like those that people get.
+        #expect(!PublishedRoutes.isLive && !HikerRoutes().isOffered)
+    }
+
+    /// The keychain outlives the app.
+    @Test func whoHasDeletedTheAppIsNotSignedIn() async throws {
+        #expect(safe.session == nil && !routes.isSignedIn)
+        try await routes.signIn()
+        #expect(routes.isSignedIn && asked == ["sign-in"])
+    }
+
+    @Test func getsTheListOnceADay() async throws {
+        let (one, two) = (route("One"), route("Two"))
+        try give([one, two])
+        routes.cameToFront()
+        try await until { routes.others.all.count == 2 }
+        routes.cameToFront()
+        try await until { !routes.isBusy }
+        #expect(asked == ["list"])
+    }
+
+    @Test func neverConnectsDuringAHike() async throws {
+        routes.mayConnect = { false }
+        try routes.publish(offer(), of: UUID())
+        routes.cameToFront()
+        await #expect(throws: RouteBoxProblem.notNow) { try await routes.signIn() }
+        await #expect(throws: RouteBoxProblem.notNow) { try await routes.deleteAccount() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(asked.isEmpty && routes.mine.map(\.state) == [.sending])
+        // After it, by itself.
+        try safe.keep("session")
+        routes.isInFront = true
+        routes.mayConnect = { true }
+        routes.run()
+        try await until { routes.mine.first?.state == .waiting }
+        #expect(asked == ["publish"])
+    }
+
+    @Test func triesAgainUntilItWorks() async throws {
+        try await routes.signIn()
+        box.problem.withLock { $0 = .noConnection }
+        routes.isInFront = true
+        try routes.publish(offer(), of: UUID())
+        try await until { asked.count >= 4 }
+        #expect(routes.problem == .noConnection && routes.mine.map(\.state) == [.sending])
+        box.problem.withLock { $0 = nil }
+        try await until { routes.mine.first?.state == .waiting }
+        let last = asked.count
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(asked.count == last)
+    }
+
+    /// Only the hiker can do something about that, so it isn't tried over and over.
+    @Test func restsWhenTheSignInHasEnded() async throws {
+        try await routes.signIn()
+        box.problem.withLock { $0 = .signIn }
+        routes.isInFront = true
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.problem == .signIn && !routes.isBusy }
+        let last = asked.count
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(asked.count == last && !routes.isSignedIn)
+    }
+
+    /// Each time tells the service that this account is there.
+    @Test func asksByItselfOnlyOnceHowTheyStand() async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.first?.state == .waiting }
+        for _ in 0..<3 {
+            routes.cameToFront()
+            try await until { !routes.isBusy }
+        }
+        #expect(asked.count { $0 == "standing" } == 1)
+    }
+
+    @Test func aReportedRouteIsGoneAtOnce() async throws {
+        let (one, two) = (route("One"), route("Two"))
+        try give([one, two])
+        routes.cameToFront()
+        try await until { routes.others.all.count == 2 && !routes.isBusy }
+        box.problem.withLock { $0 = .noConnection }
+        try routes.report(one.id, for: .danger)
+        #expect(routes.others.all.map(\.id) == [two.id])
+        await routes.open()
+        #expect(routes.others.all.map(\.id) == [two.id])
+        try await until { asked.contains("report \(one.id) danger") }
+    }
+
+    @Test func deletingTheRouteTakesItBack() async throws {
+        try await routes.signIn()
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try await until { routes.mine.first?.state == .waiting }
+        #expect(routes.entry(of: id)?.name == "Evening loop" && routes.entry(of: UUID()) == nil)
+        routes.forget(id)
+        try await until { routes.mine.isEmpty }
+        #expect(asked.last == "take-back")
+    }
+
+    /// Apple's page can be open when a hike begins on the watch.
+    @Test func aHikeThatBeginsMeanwhileStopsTheSignIn() async throws {
+        let isOnAHike = Mutex(false)
+        var parts = HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple())
+        parts.signIn = Apple { isOnAHike.withLock { $0 = true } }
+        let routes = HikerRoutes(parts)
+        routes.mayConnect = { !isOnAHike.withLock { $0 } }
+        await #expect(throws: RouteBoxProblem.notNow) { try await routes.signIn() }
+        isOnAHike.withLock { $0 = false }
+        await #expect(throws: RouteBoxProblem.notNow) { _ = try await routes.deleteAccount() }
+        #expect(asked.isEmpty)
+    }
+
+    @Test func deletesTheAccount() async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.first?.state == .waiting }
+        #expect(try await !routes.deleteAccount())
+        #expect(routes.mine.isEmpty && !routes.isSignedIn)
+    }
+
+    // MARK: Words
+
+    @Test func eachReasonHasItsWords() {
+        for problem in RouteOffer.Problem.allCases { #expect(problem.words.hasSuffix(".")) }
+        let reasons = ["name", "trails", "closed", "private", "double", "other"]
+        let words = reasons.compactMap { OfferedRoutes.State.refused($0).why }
+        #expect(Set(words).count == reasons.count)
+        // One of a newer service.
+        #expect(OfferedRoutes.State.refused("new").why == words.last)
+        #expect(OfferedRoutes.State.waiting.why == nil)
+        #expect(Set(RouteReport.allCases.map(\.rawValue)) == ["closed", "name", "danger", "other"])
+        #expect(PublishWords.problem(SignInTrouble.cancelled) == nil)
+        #expect(PublishWords.problem(RouteBoxProblem.noConnection) != nil)
+    }
+}

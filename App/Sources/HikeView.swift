@@ -69,6 +69,7 @@ private struct HikePage: View {
                 ElevationBlock(hike: hike, spot: $spot)
                 TrailWeather(hike: hike, time: time?.time)
                 DaylightBlock(hike: hike, time: time, isToldAbove: hike.access.status != .closed)
+                HikerRoutesBlock(hike: hike)
                 facts
                 if !hike.issues.isEmpty {
                     PageBlock("What doesn’t fit") {
@@ -163,7 +164,8 @@ struct TrailNumbers: View {
             }
             if let walk {
                 Figure(
-                    value: Units.long(miles: walk.miles), name: walk.kind == .around ? "around the outside" : walk.kindText)
+                    value: Units.long(miles: walk.miles),
+                    name: walk.kind == .around ? "around the outside" : walk.kindText)
             } else if hike.shape == .oneWay {
                 Figure(value: Units.long(miles: hike.walkMiles ?? hike.trailMiles), name: "one way")
             } else {

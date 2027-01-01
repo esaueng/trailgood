@@ -1,0 +1,307 @@
+import Foundation
+import Observation
+import TrailKit
+
+/// Routes that hikers offer to each other: those of others, which are all on this iPhone, and what became of the hiker's own. Nothing
+/// is sent before a tap on "Publish" or "Report", and nothing connects during a hike. share/README.md has the contract.
+@MainActor @Observable
+final class HikerRoutes {
+    /// Everything it works with. Nil while it is switched off, and then it reads, writes and asks for nothing at all.
+    struct Parts {
+        var mine: OfferedRoutes
+        var shelf: RouteShelf
+        var publisher: RoutePublisher
+        var signIn: any AppleSignIn
+    }
+
+    /// Those of others that may be shown.
+    private(set) var others = RouteFinder()
+    private(set) var mine: [OfferedRoutes.Entry] = []
+    private(set) var isSignedIn = false
+    /// Why something of the hiker's own still waits, or isn't known.
+    private(set) var problem: RouteBoxProblem?
+    /// How many rounds there are now.
+    private var rounds = 0
+    var isBusy: Bool { rounds > 0 }
+    var isOffered: Bool { parts != nil }
+    /// Not during a hike, and not before the app knows whether there is one.
+    @ObservationIgnored var mayConnect: @MainActor () -> Bool = { false }
+    /// Only then it tries again by itself.
+    @ObservationIgnored var isInFront = false { didSet { if !isInFront { next?.cancel() } } }
+    /// The next try, while something waits.
+    @ObservationIgnored private var next: Task<Void, Never>?
+    /// When it last asked by itself how the hiker's own ones stand. Each time tells the service that this account is there.
+    @ObservationIgnored private var askedAt = Date.distantPast
+    private let pause: Duration
+    private let parts: Parts?
+
+    convenience init() {
+        #if DEBUG
+            let test = TestRouteBox()
+            self.init(test?.parts ?? Self.live, pause: test?.pause ?? .seconds(70))
+        #else
+            self.init(Self.live)
+        #endif
+    }
+
+    private static var live: Parts? {
+        guard PublishedRoutes.isLive else { return nil }
+        let folder = URL.applicationSupportDirectory.appending(path: "Published", directoryHint: .isDirectory)
+        return parts(in: folder, keys: nil, box: WebRouteBox(), safe: KeychainSafe(), signIn: SignInAtApple())
+    }
+
+    init(_ parts: Parts?, pause: Duration = .seconds(70)) {
+        (self.parts, self.pause) = (parts, pause)
+        look()
+    }
+
+    static func parts(
+        in folder: URL, keys: [SigningKey]?, box: any RouteBox, safe: any SessionSafe, signIn: any AppleSignIn
+    ) -> Parts {
+        // The keychain outlives the app. Whoever has deleted TrailGood doesn't expect to be signed in still.
+        if !FileManager.default.fileExists(atPath: folder.path) { try? safe.keep(nil) }
+        let (mine, shelf) = (OfferedRoutes(folder: folder), RouteShelf(folder: folder, keys: keys))
+        return Parts(
+            mine: mine, shelf: shelf, publisher: RoutePublisher(mine: mine, shelf: shelf, box: box, safe: safe),
+            signIn: signIn)
+    }
+
+    // MARK: Of others
+
+    /// The one to show, unless it is the hiker's own.
+    func isMine(_ id: PublishedRoute.ID) -> Bool { mine.contains { $0.id == id } }
+
+    /// Reads what is on this iPhone. Each signature is checked again, so off the main thread.
+    func open() async {
+        guard let parts else { return }
+        others = await Self.read(parts.shelf)
+    }
+
+    @concurrent
+    private static func read(_ shelf: RouteShelf) async -> RouteFinder { RouteFinder(shelf.routes()) }
+
+    /// It is gone from this iPhone at once. Nobody else notices before a person has looked at it.
+    func report(_ id: PublishedRoute.ID, for reason: RouteReport) throws {
+        guard let parts else { return }
+        try parts.shelf.hide(id)
+        others = others.without(id)
+        try parts.mine.report(id, for: reason.rawValue)
+        run()
+    }
+
+    // MARK: The hiker's own
+
+    func entry(of route: Route.ID) -> OfferedRoutes.Entry? {
+        // One that is still being taken back can be there next to the new one.
+        mine.last { $0.route == route && $0.state != .takingBack } ?? mine.last { $0.route == route }
+    }
+
+    /// Only with this the service knows whose routes they are. Apple asks the hiker.
+    func signIn() async throws {
+        guard let parts else { return }
+        try await parts.publisher.signIn(try await proof(parts.signIn))
+        look()
+    }
+
+    private func proof(_ signIn: any AppleSignIn) async throws -> SignInProof {
+        guard mayConnect() else { throw RouteBoxProblem.notNow }
+        let proof = try await signIn.ask()
+        // The watch can have begun a hike while Apple was asking.
+        guard mayConnect() else { throw RouteBoxProblem.notNow }
+        return proof
+    }
+
+    func publish(_ offer: RouteOffer, of route: Route.ID) throws {
+        try parts?.mine.offer(offer, of: route)
+        run()
+    }
+
+    func takeBack(_ id: PublishedRoute.ID) throws {
+        try parts?.mine.takeBack(id)
+        run()
+    }
+
+    /// The hiker's own route was deleted here, so what others can get of it goes too.
+    func forget(_ route: Route.ID) {
+        guard let parts, entry(of: route) != nil else { return }
+        try? parts.mine.forget(route)
+        run()
+    }
+
+    /// - Returns: Whether Apple has ended the sign-in too.
+    func deleteAccount() async throws -> Bool {
+        guard let parts else { return true }
+        let isEnded = try await parts.publisher.deleteAccount(try await proof(parts.signIn))
+        look()
+        return isEnded
+    }
+
+    // MARK: Rounds
+
+    /// With the other files for the trails, at most once a day.
+    func cameToFront() {
+        var wish = RoutePublisher.Wish.others
+        if mine.contains(where: { $0.state == .waiting }), !(0..<86_400).contains(Date.now.timeIntervalSince(askedAt)) {
+            wish.insert(.standing)
+        }
+        run(wish)
+    }
+
+    /// Tries what waits. Without anything that waits, and without a wish, it connects to nothing.
+    func run(_ wish: RoutePublisher.Wish = []) {
+        guard let parts else { return }
+        look()
+        guard mayConnect() else { return tryLater() }
+        next?.cancel()
+        rounds += 1
+        if wish.contains(.standing) { askedAt = .now }
+        Task {
+            problem = await parts.publisher.run(wish) { @MainActor [mayConnect] in mayConnect() }
+            rounds -= 1
+            look()
+            if wish.contains(.others) { await open() }
+            tryLater()
+        }
+    }
+
+    private func tryLater() {
+        next?.cancel()
+        // Only the hiker can sign in again.
+        guard isInFront, problem != .signIn, let parts, (try? parts.mine.isWaiting) ?? true else { return }
+        next = Task { [pause] in
+            repeat {
+                do { try await Task.sleep(for: pause) } catch { return }
+            } while !mayConnect()
+            // The app can have been left right after the time was up.
+            if !Task.isCancelled { run() }
+        }
+    }
+
+    /// A hike begins. What is on its way stops at once, and is tried again after the hike.
+    func stop() { parts?.publisher.stop() }
+
+    /// When they can't be read now, they are as they were.
+    private func look() {
+        guard let parts else { return }
+        if let now = try? parts.mine.entries { mine = now }
+        isSignedIn = parts.publisher.isSignedIn
+    }
+}
+
+#if DEBUG
+    /// A folder in place of the service and of Apple, for UI tests and pictures. What others have published is in `list.json`, signed
+    /// with the key of the test. A file named `offline` means that there is no connection, `full` that the service takes nothing now,
+    /// `cancel` that the hiker doesn't sign in, and `out` that the session has ended. What arrives is in `<id>.json`, and
+    /// `<id>.state` says what became of it, such as `refused closed`.
+    struct TestRouteBox: RouteBox {
+        private let folder: URL
+        private let key: SigningKey?
+        /// Between two tries.
+        let pause: Duration
+
+        /// Nil when the test brings none along.
+        init?() {
+            let given = ProcessInfo.processInfo.environment
+            guard let path = given["ROUTES_TO"] else { return nil }
+            folder = URL(filePath: path, directoryHint: .isDirectory)
+            key = given["ROUTES_KEY"].flatMap { SigningKey(id: "test", base64: $0) }
+            pause = .seconds(given["ROUTES_PAUSE"].flatMap(Double.init) ?? 70)
+        }
+
+        @MainActor var parts: HikerRoutes.Parts {
+            HikerRoutes.parts(
+                in: folder.deletingLastPathComponent().appending(path: "RoutesOnPhone", directoryHint: .isDirectory),
+                keys: key.map { [$0] } ?? [], box: self, safe: KeychainSafe(service: "app.trailgood.test"),
+                signIn: SignIn(box: self))
+        }
+
+        private func url(_ name: String) -> URL { folder.appending(path: name) }
+        private func isThere(_ name: String) -> Bool { FileManager.default.fileExists(atPath: url(name).path) }
+
+        private func connect(_ session: String? = nil) throws(RouteBoxProblem) {
+            if isThere("offline") { throw .noConnection }
+            if isThere("full") { throw .notNow }
+            if session != nil, isThere("out") { throw .signIn }
+        }
+
+        /// What was asked for, so that a test sees that nothing was.
+        private func note(_ what: String) {
+            let asked = (try? String(contentsOf: url("asked.txt"), encoding: .utf8)) ?? ""
+            try? Data("\(asked)\(what)\n".utf8).write(to: url("asked.txt"))
+        }
+
+        func list() async throws(RouteBoxProblem) -> Data {
+            note("list")
+            try connect()
+            guard let list = try? Data(contentsOf: url("list.json")) else { throw .notNow }
+            return list
+        }
+
+        func signIn(_ proof: SignInProof) async throws(RouteBoxProblem) -> String {
+            note("sign-in")
+            try connect()
+            try? FileManager.default.removeItem(at: url("out"))
+            return "session"
+        }
+
+        func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
+            note("publish")
+            try connect(session)
+            do { try JSONEncoder().encode(route).write(to: url("\(route.id).json")) } catch { throw .notNow }
+        }
+
+        func takeBack(_ id: PublishedRoute.ID, as session: String) async throws(RouteBoxProblem) {
+            note("take-back")
+            try connect(session)
+            for kind in ["json", "state"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
+        }
+
+        func standing(as session: String) async throws(RouteBoxProblem) -> Standing {
+            note("standing")
+            try connect(session)
+            let routes = arrived.map { route -> [String: String] in
+                let words = (try? String(contentsOf: url("\(route.id).state"), encoding: .utf8))?
+                    .split(whereSeparator: \.isWhitespace).map(String.init)
+                var now = ["id": route.id, "name": route.name, "state": words?.first ?? "waiting"]
+                now["reason"] = words?.dropFirst().first
+                return now
+            }
+            do {
+                let answer = try JSONSerialization.data(withJSONObject: ["blocked": false, "routes": routes])
+                return try JSONDecoder().decode(Standing.self, from: answer)
+            } catch { throw .notNow }
+        }
+
+        func report(_ id: PublishedRoute.ID, for reason: String) async throws(RouteBoxProblem) {
+            note("report \(id) \(reason)")
+            try connect()
+        }
+
+        func deleteAccount(_ proof: SignInProof) async throws(RouteBoxProblem) -> Bool {
+            note("delete")
+            try connect()
+            for route in arrived { try? await takeBack(route.id, as: "session") }
+            return !isThere("apple-is-away")
+        }
+
+        private var arrived: [PublishedRoute] {
+            let files =
+                (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            return files.filter { $0.pathExtension == "json" && $0.lastPathComponent != "list.json" }
+                .sorted { $0.path < $1.path }
+                .compactMap {
+                    (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(PublishedRoute.self, from: $0) }
+                }
+        }
+
+        /// In place of Apple's sheet, which no test can go through.
+        private struct SignIn: AppleSignIn {
+            let box: TestRouteBox
+
+            func ask() async throws(SignInTrouble) -> SignInProof {
+                if box.isThere("cancel") { throw .cancelled }
+                return SignInProof(token: "token", nonce: .init(), code: "code")
+            }
+        }
+    }
+#endif

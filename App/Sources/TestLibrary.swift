@@ -44,6 +44,11 @@
             ProcessInfo.processInfo.environment["HIKES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
         }
 
+        /// The same for the hiker's own routes.
+        static var routes: URL? {
+            ProcessInfo.processInfo.environment["ROUTES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+        }
+
         /// A hike that was finished two days ago, as no test can walk for hours. The first time only.
         ///
         /// - Returns: Whether there is a new one.

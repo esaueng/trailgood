@@ -490,26 +490,6 @@ final class AccessibilityUITests: XCTestCase {
         }
     }
 
-    /// Pulls the page until this is near its top, or the page is at its end. A swipe goes past it when the text is large.
-    private func bringUp(_ shown: XCUIElement, in app: XCUIApplication) {
-        var before = Double.infinity
-        for _ in 0..<40 {
-            let top = shown.frame.minY / app.frame.height
-            if (0.12...0.3).contains(top) || abs(top - before) < 0.005 { return }
-            before = top
-            pull(app, by: min(max(top - 0.2, -0.45), 0.45))
-        }
-    }
-
-    /// Up by this share of the screen, without going on by itself.
-    private func pull(_ app: XCUIApplication, by share: Double) {
-        let from = share > 0 ? 0.7 : 0.25
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from)).press(
-            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from - share)),
-            withVelocity: .slow, thenHoldForDuration: 0.3)
-        sleep(1)
-    }
-
     /// The heart rate that a watch sends during a hike.
     func testScreensOfTheHeartRateDuringAHike() throws {
         place(Self.onTrail)
@@ -626,7 +606,7 @@ final class AccessibilityUITests: XCTestCase {
     }
 
     /// - Parameter isSheet: iOS draws a sheet a little smaller than it is, and the check then takes all its words for cut.
-    private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
+    func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the bar or the main button are only hard to read there.
         var under = [
             app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"],
@@ -635,6 +615,7 @@ final class AccessibilityUITests: XCTestCase {
         if !isSheet {
             under += [
                 "Save route", "Directions to the parking", "Directions to the start", "Start hike", "Delete this hike",
+                "Publish",
             ].map { app.buttons[$0].firstMatch }
         }
         let bars = under.filter(\.exists).map(\.frame.minY)

@@ -219,7 +219,9 @@ extension XCTestCase {
 
     /// Until the main button at the bottom doesn't cover it.
     func scroll(to button: XCUIElement, in app: XCUIApplication) {
-        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
+        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map {
+            app.buttons[$0].firstMatch
+        }
         // With the largest text a page is four screens high.
         for _ in 0..<15 {
             let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
@@ -234,6 +236,26 @@ extension XCTestCase {
                 forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -min(bar - 160, 400))),
                 withVelocity: .slow, thenHoldForDuration: 0.1)
         }
+    }
+
+    /// Pulls the page until this is near its top, or the page is at its end. A swipe goes past it when the text is large.
+    func bringUp(_ shown: XCUIElement, in app: XCUIApplication) {
+        var before = Double.infinity
+        for _ in 0..<40 {
+            let top = shown.frame.minY / app.frame.height
+            if (0.12...0.3).contains(top) || abs(top - before) < 0.005 { return }
+            before = top
+            pull(app, by: min(max(top - 0.2, -0.45), 0.45))
+        }
+    }
+
+    /// Up by this share of the screen, without going on by itself.
+    func pull(_ app: XCUIApplication, by share: Double) {
+        let from = share > 0 ? 0.7 : 0.25
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from - share)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
     }
 
     /// A file with the walk of these tests, as someone else would send it.
@@ -297,7 +319,8 @@ extension XCTestCase {
         in app: XCUIApplication, at start: Place = XCTestCase.onTrail, withoutItsMap: Bool = false,
         withOldClosures: Bool = false
     ) {
-        app.buttons["Start hike"].tap()
+        // Not the one of a page under this one, which does nothing.
+        app.buttons.matching(NSPredicate(format: "label == 'Start hike' AND enabled == true")).firstMatch.tap()
         if withOldClosures {
             // The sheet that warns has the same button as the page behind it.
             XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))

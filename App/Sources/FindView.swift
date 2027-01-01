@@ -70,6 +70,7 @@ struct FindView: View {
                 // Whoever looks for a name doesn't look at this map, and the keyboard leaves little room for what is found.
                 if word.isEmpty { WeatherLine(sight: model.frame.map.sight, first: found.hikes.first?.hike.mark) }
                 ClosuresRead(edition: edition)
+                HikerRoutesLine(word: word)
                 ForEach(routes) { plan in
                     Button {
                         model.frame.open(.route(plan.id))
