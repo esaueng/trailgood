@@ -1,0 +1,29 @@
+{
+  "links": {
+    "good": [
+      "https://example.org/", "https://example.org/map?id=12345678", "https://www.michigan.gov/dnr/places/2024-05/trail.pdf", "https://www.openstreetmap.org/way/1",
+      "https://www2.dnr.state.mi.us/a/b.html#part", "https://example.org/gpxinfo", "https://example.org/a.gpxx", "https://example.org/people/park", "https://example.org/%ZZ",
+      "https://notalltrails.com/", "https://x.company.org/", "https://example.org/a.kmlb?x=1"
+    ],
+    "bad": [
+      "https://example.org/path.gpx", "https://example.org/PATH.GPX?dl=1", "https://example.org/path%2Egpx", "https://example.org/?file=a.kml&x=1", "https://example.org/a.geojson#top",
+      "https://www.alltrails.com/trail/us/michigan/a", "https://ALLTRAILS.com/", "https://maps.google.com/maps?q=1", "https://x.com/someone", "https://en.wikipedia.org/wiki/Trail",
+      "https://example.org/a?user=12", "https://example.org/a?x=1&email=a", "https://example.org/a%3Fsender=b", "https://example.org/@someone", "https://example.org/a%40b",
+      "https://example.org/a?sent_by=c", "https://example.org/a?hikers=3", "https://example.org:8443/map", "http://example.org/map", "https://localhost/map", "https://exa_mple.org/"
+    ]
+  },
+  "names": {
+    "good": [
+      "Path to the lake", "2nd path", "M22 path", "M-22 overlook", "Trail 3: Power line", "Two-Track Loop", "Hunter Walking Trails (GEM 18)", "Sunset Trail", "Café path", "North Country Trail, section 12",
+      "Mayfield path", "Nature walk", "Marsh loop", "Old Post Office path", "Fünf Seen Weg"
+    ],
+    "bad": [
+      "3 hikers", "Path of 2 people", "ThreeHikers", "twenty-one walks", "Walk from May 3", "3rd of June path", "2026-12", "12/30/26", "Path at 8:15", "Path 8h30", "track.gpx", "Path 8 p.m.", "Morning path",
+      "Path at sunset", "walk 2", "a@b", "https://a", "deadbeef1", "one line", "３ hikers", "٣ hikers", "Path at 1430", "20261230", "Half past", "abcdefghij123", "First walk", "Lake 1234567"
+    ]
+  },
+  "files": {
+    "good": ["path-to-the-lake", "trail-2nd-path", "trail-m22-path", "nature-walk", "nature-walk-b", "trail"],
+    "bad": ["m22-path", "2nd-path", "nature-walk-2", "path-", "Path", "forest-road-4512-3-oaks", "a--b", ""]
+  }
+}

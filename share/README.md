@@ -103,7 +103,7 @@ that to one we have isn't found. Lines with nothing new are only counted, and ca
 - **Draw a line.** By hand, point by point. **A line is never published as it was sent**, so nothing here takes one over or snaps to it. Leave out what
   leads to a house or over private land. A trail that we don't have needs more than one line, or the link of another public source: one hike
   alone doesn't show that a trail is there or that it is allowed. Several lines can still all be from one person, and nobody can know.
-  The drawing is saved in `drafts/`, with nothing of the lines in it. Take it to `surveys/` in trailgood-data with a pull request, which a person reviews.
+  The drawing is saved in `drafts/`, with nothing of the lines in it. A name or a link that trailgood-data would refuse is refused here already. Take it to `surveys/` in trailgood-data with a pull request, which a person reviews.
 - **Nothing to use** finishes the lines, and so do the buttons after a drawing and for lines with nothing new. A mark takes the place of
   each. That can't be undone. A mark that is there already stays, and so does a line that is no longer the one that was looked at. When
   Cloudflare's answer is lost, the page looks again, and says so when it still can't know. That stays so until Cloudflare says what is

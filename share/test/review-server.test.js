@@ -148,7 +148,7 @@ test("nothing is kept, and nothing comes from outside", async () => {
     const text = readFileSync(new URL(`../review/page/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text.replaceAll('placeholder: "https://"', ""), /https?:\/\/|localStorage|indexedDB|document\.cookie|innerHTML|console\./, file);
   }
-  for (const file of ["session.js", "server.js", "storage.js", "lines.js", "compare.js", "maps.js", "regions.js", "draft.js", "drawing.js"]) {
+  for (const file of ["session.js", "server.js", "storage.js", "lines.js", "compare.js", "maps.js", "regions.js", "draft.js", "drawing.js", "data-rules.js"]) {
     assert.doesNotMatch(readFileSync(new URL(`../review/${file}`, import.meta.url), "utf8"), /console\./, file);
   }
   for (const to of ["/../package.json", "/%2e%2e/package.json", "/fonts/../style-light.json", "/fonts/Noto Sans Medium/../../x.pbf", "/review.js", "/constructor", "/%"]) {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
 import { LIMITS } from "../hike.js";
 import { Plain } from "../plain.js";
+import { ABOUT, isNamedWell, tells } from "../review/data-rules.js";
 import { makeDraft, saveDraft } from "../review/draft.js";
 import { makeSurvey } from "../review/drawing.js";
 import { KEYS, Maps, readIndex } from "../review/maps.js";
@@ -169,15 +170,41 @@ test("a drawing from a public source alone says whose it is, and nothing about h
   assert.deepEqual([made.owner, made.title, made.dated, made.terms, made.source], ["Invented County", "Map of the trails", "2024", "Public domain", "https://example.org/map"]);
   assert.equal("kind" in made, false);
   assert.doesNotMatch(JSON.stringify(made), /hiker|field_report/);
-  for (const wrong of [{ source: "" }, { source: "http://example.org" }, { owner: " " }, { owner: "trailgood" }, { title: "" }, { dated: "" }, { terms: "" }, { parts: [] }]) {
+  // The source can be the file of the survey itself.
+  assert.equal(makeSurvey({ ...from, source: "https://example.org/trails.geojson" }).source, "https://example.org/trails.geojson");
+  for (const wrong of [{ source: "" }, { source: "http://example.org" }, { owner: " " }, { owner: "trailgood" }, { source: ABOUT }, { source: "https://www.alltrails.com/a" }, { source: "https://example.org/?user=1" }, { title: "" }, { dated: "" }, { terms: "" }, { parts: [] }]) {
     assert.throws(() => makeSurvey({ ...from, ...wrong }), Plain, JSON.stringify(wrong));
   }
+});
+
+// The same examples were run through trailgood/surveys.py of trailgood-data on January 1, 2027 (dbe4a04), and it says the same of each.
+const examples = JSON.parse(readFileSync(new URL("./data-rules.json", import.meta.url), "utf8"));
+
+test("links that trailgood-data would refuse are refused while one draws", () => {
+  for (const alsoShown of examples.links.good) assert.doesNotThrow(() => makeDraft({ ...drawn, alsoShown }, rules), alsoShown);
+  for (const alsoShown of examples.links.bad) assert.throws(() => makeDraft({ ...drawn, alsoShown }, rules), Plain, alsoShown);
+  assert.throws(() => makeDraft({ ...drawn, alsoShown: "https://example.org/path.gpx" }, rules), /file of a track/);
+  assert.throws(() => makeDraft({ ...drawn, alsoShown: "https://www.alltrails.com/a" }, rules), /take nothing from that service/);
+  assert.throws(() => makeDraft({ ...drawn, alsoShown: "https://example.org/?user=1" }, rules), /name a person/);
+});
+
+test("names that could tell of a hiker, and names of files that trailgood-data refuses, aren't used", async () => {
+  for (const name of examples.names.good) assert.equal(tells(name), false, name);
+  for (const name of examples.names.bad) assert.throws(() => makeDraft({ ...drawn, name }, rules), /Name it after the trail/, name);
+  for (const stem of examples.files.good) assert.equal(isNamedWell(stem), true, stem);
+  for (const stem of examples.files.bad) assert.equal(isNamedWell(stem), false, stem);
+  const target = `${folder()}/names`;
+  const saved = async (name) => (await saveDraft(makeDraft({ ...drawn, name }, rules), target)).slice(target.length + 1, -".geojson".length);
+  assert.equal(await saved("M22 path"), "trail-m22-path");
+  assert.deepEqual([await saved("Nature walk"), await saved("Nature walk"), await saved("Nature walk")], ["nature-walk", "nature-walk-b", "nature-walk-c"]);
+  // Cut off after 60 letters, and not with a dash at its end.
+  assert.equal(await saved(`${"a".repeat(59)} path`), "a".repeat(59));
 });
 
 test("refuses a drawing that can't be right", () => {
   const { west, north } = LIMITS;
   for (const wrong of [
-    { name: "" }, { name: "x".repeat(101) }, { name: "a\nb" }, { name: 5 }, { accuracy: 9 }, { accuracy: 51 }, { accuracy: 15.5 }, { accuracy: "15" }, { corrects: "no-trail" }, { corrects: undefined },
+    { name: "" }, { name: "x".repeat(101) }, { name: "a\nb" }, { name: 5 }, { name: "a\u00a0b" }, { name: "a\u200bb" }, { accuracy: 9 }, { accuracy: 51 }, { accuracy: 15.5 }, { accuracy: "15" }, { corrects: "no-trail" }, { corrects: undefined },
     { alsoShown: "http://example.org" }, { alsoShown: "javascript:alert(1)" }, { alsoShown: "https://me:secret@example.org" }, { parts: [] }, { parts: [[]] }, { parts: "x" }, { parts: [null] },
     { parts: [[[-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [-84.7, 44.5]]] }, { parts: [[[-84.7, 44.5], [west - 1, north]]] }, { parts: [[[44.5, -84.7], [44.6, -84.7]]] },
     { parts: [[["-84.7", "44.5"], [-84.7, 44.6]]] }, { parts: [[[-84.7, 44.5, 200], [-84.7, 44.6, 200]]] }, { parts: [Array(5001).fill([-84.7, 44.5])] },

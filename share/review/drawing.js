@@ -2,6 +2,7 @@
 // "Lines that hikers sent"). This module never gets a sent line, so none of it can be in here.
 import { LIMITS } from "../hike.js";
 import { Plain } from "../plain.js";
+import { ABOUT, isNamedWell, stemOf, tells, wrongIn } from "./data-rules.js";
 
 const MOST_POINTS = 5000;
 const wrong = (text) => {
@@ -19,6 +20,7 @@ const wrong = (text) => {
  */
 export function makeDraft({ name, parts, accuracy, alsoShown, corrects }, { hikes, several, year }) {
   const title = words(name, "Give it a name of up to 100 letters.");
+  if (tells(title) || !isNamedWell(stemOf(title))) wrong("That name looks like a date, a time, a file or a number of people. Name it after the trail.");
   checkAccuracy(accuracy);
   if (corrects !== null && !hikes.has(corrects)) wrong("Choose which of our trails it corrects.");
   const link = linkOf(alsoShown);
@@ -30,7 +32,7 @@ export function makeDraft({ name, parts, accuracy, alsoShown, corrects }, { hike
     title: "lines that hikers sent",
     dated: String(year),
     accuracy,
-    source: "https://github.com/esaueng/trailgood-data#lines-that-hikers-sent",
+    source: ABOUT,
     terms: "Open Database License",
     method: "Drawn by hand by a person over a map, with the help of lines that hikers sent. No line is here as it was sent.",
     also_shown: link,
@@ -46,7 +48,9 @@ export function makeDraft({ name, parts, accuracy, alsoShown, corrects }, { hike
 export function makeSurvey({ name, parts, accuracy, source, owner, title, dated, terms }) {
   const trail = words(name, "Give it a name of up to 100 letters.");
   checkAccuracy(accuracy);
-  const link = linkOf(source) ?? wrong("Add the link of the public source that shows it.");
+  // trailgood-data asks no more of it than to be another one. A file is fine here, as it can be the survey itself.
+  const link = linkOf(source, { isFile: true }) ?? wrong("Add the link of the public source that shows it.");
+  if (link === ABOUT) wrong("Add the link of the source itself. This one is about lines that hikers sent.");
   const made = {
     owner: words(owner, "Say who made the source, in up to 100 letters."),
     title: words(title, "Say what the source is, in up to 100 letters."),
@@ -69,20 +73,29 @@ export function makeSurvey({ name, parts, accuracy, source, owner, title, dated,
 
 function words(given, problem) {
   const text = typeof given === "string" ? given.trim() : "";
-  return !text || text.length > 100 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(text) ? wrong(problem) : text;
+  // Nothing that one can't see, other than a space.
+  return !text || [...text].length > 100 || /[\p{C}\p{Z}]/u.test(text.replaceAll(" ", "")) ? wrong(problem) : text;
 }
 
 function checkAccuracy(accuracy) {
   if (!Number.isInteger(accuracy) || accuracy < 10 || accuracy > 50) wrong("How far off it can be has to be 10 to 50 m.");
 }
 
+const LINKS = {
+  address: "The link has to be a full address that begins with https://",
+  closed: "We take nothing from that service. Link another public source, such as the page of the park.",
+  who: "That link seems to name a person. Use the address of the page and nothing more.",
+  track: "That link is the file of a track. Link a page that anybody can look at.",
+};
+
 /** The address, or null when there is none. */
-function linkOf(given) {
+function linkOf(given, { isFile = false } = {}) {
   const text = typeof given === "string" ? given.trim() : "";
   if (!text) return null;
   const url = URL.canParse(text) ? new URL(text) : null;
   const isGood = url?.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password && text.length <= 500;
-  return isGood ? url.href : wrong("The link has to be a full address that begins with https://");
+  const problem = isGood ? wrongIn(url.href) : "address";
+  return problem && !(isFile && problem === "track") ? wrong(LINKS[problem]) : url.href;
 }
 
 function features(name, parts) {
