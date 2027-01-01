@@ -8,8 +8,10 @@ extension SigningKey {
     ].compactMap(\.self)
 
     /// The only keys that can sign a route of another hiker. They are for nothing else, and the ones above aren't for routes.
-    /// There is none yet: share/README.md, "Going live with routes", says how to make it.
-    static let forRoutes: [SigningKey] = [].compactMap(\.self)
+    /// share/README.md, "The key for the signatures", says where the private part is.
+    static let forRoutes: [SigningKey] = [
+        SigningKey(id: "routes-1", base64: "KUKGADd45pYIoIQyE1BL/WqHCa44QgjuhUWEH4Fb+9I=")
+    ].compactMap(\.self)
 }
 
 // Not on the watch, as `WebSource` isn't there either.

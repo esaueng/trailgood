@@ -321,9 +321,12 @@ test("is set up to keep nothing about requests", () => {
   assert.equal(setup.tail_consumers, undefined);
 });
 
-test("publishing routes is switched off, and a deploy needs no storage for it", () => {
+test("publishing routes is switched off, and each kind of thing has its own storage", () => {
   const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   const setup = JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, ""));
   assert.deepEqual(setup.vars, { PUBLISHING: "off" });
-  assert.deepEqual(setup.r2_buckets, [{ binding: "HIKES", bucket_name: "trailgood-shared-hikes" }]);
+  assert.deepEqual(setup.r2_buckets, [
+    { binding: "HIKES", bucket_name: "trailgood-shared-hikes" },
+    { binding: "ROUTES", bucket_name: "trailgood-routes" },
+  ]);
 });

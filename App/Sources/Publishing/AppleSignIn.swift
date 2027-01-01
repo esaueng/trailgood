@@ -14,8 +14,7 @@ protocol AppleSignIn {
     func ask() async throws(SignInTrouble) -> SignInProof
 }
 
-/// Asks for neither name nor email address. It needs the entitlement `com.apple.developer.applesignin`, which `Project.swift` doesn't have
-/// yet: share/README.md, "Going live with routes".
+/// Asks for neither name nor email address. It needs the entitlement `com.apple.developer.applesignin` in `Project.swift`.
 @MainActor
 final class SignInAtApple: NSObject, AppleSignIn {
     private var controller: ASAuthorizationController?

@@ -7,12 +7,14 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "share.trailgood.app", "custom_domain": true }],
-  // Private: no public address, no custom domain of its own. Each hike is deleted after 365 days (README.md).
-  "r2_buckets": [{ "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" }],
+  // Private: no public address, no custom domain of their own. Each hike is deleted after 365 days (README.md).
+  "r2_buckets": [
+    { "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" },
+    // Routes for other hikers. Nothing uses it while PUBLISHING isn't "on".
+    { "binding": "ROUTES", "bucket_name": "trailgood-routes" }
+  ],
   // Routes for other hikers (README.md, "Publishing a route"). Anything but "on", and those addresses don't exist.
   "vars": { "PUBLISHING": "off" },
-  // For going live, this goes into the list above. A deploy fails while there is no such storage, so it isn't there yet.
-  // { "binding": "ROUTES", "bucket_name": "trailgood-routes" }
   // By address, which is not stored. More than anybody needs, and little for someone who wants to fill the storage.
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
   // Nothing about any request is written down.
