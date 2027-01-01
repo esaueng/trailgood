@@ -4,24 +4,15 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import { VectorTile } from "@mapbox/vector-tile";
-import { PbfReader } from "pbf";
-import { PMTiles } from "pmtiles";
 import { Plain } from "../plain.js";
+import { contentOf, damaged, isFile, KEYS, RegionMaps } from "./regions.js";
+
+export { isIn, KEYS } from "./regions.js";
 
 const SERVER = "https://data.trailgood.app/app-files/";
-/** The same as in LibraryInApp.swift. */
-export const KEYS = { "app-1": "pCXJISPteWHR2C21UO6kPI6c4T+IDZKquT/spApDmTI=" };
 const INDEX = "index-1.json";
 /** Bytes. */
-const LARGEST = { index: 2 << 20, file: 1 << 30, trails: 300 << 20 };
-/** What one can walk along. The others are railways, ferries and runways. */
-const WAYS = new Set(["highway", "major_road", "medium_road", "minor_road", "path", "other"]);
-
-const damaged = () => new Plain("The list of maps can't be read.");
-const isFile = (file) =>
-  /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/.test(file?.name) && !file.name.includes("..") && /^[0-9a-f]{64}$/.test(file.sha256) &&
-  Number.isInteger(file.bytes) && file.bytes > 0 && file.bytes <= LARGEST.file;
+const LARGEST = { index: 2 << 20, trails: 300 << 20 };
 
 /** What is in a signed index. Nothing in it is looked at before one of `keys` has signed for all of it. */
 export function readIndex(signed, keys = KEYS) {
@@ -39,26 +30,13 @@ export function readIndex(signed, keys = KEYS) {
     return verify(null, payload, key, Buffer.from(one.ed25519, "base64"));
   });
   if (!isSigned) throw new Plain("The list of maps isn't signed by TrailGood, so nothing of it is used.");
-  let index;
-  try {
-    index = JSON.parse(payload);
-  } catch {
-    throw damaged();
-  }
-  if (index.format !== 1) throw new Plain("The list of maps has a newer format than this page knows.");
-  const good = Number.isInteger(index.edition) && isFile(index.attribution) && Array.isArray(index.regions) && index.regions.length > 0 &&
-    index.regions.every(({ id, name, bbox, trails, basemap }) =>
-      /^[a-z0-9-]{1,60}$/.test(id) && typeof name === "string" && isFile(trails) && isFile(basemap) &&
-      Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite));
-  if (!good) throw damaged();
-  return index;
+  return contentOf(payload);
 }
 
-export class Maps {
+export class Maps extends RegionMaps {
   #folder;
   #server;
   #keys;
-  #tiles = new Map();
 
   /**
    * @param {object} setup
@@ -66,13 +44,12 @@ export class Maps {
    * @param {string} [setup.server] For tests, as `keys`.
    */
   constructor({ folder, server = SERVER, keys = KEYS }) {
+    super();
     this.#folder = folder;
     this.#server = server;
     this.#keys = keys;
   }
 
-  /** Told what is being fetched. For the page. */
-  tell = () => {};
   #path = (name) => `${this.#folder}/${name}`;
 
   /** Reads the newest index, or without a connection the one from last time. */
@@ -143,130 +120,28 @@ export class Maps {
     return readFile(await this.#file(this.index.attribution, "The list of sources"), "utf8");
   }
 
-  /** The features of the trails of every region. One that is in two regions comes twice. */
-  async features() {
-    const all = [];
-    for (const { name, trails } of this.index.regions) {
-      const { features } = await this.#unpacked(trails, `The trails of ${name}`);
-      if (!Array.isArray(features) || !features.every(({ properties, geometry }) => properties && geometry)) throw new Plain(`The trails of ${name} can't be read.`);
-      for (const feature of features) all.push(feature);
-    }
-    return all;
+  /** Of every region, so that nobody can tell from what is fetched where lines are. */
+  async trailsOf(region) {
+    return promisify(gunzip)(await readFile(await this.#file(region.trails, `The trails of ${region.name}`)), { maxOutputLength: LARGEST.trails });
   }
 
-  /** What is closed, as it is published. */
-  async closures() {
+  async closuresFile() {
     if (!isFile(this.index.closures)) throw damaged();
-    const closures = await this.#unpacked(this.index.closures, "The list of closures");
-    if (!closures?.hikes) throw new Plain("The list of closures can't be read.");
-    return closures;
+    return promisify(gunzip)(await readFile(await this.#file(this.index.closures, "The list of closures")), { maxOutputLength: LARGEST.trails });
   }
 
-  async #unpacked(file, what) {
-    const packed = await readFile(await this.#file(file, what));
-    try {
-      return JSON.parse(await promisify(gunzip)(packed, { maxOutputLength: LARGEST.trails }));
-    } catch {
-      throw new Plain(`${what} can't be read.`);
-    }
-  }
-
-  /** The hikes of every region: `{ id, name, lines }`, each line `[lon, lat]`s. One that is in two regions comes once. */
-  async trails() {
-    const hikes = new Map();
-    for (const { properties, geometry } of await this.features()) {
-      const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
-      const known = hikes.get(properties.id);
-      if (known) known.lines.push(...lines);
-      else hikes.set(properties.id, { id: properties.id, name: properties.name, lines: [...lines] });
-    }
-    return [...hikes.values()];
-  }
-
-  /**
-   * The regions whose maps these places need, as few as possible, and among equals the smallest file.
-   * The areas overlap, and each map has all of its area.
-   */
-  regionsFor(places) {
-    const chosen = [];
-    let left = places.filter((place) => this.index.regions.some((region) => isIn(place, region.bbox)));
-    while (left.length) {
-      const [best] = this.index.regions
-        .map((region) => ({ region, count: left.filter((place) => isIn(place, region.bbox)).length }))
-        .sort((a, b) => b.count - a.count || a.region.basemap.bytes - b.region.basemap.bytes);
-      chosen.push(best.region);
-      left = left.filter((place) => !isIn(place, best.region.bbox));
-    }
-    return chosen;
-  }
-
-  /** Gets the base map of a region and opens it. */
-  async openMap(region) {
-    if (this.#tiles.has(region.id)) return;
-    const path = await this.#file(region.basemap, `The map of ${region.name}`);
-    const file = await open(path);
-    const getBytes = async (offset, length) => {
-      const data = new Uint8Array(length);
-      const { bytesRead } = await file.read(data, 0, length, offset);
-      return { data: data.buffer.slice(0, bytesRead) };
+  async source(region) {
+    const file = await open(await this.#file(region.basemap, `The map of ${region.name}`));
+    return {
+      read: async (offset, length) => {
+        const data = new Uint8Array(length);
+        const { bytesRead } = await file.read(data, 0, length, offset);
+        return data.buffer.slice(0, bytesRead);
+      },
+      close: () => file.close(),
     };
-    const tiles = new PMTiles({ getKey: () => region.id, getBytes });
-    try {
-      this.#tiles.set(region.id, { tiles, file, header: await tiles.getHeader() });
-    } catch {
-      await file.close();
-      throw new Plain(`The map of ${region.name} can't be read.`);
-    }
-  }
-
-  hasMap = (id) => this.#tiles.has(id);
-  zooms = (id) => [this.#tiles.get(id).header.minZoom, this.#tiles.get(id).header.maxZoom];
-
-  /** A tile, unpacked. Null where there is none. */
-  async tile(id, z, x, y) {
-    const tile = await this.#tiles.get(id)?.tiles.getZxy(z, x, y);
-    return tile ? new Uint8Array(tile.data) : null;
-  }
-
-  /** The paths and roads around these places, as `[lon, lat]`s, in pieces as the tiles cut them. */
-  async *ways(id, places) {
-    for await (const { type, coordinates } of this.shapes(id, places, "roads", ({ kind }) => WAYS.has(kind))) {
-      if (type === "LineString") yield coordinates;
-      if (type === "MultiLineString") yield* coordinates;
-    }
-  }
-
-  /** What a layer of the map has around these places. */
-  async *shapes(id, places, layer, isWanted = () => true) {
-    const zoom = this.zooms(id)[1];
-    const wanted = new Set();
-    for (const [lon, lat] of places) {
-      // 100 m to each side, as a road can be in the next tile.
-      const [up, side] = [0.0009, 0.0009 / Math.cos((lat * Math.PI) / 180)];
-      for (const dx of [-side, side]) for (const dy of [-up, up]) wanted.add(tileAt(lon + dx, lat + dy, zoom).join());
-    }
-    for (const [x, y] of [...wanted].map((key) => key.split(",").map(Number))) {
-      const data = await this.tile(id, zoom, x, y);
-      const features = data && new VectorTile(new PbfReader(data)).layers[layer];
-      for (let index = 0; index < (features?.length ?? 0); index += 1) {
-        const feature = features.feature(index);
-        if (isWanted(feature.properties)) yield feature.toGeoJSON(x, y, zoom).geometry;
-      }
-    }
-  }
-
-  async close() {
-    for (const { file } of this.#tiles.values()) await file.close();
-    this.#tiles.clear();
   }
 }
-
-export const isIn = ([lon, lat], [west, south, east, north]) => lon >= west && lon <= east && lat >= south && lat <= north;
-
-const tileAt = (lon, lat, zoom) => [
-  Math.floor(((lon + 180) / 360) * 2 ** zoom),
-  Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** zoom),
-];
 
 async function isRight(path, bytes, sha256) {
   let file;

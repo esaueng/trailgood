@@ -1,9 +1,16 @@
 // The map: the app's own style over the base maps on this computer, with our trails, the stretches to look at, and the drawing.
-import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, setWorkerUrl } from "/maplibre/maplibre-gl.mjs";
+import { addProtocol, LngLatBounds, Map as MapLibre, Marker, NavigationControl, setWorkerUrl } from "/maplibre/maplibre-gl.mjs";
 
 setWorkerUrl(`${location.origin}/maplibre/maplibre-gl-worker.mjs`);
 
 const dark = matchMedia("(prefers-color-scheme: dark)");
+
+/** Gets the tiles of addresses that begin with `ours://` from the page itself: `load(region, z, x, y)` has the bytes, or null. */
+export const serveTiles = (load) =>
+  addProtocol("ours", async ({ url }) => {
+    const [region, ...place] = url.slice("ours://".length).split("/");
+    return { data: (await load(region, ...place.map(Number))) ?? new ArrayBuffer(0) };
+  });
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const lines = (all, properties = () => ({})) => ({
   type: "FeatureCollection",
@@ -13,6 +20,8 @@ const lines = (all, properties = () => ({})) => ({
 export class ReviewMap {
   #map;
   #regions;
+  #tiles;
+  #isDark;
   #data = { trails: lines([]), sent: lines([]), drawn: lines([]) };
   #numbers = [];
   #dots = [];
@@ -23,9 +32,12 @@ export class ReviewMap {
   #moving = null;
   #changed = () => {};
 
-  static async open(container, regions, secret) {
+  /** `tiles` is where the tiles are, `headers` go with each request for one, and `isDark` is for a page that is always dark. */
+  static async open(container, regions, { tiles, headers, isDark = false }) {
     const self = new ReviewMap();
     self.#regions = regions;
+    self.#tiles = tiles;
+    self.#isDark = isDark;
     self.#map = new MapLibre({
       container,
       style: await self.#style(),
@@ -34,13 +46,12 @@ export class ReviewMap {
       dragRotate: false,
       pitchWithRotate: false,
       maxZoom: 19,
-      // Only the page itself knows it.
-      transformRequest: (url) => (url.startsWith(`${location.origin}/api/`) ? { url, headers: { "TrailGood-Review": secret } } : { url }),
+      transformRequest: (url) => (headers && url.startsWith(tiles) ? { url, headers } : { url }),
     });
     self.#map.touchZoomRotate.disableRotation();
     self.#map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     self.#map.on("style.load", () => self.#addOurs());
-    dark.addEventListener("change", async () => self.#map?.setStyle(await self.#style(), { diff: false }));
+    if (!isDark) dark.addEventListener("change", async () => self.#map?.setStyle(await self.#style(), { diff: false }));
     self.#map.on("click", ({ lngLat }) => self.#add([lngLat.lng, lngLat.lat]));
     self.#map.getCanvas().addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || !self.#parts) return;
@@ -53,10 +64,10 @@ export class ReviewMap {
 
   /** The style of the app without what comes from other files: heights and their lines. Each region has its own layers. */
   async #style() {
-    const style = await (await fetch(`/style-${dark.matches ? "dark" : "light"}.json`)).json();
+    const style = await (await fetch(`/style-${this.#isDark || dark.matches ? "dark" : "light"}.json`)).json();
     const sources = {};
     for (const { id, bbox, zooms } of this.#regions) {
-      const source = { type: "vector", tiles: [`${location.origin}/api/tiles/${id}/{z}/{x}/{y}`], bounds: bbox, minzoom: zooms[0], maxzoom: zooms[1] };
+      const source = { type: "vector", tiles: [`${this.#tiles}/${id}/{z}/{x}/{y}`], bounds: bbox, minzoom: zooms[0], maxzoom: zooms[1] };
       sources[`basemap-${id}`] = source;
       sources[`wide-${id}`] = { ...source, maxzoom: Math.min(7, zooms[1]) };
     }

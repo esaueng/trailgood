@@ -616,7 +616,9 @@ needs the owner, step by step, and is in [the service's README](share/README.md#
 **Behind it**
 
 - [x] A small upload service and a private review page. Published data stays plain files, so the app never depends on
-      it. The page runs only on the owner's computer, and has been tried with invented lines so far.
+      it. The page runs on the owner's computer, and has been tried with invented lines so far.
+- [ ] A [private site](admin/README.md) for the owner, with the same page for the phone, what waits, and the state of the data, the servers
+      and the app. Built and tried with invented data. Not live yet. Reviewing routes and photos comes there too.
 - [ ] Accounts and photos are kept apart from the open trail data, and only the people who review can see what is
       waiting. Say how long things stay in backups after they are deleted.
 - [ ] Update the privacy policy and the privacy details in the App Store before the first hiker can sign in.

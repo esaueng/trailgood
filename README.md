@@ -190,7 +190,8 @@ For a TestFlight build, commit your changes and run `scripts/testflight.sh`. It 
 | `Vendor/madegood/` | [MadeGood](https://github.com/esaueng/madegood), pinned |
 | `Pack/` | The trails that come with both apps, and maps for the tests (not in git) |
 | `DESIGN.md`, `Design/` | How the app looks and talks, and the signs all devices share |
-| `share/` | The service that takes the hikes people send, share.trailgood.app. It also has the page for looking at them, which runs only on your own computer, and the service for published routes, which is switched off. What it stores, and how to look at a hike and deploy, is in [its README](share/README.md). |
+| `share/` | The service that takes the hikes people send, share.trailgood.app. It also has the page for looking at them on your own computer, and the service for published routes, which is switched off. What it stores, and how to look at a hike and deploy, is in [its README](share/README.md). |
+| `admin/` | The owner's private site, admin.trailgood.app, where only one person gets in: what waits, lines that hikers sent, drawing trails, and how the trail data, the servers and the app are. Not live yet. How it is locked is in [its README](admin/README.md). |
 | `site/` | The website, trailgood.app. How to change and deploy it is in [docs/site.md](docs/site.md) |
 
 ## What comes from MadeGood
