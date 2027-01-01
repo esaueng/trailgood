@@ -51,24 +51,26 @@ function share(draft, lines, off) {
   const side = 111_320 * Math.cos((lat0 * Math.PI) / 180);
   const flat = (line) => line.map(([lon, lat]) => [(lon - lon0) * side, (lat - lat0) * 110_600]);
   const places = parts.flatMap((part) => along(flat(part)));
-  const edge = (index, pick) => places.reduce((most, place) => pick(most, place[index]), places[0][index]);
+  const edge = (index, pick) => places.reduce((most, { place }) => pick(most, place[index]), places[0].place[index]);
   const [west, south, east, north] = [edge(0, Math.min) - off, edge(1, Math.min) - off, edge(0, Math.max) + off, edge(1, Math.max) + off];
   const pieces = lines.flatMap((line) => {
     const all = flat(line);
     return all.slice(1).map((to, index) => [...all[index], ...to]);
   }).filter(([x0, y0, x1, y1]) => Math.max(x0, x1) >= west && Math.min(x0, x1) <= east && Math.max(y0, y1) >= south && Math.min(y0, y1) <= north);
-  return places.filter((place) => pieces.some((piece) => distance(place, piece) <= off)).length / places.length;
+  const length = (some) => some.reduce((sum, { stands }) => sum + stands, 0);
+  return length(places.filter(({ place }) => pieces.some((piece) => distance(place, piece) <= off))) / length(places);
 }
 
-/** Places on a line, evenly far apart, so that a stretch counts by its length and not by its points. */
+/** Places on a line, each with the meters of it that it `stands` for, so that a stretch counts by its length and not by its points. */
 function along(line) {
   const found = [];
   for (let index = 1; index < line.length; index += 1) {
     const [[x0, y0], [x1, y1]] = [line[index - 1], line[index]];
-    const count = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / STEP));
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    const count = Math.max(1, Math.round(length / STEP));
     for (let step = 0; step < count; step += 1) {
       const t = (step + 0.5) / count;
-      found.push([x0 + t * (x1 - x0), y0 + t * (y1 - y0)]);
+      found.push({ place: [x0 + t * (x1 - x0), y0 + t * (y1 - y0)], stands: length / count });
     }
   }
   return found;

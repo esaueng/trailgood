@@ -107,6 +107,25 @@ test("a drawing is live only when most of its very line is published, from its o
   assert.equal(inTrails(survey, [{ geometry: { type: "MultiLineString", coordinates: [beside(500)] }, properties: {} }]), null);
 });
 
+test("how much of a drawing is published goes by its length, and not by its points", () => {
+  const at = (...xs) => way(...xs.map((x) => [x, 0]));
+  /** Every meter, or a little more, as where somebody drew with care. */
+  const dense = Array.from({ length: 41 }, (_, index) => index * 1.106);
+  const long = dense.at(-1) + 99.54;
+  // 40 of 41 segments, but 31% of the length. Then the one long segment alone: 69%, and 90% in a longer drawing.
+  const drawn = (...parts) => ({ ...survey, features: parts.map((coordinates) => ({ geometry: { type: "LineString", coordinates } })) });
+  const one = drawn(at(...dense, long));
+  assert.equal(inTrails(one, trail(at(...dense), FROM)), null);
+  // The rest is within 30 m of it, but that isn't live.
+  assert.equal(inTrails(one, trail(at(dense.at(-1), long), FROM)), "near");
+  assert.equal(inTrails(drawn(at(...dense, 450)), trail(at(dense.at(-1), 450), FROM)), "most");
+  // The same with parts, which lie 200 m apart.
+  const parts = drawn(at(...dense), at(244, 300), at(500, 950));
+  assert.equal(inTrails(parts, trail(at(500, 950), FROM)), "most");
+  assert.equal(inTrails(parts, [...trail(at(...dense), FROM), ...trail(at(244, 300), FROM)]), null);
+  assert.equal(inTrails(parts, [...trail(at(...dense), FROM), ...trail(at(244, 300), FROM), ...trail(at(500, 950), FROM)]), "all");
+});
+
 test("a stretch of another field report nearby doesn't make a drawing live", () => {
   const from = { kind: "field_report", url: ABOUT, map: "TrailGood, with the help of hikers' GPS" };
   // A tenth of the length, 11 m beside it.
