@@ -54,6 +54,13 @@ export async function forget(storage, ids, open = []) {
   await each(ids, (id) => storage.delete(marksOf(id).filter((mark) => mark !== AT.going(id) || !open.includes(id))));
 }
 
+/**
+ * From here on a route is being taken back, whatever happens. The mark says which upload of it was there, if any: the same ID can come again, from
+ * a new account of the same person.
+ */
+export const mark = (storage, id, account, version) =>
+  storage.put(AT.going(id), '{"format":1}', { customMetadata: { account, ...(version && { version }) } });
+
 /** So many of an account are remembered as taken back. */
 const GONE = 100;
 export const takenBack = (own, id) => ({
@@ -72,6 +79,17 @@ const isTaken = (own) => Math.abs(Date.now() - own.deleting.at) < OWN;
 const notNow = () => new Refused(503);
 
 /**
+ * ms. R2 writes only if the ETag is the one that was read, and that is made of what is in the file. Two accounts that can be read always differ, but
+ * two that can't may be the same. For those the time of the upload counts, as any other is later. R2 ignores it beside an ETag that fits, and may
+ * count it in whole seconds. So a file that is younger than that has to wait.
+ */
+const SECOND = 1000;
+const asOldAs = (there) => {
+  if (Date.now() - there.uploaded.getTime() < SECOND) throw notNow();
+  return { uploadedBefore: new Date(there.uploaded.getTime() + SECOND) };
+};
+
+/**
  * Deletes an account and all it has, as it is now. Until it is gone, nobody can sign in or send anything to it. Only the person may ask for that.
  * Whoever just goes on where it was cut off says which deletion was `seen`, and does nothing when it isn't there any more.
  *
@@ -87,20 +105,26 @@ export async function leave(storage, account, seen) {
   if (seen && there?.customMetadata?.deleting !== seen) return false;
   const own = there && storedAccount(await there.text());
   if (own?.deleting && isTaken(own)) throw notNow();
+  const isSame = own === undefined ? asOldAs(there) : sameAs(there);
   const routes = own?.routes ?? {};
   const ids = new Set(Object.keys(routes));
+  const uploads = new Map();
   // Also what the account doesn't know of, such as from a try that was cut off.
   for (const folder of ["routes", "going"]) {
-    for await (const [id, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (customMetadata?.account === account) ids.add(id);
+    for await (const [id, { customMetadata, version }] of inFolder(storage, folder, { include: ["customMetadata"] })) {
+      if (customMetadata?.account !== account) continue;
+      ids.add(id);
+      if (folder === "routes") uploads.set(id, version);
+    }
   }
   // A route comes after its account. So what was found is from this one, unless there is another by now.
-  if ((await storage.head(key))?.etag !== there?.etag) throw notNow();
-  await each(ids, (id) => storage.put(AT.going(id), '{"format":1}', { customMetadata: { account } }));
+  if ((await storage.head(key))?.version !== there?.version) throw notNow();
+  await each(uploads, ([id, version]) => mark(storage, id, account, version));
 
   const by = random(8);
   const begun = { format: 1, sessions: [], routes, gone: [], deleting: { by, at: Date.now() } };
   // Also when there is no account, or one could come while the rest goes.
-  if (!(await storage.put(key, JSON.stringify(begun), { onlyIf: sameAs(there), customMetadata: { deleting: by } }))) throw notNow();
+  if (!(await storage.put(key, JSON.stringify(begun), { onlyIf: isSame, customMetadata: { deleting: by } }))) throw notNow();
   if (ids.size) await forget(storage, [...ids]);
   /** Only if nobody else has taken it over, and with all of the time again for the last step. */
   await edit(storage, key, (now) => {
@@ -134,8 +158,11 @@ export async function finish(storage) {
   const isThere = ([id]) => routes.has(id);
   await each([...marks.filter(isThere), ...marks.filter((mark) => !isThere(mark))].slice(0, 50), async ([id, more]) => {
     const route = await storage.head(AT.route(id));
-    // The mark is made by whoever has the route. So this can only be one that came later, from somebody else.
-    if (route && route.customMetadata?.account !== more?.account) return storage.delete(AT.going(id));
+    // This one came later than the mark, so the mark is done. Unless its account has taken it back too: it can have come just after the mark was made.
+    if (route && route.version !== more?.version) {
+      const there = await storage.get(AT.account(route.customMetadata?.account));
+      if (!(there && storedAccount(await there.text())?.gone.includes(id))) return storage.delete(AT.going(id));
+    }
     try {
       if (more?.account) await edit(storage, AT.account(more.account), (own) => (own && !own.deleting ? takenBack(own, id) : undefined));
       going.push(id);

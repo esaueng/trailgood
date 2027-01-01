@@ -2,7 +2,7 @@
 import { counted } from "../hike.js";
 import { read, say } from "../request.js";
 import { accountOf, endSignIn, personOf } from "./apple.js";
-import { edit, forget, leave, takenBack } from "./gone.js";
+import { edit, forget, leave, mark, takenBack } from "./gone.js";
 import { current } from "./list.js";
 import { AT, each, isID, random, reasonIn, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
 
@@ -149,7 +149,7 @@ async function takeBack(request, env) {
   if (there && there.customMetadata?.account !== account) throw new Refused(403, "notYours");
   let isKnown = Boolean(there);
   // From here on it is taken back, whatever happens: once the account has forgotten it, nobody else would know.
-  await storage.put(AT.going(id), '{"format":1}', { customMetadata: { account } });
+  await mark(storage, id, account, there?.version);
   try {
     await edit(storage, AT.account(account), (own) => {
       if (!own || own.deleting) throw new Refused(401, "signIn");

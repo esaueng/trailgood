@@ -318,14 +318,19 @@ more.
 It is about the account as it is at the first look. First each of its routes gets the mark that it is being taken back (`going/<id>`), as if the hiker had
 taken back all of them. So from then on they go, whatever cuts it off and whatever becomes of the account. Only then the account gets its own
 mark, and only if nobody has changed it since that look. Otherwise this is a 503, and the app says that it didn't finish and can be done again. That way
-it can never hit a new account of the same person, or a route that was published later: that one has no mark.
+it can never hit a new account of the same person, or a route that was published later. That one has no mark, and if it has the same ID as an old one,
+the mark names another upload. One gap is left, as R2 deletes by the name only: a request that stands still while it deletes, until the person is back and
+has sent a route with the very same ID again, deletes that one too. The app makes a new ID each time.
 
 While the account has its mark nobody can sign in or send anything, from any phone. Whatever cuts it off, the rest is done by the next try, by the
 next sign-in, or when the list is made the next time. For one minute it belongs to the request that began it, and everybody else gets a 503. That is
 because R2 can't delete something only if it hasn't changed: of two that are at the last step, the slower one could otherwise delete a new account.
 So that request looks once more before the last step. Only the person can begin a deletion.
 
-An account that can't be read can be deleted like any other, as every route has the name of its account in the metadata.
+An account that can't be read can be deleted like any other, as every route has the name of its account in the metadata. Only how it is told from a
+new one differs. R2 writes only if the ETag is still the same, and that is made of what is in the file, so two damaged files can have the same one. For
+these the time of the upload is the condition. It stands alone, as R2 ignores it beside an ETag that fits. In the first second after such a file was
+written, the deletion is a 503, as R2 may count in whole seconds.
 
 ### What is stored
 
@@ -338,7 +343,7 @@ ends with `.json`.
 | `routes/<id>` | Worker | `account`, `name`, `length`, `line`. Written once and never changed. The account is in its metadata too |
 | `reports/<id>/<reason>` | Worker | That somebody has reported it for this. Not who, when or how often |
 | `nonces/<hash>` | Worker | That a sign-in was used |
-| `going/<id>` | Worker | That this route is being taken back, or goes with its account, which is in the metadata. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
+| `going/<id>` | Worker | That this route is being taken back, or goes with its account, which is in the metadata. So is the `version` that R2 gave this upload of the route, if it was there. The mark is done when there is another upload by now, unless the account has taken that back too. Made before anything is changed and gone at the end, so that the next list finishes what was cut off |
 | `list` | Worker | [The list](#the-list), as phones get it. In the metadata, `swept`: when everything was last looked at, `unfinished` while routes may be missing and nobody gets it, and `unreadable`: how many files couldn't be read, if any ([Damaged files](#damaged-files)) |
 | `approved/<id>` | Review | The mark of a person's yes: `{"format":1,"sha256":"…"}`, of the route as they saw it |
 | `published/<id>` | Review | The signature: `{"format":1,"key":"routes-1","ed25519":"…"}` |

@@ -277,6 +277,79 @@ test("a route whose taking back was cut off goes also when the account can't be 
   }
 });
 
+test("a route that comes while it is being taken back goes with that, or the account still knows of it", async () => {
+  let [gone, kept] = [0, 0];
+  for (let steps = 0, isOver = false; !isOver; steps += 1) {
+    for (let at = 0, isWhole = false; !isWhole; at += 1) {
+      const { session, account } = await begin();
+      const late = invented(3);
+      let count = 0;
+      // It comes before step `steps` of the taking back, and that is cut off at `at`.
+      storage.before = async () => {
+        const step = count++;
+        if (step === steps) {
+          const { before } = storage;
+          storage.before = async () => {};
+          await ask("POST", "routes", late, session);
+          storage.before = before;
+        }
+        if (step >= at) throw new Error("Cut off");
+      };
+      await ask("POST", "routes/take-back", { id: late.id }, session);
+      storage.before = async () => {};
+      isOver = count <= steps;
+      isWhole = count <= at;
+      mock.timers.tick(11 * MINUTE);
+      await listed();
+      const step = `step ${steps}, cut off at ${at}`;
+      fits(account, step);
+      assert.ok(!storage.files.has(AT.going(late.id)), step);
+      if (storage.files.has(AT.route(late.id))) kept += 1;
+      else if (own(account).gone.includes(late.id)) gone += 1;
+    }
+  }
+  assert.ok(gone > 5 && kept > 0, `${gone} ${kept}`);
+});
+
+test("the mark of a late taking back takes no route from a new account", async () => {
+  let count = 0;
+  // It is about the upload that is there at its first look. By then it has read the account and the route.
+  for (let steps = 2, isOver = false; !isOver; steps += 1) {
+    for (let at = steps, isWhole = false; !isWhole; at += 1) {
+      const { session, account, published } = await begin();
+      const again = invented(3, { id: published });
+      const step = `step ${steps}, cut off at ${at}`;
+      let [asked, isBack] = [0, false];
+      storage.before = async () => {
+        const now = asked++;
+        if (now === steps) {
+          const { before } = storage;
+          storage.before = async () => {};
+          // From then on all of it goes by the ID. R2 can't delete one upload and leave another.
+          const isForgotten = own(account).gone.includes(published);
+          if ((await remove()).status === 200) {
+            await back(again, step);
+            isBack = !isForgotten;
+          }
+          storage.before = before;
+        }
+        if (now >= at) throw new Error("Cut off");
+      };
+      await ask("POST", "routes/take-back", { id: published }, session);
+      storage.before = async () => {};
+      isOver = asked <= steps;
+      isWhole = asked <= at;
+      // This is only about the mark. Here it got as far as the new account.
+      if (!isBack || own(account).gone.includes(published)) continue;
+      mock.timers.tick(11 * MINUTE);
+      assert.deepEqual(await listed(), [published], step);
+      fits(account, step);
+      count += 1;
+    }
+  }
+  assert.ok(count > 0, String(count));
+});
+
 /** Somebody is back after the deletion, with a route that is on the list. */
 async function back(route, step) {
   const { status, body } = await signIn();
@@ -338,19 +411,20 @@ test("whoever is late with a deletion leaves a new account alone, also when one 
   };
   for (const [way, work] of Object.entries(late)) {
     for (const [isFirst, isSecond] of [[false, false], [true, false], [false, true], [true, true]]) {
-      for (const pause of [0, 2 * MINUTE]) {
+      // With another route, or with one that has the same ID as before. That one only at once: R2 can't delete one upload and leave another.
+      for (const [pause, isAgain] of [[0, false], [2 * MINUTE, false], [0, true]]) {
         let count = 0;
         for (let steps = 0, isOver = false; !isOver; steps += 1) {
-          let account;
-          if (way === "the deletion") ({ account } = await begin());
+          let [account, published] = [];
+          if (way === "the deletion") ({ account, published } = await begin());
           // Cut off right after it began, with everything still there.
           else for (let at = 0; !own(account)?.deleting; at += 1) {
-            ({ account } = await begin());
+            ({ account, published } = await begin());
             await cutOff(at, remove);
           }
           if (isFirst) damage(account, "{", way === "the deletion");
           mock.timers.tick(11 * MINUTE);
-          const other = invented(3);
+          const other = invented(3, isAgain && { id: published });
           const key = AT.account(account);
           let [hasLooked, isEarly, isLast, isBack] = [false, false, false, false];
           const { get } = storage;
@@ -359,7 +433,7 @@ test("whoever is late with a deletion leaves a new account alone, also when one 
             hasLooked ||= what[0] === key;
             return there;
           };
-          const step = `step ${steps}, ${way}, ${isFirst}, ${isSecond}, ${pause} ms`;
+          const step = `step ${steps}, ${way}, ${isFirst}, ${isSecond}, ${pause} ms, ${isAgain}`;
           const done = await atStep(steps, work, async (what, which) => {
             isEarly = !hasLooked;
             isLast = what === "delete" && which === key;
@@ -369,8 +443,8 @@ test("whoever is late with a deletion leaves a new account alone, also when one 
             await listed();
             if ((await remove()).status !== 200) return;
             await back(other, step);
-            // Not with the same bytes as before: R2 tells two files apart by what is in them.
-            if (isSecond) damage(account, "{{", true);
+            // With the same bytes as the old one, so that both have the same ETag.
+            if (isSecond) damage(account, "{", true);
             isBack = true;
           });
           isOver = done.isOver;
@@ -419,6 +493,10 @@ test("a sign-in takes nothing away from a deletion that another phone has begun 
 test("a deletion can be asked for when the account can't be read", async () => {
   const { account } = await begin();
   damage(account, "{", true);
+  // Within the same second R2 may not tell it from another upload. The app says that it can be done again.
+  mock.timers.tick(999);
+  assert.equal((await remove()).status, 503);
+  mock.timers.tick(1);
   assert.equal((await remove()).status, 200);
   assert.deepEqual([names(), await listed()], [[], []]);
 });
@@ -434,7 +512,7 @@ test("marks that wait for an account that can't be read take no turn from the ot
   const marks = () => names().filter((name) => name.startsWith("v1/going/")).length;
   const { saved } = storage.files.get(AT.account(account));
   damage(account, "{", true);
-  for (const id of [waiting, published]) storage.set(AT.going(id), '{"format":1}', { customMetadata: { account } });
+  for (const id of [waiting, published]) storage.set(AT.going(id), '{"format":1}', { customMetadata: { account, version: storage.files.get(AT.route(id)).version } });
   mock.timers.tick(11 * MINUTE);
   // At once, as it is still published.
   assert.deepEqual(await listed(), []);
