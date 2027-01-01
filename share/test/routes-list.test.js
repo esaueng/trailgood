@@ -158,16 +158,30 @@ test("cut off at any step, the next time puts it right, and the hiker learns why
 test("more than one turn can do is done in the next ones", async () => {
   const storage = new Storage();
   const ids = Array.from({ length: 320 }, (_, number) => add(storage, invented(number % 50)));
-  assert.equal((await idsOf(storage)).length, 150);
+  // Without a list, such as when it was lost, nobody gets a part of it: phones would throw the other routes away.
+  assert.deepEqual([await current(storage), await current(storage)], [null, null]);
+  assert.deepEqual(await idsOf(storage), [...ids].sort());
+  // One that is there gets longer with each turn.
+  const more = Array.from({ length: 160 }, (_, number) => add(storage, invented(number % 50)));
+  age(storage);
+  assert.equal((await idsOf(storage)).length, 470);
+  age(storage);
+  assert.equal((await idsOf(storage)).length, 480);
   for (const id of ids.slice(0, 200)) storage.set(AT.refused(id), '{"format":1,"reason":"name"}');
   for (let turn = 0; turn < 3; turn += 1) {
     age(storage);
     await current(storage);
   }
-  assert.deepEqual(await idsOf(storage), ids.slice(200).sort());
+  assert.deepEqual(await idsOf(storage), [...ids.slice(200), ...more].sort());
   const { routes } = JSON.parse(storage.files.get(AT.account(ACCOUNT)).saved);
   assert.equal(ids.slice(0, 200).every((id) => routes[id] === "name"), true);
   assert.ok(![...storage.files.keys()].some((key) => key.startsWith("v1/refused/")));
+});
+
+test("where nothing is published, the list is empty and finished", async () => {
+  const storage = new Storage();
+  assert.deepEqual(await idsOf(storage), []);
+  assert.equal(storage.files.get(AT.list).customMetadata.unfinished, undefined);
 });
 
 test("what belongs to nobody any more is thrown away, and old sign-ins too", async () => {

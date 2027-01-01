@@ -4,42 +4,55 @@ import { AT, each, entry, idOf, inFolder, linesOf, marksOf, numberOf, REASONS, s
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
+/** ms. After so long somebody else tries to finish a list that nobody can have yet. Whoever is at it needs less. */
+const SOON = 60_000;
 /** So many a turn, as a Worker may only ask the storage so often. The rest comes the next time. */
 const AT_ONCE = 150;
 
-/** The list, brought up to date when it is old. */
+/** The list, brought up to date when it is old. Null while there is none that has all routes. */
 export async function current(storage) {
   const there = await storage.head(AT.list);
+  const { swept = 0, unfinished } = there?.customMetadata ?? {};
   // Not since it was written: that is also done whenever a route is taken back.
-  if (!(Math.abs(Date.now() - Number(there?.customMetadata?.swept ?? 0)) <= OLD)) {
+  if (!(Math.abs(Date.now() - Number(swept)) <= (unfinished ? SOON : OLD))) {
     try {
       await renew(storage, there);
     } catch {
       // The old one is still right, but for what was decided since.
     }
   }
-  return storage.get(AT.list);
+  const list = await storage.get(AT.list);
+  return list?.customMetadata?.unfinished ? null : list;
 }
 
+/** What a list is called that doesn't have all routes yet. */
+const UNFINISHED = { unfinished: "yes" };
+
 async function renew(storage, old) {
-  // Whoever writes this first does the work, and the others take the old list meanwhile.
+  // Whoever writes this first does the work, and the others take the old list meanwhile. When there is none, such as the first time or when it was
+  // lost, they have to wait: this one is empty, and only says that somebody is at it.
   const before = old && (await storage.get(AT.list, { onlyIf: sameAs(old) }));
   if (old && !before?.body) return;
   const text = before ? await before.text() : "";
-  const now = Date.now();
-  if (!(await putList(storage, linesOf(text), numberOf(text), now, old))) return;
+  const swept = String(Date.now());
+  const isWhole = old && !old.customMetadata?.unfinished;
+  if (!(await putList(storage, linesOf(text), numberOf(text), { swept, ...(!isWhole && UNFINISHED) }, old))) return;
   await finish(storage);
   for (let turn = 0; turn < 3; turn += 1) {
     const there = await storage.get(AT.list);
     const text = await there.text();
     const lines = linesOf(text);
-    const next = await sweep(storage, lines);
+    const { next, isAll } = await sweep(storage, lines);
+    const wasWhole = !there.customMetadata?.unfinished;
+    if (wasWhole && next.join() === lines.join()) return;
+    // More than one turn can do: whoever asks next goes on at once. A list that phones already have only gets longer with each turn.
+    const state = wasWhole || isAll ? { swept } : { swept: "0", ...UNFINISHED };
     // Not when somebody took a route back meanwhile.
-    if (next.join() === lines.join() || (await putList(storage, next, numberOf(text), now, there))) return;
+    if (await putList(storage, next, numberOf(text), state, there)) return;
   }
 }
 
-/** Carries out what was decided. Gives the lines of the new list. */
+/** Carries out what was decided. Gives the lines of the new list, and whether that is all of them. */
 async function sweep(storage, lines) {
   const names = async (folder) => {
     const found = new Set();
@@ -87,15 +100,16 @@ async function sweep(storage, lines) {
   const live = new Set([...published].filter((id) => routes.has(id)));
   const kept = lines.filter((line) => live.has(idOf(line)));
   const have = new Set(kept.map(idOf));
+  const missing = [...live].filter((id) => !have.has(id));
   const fresh = [];
-  await each([...live].filter((id) => !have.has(id)).slice(0, AT_ONCE), async (id) => {
+  await each(missing.slice(0, AT_ONCE), async (id) => {
     const [mark, text] = [await storage.get(AT.published(id)), await storage.get(AT.route(id))];
     const route = text && storedRoute(await text.text(), id);
     const signature = mark && JSON.parse(await mark.text());
     if (route && /^[a-z0-9-]{1,40}$/.test(signature?.key) && /^[A-Za-z0-9+/]{86}==$/.test(signature.ed25519)) fresh.push(entry(route, signature));
   });
   // By their IDs, which are random. So nothing tells which came first.
-  return [...kept, ...fresh].sort();
+  return { next: [...kept, ...fresh].sort(), isAll: missing.length <= AT_ONCE };
 }
 
 async function reasonIn(mark) {
