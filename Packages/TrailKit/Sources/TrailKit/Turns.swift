@@ -44,6 +44,7 @@ public struct Turns: Sendable {
     /// In the order in which they come, for the walk as it is drawn and for the other way round.
     let forward: [Junction]
     let backward: [Junction]
+    private let isThereAndBack: Bool
 
     /// Degrees, for the squares along the walk in which the trails count: some 500 ft to each side at least.
     static let corridor = 0.002
@@ -73,8 +74,12 @@ public struct Turns: Sendable {
         let search = TurnSearch(course, graph, names)
         let places = search.places()
         forward = search.junctions(at: places, isForward: true)
-        backward = course.kind == .thereAndBack ? [] : search.junctions(at: places, isForward: false)
+        isThereAndBack = course.kind == .thereAndBack
+        backward = isThereAndBack ? [] : search.junctions(at: places, isForward: false)
     }
+
+    /// In the direction in which the hiker walks it. There and back has only one.
+    func list(isForward: Bool) -> [Junction] { isForward || isThereAndBack ? forward : backward }
 }
 
 /// Finds them. Only while they are worked out.
@@ -580,8 +585,38 @@ public struct TurnGuide: Sendable {
         var aroundEarlier = 25.0
         /// A turn so far away, m, that the hiker comes by it again.
         var forgottenAfter = 200.0
+        /// While the hiker walks, a fix says for so long, s, where they are. GPS only counts as lost much later.
+        var freshFor = 8.0
+        /// Facing further than this from the way the walk comes to a junction, degrees, nobody can use a hand there, and from less
+        /// than the other one on they can again.
+        var facesAway = (from: 60.0, until: 45.0)
+        /// The same junction in other `Turns` is no further away than this, m.
+        var same = 25.0
+    }
+
+    /// What it reads of a tracker. It is small, so that one can be kept.
+    public struct Moment: Sendable {
+        fileprivate let course: RouteCourse
+        fileprivate let spots: [HikeTracker.Spot]
+        fileprivate let left: Double
+        fileprivate let fix: GPSFix
+        fileprivate let heading: Double?
+        fileprivate let isUnderWay: Bool
+
         /// How much has to speak against any other place on the walk, m.
-        var sureBy = 40.0
+        private static let sureBy = 40.0
+
+        /// Where a saved hike was left, also in a break. Nil as below.
+        public init?(leftBy tracker: HikeTracker) { self.init(tracker.withoutBreak) }
+
+        /// Nil whenever nobody may be led along the walk.
+        init?(_ tracker: HikeTracker) {
+            guard let walk = tracker.spotsOnWalk(sureBy: Self.sureBy), let fix = tracker.lastFix, let left = walk.left
+            else { return nil }
+            (course, spots, self.left, self.fix) = (walk.course, walk.spots, left, fix)
+            heading = tracker.isWalking ? tracker.heading : nil
+            isUnderWay = tracker.progress?.isUnderWay ?? false
+        }
     }
 
     /// One of `forward` or `backward`.
@@ -591,13 +626,17 @@ public struct TurnGuide: Sendable {
     }
 
     /// A turn with how long its junction is, m.
-    private typealias Next = (turn: NextTurn, key: Key, wide: Double)
+    private typealias Next = (turn: NextTurn, key: Key, wide: Double, comes: Double)
 
     private let turns: Turns
     private let config = Config()
     /// What to show now.
     public private(set) var next: NextTurn?
     private var nextKey: Key?
+    /// Which way the walk comes to it, degrees true.
+    private var comes = 0.0
+    /// The hiker stands and faces elsewhere, so that they could take a hand there for another trail.
+    private var facesAwayFrom: Key?
     /// It is time to tell the hiker of `next`.
     public private(set) var isDue = false
     private var told: Set<Key> = []
@@ -606,7 +645,33 @@ public struct TurnGuide: Sendable {
     public var isAwaited: Bool { toldLast != nil }
     private var passed: Set<Key> = []
 
-    public init(_ turns: Turns) { self.turns = turns }
+    /// - Parameters:
+    ///   - before: The one until now, when the turns were worked out anew during a hike. What it has told isn't told again.
+    ///   - left: Where a hike that goes on was left. The hiker was told of a turn that was due there.
+    public init(_ turns: Turns, after before: TurnGuide? = nil, leftAt left: Moment? = nil) {
+        self.turns = turns
+        if let before {
+            told = Set(before.told.compactMap { same($0, in: before.turns) })
+            passed = Set(before.passed.compactMap { same($0, in: before.turns) })
+            toldLast = before.toldLast.flatMap { same($0, in: before.turns) }
+        }
+        if let left {
+            follow(left)
+            if isDue { tell() }
+            forgetNext()
+        }
+    }
+
+    /// The same place on the walk, walked in the same direction.
+    private func same(_ key: Key, in old: Turns) -> Key? {
+        let (was, list) = (old.list(isForward: key.isForward), turns.list(isForward: key.isForward))
+        guard was.indices.contains(key.index) else { return nil }
+        let junction = was[key.index]
+        func away(_ i: Int) -> Double { abs(list[i].from - junction.from) }
+        return list.indices.filter {
+            away($0) <= config.same && list[$0].place.distance(to: junction.place) <= config.same
+        }.min { away($0) < away($1) }.map { Key(isForward: key.isForward, index: $0) }
+    }
 
     /// The hiker was told, or doesn't want to be.
     public mutating func tell() {
@@ -614,14 +679,61 @@ public struct TurnGuide: Sendable {
         isDue = false
     }
 
+    /// The hiker couldn't be told of the last one after all. While there still is time they are.
+    public mutating func takeBack() {
+        if let toldLast { told.remove(toldLast) }
+        toldLast = nil
+    }
+
+    private mutating func forgetNext() { (next, nextKey, isDue) = (nil, nil, false) }
+
     /// Call after each fix, and whenever the tracker has noticed something else.
-    public mutating func follow(_ tracker: HikeTracker) {
-        (next, nextKey, isDue) = (nil, nil, false)
-        guard let walk = tracker.spotsOnWalk(sureBy: config.sureBy), let fix = tracker.lastFix, let left = walk.left,
-            fix.horizontalAccuracy ?? .infinity <= config.maximumAccuracy
-        else { return }
+    /// - Parameter newest: When the last fix was, also when it was too poor for the tracker. The one before says nothing any more then.
+    public mutating func follow(_ tracker: HikeTracker, newest: Double? = nil) {
+        guard let moment = Moment(tracker), newest ?? moment.fix.t <= moment.fix.t,
+            moment.fix.horizontalAccuracy ?? .infinity <= config.maximumAccuracy
+        else { return forgetNext() }
+        follow(moment)
+    }
+
+    /// Call about once a second: without new fixes a hiker who walks is soon somewhere else. One who stands still isn't.
+    /// - Returns: Whether there is no turn to show any more.
+    public mutating func tick(at now: Double, _ tracker: HikeTracker) -> Bool {
+        guard next != nil, let fix = tracker.lastFix, now - fix.t > config.freshFor, tracker.isOnTheMove else {
+            return false
+        }
+        forgetNext()
+        return true
+    }
+
+    /// Which way the hiker faces.
+    /// - Parameters:
+    ///   - direction: By the compass, degrees true. Nil when that doesn't know, and then the last one counts.
+    ///   - isWalking: Then they go along the walk, whatever the compass says.
+    public mutating func face(_ direction: Double?, isWalking: Bool) {
+        guard !isWalking, let next, let nextKey else { return facesAwayFrom = nil }
+        let wasAway = facesAwayFrom == nextKey
+        // Nor does it change back and forth where it begins to be near.
+        guard next.distance <= NextTurn.near * (wasAway ? 1.2 : 1) else { return facesAwayFrom = nil }
+        if let direction {
+            let limit = wasAway ? config.facesAway.until : config.facesAway.from
+            facesAwayFrom = abs(TrailGraph.turn(from: comes, to: direction)) > limit ? nextKey : nil
+        } else if !wasAway {
+            facesAwayFrom = nil
+        }
+    }
+
+    /// `next` for who looks at the screen.
+    public var seen: NextTurn? {
+        guard var turn = next, let nextKey, facesAwayFrom == nextKey else { return next }
+        (turn.way, turn.onto) = (.look, nil)
+        return turn
+    }
+
+    private mutating func follow(_ walk: Moment) {
+        forgetNext()
+        let (fix, left, heading) = (walk.fix, walk.left, walk.heading)
         let accuracy = max(fix.horizontalAccuracy ?? 0, 5)
-        let heading = tracker.isWalking ? tracker.heading : nil
         var found: Next?
         for (i, spot) in walk.spots.enumerated() {
             guard let one = turn(from: spot, on: walk.course, heading: heading, accuracy: accuracy, isFirst: i == 0)
@@ -637,7 +749,7 @@ public struct TurnGuide: Sendable {
                 // Where the way to a loop meets it, it goes on to both sides.
                 if other.turn.way != one.turn.way {
                     // At the very start of one any way is right.
-                    guard tracker.progress?.isUnderWay ?? false else { return }
+                    guard walk.isUnderWay else { return }
                     found?.turn.way = .look
                 }
                 if other.turn.onto != one.turn.onto { found?.turn.onto = nil }
@@ -646,13 +758,14 @@ public struct TurnGuide: Sendable {
             }
         }
         // What is at the end of the walk is no turn on it.
-        guard var (turn, key, wide) = found, turn.distance <= config.shownFrom, turn.distance + wide < left - 15 else {
+        guard var (turn, key, wide, comes) = found, turn.distance <= config.shownFrom, turn.distance + wide < left - 15
+        else {
             return
         }
         turn.distance = max(turn.distance, 0)
         // From far away that says nothing.
         if turn.way == .look, !turn.isNear { return }
-        (next, nextKey) = (turn, key)
+        (next, nextKey, self.comes) = (turn, key, comes)
         let speed = min(max(fix.speed ?? 1.4, 0.7), 3)
         var within = min(
             max(speed * config.toldBefore + accuracy, config.toldWithin.lowerBound), config.toldWithin.upperBound)
@@ -664,7 +777,7 @@ public struct TurnGuide: Sendable {
     private mutating func turn(
         from spot: HikeTracker.Spot, on course: RouteCourse, heading: Double?, accuracy: Double, isFirst: Bool
     ) -> Next? {
-        let list = spot.isForward || course.kind == .thereAndBack ? turns.forward : turns.backward
+        let list = turns.list(isForward: spot.isForward)
         guard !list.isEmpty else { return nil }
         let length = course.length
         let here = spot.isForward ? spot.offset : length - spot.offset
@@ -713,7 +826,7 @@ public struct TurnGuide: Sendable {
         }
         return (
             NextTurn(way: way, distance: nearest.distance, onto: junction.onto, place: junction.place),
-            key(nearest.index), junction.to - junction.from
+            key(nearest.index), junction.to - junction.from, junction.comes
         )
     }
 

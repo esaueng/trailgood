@@ -43,7 +43,7 @@ struct TurnWalker {
             GPSFix(
                 t: time, latitude: place.latitude, longitude: place.longitude, horizontalAccuracy: accuracy,
                 speed: speed))
-        guide.follow(tracker)
+        guide.follow(tracker, newest: time)
         shown.append(guide.next)
         if guide.isDue, let next = guide.next {
             told.append(
@@ -328,6 +328,116 @@ struct TurnGuideTests {
         var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
         walker.walk(line, accuracy: 45)
         #expect(walker.told.isEmpty && walker.shown.allSatisfy { $0 == nil })
+    }
+
+    /// The tracker leaves out fixes that are too poor, and then the last good one says nothing any more.
+    @Test func aFixThatIsLeftOutTakesTheDirectionAway() throws {
+        let line = fromWest + leg(90).dropFirst()
+        var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-90, 0)])
+        #expect(walker.shown.last??.way == .right && walker.told.isEmpty)
+        let last = walker.tracker.lastFix
+        // Here it would be time to tell.
+        for east in stride(from: -88.6, through: -30, by: 1.4) {
+            walker.fix(at: at(east, 0), speed: 1.4, accuracy: 60)
+            #expect(walker.shown.last! == nil)
+        }
+        #expect(walker.tracker.lastFix == last && walker.told.isEmpty)
+        walker.walk([at(-28, 0), at(-20, 0)])
+        #expect(walker.ways == [.right])
+    }
+
+    @Test func withoutNewFixesOnlyWhoStandsKeepsTheDirection() throws {
+        let line = fromWest + leg(90).dropFirst()
+        var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-90, 0)])
+        let last = try #require(walker.tracker.lastFix?.t)
+        var (walks, stands) = (walker, walker)
+        #expect(!walks.guide.tick(at: last + 5, walks.tracker) && walks.guide.next?.way == .right)
+        #expect(walks.guide.tick(at: last + 10, walks.tracker) && walks.guide.next == nil && !walks.guide.isDue)
+        // Core Location says so, and sends nothing more.
+        stands.tracker.setStill(true)
+        #expect(!stands.guide.tick(at: last + 900, stands.tracker) && stands.guide.next?.way == .right)
+        // Or the last fix does.
+        walker.stand(at: at(-90, 0), 1)
+        #expect(!walker.guide.tick(at: last + 15, walker.tracker) && walker.guide.next?.way == .right)
+    }
+
+    /// The turns are worked out again during a hike, as when something turned out to be closed.
+    @Test func workedOutAgainItIsNotToldAgain() throws {
+        var walker = try #require(TurnWalker(square, .loop, trails: trails))
+        walker.walk([at(0, 0), at(470, 0)])
+        #expect(walker.ways == [.left] && walker.guide.isAwaited)
+        // Closed at another corner, where there is nothing to say any more.
+        let again = Turns(along: walker.course, among: [testHike(trails)], closed: [[at(0, 500), at(-400, 500)]])
+        #expect(again.forward.map(\.way) != walker.turns.forward.map(\.way))
+        walker.guide = TurnGuide(again, after: walker.guide)
+        #expect(walker.guide.isAwaited)
+        walker.walk([at(471, 0), at(490, 0)])
+        #expect(walker.ways == [.left] && walker.shown.last??.way == .left)
+        // The next one is, and so is the first one on the second lap and the other way round.
+        walker.walk([at(490, 0), at(500, 0), at(500, 500), at(0, 500), at(0, 0), at(480, 0)])
+        #expect(walker.ways == [.left, .left, .left])
+        walker.guide = TurnGuide(walker.turns, after: walker.guide)
+        walker.walk([at(480, 0), at(500, 0), at(500, 400), at(500, 0), at(400, 0)])
+        #expect(walker.ways == [.left, .left, .left, .right])
+    }
+
+    /// The app was closed, and the hike goes on.
+    @Test func whatWasDueWhereTheHikeWasLeftIsNotToldAgain() throws {
+        let line = fromWest + leg(90).dropFirst()
+        for (left, isToldLater, isPaused) in [(-30.0, false, false), (-30, false, true), (-120, true, false)] {
+            var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+            walker.walk([at(-400, 0), at(left, 0)])
+            #expect(walker.ways == (isToldLater ? [] : [.right]))
+            walker.told = []
+            if isPaused { walker.tracker.pause(at: walker.time) }
+            walker.guide = TurnGuide(walker.turns, leftAt: TurnGuide.Moment(leftBy: walker.tracker))
+            walker.time += 1
+            if isPaused { walker.tracker.goOn(at: walker.time) }
+            #expect(walker.guide.next == nil && walker.guide.isAwaited == !isToldLater)
+            walker.walk([at(left + 1, 0), at(0, 0), at(0, -200)])
+            #expect(walker.ways == (isToldLater ? [.right] : []))
+        }
+    }
+
+    @Test func whatCouldNotBeToldIsStillToCome() throws {
+        let line = fromWest + leg(90).dropFirst()
+        var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-30, 0)])
+        #expect(walker.ways == [.right])
+        walker.guide.takeBack()
+        #expect(!walker.guide.isAwaited)
+        walker.walk([at(-29, 0), at(0, 0), at(0, -200)])
+        #expect(walker.ways == [.right, .right])
+        // Past it nothing is left to take back.
+        walker.guide.takeBack()
+        walker.walk([at(0, -200), at(0, -300)])
+        #expect(walker.ways == [.right, .right])
+    }
+
+    /// A hand is as seen from the way the walk comes to the junction, which is from the west here.
+    @Test func whoStandsThereAndFacesElsewhereLooksAtTheMap() throws {
+        let line = fromWest + leg(90).dropFirst()
+        var walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-10, 0)])
+        func seen(_ direction: Double?, isWalking: Bool = false) -> Turns.Way? {
+            walker.guide.face(direction, isWalking: isWalking)
+            return walker.guide.seen?.way
+        }
+        #expect(seen(nil) == .right && seen(90) == .right && seen(145) == .right && seen(35) == .right)
+        #expect(seen(155) == .look && walker.guide.seen?.distance == walker.guide.next?.distance)
+        // What is told doesn't change with it.
+        #expect(walker.guide.next?.way == .right)
+        // Around the limit it stays, and a compass that doesn't know changes nothing.
+        #expect(seen(145) == .look && seen(155) == .look && seen(nil) == .look && seen(140) == .look)
+        #expect(seen(130) == .right && seen(145) == .right && seen(nil) == .right)
+        #expect(seen(270) == .look && seen(270, isWalking: true) == .right)
+        #expect(seen(270) == .look)
+        // From far away it only says what comes.
+        walker = try #require(TurnWalker(line, .oneWay, trails: [fromWest, leg(90), leg(0)]))
+        walker.walk([at(-400, 0), at(-200, 0)])
+        #expect(seen(270) == .right)
     }
 
     @Test func aGapInGPSOverATurn() throws {

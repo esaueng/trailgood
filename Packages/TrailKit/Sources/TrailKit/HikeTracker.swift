@@ -372,6 +372,9 @@ public struct HikeTracker: Sendable {
     /// The hiker is moving, so `heading` is the way they face.
     public var isWalking: Bool { !isStill && !isLost && (lastFix?.t ?? 0) - headingAt <= config.walkingFor }
 
+    /// By the last fix the hiker wasn't standing. Without a measured speed it is `isWalking`.
+    var isOnTheMove: Bool { !isStill && (lastFix?.speed.map { $0 >= config.minimumSpeed } ?? isWalking) }
+
     /// The shortest way back along the trail to where the hiker joined it. Off the trail it begins at `nearest`, and
     /// its length has the way there in it. Nil when none is known that keeps clear of every closed part, and after a
     /// break or a restart until GPS says where the hiker is now: that can be on the other side of one. Without a trail it is the
@@ -798,6 +801,13 @@ public struct HikeTracker: Sendable {
         guard pausedAt == nil else { return }
         pausedAt = now
         isLost = false
+    }
+
+    /// As it was when the break began. For what depends on where the hiker was then.
+    var withoutBreak: HikeTracker {
+        var tracker = self
+        tracker.pausedAt = nil
+        return tracker
     }
 
     /// The hike goes on, from wherever the hiker is now.
