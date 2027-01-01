@@ -56,9 +56,25 @@ public struct WalkedTimes: Sendable, Equatable {
         return own.flatMap(spot(near:))
     }
 
+    /// The same for a photo that is there already, when its hike has another recording now. What it said of its own place is gone, but
+    /// for the place it got by that.
+    public func spot(of photo: HikePhoto) -> PhotoSpot? {
+        // Where the old recording had the hiker at that time says nothing against the new one.
+        if let old = photo.spot, old.isByTime, let time = photo.takenAt, let spot = spot(at: time) { return spot }
+        var spot = spot(of: PhotoFacts(takenAt: photo.takenAt, place: photo.spot?.place))
+        if photo.spot?.isByTime == true { spot?.isByTime = true }
+        return spot
+    }
+
     // MARK: By time
 
     func spot(at time: Double) -> PhotoSpot? {
+        var spot = place(at: time)
+        spot?.isByTime = true
+        return spot
+    }
+
+    private func place(at time: Double) -> PhotoSpot? {
         guard let first = stays.first, let last = stays.last else { return nil }
         if time < first.from { return first.from - time <= Self.near ? first.spot : nil }
         if time > last.to { return time - last.to <= Self.near ? last.spot : nil }
@@ -131,6 +147,13 @@ extension WalkedTimes.Stay {
     fileprivate var spot: PhotoSpot { PhotoSpot(place: place, along: along) }
 }
 
+/// The times of a hike, and of which recording of it they are.
+public struct RecordedTimes: Sendable {
+    public let version: HikeStore.Version
+    /// Nil when that can't be read.
+    public let times: WalkedTimes?
+}
+
 /// Notes them while a saved hike is followed again.
 struct WalkedTimesFinder {
     private var stays: [WalkedTimes.Stay] = []
@@ -178,10 +201,41 @@ struct WalkedTimesFinder {
 }
 
 extension HikeStore {
-    /// Follows the whole recording again, so not for the main thread.
-    public func times(of recording: HikeRecording) throws -> WalkedTimes {
+    /// Which recording of a hike is on the disk. One that came from the watch in its place is another.
+    public struct Version: Sendable, Hashable {
+        fileprivate var endedAt: Double?
+        fileprivate var pauses: [HikeRecording.Pause]?
+        // Of the file with the fixes. Another one in its place is never the same in all of these.
+        fileprivate var number: UInt64 = 0
+        fileprivate var bytes: Int64 = 0
+        fileprivate var seconds = 0
+        fileprivate var parts = 0
+    }
+
+    public func version(of recording: HikeRecording) -> Version {
+        var version = Version(endedAt: recording.endedAt, pauses: recording.pauses)
+        var info = stat()
+        if stat(gpsFile(of: recording).path, &info) == 0 {
+            (version.number, version.bytes) = (UInt64(info.st_ino), Int64(info.st_size))
+            (version.seconds, version.parts) = (Int(info.st_mtimespec.tv_sec), Int(info.st_mtimespec.tv_nsec))
+        }
+        return version
+    }
+
+    /// Follows the whole recording again, so not for the main thread. Nil when the hike isn't there any more.
+    public func times(of hike: HikeRecording.ID) -> RecordedTimes? {
+        let read = Self.changes.withLock { _ -> (HikeRecording, Version, Data?)? in
+            guard let recording = saved(hike) else { return nil }
+            return (recording, version(of: recording), try? Data(contentsOf: gpsFile(of: recording)))
+        }
+        guard let (recording, version, gps) = read else { return nil }
+        let lines = gps.flatMap { try? Self.readGPS($0) }
+        return RecordedTimes(version: version, times: lines.map { Self.times(of: recording, $0.map(\.fix)) })
+    }
+
+    static func times(of recording: HikeRecording, _ fixes: [GPSFix]) -> WalkedTimes {
         var finder = WalkedTimesFinder()
-        let tracker = replay(try fixes(of: recording), of: recording) { finder.note($0, $1) }
+        let tracker = replay(fixes, of: recording) { finder.note($0, $1) }
         return finder.times(until: tracker.end(at: recording.endedAt ?? .infinity), pauses: recording.pauses ?? [])
     }
 }

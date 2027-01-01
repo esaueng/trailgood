@@ -22,9 +22,15 @@ struct SavedHikeView: View {
 
     /// Nil inside when the recording can't be read.
     private struct Looked { var review: HikeReview? }
+    /// The page reads all of it again for another recording of the hike. Its parts are miles or kilometers.
+    private struct Occasion: Hashable {
+        let version: HikeStore.Version?
+        var isMetric = false
+    }
     private struct OpenPhoto: Identifiable { let id: HikePhoto.ID }
 
     var body: some View {
+        let version = model.versions[recording.id]
         let walked = walked ?? model.knownLines(of: recording) ?? []
         let photos = model.photos.of(recording.id) ?? []
         SheetPage {
@@ -70,11 +76,16 @@ struct SavedHikeView: View {
         }
         .fullScreenCover(item: $photo) { PhotoViewer(hike: recording.id, shown: $0.id) }
         .task { await model.photos.read(recording.id) }
-        .task { self.walked = await model.lines(of: recording) }
+        .task(id: Occasion(version: version)) {
+            let lines = await model.lines(of: recording)
+            if !Task.isCancelled { self.walked = lines }
+        }
         .task { full = try? await edition?.hike(recording.hikeID) }
-        // The parts are miles or kilometers.
-        .task(id: Units.isMetric) { looked = Looked(review: await model.review(of: recording)) }
-        .task { lesson = await model.paces.lesson(of: recording.id) }
+        .task(id: Occasion(version: version, isMetric: Units.isMetric)) {
+            let review = await model.review(of: recording)
+            if !Task.isCancelled { looked = Looked(review: review) }
+        }
+        .task(id: Occasion(version: version)) { lesson = await model.paces.lesson(of: recording.id) }
         .sheet(isPresented: $asksToDelete) {
             let isOfWatch = recording.isWorkoutOfWatch == true
             // What the watch saved may be out of reach here, and is for sure while TrailGood may not add anything.

@@ -18,7 +18,10 @@ public struct PhotoFacts: Sendable, Equatable {
     public init(exif: [String: Any], gps: [String: Any], zone: TimeZone) {
         place = Self.place(gps)
         error = place == nil ? nil : (gps["HPositioningError"] as? NSNumber)?.doubleValue
-        guard let local = Self.seconds(exif["DateTimeOriginal"] as? String) else { return }
+        guard let local = Self.seconds(exif["DateTimeOriginal"] as? String) else {
+            takenAt = Self.time(gps)
+            return
+        }
         let part = (exif["SubsecTimeOriginal"] as? String).flatMap { Double("0.\($0)") } ?? 0
         if let offset = Self.offset(exif["OffsetTimeOriginal"] as? String) {
             takenAt = local - offset + part

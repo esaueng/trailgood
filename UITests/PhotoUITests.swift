@@ -150,6 +150,78 @@ final class PhotoUITests: XCTestCase {
         XCTAssertEqual(try files(of: edition), [])
     }
 
+    /// The file from the watch comes while the page is open: the hiker had walked back too, and had taken the second photo then.
+    func testGetTheirPlacesWhenMoreOfTheHikeComes() throws {
+        let edition = try editionWithAHike()
+        let app = edition.app()
+        try use(photos: [(0.3, ""), (1.6, "")], in: app)
+        let sign = URL.temporaryDirectory.appending(path: "Back-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: sign) }
+        app.launchEnvironment["WALKS_BACK_ON"] = sign.path
+        app.launch()
+        openTheHike(in: app)
+        raiseTheSheet(in: app)
+        addPhotos(in: app)
+        XCTAssertTrue(small(2, of: 2, in: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(said("1 of them has no place on the map", in: app).exists)
+        let map = app.descendants(matching: .any)["map"].firstMatch
+        XCTAssertEqual(map.label, "Map of where you walked, with 1 photo")
+        let first = small(1, of: 2, in: app).label
+
+        try Data().write(to: sign)
+        XCTAssertTrue(map.wait(for: \.label, toEqual: "Map of where you walked, with 2 photos", timeout: 20))
+        XCTAssertFalse(said("no place on the map", in: app).exists)
+        XCTAssertEqual(small(1, of: 2, in: app).label, first)
+        XCTAssertTrue(small(2, of: 2, in: app).label.hasSuffix("miles in"), small(2, of: 2, in: app).label)
+        keepPicture(of: app, "More of the hike has come")
+    }
+
+    /// They still come in when the page with the total is open, and the question says all that go.
+    func testTheQuestionCountsThoseThatCameSince() throws {
+        let edition = try editionWithAHike()
+        let app = edition.app()
+        try use(photos: [0.1, 0.3, 0.5, 0.7, 0.9].map { ($0, "slow") }, in: app)
+        app.launch()
+        openTheHike(in: app)
+        raiseTheSheet(in: app)
+        let add = add(in: app)
+        XCTAssertTrue(add.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        reveal(add, in: app)
+        add.tap()
+        openData(in: app)
+        XCTAssertTrue(
+            total(0, in: app).exists || total(1, in: app).exists || total(2, in: app).exists || total(3, in: app).exists
+        )
+        let delete = app.buttons["Delete all hikes"]
+        scroll(to: delete, in: app)
+        // By itself, with nothing opened again.
+        for _ in 0..<30 where !total(5, in: app).exists { sleep(1) }
+        XCTAssertTrue(total(5, in: app).exists)
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Your photos aren’t in it'")).firstMatch.exists)
+        delete.tap()
+        XCTAssertTrue(said("The 5 photos in them are deleted too", in: app).waitForExistence(timeout: 5))
+        app.buttons["Keep them"].tap()
+    }
+
+    private func openData(in app: XCUIApplication) {
+        go(to: "hikes", in: app)
+        app.buttons["Settings"].firstMatch.tap()
+        let data = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your data'")).firstMatch
+        scroll(to: data, in: app)
+        data.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Photos, '")).firstMatch
+                .waitForExistence(timeout: 10))
+    }
+
+    private func total(_ count: Int, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(
+            NSPredicate(
+                format: "label BEGINSWITH 'Photos, ' AND label CONTAINS %@", count == 0 ? ", None" : ", \(count), ")
+        ).firstMatch
+    }
+
     func testYourDataCountsThem() throws {
         let edition = try editionWithAHike()
         let app = edition.app()
@@ -159,15 +231,8 @@ final class PhotoUITests: XCTestCase {
         raiseTheSheet(in: app)
         addPhotos(in: app)
         XCTAssertTrue(small(2, of: 2, in: app).waitForExistence(timeout: 30))
-        go(to: "hikes", in: app)
-        app.buttons["Settings"].firstMatch.tap()
-        let data = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your data'")).firstMatch
-        scroll(to: data, in: app)
-        data.tap()
-        let line = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Photos, ' AND label CONTAINS ', 2, '")
-        ).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        openData(in: app)
+        XCTAssertTrue(total(2, in: app).waitForExistence(timeout: 10))
         let delete = app.buttons["Delete all hikes"]
         scroll(to: delete, in: app)
         delete.tap()

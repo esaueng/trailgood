@@ -104,6 +104,27 @@
             }
         }
 
+        /// A longer recording of the last hike comes, as from the watch: back again on the same way. It comes once the test has made
+        /// the file that it names.
+        static func walkBack(in store: HikeStore) async -> Bool {
+            guard let sign = ProcessInfo.processInfo.environment["WALKS_BACK_ON"] else { return false }
+            while !FileManager.default.fileExists(atPath: sign) { try? await Task.sleep(for: .milliseconds(300)) }
+            return await Task.detached {
+                guard let recording = store.all().first, let old = try? store.copy(of: recording),
+                    let last = old.lines.last
+                else { return false }
+                let back = old.lines.dropLast().reversed().map { line in
+                    var line = line
+                    line.ts = last.ts + (last.ts - line.ts)
+                    return line
+                }
+                var copy = HikeCopy(recording, lines: old.lines + back)
+                let end = store.tracker(of: copy, on: TrailGraph(lines: [])).end(at: copy.lines.last?.ts ?? last.ts)
+                copy.recording.end(end, fixes: copy.lines.count)
+                return (try? store.take(copy)) != nil
+            }.value
+        }
+
         func putMaps() async {
             for map in maps { try? await library.putMap(of: map, from: folder, hasContours: haveLines) }
         }

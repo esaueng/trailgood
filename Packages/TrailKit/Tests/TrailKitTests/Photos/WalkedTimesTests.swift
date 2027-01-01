@@ -32,7 +32,7 @@ struct WalkedTimesTests {
         let over = Self.start + (end ?? fixes.last?.t ?? 0)
         hike.end(store.replay(try store.fixes(of: hike), of: hike).end(at: over))
         try store.save(hike)
-        return try store.times(of: hike)
+        return try #require(store.times(of: hike.id)?.times)
     }
 
     /// East at 1.25 m/s, a fix every 2 s.

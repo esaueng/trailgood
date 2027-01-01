@@ -5,6 +5,14 @@ import WaterKit
 
 @testable import TrailKit
 
+extension HikeStore {
+    /// On the recording that there is.
+    func add(_ photo: HikePhoto, picture: Data, to hike: HikeRecording.ID) throws -> AddedPhoto {
+        guard let recording = saved(hike) else { return .hikeIsGone }
+        return try add(photo, picture: picture, to: hike, on: version(of: recording))
+    }
+}
+
 /// The files of the photos of a hike.
 struct HikePhotoTests {
     private var store: HikeStore
@@ -148,7 +156,8 @@ struct HikePhotoTests {
         let lines = (0..<20).map { RawFormat.GPSLine(ts: 1000 + Double($0), lat: 45, lon: -83.5, hacc: 5, spd: 1) }
         try store.take(HikeCopy(longer, lines: lines))
         #expect(store.saved(hike.id)?.distance == 2000)
-        #expect(store.photos(of: hike.id) == [one])
+        // Each at its place on the new line, as in `PhotosOfAReplacedHikeTests`.
+        #expect(store.photos(of: hike.id).map(\.id) == [one.id])
         #expect(try Data(contentsOf: store.picture(of: one.id, in: hike.id)) == Data("a".utf8))
     }
 

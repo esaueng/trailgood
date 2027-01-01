@@ -624,6 +624,7 @@ sheet and the camera. The map itself is never a new one.
     tap opens the first one.
   - They come in one after the other: "Adding photo 3 of 12", with "Stop". What didn't come in is said in a sentence, and the
     others are there all the same: "Couldn't load 2 photos. They may only be in iCloud. Try again with a connection."
+  - When the watch brings more of the hike, its photos get their places anew on that line, by the same rules, also on an open page.
   - Say "changes nothing in Photos", never that the original is still there: the hiker can have deleted it.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also
   right after the hike. Nothing else ever asks: no question, no badge, and nothing during a hike. The line says how it

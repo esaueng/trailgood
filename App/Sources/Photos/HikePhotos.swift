@@ -43,6 +43,9 @@ final class HikePhotos {
     /// Of the hikes that were looked at.
     private var photos: [HikeRecording.ID: [HikePhoto]] = [:]
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// Goes up with each change, so that nothing is taken for true that was read from the disk before it.
+    @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var counting: Task<Void, Never>?
     private let store: HikeStore
 
     init(_ store: HikeStore) { self.store = store }
@@ -53,9 +56,26 @@ final class HikePhotos {
     func picture(of photo: HikePhoto.ID, in hike: HikeRecording.ID) -> URL { store.picture(of: photo, in: hike) }
 
     func read(_ hike: HikeRecording.ID) async {
-        let found = await Self.find(hike, in: store)
-        // Once some are added or removed, those are known.
-        if photos[hike] == nil { photos[hike] = found }
+        if photos[hike] == nil { photos[hike] = await upToDate { await Self.find(hike, in: $0) } }
+    }
+
+    /// Reads again when something has changed meanwhile.
+    private func upToDate<Value: Sendable>(_ read: (HikeStore) async -> Value) async -> Value {
+        while true {
+            let before = changes
+            let value = await read(store)
+            if before == changes { return value }
+        }
+    }
+
+    private func haveChanged() {
+        changes += 1
+        // Only once somebody wanted to know how many there are.
+        guard total != nil, counting == nil else { return }
+        counting = Task {
+            await count()
+            counting = nil
+        }
     }
 
     @concurrent
@@ -63,17 +83,36 @@ final class HikePhotos {
         store.photos(of: hike)
     }
 
-    /// Call it when the page that shows the total is open.
-    func count() async { total = await Self.count(in: store) }
+    /// Call it when the page that shows the total is open, and before a question that says it. From then on it stays right by itself.
+    func count() async { total = await upToDate { await Self.count(in: $0) } }
 
     @concurrent
     private static func count(in store: HikeStore) async -> (count: Int, bytes: Int) { store.allPhotos() }
 
-    /// What the app left behind when it was closed while it added or removed some. At the start.
+    /// The hike has another recording now, such as a longer one from the watch, or couldn't be deleted as a whole.
+    func recordingHasChanged(_ hike: HikeRecording.ID) async {
+        await Self.place(hike, in: store)
+        haveChanged()
+        guard photos[hike] != nil else { return }
+        let found = await upToDate { await Self.find(hike, in: $0) }
+        if photos[hike] != nil { photos[hike] = found }
+    }
+
+    @concurrent
+    private static func place(_ hike: HikeRecording.ID, in store: HikeStore) async {
+        // Where they were is still better than nothing.
+        try? store.placePhotos(of: hike)
+    }
+
+    /// What the app left behind when it was closed while it added or removed some, or replaced a hike. At the start.
     func tidy() async {
+        await Self.tidyReplacements(store)
         guard adding == nil else { return }
         await Self.tidy(store)
     }
+
+    @concurrent
+    private static func tidyReplacements(_ store: HikeStore) async { store.tidyReplacements() }
 
     @concurrent
     private static func tidy(_ store: HikeStore) async {
@@ -103,11 +142,12 @@ final class HikePhotos {
         (adding, outcomes[hike]) = (Adding(hike: hike, count: sources.count), nil)
         work = Task {
             var outcome = Outcome()
-            let times = await Self.times(of: recording, in: store)
+            var times: RecordedTimes?
             for (index, source) in sources.enumerated() {
                 if Task.isCancelled { return }
                 adding?.number = index + 1
-                let came = await Self.take(source, to: hike, times, in: store)
+                let came: Came
+                (came, times) = await Self.take(source, to: hike, times, in: store)
                 // What came in after all shows, also after "Stop".
                 if case .added(let photo) = came { insert(photo, in: hike) }
                 if Task.isCancelled { return }
@@ -131,7 +171,11 @@ final class HikePhotos {
     private func finish(_ hike: HikeRecording.ID, _ outcome: Outcome?) { (adding, outcomes[hike]) = (nil, outcome) }
 
     private func insert(_ photo: HikePhoto, in hike: HikeRecording.ID) {
-        photos[hike] = ((photos[hike] ?? []) + [photo]).inOrder
+        // It can have been read from the disk already, and then from another recording of the hike.
+        if photos[hike]?.contains(where: { $0.id == photo.id }) != true {
+            photos[hike] = ((photos[hike] ?? []) + [photo]).inOrder
+        }
+        haveChanged()
     }
 
     /// Those that are in stay.
@@ -144,15 +188,19 @@ final class HikePhotos {
         case added(HikePhoto), wasThere, notLoaded, noPicture, noRoom, notSaved, hikeIsGone
     }
 
-    /// Follows the whole recording again, so off the main thread. Without it the photos have no place.
-    @concurrent
-    private static func times(of recording: HikeRecording, in store: HikeStore) async -> WalkedTimes? {
-        try? store.times(of: recording)
-    }
-
+    /// - Parameter times: From the last one, as each of them needs all of the recording followed again.
+    /// - Returns: Those for the next one. Another recording of the hike can have come from the watch.
     @concurrent
     private static func take(
-        _ source: any PhotoSource, to hike: HikeRecording.ID, _ times: WalkedTimes?, in store: HikeStore
+        _ source: any PhotoSource, to hike: HikeRecording.ID, _ times: RecordedTimes?, in store: HikeStore
+    ) async -> (Came, RecordedTimes?) {
+        var times = times
+        let came = await take(source, to: hike, &times, in: store)
+        return (came, times)
+    }
+
+    private nonisolated static func take(
+        _ source: any PhotoSource, to hike: HikeRecording.ID, _ times: inout RecordedTimes?, in store: HikeStore
     ) async -> Came {
         let original: URL
         do { original = try await source.file() } catch { return error.isNoRoom ? .noRoom : .notLoaded }
@@ -160,13 +208,19 @@ final class HikePhotos {
         guard !Task.isCancelled else { return .notLoaded }
         guard let copy = try? PhotoCopy(of: original) else { return .noPicture }
         guard !Task.isCancelled else { return .notLoaded }
-        let photo = HikePhoto(
-            takenAt: copy.facts.takenAt, spot: times?.spot(of: copy.facts), addedAt: Date.now.timeIntervalSince1970)
         do {
-            return switch try store.add(photo, picture: copy.picture, to: hike) {
-            case .added(let photo): .added(photo)
-            case .wasThere: .wasThere
-            case .hikeIsGone: .hikeIsGone
+            while true {
+                guard let now = times ?? store.times(of: hike) else { return .hikeIsGone }
+                times = now
+                let photo = HikePhoto(
+                    takenAt: copy.facts.takenAt, spot: now.times?.spot(of: copy.facts),
+                    addedAt: Date.now.timeIntervalSince1970)
+                switch try store.add(photo, picture: copy.picture, to: hike, on: now.version) {
+                case .added(let photo): return .added(photo)
+                case .wasThere: return .wasThere
+                case .hikeIsGone: return .hikeIsGone
+                case .hikeIsAnother: times = nil
+                }
             }
         } catch {
             return error.isNoRoom ? .noRoom : .notSaved
@@ -179,12 +233,14 @@ final class HikePhotos {
         try store.remove(photo, of: hike)
         photos[hike]?.removeAll { $0.id == photo }
         outcomes[hike] = nil
+        haveChanged()
     }
 
     /// The hike is deleted, and its photos with it.
     func forget(_ hike: HikeRecording.ID) {
         if adding?.hike == hike { stop() }
         (photos[hike], outcomes[hike]) = (nil, nil)
+        haveChanged()
     }
 
     /// The hiker has left the page, and has read what came of it.

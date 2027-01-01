@@ -75,6 +75,8 @@ extension HikeStore {
                 left.append(id)
             }
         }
+        // Also of one that never got its own folder.
+        left += tidyReplacements().filter { !hasFolder($0) && !left.contains($0) }
         return (gone, left)
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import WaterKit
 
 /// A photo that the hiker has added to a finished hike. The picture is a file of its own, and has nothing in it but the picture.
 public struct HikePhoto: Sendable, Hashable, Identifiable, Codable {
@@ -33,9 +34,11 @@ public struct PhotoSpot: Sendable, Hashable, Codable {
     public var along: Double
     /// False when the hiker came by here again and nobody knows which time it was. Then `along` is the first.
     public var isOnce: Bool
+    /// Found by the time of the photo, and not by what it said of its own place.
+    public var isByTime: Bool
 
-    public init(place: Coordinate, along: Double, isOnce: Bool = true) {
-        (self.place, self.along, self.isOnce) = (place, along, isOnce)
+    public init(place: Coordinate, along: Double, isOnce: Bool = true, isByTime: Bool = false) {
+        (self.place, self.along, self.isOnce, self.isByTime) = (place, along, isOnce, isByTime)
     }
 }
 
@@ -92,18 +95,28 @@ extension HikeStore {
         }.inOrder
     }
 
+    public func hasPhotos(_ hike: HikeRecording.ID) -> Bool { !disk.contents(of: photos(hike)).isEmpty }
+
     public enum AddedPhoto: Sendable, Equatable {
         case added(HikePhoto)
         /// The same picture is there already.
         case wasThere
         /// The hike was deleted meanwhile, and a photo doesn't bring it back.
         case hikeIsGone
+        /// Another recording of it has come meanwhile, so the photo needs its place on that one.
+        case hikeIsAnother
     }
 
-    /// - Parameter picture: A JPEG with nothing else in it, as `PhotoCopy` makes them.
-    public func add(_ photo: HikePhoto, picture: Data, to hike: HikeRecording.ID) throws -> AddedPhoto {
+    /// - Parameters:
+    ///   - picture: A JPEG with nothing else in it, as `PhotoCopy` makes them.
+    ///   - version: The recording on which the photo has its place, from `times(of:)`.
+    public func add(
+        _ photo: HikePhoto, picture: Data, to hike: HikeRecording.ID, on version: Version
+    ) throws -> AddedPhoto {
         try Self.changes.withLock { _ in
-            guard saved(hike) != nil else { return .hikeIsGone }
+            guard let recording = saved(hike) else { return .hikeIsGone }
+            // One that goes on again is another all the time. Its photos are placed once it is over.
+            guard recording.endedAt == nil || self.version(of: recording) == version else { return .hikeIsAnother }
             for other in photos(of: hike) {
                 let file = self.picture(of: other.id, in: hike)
                 if disk.size(of: file) == picture.count, try Data(contentsOf: file) == picture { return .wasThere }
@@ -127,6 +140,7 @@ extension HikeStore {
     public func remove(_ photo: HikePhoto.ID, of hike: HikeRecording.ID) throws {
         try Self.changes.withLock { _ in
             let folder = folder(of: photo, hike)
+            try removeNext(of: hike)
             // First what makes it a photo. A full disk allows no renaming, but this.
             try disk.remove(folder.appending(path: Self.aboutFile))
             try disk.remove(folder)
@@ -136,6 +150,82 @@ extension HikeStore {
     /// Before the hike itself: cut off in the middle, the hike is still there to be deleted, and no photo is left that nobody sees.
     /// Only while `changes` is locked.
     func removeAll(photosOf hike: HikeRecording.ID) throws { try disk.remove(photos(hike)) }
+
+    // MARK: On another recording
+
+    /// Where the hiker was on the recording that is to take the place of another.
+    struct NewTimes: Sendable {
+        let recording: HikeRecording
+        let lines: [RawFormat.GPSLine]
+        let times: WalkedTimes
+    }
+
+    private struct NeedsTimes: Error {
+        let recording: HikeRecording
+        let lines: [RawFormat.GPSLine]
+    }
+
+    /// Changes something with `changes` locked that can put another recording in the place of a hike. Following a whole day again takes
+    /// a moment, and the main thread may wait for `changes`. So that is done in between, and then the change begins anew: the hike
+    /// can be another one by then.
+    func replacing<Value: Sendable>(_ change: (NewTimes?) throws -> Value) throws -> Value {
+        var times: NewTimes?
+        while true {
+            do {
+                return try Self.changes.withLock { _ in try change(times) }
+            } catch let needs as NeedsTimes {
+                times = NewTimes(
+                    recording: needs.recording, lines: needs.lines,
+                    times: Self.times(of: needs.recording, needs.lines.map(\.fix)))
+            }
+        }
+    }
+
+    /// Nil for a hike without photos. Throws what makes `replacing` get them when these are none or of another recording, so before
+    /// anything is changed.
+    func check(
+        _ times: NewTimes?, for recording: HikeRecording, _ lines: [RawFormat.GPSLine]
+    ) throws -> WalkedTimes? {
+        guard try disk.list(photos(recording.id))?.isEmpty == false else { return nil }
+        guard let times, times.recording == recording, times.lines == lines else {
+            throw NeedsTimes(recording: recording, lines: lines)
+        }
+        return times.times
+    }
+
+    /// - Parameter folder: That of the hike, or what is to take its place.
+    func placePhotos(in folder: URL, on times: WalkedTimes) throws {
+        let all = folder.appending(path: Self.photosFolder, directoryHint: .isDirectory)
+        for folder in try disk.list(all) ?? [] where UUID(uuidString: folder.lastPathComponent) != nil {
+            let file = folder.appending(path: Self.aboutFile)
+            // One that was being removed has none.
+            guard disk.size(of: file) != nil else { continue }
+            let about = try Data(contentsOf: file)
+            // A damaged one is no photo any more, and no reason to keep the hike as it was.
+            guard var photo = try? JSONDecoder().decode(HikePhoto.self, from: about) else { continue }
+            let spot = times.spot(of: photo)
+            if spot == photo.spot { continue }
+            photo.spot = spot
+            try disk.write(JSONEncoder().encode(photo), to: file)
+        }
+    }
+
+    /// The same where the recording has changed without being replaced, as of a hike that went on after it was over. It follows all of
+    /// it again, so not for the main thread.
+    public func placePhotos(of hike: HikeRecording.ID) throws {
+        guard try disk.list(photos(hike))?.isEmpty == false else { return }
+        while let found = times(of: hike) {
+            let isDone = try Self.changes.withLock { _ in
+                guard let recording = saved(hike), recording.endedAt != nil, let times = found.times else {
+                    return true
+                }
+                guard version(of: recording) == found.version else { return false }
+                try placePhotos(in: folder(of: recording), on: times)
+                return true
+            }
+            if isDone { return }
+        }
+    }
 
     /// Removes what is left of photos that were being added or removed when the app was closed.
     public func tidyPhotos() {

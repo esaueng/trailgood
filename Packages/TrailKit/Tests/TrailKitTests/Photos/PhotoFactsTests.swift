@@ -42,6 +42,16 @@ struct PhotoFactsTests {
             taken("2026:12:20 09:41:12", "-05:00", gps: ["DateStamp": "2026:12:20", "TimeStamp": "14:00:00"]) == winter)
     }
 
+    /// Some cameras and apps write only that one.
+    @Test func theTimeOfTheSatellitesIsEnough() {
+        let gps: [String: Any] = ["DateStamp": "2026:12:20", "TimeStamp": "14:41:12"]
+        #expect(taken(nil, gps: gps) == winter)
+        #expect(taken("0000:00:00 00:00:00", "-05:00", gps: gps) == winter)
+        #expect(
+            taken(nil, gps: ["TimeStamp": "14:41:12"]) == nil && taken(nil, gps: ["DateStamp": "2026:12:20"]) == nil)
+        #expect(taken(nil, gps: ["DateStamp": "2026:13:40", "TimeStamp": "14:41:12"]) == nil)
+    }
+
     @Test func whatIsNoTimeIsNone() {
         for text in [nil, "", "0000:00:00 00:00:00", "    :  :     :  :  ", "2026:13:40 09:41:12", "2026-12-20"] {
             #expect(taken(text, "-05:00") == nil)

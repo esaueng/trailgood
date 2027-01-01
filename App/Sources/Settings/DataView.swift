@@ -107,7 +107,7 @@ struct DataView: View {
                             + (model.photos.total?.count ?? 0 > 0 ? " Your photos aren’t in it." : "")
                     ) { Task { await save() } }
                     .disabled(isSaving || isDeleting)
-                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { asksToDelete = true }
+                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { ask() }
                         .disabled(isSaving || isDeleting)
                 } else {
                     FactLine("There are no hikes to save or delete.")
@@ -157,6 +157,14 @@ struct DataView: View {
     }
 
     // MARK: Deleting
+
+    /// Some photos can have come in since the page was opened, and the question says how many go too.
+    private func ask() {
+        Task {
+            await model.photos.count()
+            asksToDelete = true
+        }
+    }
 
     private var question: some View {
         let hikes = model.recordings

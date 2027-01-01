@@ -168,6 +168,15 @@ struct Disk: Sendable {
         return stat(url.path, &info) == 0 ? Int(info.st_size) : nil
     }
 
+    /// Nil when there is no such folder. Throws when it is there and can't be read, which is not the same as an empty one.
+    func list(_ folder: URL) throws -> [URL]? {
+        do {
+            return try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
     func contents(of folder: URL) -> [URL] {
         (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     }

@@ -65,7 +65,8 @@ struct HikePhotosTests {
             CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(red: (seconds ?? 900) / 1000, green: 0.6, blue: 0.3, alpha: 1)
+        context.setFillColor(
+            red: (seconds ?? 900).truncatingRemainder(dividingBy: 1000) / 1000, green: 0.6, blue: 0.3, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         var properties: [CFString: Any] = [
             kCGImagePropertyTIFFDictionary: ["Model": "Secretmodel"],
@@ -190,6 +191,70 @@ struct HikePhotosTests {
         #expect(photos.total?.count == 0)
     }
 
+    // MARK: While the hike or its photos change
+
+    /// The same walk goes on for another 1 km, as the watch has recorded it.
+    private func walkOn() throws {
+        var longer = hike
+        let old = try store.copy(of: hike)
+        let more = stride(from: 802.0, through: 1600, by: 2).map { second in
+            RawFormat.GPSLine(
+                ts: Self.start + second, lat: 45 + second * 1.25 / 111_195, lon: -84, hacc: 5, spd: 1.25)
+        }
+        let all = old.lines + more
+        let tracker = store.tracker(of: HikeCopy(hike, lines: all), on: TrailGraph(lines: []))
+        longer.end(tracker.end(at: Self.start + 1600), fixes: all.count)
+        try store.take(HikeCopy(longer, lines: all))
+    }
+
+    /// The page shows their new places at once. One was on its way in with the old recording.
+    @Test func getTheirPlacesOnTheLongerHike() async throws {
+        try await add([Picked(try picture(160)), Picked(try picture(1200))])
+        #expect(photos.of(hike.id)?.map { $0.spot == nil } == [false, true])
+        let slow = Picked(try picture(1440), isSlow: true)
+        photos.add([slow], to: hike)
+        try await until { slow.asked.withLock { $0 } }
+        try walkOn()
+        await photos.recordingHasChanged(hike.id)
+        #expect(photos.of(hike.id)?.map { $0.spot.map { ($0.along / 100).rounded() } } == [2, 15])
+        try await until { photos.adding == nil }
+        let all = try #require(photos.of(hike.id))
+        #expect(
+            all.map { $0.spot.map { ($0.along / 100).rounded() } } == [2, 15, 18] && store.photos(of: hike.id) == all)
+    }
+
+    /// A first look at the page must not show what was read before the hike was replaced.
+    @Test func whatIsReadMeanwhileIsReadAgain() async throws {
+        try await add([Picked(try picture(1200))])
+        for _ in 0..<20 {
+            let other = HikePhotos(store)
+            async let reading: Void = other.read(hike.id)
+            try walkOn()
+            await other.recordingHasChanged(hike.id)
+            await reading
+            #expect(other.of(hike.id) == store.photos(of: hike.id) && other.of(hike.id)?.first?.spot != nil)
+            try store.take(HikeCopy(hike, lines: Array(store.copy(of: hike).lines.prefix(401))))
+        }
+    }
+
+    /// Nobody has to count again once they were counted.
+    @Test func theTotalStaysRight() async throws {
+        await photos.count()
+        #expect(photos.total?.count == 0)
+        photos.add(
+            [Picked(try picture(100)), Picked(try picture(200)), Picked(try picture(300), isSlow: true)], to: hike)
+        try await until { photos.total?.count == 2 }
+        #expect(photos.adding != nil)
+        try await until { photos.total?.count == 3 && photos.adding == nil }
+        let bytes = try #require(photos.total?.bytes)
+        try photos.remove(#require(photos.of(hike.id)?.first?.id), of: hike.id)
+        try await until { photos.total?.count == 2 }
+        #expect(photos.total?.bytes ?? 0 < bytes)
+        try store.delete(hike)
+        photos.forget(hike.id)
+        try await until { photos.total?.count == 0 }
+    }
+
     /// What the app was doing when it was closed, and what it is doing now.
     @Test func tidiesOnlyWhatIsOld() async throws {
         try await add([Picked(try picture(100))])
@@ -198,8 +263,12 @@ struct HikePhotosTests {
         let half = photos.picture(of: UUID(), in: hike.id).deletingLastPathComponent().appendingPathExtension("new")
         try FileManager.default.createDirectory(at: half, withIntermediateDirectories: true)
         for file in [new, old, half.appending(path: "photo.jpg")] { try Data("a".utf8).write(to: file) }
+        // And a hike that was being replaced.
+        let next = store.root.appending(path: "Next/\(hike.id)/Photos/\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: next, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: next.appending(path: "photo.jpg"))
         await photos.tidy()
-        #expect(onTheWay == [new.lastPathComponent] && files.count == 3)
+        #expect(onTheWay == [new.lastPathComponent] && files.count == 3, "\(files)")
         try FileManager.default.removeItem(at: new)
     }
 
