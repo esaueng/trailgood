@@ -281,6 +281,12 @@ struct PageView: View {
             if let edition, let opened = model.opened {
                 RouteView(plan: opened.plan, edition: edition, opened: opened)
             }
+        case .publish(let id):
+            if let edition, let plan = model.routes.first(where: { $0.id == id }) {
+                PublishView(plan: plan, edition: edition)
+            }
+        case .hikerRoute(let id): if let edition { HikerRouteView(id: id, edition: edition) }
+        case .hikerRoutes(let word): HikerRoutesView(word: word)
         case .draw(let drawing): if let edition { DrawView(drawing: drawing, edition: edition) }
         case .settings: if let edition { SettingsView(edition: edition) }
         case .maps(let region): if let edition { MapsView(edition: edition, picked: region) }
@@ -291,6 +297,7 @@ struct PageView: View {
         case .health: HealthView()
         case .watch: if let edition { WatchView(edition: edition) }
         case .data: DataView()
+        case .published: PublishedView()
         case .help: HelpView()
         case .about: if let edition { AboutView(edition: edition) }
         case .licenses: LicensesView()

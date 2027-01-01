@@ -16,10 +16,14 @@ final class Frame {
         case route(Route.ID)
         /// A route from a file, not saved yet.
         case opened
+        /// What others would get of a route, and what became of it.
+        case publish(Route.ID)
+        /// A route from another hiker, and those with a word in their name.
+        case hikerRoute(PublishedRoute.ID), hikerRoutes(String)
         /// A route on its way, on the map.
         case draw(RouteDrawing)
         /// Settings, and what is under it.
-        case settings, pace, units, kinds, warnings, health, watch, data, help, about, licenses
+        case settings, pace, units, kinds, warnings, health, watch, data, published, help, about, licenses
         /// The maps of the regions, with one picked. Nil for the one the hiker is in.
         case maps(Region.ID?)
         /// The rain map, for a place or for where the hiker is.

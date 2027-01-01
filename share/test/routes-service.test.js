@@ -1,9 +1,10 @@
 // Sending routes, taking them back, and the list that phones get: `pnpm test`.
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { approve, block, decline, publish, readRoute, takeDown, unblock } from "../routes/review.js";
-import { decode, encode, ROUTE } from "../routes/route.js";
+import { decode, encode, isName, ROUTE, routeIn } from "../routes/route.js";
 import { isSigned, signRoute } from "../routes/sign.js";
 import { invented, world } from "./routes-world.js";
 
@@ -22,6 +23,19 @@ const release = async (id) => {
 };
 const stateOf = async (id, session) => (await here.standing(session)).routes.find((route) => route.id === id);
 const isListed = async (id) => (await here.list()).some((route) => route.id === id);
+
+test("the app and the service understand the same", async () => {
+  // The app has the same file in its tests.
+  const example = JSON.parse(readFileSync(new URL("route-example.json", import.meta.url), "utf8"));
+  const [{ key, ed25519, ...route }] = example.list.routes;
+  assert.deepEqual(routeIn(route), route);
+  assert.equal(encode(example.places), route.line);
+  assert.deepEqual(decode(route.line), example.places);
+  assert.ok(await isSigned(route, { key, ed25519 }, { [key]: example.publicKey }));
+  assert.ok(!(await isSigned({ ...route, name: "Another" }, { key, ed25519 }, { [key]: example.publicKey })));
+  assert.deepEqual(example.goodNames.filter((name) => !isName(name)), []);
+  assert.deepEqual(example.badNames.filter(isName), []);
+});
 
 test("switched off, each address answers like one that doesn't exist", async () => {
   for (const isOn of ["off", "", "On"]) {

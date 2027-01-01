@@ -111,6 +111,7 @@ letter: "Start hike". No exclamation marks.
 | 6.9 mi around (once around the outside of a trail system) | 6.9 mi loop, when nothing on the map shows it |
 | All trails here, 11.6 mi | 11.6 mi hike |
 | Your own way (the part of a route that goes where you once walked, on no trail we know) | Off-trail, custom path |
+| From a hiker, Routes from hikers | Community, user route, by Anna |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
 | Dirt path | Dirt Natural |
@@ -518,6 +519,29 @@ sheet and the camera. The map itself is never a new one.
 - **A route made of a hike** looks like any other. "Made from" says which hike. It has no "Change the route" while a part of
   it is your own way, as only trails can be drawn along. Deleting the hike leaves the route, and the question says so.
 - A file can hold more than one line, or one with a gap. The longest line without a gap is opened, and the app says so.
+- **Publishing a route** is one quiet line, "Publish this route", at the end of the page of a route of the hiker's own. Nothing
+  else ever asks. The line says how it stands: "Waiting", "Published", "Not used". It is switched off so far.
+  - Its page shows exactly what others get, and nothing else: the line alone on the map, the name and the length. Then, in short
+    lines: a person looks at it first, it can be taken back, who has saved a copy keeps it, and what our server sees.
+  - When a route can't be published, one notice says why, and there is no button. Say "may be on private land", as we don't
+    know it. Only a route that stays on our trails, without a closed part, can be published.
+  - "Sign in with Apple" comes only after a tap on "Publish". Over Apple's own button, which nothing may change, it says that we
+    ask for neither the name nor the email address.
+  - "Not used" always comes with its reason. Without a signal it says "Waiting for a connection", never that something went wrong.
+  - The length is the one along the trails, and the same number everywhere: for who publishes it, in the lists, and on the page
+    that others open.
+  - "Delete your account" is under "Your data", and asks first. It says what goes and what stays. Without an answer, as when a hike
+    begins meanwhile, a notice says that it didn't finish and can be done again, and each route is "Not known". Never say that it
+    is deleted then, nor that it isn't. What still waited to be sent is "Not published" from then on, also when the deletion didn't
+    work, and goes only after another tap on "Publish".
+  - Deleting a route takes it back first. When that can't be written down, the route stays, and the app says so.
+  - A route of the hiker's own never looks like one from a hiker, also not in the days after it was taken back.
+- **A route from a hiker never looks like one of our trails.** "From a hiker" is on its line in every list, with the sign of a
+  person. On its page it stands right under the name, and again in a notice before the closures: that it isn't one of our
+  trails, and that we haven't walked it. Never say who made it, or when.
+  - It is in a group of its own, "Routes from hikers", after what we say about a trail, and is never mixed into a list of ours.
+  - What we know about its closures is worked out each time it is opened, as for every route.
+  - Saved, it is a route of one's own and looks like one. Reported, it is gone from that iPhone at once.
 
 ### On the trail
 
@@ -578,11 +602,12 @@ sheet and the camera. The map itself is never a new one.
   is."
 - With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
   map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
-- After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
-  pace mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
-  stays on your own devices." It asks for a name and starts out with one. If GPS was missing for a while, it says there that
-  only the longest part becomes the route, and how much that is. Afterwards the same place says "Open your route". A saved
-  hike in Hikes has it too. Nothing about it is sent, and sending a hike is never part of it.
+- After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the pace
+  mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
+  stays on your own devices." (Once routes can be published: "…, unless you publish it.") It asks for a name and starts out
+  with one. If GPS was missing for a while, it says there that only the longest part becomes the route, and how much that
+  is. Afterwards the same place says "Open your route". A saved hike in Hikes has it too. Nothing about it is sent, and
+  sending a hike is never part of it.
 - Under 330 ft and ten minutes "End hike" asks first, "You've hardly left", as that was most likely started by accident.
   Then nothing is saved. On the watch it says "Too short to save", with "Keep hiking" and "End".
 
@@ -672,13 +697,15 @@ sheet and the camera. The map itself is never a new one.
 - A hike that is in Apple Health too has two answers under "Delete this hike?": "Delete here and in Apple Health", and
   "Delete only here". One that the watch saved there says so, and that removing it may not work from the iPhone. While
   TrailGood may not add anything to Apple Health on the iPhone, the only answer is "Delete", with where to delete the
-  rest.
+  rest. If it waited to be sent to us, it stays here from the tap on, also when it couldn't be deleted.
+  When that can't be written down, nothing is deleted, and the app says that it didn't work.
 - **Your data** says what is on the iPhone, what leaves it and who sees that, and has everything to take along or
   delete.
   - "Save all hikes as files" makes a GPX file for each, such as "2026-12-20 Cedar Run Nature Trail.gpx", with its name, line and
     times, and hands over all of them in one go. It says how many, and which couldn't be saved.
   - "Delete all hikes" asks first, and has the same two answers as for one hike when any is in Apple Health. A hike under
-    way stays, and so do the routes. It says how many are deleted, and what is still there and why.
+    way stays, and so do the routes. It says how many are deleted, and what is still there and why. What waited to be sent to
+    us stays here from the tap on, also when its hike couldn't be deleted.
 
 ### Maps on the iPhone
 

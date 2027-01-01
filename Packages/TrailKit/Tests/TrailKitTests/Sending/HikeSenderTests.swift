@@ -130,6 +130,102 @@ struct HikeSenderTests {
         #expect(box.hikes.count == 1)
     }
 
+    /// All hikes are to be deleted, which can take a while and fail. A round that is under way doesn't go on with them.
+    @Test func whatIsToBeDeletedIsNotSentAnyMore() async throws {
+        let (first, firstCut) = try hike()
+        let (second, secondCut) = try hike(20_000)
+        let (kept, keptCut) = try hike(40_000)
+        for (hike, cut) in [(first, firstCut), (second, secondCut), (kept, keptCut)] { try sent.send(cut, of: hike.id) }
+        let onItsWay = Mutex<HikeRecording.ID?>(nil)
+        box.onPut.withLock { [sent, kept] in
+            $0 = {
+                // The first of the two that are to go. The other one still waits.
+                guard let states = try? sent.states, states[kept.id] == .sent || states[kept.id] == .waiting,
+                    let now = states.first(where: { $0.value == .leaving })?.key, now != kept.id
+                else { return }
+                onItsWay.withLock { $0 = $0 ?? now }
+                try? sent.stopSending { $0 != kept.id }
+            }
+        }
+        #expect(await run() == nil)
+        // What was on its way has arrived, and was taken back in the same round.
+        #expect(onItsWay.withLock(\.self) != nil)
+        #expect(try sent.states == [first.id: .takenBack, second.id: .takenBack, kept.id: .sent])
+        #expect(box.asked.count { $0 == "put" } == 2 && box.asked.count { $0 == "remove" } == 1)
+        #expect(Array(box.hikes.values) == [keptCut.line.body])
+        // They are still here, so they can be sent again, but only after another tap.
+        await run()
+        #expect(box.asked.count == 3)
+        box.onPut.withLock { $0 = nil }
+        #expect(try sent.send(secondCut, of: second.id))
+        await run()
+        #expect(try sent.states[second.id] == .sent)
+    }
+
+    /// The disk fails after so many changes, or the app is closed there, and then it is opened again.
+    @Test(arguments: 0..<8) func allOrNoneOfThemAreStopped(changes: Int) async throws {
+        let (first, firstCut) = try hike()
+        let (second, secondCut) = try hike(20_000)
+        // The first may have arrived.
+        try sent.send(firstCut, of: first.id)
+        box.state.withLock { $0.problems = [.broken] }
+        await run()
+        try sent.send(secondCut, of: second.id)
+        let left = Mutex(changes)
+        var quits = sent
+        quits.disk.willChange = {
+            try left.withLock { left in
+                left -= 1
+                if left < 0 { throw CocoaError(.fileWriteOutOfSpace) }
+            }
+        }
+        let isStopped = (try? quits.stopSending { _ in true }) != nil
+        // The write and its name come first.
+        #expect(isStopped == (changes >= 2))
+        #expect(
+            try sent.states
+                == (isStopped
+                    ? [first.id: .takingBack, second.id: .takenBack] : [first.id: .leaving, second.id: .waiting]))
+        // While the disk is still full, and once it works again.
+        var full = sent
+        full.disk.willWrite = { throw CocoaError(.fileWriteOutOfSpace) }
+        if isStopped { await HikeSender(hikes: hikes, sent: full, box: box).run { true } }
+        let again = HikeSender(hikes: hikes, sent: SentHikes(folder: place), box: box)
+        await again.run { true }
+        #expect(box.asked.count { $0 == "put" } == (isStopped ? 1 : 3))
+        #expect(
+            try sent.states
+                == (isStopped ? [first.id: .takenBack, second.id: .takenBack] : [first.id: .sent, second.id: .sent]))
+        #expect(!FileManager.default.fileExists(atPath: place.appending(path: "stopped").path))
+        #expect(!FileManager.default.fileExists(atPath: place.appending(path: "stopped.new").path))
+    }
+
+    /// The hike couldn't be deleted, and the mark is still there.
+    @Test(arguments: [false, true]) func anotherTapSendsWhatWasStopped(isDamaged: Bool) async throws {
+        let (hike, cut) = try hike()
+        let (other, otherCut) = try self.hike(20_000)
+        for (hike, cut) in [(hike, cut), (other, otherCut)] { try sent.send(cut, of: hike.id) }
+        let left = Mutex(2)
+        var quits = sent
+        quits.disk.willChange = {
+            try left.withLock { left in
+                left -= 1
+                if left < 0 { throw CocoaError(.fileWriteOutOfSpace) }
+            }
+        }
+        try quits.stopSending { $0 == hike.id }
+        let mark = place.appending(path: "stopped")
+        #expect(FileManager.default.fileExists(atPath: mark.path))
+        if isDamaged { try Data("?".utf8).write(to: mark) }
+        // Without knowing which it was, neither goes by itself.
+        #expect(try sent.states == [hike.id: .takenBack, other.id: isDamaged ? .takenBack : .waiting])
+        #expect(try sent.send(cut, of: hike.id))
+        #expect(try sent.states[hike.id] == .waiting)
+        await run()
+        #expect(try sent.states == [hike.id: .sent, other.id: isDamaged ? .takenBack : .sent])
+        #expect(!FileManager.default.fileExists(atPath: mark.path))
+    }
+
     /// The service deletes a line after 365 days. If the answer was lost, sending it again then would keep it for another year.
     @Test func whatMayHaveArrivedLongAgoIsNotSentAgain() async throws {
         let (hike, cut) = try hike()

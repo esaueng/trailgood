@@ -44,6 +44,11 @@
             ProcessInfo.processInfo.environment["HIKES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
         }
 
+        /// The same for the hiker's own routes.
+        static var routes: URL? {
+            ProcessInfo.processInfo.environment["ROUTES_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+        }
+
         /// What "Add photos" adds at once, in the order of their names, as a test can't rely on the photos of the simulator. Nil for
         /// the system's picker.
         static var photos: [any PhotoSource]? {

@@ -57,6 +57,11 @@ extension HikeStore {
         return "\(full).gpx"
     }
 
+    /// When deleting all of them couldn't even begin.
+    public func noneDeleted(except kept: Set<HikeRecording.ID> = []) -> DeletedHikes {
+        DeletedHikes(left: savedOrDamaged().filter { !kept.contains($0) })
+    }
+
     /// Deletes every saved hike, also one whose file is damaged and that is on no list.
     ///
     /// - Parameters:

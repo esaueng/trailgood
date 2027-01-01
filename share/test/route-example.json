@@ -1,0 +1,62 @@
+{
+  "publicKey": "5EkpEXG+bPnO+GNVInk0NJMiDYHNBOyQiDXLtWqwTWc=",
+  "places": [
+    [44.5, -84.7],
+    [44.50412, -84.70081],
+    [44.50702, -84.69219],
+    [44.50311, -84.68777],
+    [44.5, -84.7]
+  ],
+  "list": {
+    "format": 1,
+    "mark": "5d0c",
+    "number": 1798765432100,
+    "routes": [
+      {
+        "id": "0f8c1d2e3b4a59687786a5b4c3d2e1f0",
+        "name": "\u00dcn\u00efcode\u2019s \u201cloop\u201d, 2 mi + back",
+        "length": 2827,
+        "line": "_lrnG~}}cOwX`DcQ{t@lWsZlRlkA",
+        "key": "example",
+        "ed25519": "9HdA5fojHEHsIPU4Bvwc+9Lx3am/OLLjpnL7Q/C3CSuRM9+6Yo27Nq1XAkdOE4z4AIzmrwe0UvVP43yYnnHiDQ=="
+      }
+    ]
+  },
+  "goodNames": [
+    "Mt. Pleasant, 5 mi + back",
+    "\u00dcn\u00efcode\u2019s \u201cloop\u201d",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "\u68ee\u306e\u9053",
+    "7",
+    "A (long) way: 1/2 & more!"
+  ],
+  "badNames": [
+    "",
+    " ",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "...",
+    "a\nb",
+    "a\u0000b",
+    "a\u200bb",
+    "a\u202eb",
+    "a\u3164b",
+    "a\ufe0fb",
+    "see example.com",
+    "St.Ignace",
+    "https://x",
+    "www.x",
+    "WWW.X",
+    "me@x",
+    "@me",
+    "a  b",
+    " a",
+    "a ",
+    "loop \ud83d\ude00",
+    "Z\u0351\u0352\u0353algo",
+    "a\u0308",
+    "<b>",
+    "a|b",
+    "$5",
+    "\u2116 7"
+  ]
+}

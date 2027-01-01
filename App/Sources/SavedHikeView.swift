@@ -216,7 +216,7 @@ private struct RouteOfHike: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(saved == nil ? "Save as a route" : "Open your route")
                         .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-                    Text(saved?.route.name ?? "To hike it again later. It stays on your own devices.")
+                    Text(saved?.route.name ?? "To hike it again later. \(promise)")
                         .font(.subheadline).foregroundStyle(.soft)
                 }
                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
@@ -233,6 +233,10 @@ private struct RouteOfHike: View {
         .sheet(item: $made) { made in
             NameSheet(title: "Name your route", texts: texts(of: made), name: $name) { save(made.plan.route) }
         }
+    }
+
+    private var promise: String {
+        "It stays on your own devices\(model.hikers.isOffered ? ", unless you publish it" : "")."
     }
 
     private func make() {
