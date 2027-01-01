@@ -360,6 +360,9 @@ ends with `.json`.
 - **What a hiker takes back or deletes goes even when the account can't be read.** If that was cut off, the next list deletes the route and its other
   marks. Only `going/<id>` stays, and the account is counted each time, until it is mended and can be told, or is gone. Such marks take no turn from
   the others: routes that are still there come first.
+- **What was taken back while it was still being sent is never used.** If the sending breaks off right after the route was stored, it is still there.
+  But its account says that it was taken back. So nobody gets to see it in the review, it can't be approved or signed, and the next list leaves it out
+  and deletes it. With more than 150 that wait, that can take a few lists.
 - **A route that was refused or taken down is deleted** with that. Only the reason stays with the account, until the hiker takes
   the route back.
 - **Blocking deletes all routes of the account, but not at once:** that is done when the list is made the next time. This
@@ -394,8 +397,8 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
-| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that was taken back, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or its account says that it was taken back | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |

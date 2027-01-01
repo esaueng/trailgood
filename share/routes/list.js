@@ -1,6 +1,6 @@
 // Makes the list that phones get, from what the review has decided, and throws away what isn't needed any more.
-import { edit, finish, putList, sameAs, Unreadable } from "./gone.js";
-import { AT, each, entry, idOf, inFolder, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
+import { edit, finish, putList, sameAs, turn, Unreadable } from "./gone.js";
+import { AT, each, entry, idOf, inFolder, isTakenBack, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
@@ -125,6 +125,15 @@ async function sweep(storage, lines) {
   });
   for (const [, ids] of [...emptied].slice(AT_ONCE)) for (const id of ids) waiting.add(id);
 
+  // Those that wait for the review or for their signature, and were taken back while they were still being sent.
+  const unsigned = [...routes].filter(([id]) => !published.has(id));
+  turn(unsigned);
+  await each(unsigned.slice(0, AT_ONCE), async ([id, account]) => {
+    if (!(await isTakenBack(storage, account, id))) return;
+    gone.push(AT.route(id));
+    routes.delete(id);
+  });
+
   // The refused ones are done, or have to wait for the next turn with their mark. So do those of the blocked accounts that had no turn.
   const marked = new Set([...published, ...approved, ...[...reports].map((name) => name.split("/")[0])]);
   for (const id of marked) if (!routes.has(id) && !refused.has(id) && !waiting.has(id)) gone.push(...marksOf(id));
@@ -137,6 +146,8 @@ async function sweep(storage, lines) {
   const missing = [...live].filter((id) => !have.has(id));
   const fresh = [];
   await each(missing.slice(0, AT_ONCE), async (id) => {
+    // The same for what is signed. Once it is on the list, taking it back takes it off.
+    if (await isTakenBack(storage, routes.get(id), id)) return storage.delete([AT.route(id), ...marksOf(id)]);
     const [mark, text] = [await storage.get(AT.published(id)), await storage.get(AT.route(id))];
     const route = text && storedRoute(await text.text(), id);
     const signature = mark && jsonOf(await mark.text());

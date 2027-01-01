@@ -60,6 +60,25 @@ test("a route that isn't what was shown or approved is neither approved nor publ
   await fails("changed", review.publish(storage, read, await signRoute(read, signer), KEYS));
 });
 
+test("a route whose account says that it was taken back is neither shown, approved nor signed", async () => {
+  const [route, other] = [invented(7), invented(8)];
+  const storage = storageWith(route, other);
+  const read = await review.readRoute(storage, route.id);
+  const account = (gone) => storage.files.set(AT.account(ACCOUNT), JSON.stringify({ format: 1, sessions: [], routes: {}, gone }));
+  account([route.id]);
+  assert.equal(await review.readRoute(storage, route.id), null);
+  await fails("gone", review.approve(storage, read));
+  account([]);
+  for (const one of [route, other]) await review.approve(storage, await review.readRoute(storage, one.id));
+  account([route.id]);
+  await fails("gone", review.publish(storage, read, await signRoute(read, signer), KEYS));
+  assert.deepEqual(await review.signApproved(storage, signer, () => true, KEYS), { signed: [other.id], left: [], unreadable: [] });
+  assert.ok(!storage.files.has(AT.published(route.id)));
+  // That says nothing about it, so a person decides.
+  storage.files.set(AT.account(ACCOUNT), "{");
+  assert.equal((await review.readRoute(storage, route.id)).state, "approved");
+});
+
 test("only a key that the app knows signs", async () => {
   const route = invented(4);
   const storage = storageWith(route);

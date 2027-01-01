@@ -182,6 +182,15 @@ export function storedAccount(text) {
   return isObject(own) && isObject(own.routes) && Array.isArray(own.sessions) && Array.isArray(own.gone) ? own : undefined;
 }
 
+/**
+ * Whether the account of a route says that it was taken back. Sending one can break off right after the route was stored, when it was taken back just
+ * before. Then it is still there, and nobody may use it. An account that isn't there or can't be read says nothing.
+ */
+export async function isTakenBack(storage, account, id) {
+  const there = await storage.get(AT.account(account));
+  return Boolean(there && storedAccount(await there.text())?.gone.includes(id));
+}
+
 /** A route as it is in the storage, with its account. Null when the service can't have written it. */
 export function storedRoute(text, id) {
   try {

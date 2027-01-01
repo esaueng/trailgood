@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
 import { current } from "../routes/list.js";
+import { overview, readRoute } from "../routes/review.js";
 import { AT } from "../routes/route.js";
 import { publishing } from "../routes/service.js";
 import { Storage } from "./routes-storage.js";
@@ -311,7 +312,65 @@ test("a route that comes while it is being taken back goes with that, or the acc
   assert.ok(gone > 5 && kept > 0, `${gone} ${kept}`);
 });
 
-test("the mark of a late taking back takes no route from a new account", async () => {
+test("a route that was taken back while it was still being sent is never used", async () => {
+  let left = 0;
+  for (let steps = 0, isOver = false; !isOver; steps += 1) {
+    for (let at = steps, isWhole = false; !isWhole; at += 1) {
+      const { session, account, waiting, published } = await begin();
+      const late = invented(3);
+      const step = `step ${steps}, cut off at ${at}`;
+      let count = 0;
+      storage.before = async () => {
+        const now = count++;
+        if (now === steps) {
+          const { before } = storage;
+          storage.before = async () => {};
+          assert.equal((await ask("POST", "routes/take-back", { id: late.id }, session)).status, 204, step);
+          storage.before = before;
+        }
+        if (now >= at) throw new Error("Cut off");
+      };
+      await ask("POST", "routes", late, session);
+      storage.before = async () => {};
+      isOver = count <= steps;
+      isWhole = count <= at;
+      if (!own(account).gone.includes(late.id)) continue;
+      const isLeft = storage.files.has(AT.route(late.id));
+      left += isLeft;
+      assert.equal(await readRoute(storage, late.id), null, step);
+      // Also when somebody had approved or even signed it.
+      for (const mark of isLeft ? [null, AT.approved(late.id), AT.published(late.id)] : [null]) {
+        const files = new Map(storage.files);
+        if (mark) storage.set(mark, signature);
+        mock.timers.tick(11 * MINUTE);
+        assert.deepEqual(await listed(), [published], `${step}, ${mark}`);
+        assert.ok(!names().some((name) => name.includes(late.id)), `${step}, ${mark}`);
+        assert.deepEqual((await overview(storage)).waiting, [waiting], step);
+        fits(account, step);
+        storage.files = files;
+      }
+    }
+  }
+  assert.ok(left > 0, String(left));
+});
+
+test("such a route goes also when more wait than one turn looks at", async () => {
+  const { account, waiting } = await begin();
+  const text = storage.files.get(AT.route(waiting)).saved;
+  // In front of it, whatever its ID is.
+  for (let number = 0; number < 200; number += 1) storage.set(AT.route(number.toString(16).padStart(32, "0")), text, { customMetadata: { account } });
+  const id = "f".repeat(32);
+  storage.set(AT.route(id), text, { customMetadata: { account } });
+  storage.set(AT.account(account), JSON.stringify({ ...own(account), gone: [id] }));
+  for (let turn = 0; turn < 200 && storage.files.has(AT.route(id)); turn += 1) {
+    mock.timers.tick(11 * MINUTE);
+    await listed();
+  }
+  assert.ok(!storage.files.has(AT.route(id)));
+  assert.equal(names().filter((name) => name.startsWith("v1/routes/")).length, 202);
+});
+
+test("a late taking back takes no route from a new account", async () => {
   let count = 0;
   // It is about the upload that is there at its first look. By then it has read the account and the route.
   for (let steps = 2, isOver = false; !isOver; steps += 1) {
@@ -335,12 +394,13 @@ test("the mark of a late taking back takes no route from a new account", async (
         }
         if (now >= at) throw new Error("Cut off");
       };
-      await ask("POST", "routes/take-back", { id: published }, session);
+      const { status } = await ask("POST", "routes/take-back", { id: published }, session);
       storage.before = async () => {};
       isOver = asked <= steps;
       isWhole = asked <= at;
-      // This is only about the mark. Here it got as far as the new account.
-      if (!isBack || own(account).gone.includes(published)) continue;
+      if (!isBack) continue;
+      // The session went with the old account.
+      assert.equal(status, isWhole ? 401 : 503, step);
       mock.timers.tick(11 * MINUTE);
       assert.deepEqual(await listed(), [published], step);
       fits(account, step);

@@ -2,7 +2,7 @@
 // server, nothing but the storage that is given. The Worker carries out what is decided here (list.js).
 import { ROUTE_KEYS } from "./keys.js";
 import { Problem } from "./problem.js";
-import { AT, decode, inFolder, isID, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
+import { AT, decode, inFolder, isID, isTakenBack, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
 import { isSigned, signRoute } from "./sign.js";
 
 const ACCOUNT = /^[0-9a-f]{64}$/;
@@ -54,12 +54,13 @@ export async function overview(storage) {
   };
 }
 
-/** A route with its state, or null when it is gone. */
+/** A route with its state, or null when it is gone, or still there although it was taken back. */
 export async function readRoute(storage, id) {
   const there = isID(id) ? await storage.get(AT.route(id)) : null;
   if (!there) return null;
   const route = storedRoute(await there.text(), id);
   if (!route) throw new Problem("unreadable", "What is stored there isn't a route.");
+  if (await isTakenBack(storage, route.account, id)) return null;
   const read = { ...route, places: decode(route.line) };
   const refused = await jsonAt(storage, AT.refused(id));
   if (refused) return { ...read, state: "refused", reason: REASONS.includes(refused.reason) ? refused.reason : "other" };

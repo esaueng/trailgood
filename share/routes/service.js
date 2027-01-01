@@ -141,7 +141,7 @@ const without = (routes, id) => Object.fromEntries(Object.entries(routes).filter
 
 async function takeBack(request, env) {
   const storage = env.ROUTES;
-  const { account } = await session(request, env);
+  const { account, name } = await session(request, env);
   const { id } = await sent(request);
   if (!isID(id)) throw new Refused(400, "unreadable");
   const there = await storage.get(AT.route(id));
@@ -152,7 +152,8 @@ async function takeBack(request, env) {
   await mark(storage, id, account, there?.version);
   try {
     await edit(storage, AT.account(account), (own) => {
-      if (!own || own.deleting) throw new Refused(401, "signIn");
+      // Not in a new account of the same person either.
+      if (!own?.sessions.includes(name)) throw new Refused(401, "signIn");
       isKnown ||= Object.hasOwn(own.routes, id) || own.gone.includes(id);
       return takenBack(own, id);
     });
