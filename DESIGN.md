@@ -602,11 +602,12 @@ sheet and the camera. The map itself is never a new one.
   is."
 - With the largest text sizes the numbers scroll away under the band's words, and the buttons stay. When there is hardly any
   map left between the band and the sheet, the scale, the credit and the compass give way, and never lie on the band.
-- After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the
-  pace mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
-  stays on your own devices." (Once routes can be published: "…, unless you publish it.") It asks for a name and starts out with one. If GPS was missing for a while, it says there that
-  only the longest part becomes the route, and how much that is. Afterwards the same place says "Open your route". A saved
-  hike in Hikes has it too. Nothing about it is sent, and sending a hike is never part of it.
+- After "End hike" comes "Saved", with the map of where you walked, the distance, the time walking and the climb, the pace
+  mile by mile, and what the app has learned from it. First of all is "Save as a route", with "To hike it again later. It
+  stays on your own devices." (Once routes can be published: "…, unless you publish it.") It asks for a name and starts out
+  with one. If GPS was missing for a while, it says there that only the longest part becomes the route, and how much that
+  is. Afterwards the same place says "Open your route". A saved hike in Hikes has it too. Nothing about it is sent, and
+  sending a hike is never part of it.
 - Under 330 ft and ten minutes "End hike" asks first, "You've hardly left", as that was most likely started by accident.
   Then nothing is saved. On the watch it says "Too short to save", with "Keep hiking" and "End".
 

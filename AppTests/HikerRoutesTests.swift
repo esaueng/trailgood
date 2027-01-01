@@ -337,6 +337,7 @@ struct HikerRoutesTests {
         await #expect(throws: RouteBoxProblem.notNow) { try await routes.deleteAccount() }
         #expect(routes.isLeaving && routes.mine.map(routes.short) == ["Not known"])
         // One that never left isn't published, and that is known.
+        box.problem.withLock { $0 = nil }
         try await routes.signIn()
         box.problem.withLock { $0 = .noConnection }
         try routes.publish(offer("Another"), of: UUID())
