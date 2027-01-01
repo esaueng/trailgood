@@ -360,7 +360,11 @@ ends with `.json`.
 - **What a hiker takes back or deletes goes even when the account can't be read.** If that was cut off, the next list deletes the route and its other
   marks. Only `going/<id>` stays, and the account is counted each time, until it is mended and can be told, or is gone. Such marks take no turn from
   the others: routes that are still there come first.
-- **A route counts only while its account lists it as its own.** An account lists a route before that is stored, and forgets it before it goes. So
+- **A route counts only while its account lists it as its own, and it isn't being taken back.** Every route with a mark in `going/` for this upload is
+  left off the list, however many there are. Only cleaning up is done for 50 in a turn. In the review any such mark counts, whichever upload it is
+  about, as Cloudflare's REST API doesn't tell them apart. If it is another one, the next lists take the mark away. If the marks can't be read, the
+  old list stays.
+- **The account comes first.** An account lists a route before that is stored, and forgets it before it goes. So
   what isn't listed is left over, such as from a sending that broke off after the route was taken back or the account deleted. Nobody gets to see it in
   the review, it can't be approved or signed, and the next list leaves it out and deletes it. That needs no waiting time: one that is just being sent is
   always listed, as the list looks at the routes first and at their accounts after that. It looks at 150 in a turn, those first that would come onto
@@ -401,8 +405,8 @@ what Node, a Worker and a browser all have. `storage` is an R2 binding, or somet
 
 | `routes/review.js` | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that its account doesn't list, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
-| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or its account doesn't list it | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
+| `overview(storage)` | `{ waiting, approved, published, reported, blocked, unreadable }` | Lists of IDs, without reading a route. So until the next list, `waiting` can have one that is being taken back or that its account doesn't list, for which `readRoute` gives `null`. `unreadable` is only a number: [damaged files](#damaged-files), as the service counted them last. `reported` has `{ id, reasons }`, and `blocked` has accounts. `approved` are those that aren't signed yet |
+| `readRoute(storage, id)` | `{ id, name, length, line, places, account, state, reason }`, or `null` when it is gone, or it is being taken back, or its account doesn't list it | `places` is the line as `[lat, lon]`s. `state` is `waiting`, `approved`, `published` or `refused`. `reason` is only there for that one |
 | `approve(storage, route)` | nothing | `route` as it was read and **shown**. Only the decision: nobody gets it before it is signed |
 | `decline(storage, id, reason)` | nothing | For one that waits or is approved |
 | `takeDown(storage, id, reason)` | nothing | For one that is published. Off the list within 10 minutes |

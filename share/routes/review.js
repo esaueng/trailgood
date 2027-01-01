@@ -54,14 +54,15 @@ export async function overview(storage) {
   };
 }
 
-/** A route with its state, or null when it is gone, or still there although its account doesn't list it. */
+/** A route with its state, or null when it is gone, or still there although it is being taken back or its account doesn't list it. */
 export async function readRoute(storage, id) {
   const there = isID(id) ? await storage.get(AT.route(id)) : null;
   if (!there) return null;
   const route = storedRoute(await there.text(), id);
   if (!route) throw new Problem("unreadable", "What is stored there isn't a route.");
   const isOwn = await isListed(storage, route.account, id);
-  if (isOwn === false) return null;
+  // Whichever upload the mark is about: Cloudflare's REST API doesn't say. If it is another one, the next lists take the mark away.
+  if (isOwn === false || (await storage.get(AT.going(id)))) return null;
   const read = { ...route, places: decode(route.line) };
   const refused = await jsonAt(storage, AT.refused(id));
   if (refused) return { ...read, state: "refused", reason: REASONS.includes(refused.reason) ? refused.reason : "other" };

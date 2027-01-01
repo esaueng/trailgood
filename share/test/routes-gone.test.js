@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
 import { current } from "../routes/list.js";
-import { readRoute, signApproved } from "../routes/review.js";
+import { approve, publish, readRoute, signApproved } from "../routes/review.js";
 import { AT } from "../routes/route.js";
 import { publishing } from "../routes/service.js";
 import { Storage } from "./routes-storage.js";
@@ -437,6 +437,84 @@ test("such a route goes also when more wait than one turn looks at", async () =>
   }
   assert.ok(!storage.files.has(AT.route(id)));
   fits(account);
+});
+
+test("a route with the mark of a taking back that was cut off is neither approved nor signed", async () => {
+  let count = 0;
+  for (const isApproved of [false, true]) {
+    for (let steps = 0, isOver = false; !isOver; steps += 1) {
+      const { session, account, waiting, published } = await begin();
+      const route = await readRoute(storage, waiting);
+      if (isApproved) await approve(storage, route);
+      ({ isOver } = await cutOff(steps, () => ask("POST", "routes/take-back", { id: waiting }, session)));
+      const step = `step ${steps}, ${isApproved}`;
+      // Too early, or done.
+      if (!storage.files.has(AT.going(waiting))) continue;
+      count += Object.hasOwn(own(account).routes, waiting);
+      assert.equal(await readRoute(storage, waiting), null, step);
+      await assert.rejects(approve(storage, route), { code: "gone" }, step);
+      await assert.rejects(publish(storage, route, {}), { code: "gone" }, step);
+      assert.deepEqual(await signApproved(storage, null, () => true), { signed: [], left: [], unreadable: [] }, step);
+      mock.timers.tick(11 * MINUTE);
+      assert.deepEqual(await listed(), [published], step);
+      assert.ok(!names().some((name) => name.includes(waiting)), step);
+      fits(account, step);
+    }
+  }
+  assert.ok(count > 1, String(count));
+});
+
+test("no list has a route that is being taken back, however many there are", async () => {
+  for (const isLost of [false, true]) {
+    for (const isOther of [false, true]) {
+      const { account, waiting, published } = await begin();
+      const text = storage.files.get(AT.route(waiting)).saved;
+      const ids = Array.from({ length: 360 }, (_, number) => number.toString(16).padStart(32, "0"));
+      // On the list, signed since, and approved.
+      const [old, fresh, approved] = [ids.slice(0, 120), ids.slice(120, 240), ids.slice(240)];
+      storage.set(AT.account(account), JSON.stringify({ ...own(account), routes: Object.fromEntries([waiting, published, ...ids].map((id) => [id, null])) }));
+      for (const id of ids) storage.set(AT.route(id), text, { customMetadata: { account } });
+      for (const id of old) storage.set(AT.published(id), signature);
+      mock.timers.tick(11 * MINUTE);
+      assert.deepEqual(await listed(), [...old, published].sort());
+      for (const id of fresh) storage.set(AT.published(id), signature);
+      for (const id of approved) storage.set(AT.approved(id), '{"format":1}');
+      // Or of an upload that isn't there any more. Such a mark takes nothing away.
+      for (const id of ids) storage.set(AT.going(id), '{"format":1}', { customMetadata: { account, version: isOther ? "other" : storage.files.get(AT.route(id)).version } });
+      if (isLost) storage.files.delete(AT.list);
+      mock.timers.tick(11 * MINUTE);
+      const all = (isOther ? [...old, ...fresh, published] : [published]).sort();
+      // Each time it asks, more of them are cleaned up.
+      for (let turn = 0; turn < 9; turn += 1) {
+        const { status, body } = await ask("GET", "routes");
+        const has = body?.routes.map(({ id }) => id) ?? [];
+        assert.ok(has.every((id) => all.includes(id)), `turn ${turn}, ${isLost}, ${isOther}`);
+        // With more than one turn can take in, a lost list isn't whole at once.
+        if (!isOther || !isLost) assert.deepEqual([status, has], [200, all], `turn ${turn}, ${isLost}, ${isOther}`);
+        assert.ok(turn || names().filter((name) => name.startsWith("v1/going/")).length === 310);
+        mock.timers.tick(11 * MINUTE);
+      }
+      assert.deepEqual(await listed(), all);
+      assert.ok(!names().some((name) => name.startsWith("v1/going/")));
+      fits(account);
+    }
+  }
+});
+
+test("when the marks can't be read the old list stays", async () => {
+  // Cleaning up reads them first, and then making the list.
+  for (const at of [0, 1]) {
+    const { account, waiting, published } = await begin();
+    storage.set(AT.published(waiting), signature);
+    storage.set(AT.going(waiting), '{"format":1}', { customMetadata: { account, version: storage.files.get(AT.route(waiting)).version } });
+    let count = 0;
+    storage.before = async (what, key) => {
+      if (what === "list" && key === "v1/going/" && count++ === at) throw new Error("Not now");
+    };
+    mock.timers.tick(11 * MINUTE);
+    assert.deepEqual(await listed(), [published], String(at));
+    assert.equal(count, at + 1);
+  }
 });
 
 test("a late taking back takes no route from a new account", async () => {

@@ -72,7 +72,14 @@ async function sweep(storage, lines) {
   const approved = await names("approved");
   const reports = await names("reports");
   const routes = new Map();
-  for await (const [id, { customMetadata }] of inFolder(storage, "routes", { include: ["customMetadata"] })) routes.set(id, customMetadata?.account);
+  const uploads = new Map();
+  for await (const [id, { customMetadata, version }] of inFolder(storage, "routes", { include: ["customMetadata"] })) {
+    routes.set(id, customMetadata?.account);
+    uploads.set(id, version);
+  }
+  // All that are being taken back, also those that `finish` had no turn for. They stay off the list until they go.
+  const going = new Set();
+  for await (const [id, { customMetadata }] of inFolder(storage, "going", { include: ["customMetadata"] })) if (customMetadata?.version === uploads.get(id)) going.add(id);
   const accounts = await names("accounts");
   const blocked = await names("blocked");
   const gone = [];
@@ -128,7 +135,7 @@ async function sweep(storage, lines) {
   // What its account doesn't list goes. First those that would come onto the list now, as none does without this look. Then as many others as there is
   // room for. When the account can't be read, the route stays: one damaged file may not take away what was approved.
   const have = new Set(lines.map(idOf));
-  const missing = [...published].filter((id) => routes.has(id) && !have.has(id));
+  const missing = [...published].filter((id) => routes.has(id) && !going.has(id) && !have.has(id));
   const added = new Set(missing.slice(0, AT_ONCE));
   const others = turned([...routes.keys()].filter((id) => !added.has(id)));
   await each([...added, ...others].slice(0, AT_ONCE), async (id) => {
@@ -143,7 +150,7 @@ async function sweep(storage, lines) {
   for await (const [hash, { uploaded }] of inFolder(storage, "nonces")) if (Date.now() - uploaded.getTime() > USED) gone.push(AT.nonce(hash));
   for (let index = 0; index < gone.length; index += 1000) await storage.delete(gone.slice(index, index + 1000));
 
-  const live = new Set([...published].filter((id) => routes.has(id)));
+  const live = new Set([...published].filter((id) => routes.has(id) && !going.has(id)));
   const kept = lines.filter((line) => live.has(idOf(line)));
   const fresh = [];
   await each([...added].filter((id) => live.has(id)), async (id) => {
