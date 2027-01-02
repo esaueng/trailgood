@@ -39,6 +39,12 @@ struct AccountBlock: View {
                             : "To see and take back what you published from another iPhone."
                     ) { ask = .signIn }
                     .disabled(isBusy)
+                } else if routes.needsOtherAccount {
+                    ActionLine(
+                        "Sign in with another account",
+                        "A route you took back waits for the Apple Account you published it with."
+                    ) { ask = .signIn }
+                    .disabled(isBusy)
                 }
                 ActionLine(
                     isBusy ? "One moment" : "Delete your account",

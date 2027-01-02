@@ -131,12 +131,12 @@ public actor RoutePublisher {
         var problem: RouteBoxProblem?
         do {
             try await send(mayConnect)
-            if wish.contains(.standing), let session = safe.session?.key {
+            if wish.contains(.standing), let session = safe.session {
                 try await check(mayConnect)
-                let standing = try await box.standing(as: session)
+                let standing = try await box.standing(as: session.key)
                 // As when it was taken back on another iPhone. The list here can still have it.
-                try shelf.leaveOut(mine.missing(in: standing))
-                try mine.take(standing)
+                try shelf.leaveOut(mine.missing(in: standing, of: session.account))
+                try mine.take(standing, of: session.account)
             }
         } catch let error as RouteBoxProblem { problem = error } catch is CancellationError { return nil } catch {
             // The file can't be read or changed now.
@@ -160,6 +160,25 @@ public actor RoutePublisher {
         await mayConnect() && !Task.isCancelled
     }
 
+    private func publish(_ id: PublishedRoute.ID, as session: AccountSession) async throws {
+        // Without that nobody could tell later with which account to take it back.
+        guard let account = session.account else { throw RouteBoxProblem.signIn }
+        // As it is now, not as it was when the round began.
+        guard let now = try mine.sendNow(id, as: account), let route = now.published else { return }
+        do throws(RouteBoxProblem) {
+            try await box.publish(route, as: session.key)
+            try? mine.became(id, .waiting)
+        } catch {
+            if [.noConnection, .signIn].contains(error), !now.mayBeThere { try mine.isNotThere(id) }
+            switch error {
+            case .tooMany: try mine.became(id, .notTaken(.tooMany))
+            case .blocked: try mine.became(id, .notTaken(.blocked))
+            case .refused: try mine.became(id, .notTaken(.other))
+            case .noConnection, .notNow, .stopped, .signIn: throw error
+            }
+        }
+    }
+
     private func send(_ mayConnect: @Sendable () async -> Bool) async throws {
         for report in try mine.reports {
             try await check(mayConnect)
@@ -169,29 +188,18 @@ public actor RoutePublisher {
             }
             try mine.hasLeft(report)
         }
-        for entry in try mine.entries where [.sending, .takingBack].contains(entry.state) {
+        // Of one that was sent with another account the service would say that it isn't theirs.
+        for entry in try mine.entries where entry.isWaiting && !entry.isOfAnother(than: safe.session?.account) {
             try await check(mayConnect)
-            guard let session = safe.session?.key else { throw RouteBoxProblem.signIn }
-            // As it is now, not as it was when the round began.
-            if let now = try mine.sendNow(entry.id), let route = now.published {
-                do throws(RouteBoxProblem) {
-                    try await box.publish(route, as: session)
-                    try? mine.became(entry.id, .waiting)
-                } catch {
-                    if [.noConnection, .signIn].contains(error), !now.mayBeThere { try mine.isNotThere(entry.id) }
-                    switch error {
-                    case .tooMany: try mine.became(entry.id, .notTaken(.tooMany))
-                    case .blocked: try mine.became(entry.id, .notTaken(.blocked))
-                    case .refused: try mine.became(entry.id, .notTaken(.other))
-                    case .noConnection, .notNow, .stopped, .signIn: throw error
-                    }
-                }
-            }
+            guard let session = safe.session else { throw RouteBoxProblem.signIn }
+            if entry.state == .sending { try await publish(entry.id, as: session) }
             guard try mine.entries.contains(where: { $0.id == entry.id && $0.state == .takingBack }) else { continue }
             try await check(mayConnect)
-            do throws(RouteBoxProblem) { try await box.takeBack(entry.id, as: session) } catch {
-                // It isn't ours, so there is nothing to take back.
-                if error != .refused { throw error }
+            do throws(RouteBoxProblem) { try await box.takeBack(entry.id, as: session.key) } catch {
+                guard error == .refused else { throw error }
+                // It isn't of this account.
+                try mine.isOfSomeOther(entry.id)
+                continue
             }
             try shelf.leaveOut([entry.id])
             try mine.isGone(entry.id)
@@ -224,18 +232,18 @@ public actor RoutePublisher {
         }.get()
     }
 
-    /// Everything that was published or waits is gone with that. Without an answer nobody knows whether it is, and `OfferedRoutes.isLeaving` says so
+    /// Everything of this account that was published or waits is gone with that. Without an answer nobody knows whether it is, and `OfferedRoutes.isLeaving` says so
     /// until it has worked. Whatever comes of it, what still waited to be sent isn't sent any more.
     public func deleteAccount(
         _ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool
     ) async throws -> Bool {
         // Before its turn comes: a round that is under way looks at that right before it sends each route.
-        try mine.stopSending()
+        try mine.stopSending(to: proof.account)
         return try await next { [box, safe, mine, shelf] in
             await Self.attempt {
                 try await Self.goOn(mayConnect)
                 // First what has to be known here if the answer never comes.
-                try shelf.leaveOut(mine.entries.map(\.id))
+                try shelf.leaveOut(mine.entries.filter { !$0.isOfAnother(than: proof.account) }.map(\.id))
                 let wasLeaving = try mine.isLeaving
                 try mine.isToLeave(true)
                 let isEnded: Bool
@@ -249,7 +257,7 @@ public actor RoutePublisher {
                 }
                 // It is deleted, whatever works here.
                 try? safe.keep(nil)
-                try? mine.forgetAll()
+                try? mine.forgetAll(of: proof.account)
                 return isEnded
             }
         }.get()

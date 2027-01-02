@@ -99,6 +99,13 @@ enum PublishWords {
         }
     }
 
+    /// Of a route that was published with another Apple Account.
+    static func ofAnother(_ state: OfferedRoutes.State) -> String {
+        state == .takingBack
+            ? "It may still be there until you sign in with the Apple Account you published it with."
+            : "You published it with another Apple Account, so we can’t tell how it stands."
+    }
+
     /// After a deletion without an answer. Nobody knows more than that.
     static let unfinished =
         "Deleting your account didn’t finish, so we don’t know whether it’s gone. Delete it once more to be sure. It does no harm if it’s gone already."

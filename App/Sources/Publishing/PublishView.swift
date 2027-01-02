@@ -39,6 +39,8 @@ struct PublishView: View {
     }
     /// Deleting the account didn't finish. Until it has, nobody knows what is still there.
     private var isUnsure: Bool { routes.isLeaving && !isOpen }
+    /// Only that one can say how it stands, and take it back.
+    private var needsOther: Bool { !isOpen && entry.map(routes.isOfAnother) == true }
     private var needsSignIn: Bool { !routes.isSignedIn && [.sending, .takingBack].contains(state) }
 
     var body: some View {
@@ -67,8 +69,19 @@ struct PublishView: View {
             if !Task.isCancelled { made = Made(offer: offer, route: plan.route, edition: edition.number) }
         }
         // What became of it is asked when somebody wants to know.
-        .task { if let state, !state.isOver, state != .sending { routes.run(.standing) } }
-        .sheet(isPresented: $asksToSignIn) { SignInSheet(isBusy: isSigningIn) { signIn() } }
+        .task { if let state, !state.isOver, state != .sending, !needsOther { routes.run(.standing) } }
+        .sheet(isPresented: $asksToSignIn) {
+            if needsOther {
+                SignInSheet(
+                    title: "Sign in with another account",
+                    texts: [
+                        "Use the Apple Account you published it with. We ask for neither your name nor your email address."
+                    ], isBusy: isSigningIn
+                ) { signIn() }
+            } else {
+                SignInSheet(isBusy: isSigningIn) { signIn() }
+            }
+        }
     }
 
     // MARK: At the top
@@ -86,6 +99,10 @@ struct PublishView: View {
                 text:
                     "Deleting your account didn’t finish. Delete it once more: in Settings, under “Your data” and “Published routes”."
             )
+        case let state? where needsOther:
+            Standing(
+                title: state == .takingBack ? "Waiting for another account" : "Not known whether it’s there",
+                text: PublishWords.ofAnother(state))
         case nil: problem
         case .refused, .notTaken:
             VStack(alignment: .leading, spacing: 0) {
@@ -195,12 +212,15 @@ struct PublishView: View {
     // MARK: Buttons
 
     private var publish: some View {
-        Button("Publish") { if routes.isSignedIn { send() } else { asksToSignIn = true } }
+        Button("Publish") { if routes.signedInAs != nil { send() } else { asksToSignIn = true } }
             .buttonStyle(.main).disabled(offer == nil || offer?.problem != nil)
     }
 
     @ViewBuilder private var buttons: some View {
         switch state {
+        case .takingBack where needsOther:
+            Button("Sign in with another account") { asksToSignIn = true }.buttonStyle(.main)
+        case _ where needsOther: Button("Take it back") { takeBack() }.buttonStyle(.outline)
         case .sending, .takingBack:
             if needsSignIn {
                 Button("Sign in") { asksToSignIn = true }.buttonStyle(.main)

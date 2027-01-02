@@ -253,6 +253,51 @@ final class PublishUITests: XCTestCase {
         XCTAssertEqual(try hikers.arrived().count, 0)
     }
 
+    /// It isn't gone, and only the account that it was published with can take it back.
+    func testARouteOfAnotherAppleAccount() throws {
+        let (edition, hikers) = try world()
+        let app = app(edition, hikers, opening: "Evening walk")
+        app.launch()
+        saveTheRoute("Evening walk", in: app)
+        openPublishing(in: app)
+        publish(in: app)
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        try hikers.set("out", true)
+        openTheAccount(in: app)
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        try hikers.signsIn(as: "another")
+        scroll(to: again, in: app)
+        again.tap()
+        tapApple(in: app)
+        let row = app.buttons["Evening walk, Not known"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(again.exists)
+        bringUp(row, in: app)
+        row.tap()
+        XCTAssertTrue(state("Not known whether it’s there", in: app).waitForExistence(timeout: 10))
+        keepPicture(of: app, "18 Published with another Apple Account, light, L")
+        app.buttons["Take it back"].tap()
+        XCTAssertTrue(state("Waiting for another account", in: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 1)
+        XCTAssertFalse(hikers.asked.contains("take-back"))
+        keepPicture(of: app, "19 Waiting for another Apple Account, light, L")
+
+        // The other page says it too.
+        openTheAccount(in: app)
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in with another account'"))
+            .firstMatch
+        scroll(to: other, in: app)
+        keepPicture(of: app, "20 Account with a route of another one, light, L")
+        try hikers.signsIn(as: "hiker")
+        other.tap()
+        tapApple(in: app)
+        XCTAssertTrue(other.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 0)
+        XCTAssertFalse(app.buttons["Evening walk, Taking it back"].exists)
+    }
+
     /// Whoever asks for the account to be deleted doesn't want to publish what still waits, also when that doesn't work.
     func testWhatStillWaitedIsNotPublishedAfterADeletion() throws {
         let (edition, hikers) = try world()

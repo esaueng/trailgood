@@ -395,6 +395,40 @@ struct HikerRoutesTests {
         #expect(!asked.contains("delete"))
     }
 
+    /// The answer for one account says nothing about what was published with another.
+    @Test func whatWasPublishedWithAnotherAccountIsNotForgotten() async throws {
+        try await routes.signIn()
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try await until { routes.mine.first?.state == .waiting && !routes.isBusy }
+        let other = HikerRoutes(
+            HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple(user: "b")),
+            pause: .milliseconds(100))
+        other.mayConnect = { true }
+        other.isInFront = true
+        try await other.signIn()
+        let entry = try #require(other.entry(of: id))
+        #expect(other.isOfAnother(entry) && other.short(entry) == "Not known" && !other.needsOtherAccount)
+        // By itself it doesn't even ask about that one.
+        other.cameToFront()
+        try await until { !other.isBusy }
+        #expect(!asked.contains("standing"))
+        other.run(.standing)
+        try await until { asked.contains("standing") && !other.isBusy }
+        #expect(other.mine == [entry])
+
+        try other.takeBack(entry.id)
+        try await until { !other.isBusy }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(other.mine.map(other.short) == ["Taking it back"] && other.needsOtherAccount && other.problem == nil)
+        #expect(!asked.contains("take-back"))
+        #expect(PublishWords.ofAnother(.takingBack) != PublishWords.ofAnother(.waiting))
+        try await routes.signIn()
+        routes.run()
+        try await until { routes.mine.isEmpty }
+        #expect(asked.last == "take-back" && !routes.needsOtherAccount)
+    }
+
     /// Photos can need the folder when there is no route. Without them, signing in leaves nothing behind that wasn't there before.
     @Test func signingInMakesNoFolderWithoutPhotos() async throws {
         try await routes.signIn()
