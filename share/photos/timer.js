@@ -3,9 +3,9 @@
 import { finishAccounts, putList, turned, Unreadable } from "../routes/gone.js";
 import { AT as ROUTES, each, idOf, inFolder, jsonOf, linesOf, namesIn, numberOf, random, storedAccount } from "../routes/route.js";
 import { QUESTIONS_AND_TRAIL } from "./form.js";
-import { drop, editPhotos, finish, isThere, leaving, openReports, PHOTOS, putCheck, remove, removeMarks, without } from "./gone.js";
+import { close, drop, editPhotos, finish, isThere, leaving, openReports, PHOTOS, putCheck, remove, without } from "./gone.js";
 import { hold, isOverdue, tidyHeld } from "./held.js";
-import { AT, entry, inOrder, isAsked, isBusy, isForPeople, PHOTO, photosOf, PUBLISHED, reasonIn, REASONS, reportsIn, storedCheck, storedPhoto } from "./photo.js";
+import { AT, entry, inOrder, isAsked, isBusy, isForPeople, OWN, PHOTO, photosOf, PUBLISHED, reasonIn, REASONS, reportsIn, storedCheck, storedPhoto } from "./photo.js";
 import { faultOf, nameOf, sizeOf } from "./picture.js";
 
 /** So many a turn. The rest comes the next time. */
@@ -81,7 +81,7 @@ async function sweep(env, lines, isClosed) {
   for await (const [id, { uploaded }] of inFolder(storage, "received", {}, ".jpg")) received.set(id, uploaded);
   const pictures = await namesIn(storage, "pictures", ".jpg");
   const checks = new Map();
-  for await (const [id, { customMetadata }] of inFolder(storage, "checks", withMore)) checks.set(id, customMetadata ?? {});
+  for await (const [id, { customMetadata, uploaded }] of inFolder(storage, "checks", withMore)) checks.set(id, { ...customMetadata, uploaded });
   const photos = new Map();
   for await (const [id, { customMetadata, version, uploaded }] of inFolder(storage, "photos", withMore)) photos.set(id, { account: customMetadata?.account, version, uploaded });
   const there = new Set(photos.keys());
@@ -99,7 +99,7 @@ async function sweep(env, lines, isClosed) {
   await each([...checks].filter(([, { outcome }]) => !outcome), async ([id]) => {
     const text = await (await storage.get(AT.check(id)))?.text();
     const check = text === undefined ? undefined : storedCheck(text);
-    checks.set(id, { outcome: text === undefined ? "waits" : (check?.outcome ?? "unreadable"), at: check?.at, closed: check?.closed });
+    checks.set(id, { outcome: text === undefined ? "waits" : (check?.outcome ?? "unreadable"), at: check?.at, closed: check?.closed, uploaded: checks.get(id).uploaded });
     if (checks.get(id).outcome === "unreadable" && there.has(id)) unreadable.add(AT.check(id));
   });
   await each([...photos].filter(([, { account }]) => !account), async ([id, photo]) => {
@@ -152,28 +152,30 @@ async function sweep(env, lines, isClosed) {
 
   const gone = new Set();
   const mine = [...photos.keys()].filter((id) => !going.has(id));
-  const isBlockedNow = [];
+  const goes = [];
   for (const id of mine) {
     const { account } = photos.get(id);
-    // Closed: it was settled that it goes, and that was cut off.
-    if (!accounts.has(account) || checks.get(id)?.closed) gone.add(id);
-    else if (blocked.has(account)) isBlockedNow.push(id);
+    if (!accounts.has(account)) gone.add(id);
+    else if (blocked.has(account) || checks.get(id)?.closed) goes.push(id);
   }
-  // Blocked: first the account forgets its photos, then they go. Only those that were seen here, and only while it is still blocked: it can have been
-  // unblocked since, and have sent another one.
-  const emptied = [...grouped(isBlockedNow, (id) => photos.get(id).account)];
+  // Blocked: first it is settled that they go, only while it is still blocked, and then the account forgets them. Also when that was cut off. It can have
+  // been unblocked since, and have sent one again.
   const stays = new Set();
-  await each(emptied.slice(0, AT_ONCE), async ([account, ids]) => {
-    let isBlocked;
-    const see = async () => (isBlocked = Boolean(await routes.head(ROUTES.blocked(account))));
-    const { isUnreadable, mine: after } = await editIfReadable(account, async (mine) => {
-      if (!(await see()) || !ids.some((id) => Object.hasOwn(mine.photos, id))) return undefined;
-      return { photos: without(mine.photos, ids) };
+  await each([...grouped(goes, (id) => photos.get(id).account)].slice(0, AT_ONCE), async ([account, ids]) => {
+    const closed = [];
+    await each(ids, async (id) => {
+      const isSettled = await close(storage, id, () => routes.head(ROUTES.blocked(account))).catch(() => null);
+      if (isSettled) closed.push(id);
+      else if (isSettled === undefined) stays.add(id);
     });
-    if (isUnreadable || !after) await see();
-    for (const id of ids) (isBlocked ? gone : stays).add(id);
+    // Nobody says to the hiker that one is there which goes. But why one was refused stays.
+    await editIfReadable(account, ({ photos: own }) => {
+      const over = closed.filter((id) => own[id] === null || own[id] === PUBLISHED);
+      return over.length ? { photos: without(own, over) } : undefined;
+    });
+    for (const id of closed) gone.add(id);
   });
-  for (const id of isBlockedNow) if (!stays.has(id)) photos.delete(id);
+  for (const id of goes) if (!stays.has(id)) photos.delete(id);
 
   // What others may see: the check is done, a person has said yes, and nobody has reported it since.
   const hidden = new Set();
@@ -202,12 +204,15 @@ async function sweep(env, lines, isClosed) {
   });
   await drop(env, [...gone].slice(0, 5 * AT_ONCE));
 
-  // What is left over of photos that are gone. What is being taken back is finished elsewhere (gone.js).
-  const strays = new Set([...approved, ...refused, ...handed, ...kept, ...reports.keys(), ...checks.keys(), ...pictures].filter((id) => !there.has(id) && !marks.has(id)));
-  const over = [...strays].map(AT.picture);
+  // What is left over of photos that are gone, with what was reported or handed over at the last moment. What is being taken back is finished elsewhere
+  // (gone.js). The check comes last and only once it is old enough, as it keeps the ID until then.
+  const isStray = (id) => !there.has(id) && !marks.has(id);
+  const strays = new Set([...approved, ...refused, ...handed, ...kept, ...reports.keys(), ...pictures].filter(isStray));
+  const ended = [...checks].filter(([id]) => isStray(id) && !strays.has(id));
+  await drop(env, [...strays, ...ended.filter(([, { closed }]) => !closed).map(([id]) => id)].slice(0, 5 * AT_ONCE));
+  const over = ended.filter(([, { closed, uploaded }]) => closed && Date.now() - uploaded.getTime() > OWN).map(([id]) => AT.check(id));
   for (const [id, uploaded] of received) if (there.has(id) ? isForPeople(outcomeOf(id)) : Date.now() - uploaded.getTime() > LATE) over.push(AT.received(id));
   await remove(storage, over);
-  await removeMarks(storage, [...strays]);
 
   const fresh = new Map();
   await each(added.filter(isShown), async (id) => {

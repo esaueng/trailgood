@@ -76,7 +76,7 @@ them says no.
 - **It never asks the service whether that is on.** So it goes on working when `PHOTOS` is `"closed"`.
 - **A picture comes when it is its turn, and not before you tap "Look at the photos".** "Show it to hikers" and "Keep it" work only once it was there for a moment, so a
   second tap that was meant for the last photo does nothing. "Don't use it" and "Take it down" ask for a reason first. That can't be undone. A wrong yes can: "Look at it again", then take it down.
-- **If a report comes while you look**, your answer isn't done. The page says so, shows the photo again with what is new, and waits for another answer.
+- **If a report comes while you look**, your answer isn't done. The page says so, shows the photo again with what is new, and waits for another answer. The same when another picture came under the same ID.
 - **A damaged photo that hikers could get** can't be shown, but it can be taken down, or made an alert when it may be evidence. One that only waits is left alone.
 - **Keys** stand on the buttons where there is a keyboard. They can be switched off.
 - **Blocking** is for all photos and all routes of an account. The page says which photos you decided about just now are from the same account, and never what the
@@ -119,7 +119,7 @@ Alerts come first on Today and on Photos. **Once one has waited for 72 hours, th
 
 - **An alert has a page of its own**, and is never in the row of the other photos. It says what led to it, and asks for no picture.
 - **"Look once"** comes with a warning. The picture is small, gray and blurred, and clear only while you hold the button. It goes when you leave the window, and the
-  page then asks for it anew. That somebody looked, and when first, is noted, as a report has to say so. There is no menu on it, no dragging, and it isn't printed. A
+  page then asks for it anew. That somebody looked, and when first, is noted once it was clear, as a report has to be true about that. There is no menu on it, no dragging, and it isn't printed. A
   picture of the screen can't be prevented.
 - **"Nothing of that kind. Delete it"** works only after you have seen it clearly, or somebody had looked before. It asks once more. One
   without any picture can be deleted too, after that question.

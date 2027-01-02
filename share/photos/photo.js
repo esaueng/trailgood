@@ -115,7 +115,7 @@ export function photosOf(own) {
  *   refused   With the `reason`. The timer deletes it.
  *   held      With `because`. The timer takes it to where those are (held.js).
  *
- * `closed` is there from when it is settled that the photo goes, and never goes away again (`close` in gone.js).
+ * `closed` is there from when it is settled that the photo goes, and never goes away again (`close` in gone.js). With it, `saw` has the reports of then.
  *
  * Undefined when the service can't have written it.
  */
@@ -130,8 +130,8 @@ export function storedCheck(text) {
 }
 /** Somebody has the check look at it, or was cut off while they did. */
 export const isAsked = (check) => check?.outcome === "waits" && check.at !== undefined;
-/** ms. For so long a photo belongs to the turn that looks at it. Longer than a turn can take. */
-const OWN = 600_000;
+/** ms. Longer than a turn or a request can take. For so long a photo belongs to the turn that looks at it, and its ID to whoever deletes it. */
+export const OWN = 600_000;
 export const isBusy = (at) => Math.abs(Date.now() - Number(at ?? NaN)) < OWN;
 
 /** Nobody gets to see a photo before the check has said this, and nobody but the person who reviews before that one has approved it. */
@@ -174,6 +174,41 @@ export async function reportsOf(storage, id) {
 export function isLocked({ open = [], reports = [], settled = [] }) {
   const reported = [...reports, ...settled];
   return (open.includes("child") || reported.includes("child")) && (open.includes("sexual") || reported.includes("intimate"));
+}
+
+/** The reports that can make a photo evidence. */
+export const GRAVE = ["child", "intimate"];
+/**
+ * What such a report, or a person who hands a photo over, writes down with the picture itself in it. So whatever becomes of the photo in the same
+ * moment, all that is needed to put it away is there as soon as anybody has said so. Undefined when the photo is gone, or its picture is as it is going.
+ */
+export async function witnessed(storage, id, more) {
+  const there = await storage.get(AT.photo(id));
+  const check = await storage.get(AT.check(id));
+  // Pictures go before photos. So where there is one now, the two above were whole.
+  const picture = there && (await storage.get(AT.picture(id)));
+  if (!there) return undefined;
+  if (!picture) {
+    const now = await storage.get(AT.check(id));
+    if (!(await storage.head(AT.photo(id))) || (now && storedCheck(await now.text())?.closed)) return undefined;
+  }
+  const photo = storedPhoto(await there.text(), id) ?? { id, account: there.customMetadata?.account };
+  const open = check && storedCheck(await check.text())?.open;
+  const bytes = picture ? new Uint8Array(await picture.arrayBuffer()) : undefined;
+  let letters = "";
+  for (let at = 0; at < bytes?.length; at += 32_768) letters += String.fromCharCode(...bytes.subarray(at, at + 32_768));
+  const text = JSON.stringify({ format: 1, ...more, photo, arrived: there.uploaded, open, picture: letters ? btoa(letters) : undefined });
+  return { text, photo, arrived: there.uploaded, bytes };
+}
+/** The same from what was written: `{ photo, arrived, open, drawn, looked }`, or undefined when it has no picture. */
+export function witnessIn(text) {
+  const { photo, arrived, open, looked, picture } = jsonOf(text) ?? {};
+  if (typeof picture !== "string" || !isObject(photo)) return undefined;
+  try {
+    return { photo, arrived, open: Array.isArray(open) ? open : [], looked, drawn: Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0)) };
+  } catch {
+    return undefined;
+  }
 }
 
 /** A photo of the list. `id` comes first, as with routes. */
