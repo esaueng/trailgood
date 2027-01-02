@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LINKS = ".well-known/apple-app-site-association"
 PNG_TEXT = b"\x00\x00\x00\x04tEXtA\x00me" + b"\x00" * 4
 
+AGENT = "[NAME, ADDRESS AND PHONE NUMBER OF THE AGENT]"
+
 # File, what to replace, with what, and what the check says. An empty text adds at the end of the file.
 BREAKS = [
     ("wrangler.jsonc", '"trailgood-site"', '"another"', "name must be"),
@@ -85,11 +87,23 @@ BREAKS = [
     ("public/index.html", 'alt="" width="35"', 'alt=""', "has no width"),
     ("public/privacy.html", '<html lang="en">', "<html>", "needs a lang"),
     ("public/privacy.html", '<meta name="description"', '<meta name="other"', "needs a description"),
+    ("public/photos.html", "</article>", f"<p>{AGENT}</p></article>", f"photos.html: still has the placeholder {AGENT}"),
+    ("public/support.html", "</article>", "<p>[NAME OF\n  THE AGENT]</p></article>", "support.html: still has the placeholder [NAME OF THE AGENT]"),
+    ("public/privacy.html", '<meta name="description" content="', '<meta name="description" content="[TEXT] ', "still has the placeholder [TEXT]"),
     ("public/styles.css", "/fold.svg", "https://example.com/fold.svg", "not a file of the site"),
     ("public/styles.css", "url(\"/fold.svg\")", "URL(\"/gone.svg\")", "not a file of the site"),
     ("public/fold.svg", "<path", "<script/><path", "only shapes"),
     ("public/apple-touch-icon.png", b"", PNG_TEXT, "holds metadata"),
 ]
+
+
+def copy_site(folder):
+    """A copy to break. With a made-up agent for copyright, as long as the real one is not there. scripts/check-site itself fails until then."""
+    site = Path(folder) / "site"
+    shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+    page = site / "public/photos.html"
+    page.write_text(page.read_text(encoding="utf-8").replace(AGENT, "An invented agent"), encoding="utf-8")
+    return site
 
 
 class CheckSiteTests(unittest.TestCase):
@@ -99,8 +113,7 @@ class CheckSiteTests(unittest.TestCase):
     def check_links(self, text):
         """What the check says of a copy with this text in the file for iPhones, or without the file."""
         with tempfile.TemporaryDirectory() as folder:
-            site = Path(folder) / "site"
-            shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+            site = copy_site(folder)
             path = site / "public" / LINKS
             path.unlink() if text is None else path.write_text(text)
             return self.check(site)
@@ -142,15 +155,13 @@ class CheckSiteTests(unittest.TestCase):
     def test_no_other_script_or_data(self):
         for name, message in [("extra.js", "not a script"), ("data/extra.json", "not data"), ("extra.mjs", "not a kind")]:
             with self.subTest(file=name), tempfile.TemporaryDirectory() as folder:
-                site = Path(folder) / "site"
-                shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+                site = copy_site(folder)
                 (site / "public" / name).write_text("{}")
                 self.assertIn(message, self.check(site).stderr)
 
     def test_metadata_inside_of_an_icon(self):
         with tempfile.TemporaryDirectory() as folder:
-            site = Path(folder) / "site"
-            shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+            site = copy_site(folder)
             icon = site / "public/favicon.ico"
             data = icon.read_bytes()
             icon.write_bytes(data.replace(b"IDAT", b"tEXt", 1))
@@ -159,8 +170,7 @@ class CheckSiteTests(unittest.TestCase):
     def test_every_break_is_found(self):
         for name, old, new, message in BREAKS:
             with self.subTest(file=name, new=new), tempfile.TemporaryDirectory() as folder:
-                site = Path(folder) / "site"
-                shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns("node_modules", ".wrangler"))
+                site = copy_site(folder)
                 (old, new) = (text.encode() if isinstance(text, str) else text for text in (old, new))
                 data = (site / name).read_bytes()
                 self.assertIn(old, data)
