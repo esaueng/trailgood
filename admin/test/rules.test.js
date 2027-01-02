@@ -9,7 +9,8 @@ import { step } from "../pages/chart.js";
 import { askedFor, inTrails } from "../pages/drawn.js";
 import { jobWords, summary } from "../pages/trail-data.js";
 import { JOBS } from "../pages/github.js";
-import { can, LOCKED, showing } from "../pages/photo-rules.js";
+import { facts, isOver, led, PATIENCE, stopping } from "../pages/alert-words.js";
+import { can, showing } from "../pages/photo-rules.js";
 import { monthOf, reasons, reported, unsure, whyBlurred } from "../pages/photo-words.js";
 import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
 import { day, daysUntil, moment, size, span } from "../pages/words.js";
@@ -28,6 +29,7 @@ test("nothing waits when all is well, and what couldn't be read is no news", () 
 test("what doesn't run comes first, then what runs out, then the work", () => {
   assert.deepEqual(titles({
     lines: 1,
+    alerts: { waiting: 1, oldest: new Date(NOW - 5 * HOUR).toISOString(), reported: 2, due: 1 },
     photos: { on: true, reported: 1, waiting: 12 },
     drawings: [{ state: "ready" }, { state: "ready" }, { state: "taken" }],
     dates: [{ what: "Later", day: "2027-01-31" }, { what: "Key", day: "2027-01-30" }, { what: "Old", day: "2026-12-30" }, { what: "Pass", day: "2026-12-31" }],
@@ -35,9 +37,10 @@ test("what doesn't run comes first, then what runs out, then the work", () => {
     servers: [{ id: "data", state: "silent" }, { id: "share", state: "wrong" }, { id: "site", state: "answers" }],
     app: { build: { expires: new Date(NOW.getTime() + 5.5 * 24 * HOUR).toISOString(), expired: false } },
   }), [
+    "1 alert waits for you",
     "data.trailgood.app doesn't answer", "share.trailgood.app doesn't answer as it should", "1 photo was reported", "No new weather",
     "Old has run out", "Pass runs out today", "Key runs out in 30 days", "The TestFlight build runs out in 6 days",
-    "12 photos wait", "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
+    "1 report was kept for its year", "12 photos wait", "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
   ]);
 });
 
@@ -179,7 +182,7 @@ test("a picture is blurred for some questions and reports, and never opened when
   for (const both of [photo(["child", "sexual"]), photo(["child"], ["intimate"]), photo(["sexual"], ["child"]), photo([], ["child", "intimate"]), photo(["plate", "sexual", "child", "violence"], ["other"])]) {
     for (const state of ["waiting", "hidden", "published"]) {
       assert.equal(showing({ ...both, state }), "locked");
-      assert.deepEqual(can({ ...both, state }), LOCKED.can);
+      assert.deepEqual(can({ ...both, state }), ["handOver"]);
     }
   }
   // What can't be read is no reason to open it.
@@ -187,9 +190,9 @@ test("a picture is blurred for some questions and reports, and never opened when
 });
 
 test("what can be done with a photo depends on how it stands", () => {
-  assert.deepEqual(can(photo()), ["approve", "decline", "block"]);
-  assert.deepEqual(can(photo([], ["other"], "hidden")), ["keep", "takeDown", "block"]);
-  assert.deepEqual(can(photo([], [], "published")), ["takeDown", "block"]);
+  assert.deepEqual(can(photo()), ["approve", "decline", "block", "handOver"]);
+  assert.deepEqual(can(photo([], ["other"], "hidden")), ["keep", "takeDown", "block", "handOver"]);
+  assert.deepEqual(can(photo([], [], "published")), ["takeDown", "block", "handOver"]);
   for (const state of ["refused", "constructor", undefined]) assert.deepEqual(can({ open: [], reports: [], state }), []);
 });
 
@@ -202,4 +205,23 @@ test("photos are told in words, also what is new to us", () => {
   assert.equal(whyBlurred(photo([], ["child"])), "a child");
   // Each reason of the form can be chosen, and the three more that only a person knows.
   assert.deepEqual(reasons.map(({ id }) => id).sort(), [...REASONS, "place", "double", "other"].sort());
+});
+
+test("an alert says until when it can wait, and what led to it", () => {
+  assert.match(stopping(new Date(NOW - 5 * HOUR), NOW), /once one has waited for 72 hours\. That is January 3, 2027 at 3:00 PM/);
+  assert.match(stopping(new Date(NOW - PATIENCE), NOW), /takes no photos until/);
+  assert.deepEqual(led({ refused: true }), ["The model that checks photos refused to look at it. That happens with harmless photos too."]);
+  assert.equal(led({ child: "unsure", sexual: "yes" }).length, 2);
+  for (const nothing of [undefined, null, "a", {}]) assert.equal(led(nothing).length, 1);
+  assert.deepEqual([isOver({ until: "2026-12-31T00:00:00Z" }, NOW), isOver({ until: "2027-12-31T00:00:00Z" }, NOW), isOver({ until: null }, NOW)], [true, false, false]);
+});
+
+test("the facts for a report are whole, with the time zone, and say what isn't known", () => {
+  const all = facts({
+    id: "i".repeat(32), account: "c".repeat(64), trail: "north", at: [44.5, -84.7], month: "2026-12", arrived: "2027-01-01T03:22:05Z", held: "2027-01-01T03:25:00Z", looked: null,
+    files: { "came.jpg": { sha256: "d".repeat(64), bytes: 1234 } }, because: { child: "unsure", sexual: "yes" },
+  }, "America/Detroit");
+  for (const words of ["Arrived: December 31, 2026 at 10:22:05", "EST (2027-01-01T03:22:05.000Z)", "c".repeat(64), "44.5, -84.7", "File: came.jpg", `SHA-256: ${"d".repeat(64)}`, "1234 bytes", "Looked at by a person: no", "child: unsure", "sexual: yes", "December 2026"]) assert.ok(all.includes(words), words);
+  assert.match(facts({ because: { refused: true } }), /refused to look$/);
+  assert.equal(facts({}).match(/not known/g).length, 8);
 });

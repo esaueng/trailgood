@@ -1,10 +1,9 @@
 // The photos that hikers sent, through the real Worker and the modules that the service shares with it. All pictures are drawn in code.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { hold } from "../../share/photos/held.js";
 import { bytesOf } from "../pages/picture.js";
-import { accountOf, idOf, put } from "../try/photos.js";
-import { draw } from "../try/pictures.js";
+import { accountOf, alert, idOf, put } from "../try/photos.js";
+import { draw, square } from "../try/pictures.js";
 import { newKey, ORIGIN, PHOTO_BUCKETS, SECRETS, start, token } from "../try/world.js";
 
 const key = newKey("one");
@@ -39,13 +38,13 @@ const add = (number, more) => put(stores, { number, picture, ...more });
 const read = (id) => json(post("/api/photos/read", { id }));
 const all = () => json(get("/api/photos"));
 
-const READS = ["/api/photos", "/api/photos/count"];
-const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`);
+const READS = ["/api/photos", "/api/photos/count", "/api/held", "/api/held/count"];
+const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`).concat(["read", "look", "clear", "report", "forget", "take"].map((name) => `/api/held/${name}`));
 
 test("nobody gets anything about photos without the lock, and no other website can ask", async () => {
   const { id } = await add(1, { open: [] });
   const photo = await read(id);
-  const body = { id, photo, reason: "other", account: photo.account };
+  const body = { id, name: "a", number: "1", which: "drawn", photo, reason: "other", account: photo.account };
   const wrong = newKey("one");
   for (const who of [{}, { "Cf-Access-Jwt-Assertion": "a.b.c" }, { "Cf-Access-Jwt-Assertion": token(wrong) }]) {
     for (const path of READS) assert.equal((await get(path, site, who)).status, 403, path);
@@ -63,21 +62,21 @@ test("nobody gets anything about photos without the lock, and no other website c
 });
 
 test("without the storages photos aren't switched on, and nothing else breaks", async () => {
-  for (const path of READS) assert.deepEqual(await json(get(path, bare)), { on: false });
+  for (const path of READS) assert.equal((await json(get(path, bare))).on, false);
   for (const path of ASKS) {
     const answer = await post(path, { id: idOf(1), account: accountOf(1), reason: "other", photo: { id: idOf(1), reports: [], sha256: "" } }, { on: bare });
-    assert.deepEqual([answer.status, await answer.json()], [404, { problem: "Photos aren't switched on yet." }], path);
+    assert.deepEqual([answer.status, await answer.json()], [404, { problem: `${path.includes("held") ? "Alerts" : "Photos"} aren't switched on yet.` }], path);
   }
   assert.equal((await get("/photos", bare)).status, 200);
   assert.deepEqual(await json(get("/api/lines/count", bare)), { waiting: 0 });
 });
 
 test("the list has IDs and numbers, and the first page only gets numbers", async () => {
-  await Promise.all([add(1, { open: [] }), add(2, { open: ["plate"] }), add(3), add(4, { open: [], reports: ["hate", "other"] }), hold(stores.held, { id: idOf(8) }, {}), hold(stores.held, { id: idOf(9) }, {})]);
+  await Promise.all([add(1, { open: [] }), add(2, { open: ["plate"] }), add(3), add(4, { open: [], reports: ["hate", "other"] }), alert(stores, { number: 8 })]);
   const list = await all();
   assert.deepEqual(list.waiting.toSorted(), [idOf(1), idOf(2)].sort());
   assert.deepEqual(list.reported.map(({ id, reasons }) => [id, reasons.toSorted()]), [[idOf(4), ["hate", "other"]]]);
-  assert.deepEqual([list.on, list.checking, list.held, list.unreadable], [true, 1, 2, 0]);
+  assert.deepEqual([list.on, list.checking, list.unreadable], [true, 1, 0]);
   assert.deepEqual(await json(get("/api/photos/count")), { on: true, waiting: 2, reported: 1 });
 });
 
@@ -188,6 +187,92 @@ test("what isn't there or isn't meant is said without quoting it", async () => {
   for (const photo of [undefined, null, "a", {}, { id: idOf(1) }]) for (const path of ["approve", "keep"]) assert.equal((await post(`/api/photos/${path}`, { photo })).status, 400);
   for (const account of [undefined, "", "../list", idOf(1), [accountOf(1)]]) for (const path of ["block", "unblock"]) assert.equal((await post(`/api/photos/${path}`, { account })).status, 400);
   assert.deepEqual((await stores.routes.list({ prefix: "v1/blocked/" })).objects, []);
+});
+
+const held = (path, body) => post(`/api/held/${path}`, body);
+const codeOf = async (answer) => [answer.status, (await answer.json()).code];
+const because = { child: "unsure", sexual: "yes" };
+
+test("alerts are listed without account, place or picture, and only numbers go to the first page", async () => {
+  assert.deepEqual(await json(get("/api/held")), { on: true, alerts: [] });
+  const name = await alert(stores, { number: 1, because });
+  const { alerts } = await json(get("/api/held"));
+  assert.deepEqual(alerts.map((one) => [one.name, one.state]), [[name, "waiting"]]);
+  assert.ok(!JSON.stringify(alerts).includes(accountOf(51)) && !JSON.stringify(alerts).includes("44.5"));
+  const count = await json(get("/api/held/count"));
+  assert.deepEqual([count.on, count.waiting, count.reported, count.due], [true, 1, 0, 0]);
+  assert.ok(!JSON.stringify(count).includes(name));
+  const read = await json(held("read", { name }));
+  assert.deepEqual([read.account, read.trail, read.at], [accountOf(51), "north", [44.5, -84.7]]);
+});
+
+test("an alert is deleted only after somebody has looked, and the picture is kept by nothing", async () => {
+  const name = await alert(stores, { number: 1, because });
+  assert.deepEqual(await codeOf(await held("clear", { name })), [409, "unseen"]);
+  const answer = await held("look", { name, which: "drawn" });
+  assert.deepEqual([answer.headers.get("Content-Type"), answer.headers.get("Cache-Control"), answer.headers.get("ETag")], ["application/octet-stream", "no-store", null]);
+  assert.ok(Buffer.from(await answer.arrayBuffer()).equals(Buffer.from(await square())));
+  assert.ok((await json(held("read", { name }))).looked);
+  assert.equal((await held("clear", { name })).status, 200);
+  assert.deepEqual(await codeOf(await held("read", { name })), [404, "gone"]);
+});
+
+test("a reported alert blocks its account and is kept for its year, also when nobody has looked", async () => {
+  const name = await alert(stores, { number: 1, because });
+  for (const number of [undefined, "", "  ", 5, "<b>", "a\nb", "1".repeat(21)]) assert.equal((await held("report", { name, number })).status, 400, String(number));
+  assert.equal((await json(held("read", { name }))).state, "waiting");
+  const made = await json(held("report", { name, number: " 123456789 " }));
+  assert.deepEqual([made.state, made.report, made.looked, made.isBlocked], ["reported", "123456789", null, true]);
+  const days = (new Date(made.until) - Date.now()) / 86_400_000;
+  assert.ok(days > 364 && days < 367);
+  assert.ok(await stores.routes.head(`v1/blocked/${accountOf(51)}.json`));
+  assert.deepEqual(await codeOf(await held("forget", { name })), [409, "early"]);
+  assert.deepEqual(await codeOf(await held("clear", { name })), [409, "reported"]);
+  assert.equal((await json(held("read", { name }))).state, "reported");
+});
+
+test("a photo of the review becomes an alert, also one that may not be opened there", async () => {
+  await Promise.all([add(1, { open: [] }), add(2, { open: ["child", "sexual"] })]);
+  for (const id of [idOf(1), idOf(2)]) {
+    const { name } = await json(held("take", { id }));
+    assert.ok(name.startsWith(id));
+    assert.equal((await json(held("read", { name }))).state, "waiting");
+  }
+  assert.deepEqual((await all()).waiting, []);
+  assert.deepEqual(await codeOf(await held("take", { id: idOf(9) })), [404, "gone"]);
+});
+
+test("a report whose last step was cut off says so, and is finished by sending it again", async () => {
+  const name = await alert(stores, { number: 1, because });
+  await held("report", { name, number: "7" });
+  await stores.routes.delete(`v1/blocked/${accountOf(51)}.json`);
+  assert.equal((await json(held("read", { name }))).isBlocked, false);
+  assert.deepEqual(await codeOf(await held("report", { name, number: "8" })), [409, "reported"]);
+  assert.equal((await json(held("report", { name, number: "7" }))).isBlocked, true);
+});
+
+test("a report is noted also when nobody knows the account, and one without a picture says so", async () => {
+  const name = `${idOf(1)}-unknown`;
+  await stores.held.put(`v1/${name}/about.json`, "{");
+  assert.deepEqual(await codeOf(await held("look", { name, which: "came" })), [404, "noPicture"]);
+  const made = await json(held("report", { name, number: "7" }));
+  assert.deepEqual([made.state, made.isBlocked], ["reported", null]);
+});
+
+test("what was reported can be deleted once its year is over", async () => {
+  const name = await alert(stores, { number: 1, because });
+  await held("report", { name, number: "7" });
+  await stores.held.put(`v1/${name}/report.json`, JSON.stringify({ format: 1, number: "7", at: "2025-06-01T00:00:00.000Z", until: "2026-06-01T00:00:00.000Z" }));
+  assert.equal((await json(get("/api/held/count"))).due, 1);
+  assert.equal((await held("forget", { name })).status, 200);
+  assert.deepEqual((await json(get("/api/held"))).alerts, []);
+});
+
+test("what isn't an alert is refused", async () => {
+  const name = await alert(stores, { number: 1 });
+  for (const wrong of [undefined, "", "../v1", `${name}/drawn.jpg`, idOf(1), [name]]) for (const path of ["read", "look", "clear", "report", "forget"]) assert.equal((await held(path, { name: wrong, which: "drawn", number: "1" })).status, 400, path);
+  for (const which of [undefined, "about", "../drawn", ["drawn"]]) assert.equal((await held("look", { name, which })).status, 400);
+  assert.equal((await json(held("read", { name }))).looked ?? null, null);
 });
 
 test("nobody outside was asked, and nothing was written down", () => assert.deepEqual([asked, said], [[], []]));

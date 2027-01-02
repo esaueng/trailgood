@@ -57,7 +57,7 @@ const ours = (folder) => readdirSync(here(folder), { withFileTypes: true }).flat
   one.isDirectory() ? (["node_modules", "build", ".wrangler"].includes(one.name) ? [] : ours(`${folder}${one.name}/`)) : /\.(js|jsonc|html|css)$/.test(one.name) ? [`${folder}${one.name}`] : []);
 
 test("the Worker writes nothing down, deletes no line, and has no way around the lock", () => {
-  const worker = ["worker", "lock", "answers", "lines", "photos", "drawings", "dates", "files", "servers", "app"].map((name) => [name, text(`../${name}.js`)]);
+  const worker = ["worker", "lock", "answers", "lines", "photos", "held", "drawings", "dates", "files", "servers", "app"].map((name) => [name, text(`../${name}.js`)]);
   for (const [name, code] of worker) {
     assert.doesNotMatch(code, /console\.|waitUntil|caches\.|process\.env/, name);
     assert.doesNotMatch(code, /localhost|127\.0\.0\.1|DEV|BYPASS|NODE_ENV/, name);
@@ -73,7 +73,5 @@ test("the pages keep nothing in the browser and take nothing as HTML", () => {
 });
 
 test("a picture gets no address in the browser, and isn't written to a file", () => {
-  for (const file of ["photos", "picture", "photo-rules", "photo-words"]) assert.doesNotMatch(text(`../pages/${file}.js`), /createObjectURL|toDataURL|toBlob|FileReader|download|console\.|\.src\b/, file);
-  // Of what is held there is only a number.
-  assert.deepEqual(text("../photos.js").match(/\bHELD\b.{2}/g), ["HELD is", "HELD }", "HELD ?", "HELD)."].map((one) => one.slice(0, 6)));
+  for (const file of ["photos", "picture", "photo-rules", "photo-words", "alert", "alert-words"]) assert.doesNotMatch(text(`../pages/${file}.js`), /createObjectURL|toDataURL|toBlob|FileReader|download|console\.|\.src\b/, file);
 });

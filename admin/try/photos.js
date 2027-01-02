@@ -1,9 +1,9 @@
 // Invented photos in the storages, as the service keeps them, for the tests and for `pnpm try`.
 import { createHash } from "node:crypto";
-import { hold } from "../../share/photos/held.js";
+import { hold, reportHeld } from "../../share/photos/held.js";
 import { AT, toStore } from "../../share/photos/photo.js";
 import { AT as ROUTES } from "../../share/routes/route.js";
-import { draw } from "./pictures.js";
+import { draw, square } from "./pictures.js";
 
 export const idOf = (number) => createHash("sha256").update(`photo ${number}`).digest("hex").slice(0, 32);
 export const accountOf = (number) => createHash("sha256").update(`account ${number}`).digest("hex");
@@ -32,6 +32,14 @@ export async function put({ photos, routes }, { number, account = 1, trail = "no
   return { id, bytes, sha256 };
 }
 
+/** Puts one away, as the service does. Gives its name. Its picture is a gray square. */
+export async function alert({ held }, { number, account = 50 + number, trail = "north", at = [44.5, -84.7], month = "2026-12", ...more }) {
+  const id = idOf(number);
+  const drawn = await square();
+  await hold(held, { id, account: accountOf(account), trail, at, month, asked: 1, sha256: createHash("sha256").update(`came ${number}`).digest("hex"), ...more }, { drawn });
+  return `${id}-${createHash("sha256").update(`came ${number}`).digest("hex")}`;
+}
+
 /** Each on a trail of ours, `{ id, lines }`. */
 const INVENTED = [
   { thing: "hiker", account: 2, open: [], reports: ["person", "other"] },
@@ -55,5 +63,13 @@ export async function seedPhotos(stores, trails) {
     const [lon, lat] = line[Math.floor(line.length * (0.2 + (number % 5) * 0.14))];
     await put(stores, { number, trail, at: [lat, lon].map((degrees) => Number(degrees.toFixed(4))), ...one, picture: await draw(thing, size) });
   }
-  for (const number of [20, 21]) await hold(stores.held, { id: idOf(number) }, {});
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000);
+  const [{ id: trail }] = good;
+  await alert(stores, { number: 20, trail, arrived: ago(31), because: { child: "unsure", sexual: "unsure" } });
+  await alert(stores, { number: 21, trail, arrived: ago(5), because: { refused: true } });
+  await reportHeld(stores, await alert(stores, { number: 22, trail, arrived: ago(200), because: { refused: true } }), "100000001");
+  // One whose year is over.
+  const old = await alert(stores, { number: 23, trail, arrived: ago(9_000), because: { child: "yes", sexual: "unsure" } });
+  await reportHeld(stores, old, "100000000");
+  await stores.held.put(`v1/${old}/report.json`, JSON.stringify({ format: 1, number: "100000000", at: ago(8_790), until: ago(6) }));
 }

@@ -18,6 +18,12 @@ const THINGS = {
   car: (w, h) => `<g transform="translate(${w * 0.45} ${h * 0.72})"><rect x="-210" y="-70" width="420" height="120" rx="34" fill="#4d6b8a"/><path d="M-130 -66l50 -80h160l60 80z" fill="#9fb9cc"/><circle cx="-120" cy="54" r="40" fill="#1d2427"/><circle cx="120" cy="54" r="40" fill="#1d2427"/><rect x="-50" y="-6" width="100" height="34" fill="#f4f4ee"/><text x="0" y="20" font-size="26" font-family="sans-serif" text-anchor="middle" fill="#223">TEST</text></g>`,
 };
 
+/** For an alert: a gray square with the word "Test", and nothing else. */
+export async function square() {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#8a8a8a"/><text x="300" y="330" font-size="110" font-family="sans-serif" text-anchor="middle" fill="#fff">Test</text></svg>';
+  return new Uint8Array(await sharp(Buffer.from(svg)).jpeg({ quality: 75 }).toBuffer());
+}
+
 /** @returns {Promise<{ bytes: Uint8Array, width: number, height: number }>} */
 export async function draw(thing, { width = 1280, height = 960, sky = "#9cc7e0", leaves = "#2f6b43" } = {}) {
   const [w, h] = [width, height];
