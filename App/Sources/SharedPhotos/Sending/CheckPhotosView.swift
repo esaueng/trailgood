@@ -233,6 +233,7 @@ struct FirstPhotoSheet: View {
                 } else {
                     Button("How this works") { showsMore = true }.buttonStyle(ChipButton())
                 }
+                SettingsList { AwayLine("The rules for photos", "Opens on trailgood.app.", to: HikerPhotos.rules) }
                 Text(SentPhotoWords.promise(count)).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 4)
                     .accessibilityIdentifier("promise")
                 VStack(spacing: 8) {

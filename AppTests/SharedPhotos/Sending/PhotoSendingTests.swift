@@ -105,6 +105,19 @@ struct PhotoSendingTests {
         #expect(isTrue())
     }
 
+    /// What the app says to Apple changes on the same day as the switch: neither before nor later.
+    @Test func thePrivacyManifestNamesPhotosOnceTheyAreLive() throws {
+        let file = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let all = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+        let types = try #require((all as? [String: Any])?["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        let photos = types.first {
+            $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypePhotosorVideos"
+        }
+        #expect((photos != nil) == HikerPhotos.isLive)
+        // They belong to an account.
+        #expect(photos?["NSPrivacyCollectedDataTypeLinked"] as? Bool ?? true)
+    }
+
     /// Merging all of this may change nothing for anybody.
     @Test func switchedOffItDoesNothing() async throws {
         #expect(!HikerPhotos.isLive)
@@ -358,17 +371,19 @@ struct PhotoSendingTests {
         for words in [
             "you took yourself", "show them to other hikers until you take them back", "No children",
             "nobody who hasn’t agreed", "in the background", "take a photo back at any time", "it’s deleted",
-            "against the law can be kept even then", "reported to the authorities", "a person at TrailGood",
+            "against the law can be kept even then", "together with your other photos", "reported to the authorities",
+            "a person at TrailGood",
         ] { #expect(first.contains(words), "\(words)") }
         #expect(SentPhotoWords.promise(1).contains("18 or older and took this photo yourself"))
         #expect(SentPhotoWords.promise(2).contains("these photos"))
         let all = SentPhotoWords.more.map(\.text).joined(separator: " ")
         for words in [
             "computer model at Cloudflare, which can be wrong", "a person at TrailGood looks at every photo",
-            "a few days",
+            "a few days", "parental controls",
         ] {
             #expect(all.contains(words), "\(words)")
         }
+        for count in [1, 2] { #expect(SentPhotoWords.promise(count).contains("agree to the rules")) }
     }
 
     @Test func saysTheMonthAndWhatGoesWithAHike() {

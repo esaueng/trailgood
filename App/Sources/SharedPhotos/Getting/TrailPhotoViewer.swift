@@ -126,7 +126,7 @@ struct TrailPhotoViewer: View {
                 VStack(spacing: 8) { buttons }
             }
             .buttonStyle(ChipButton()).padding(.top, 8)
-            Link(destination: URL(string: "https://trailgood.app/support")!) {
+            Link(destination: URL(string: "\(HikerPhotos.rules)#take-down")!) {
                 Text("Are you in this photo? Ask us to remove it \(Image(systemName: "arrow.up.right"))")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.lake).frame(minHeight: 44)
             }

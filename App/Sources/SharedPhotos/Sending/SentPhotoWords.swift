@@ -27,7 +27,7 @@ enum SentPhotoWords {
         ),
         (
             "arrow.uturn.backward",
-            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept even then, and reported to the authorities."
+            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept even then, together with your other photos, and reported to the authorities."
         ),
     ]
 
@@ -49,11 +49,16 @@ enum SentPhotoWords {
             "How to take it back",
             "On this hike’s page, or in Settings under “Your data”. It goes from other iPhones with their next look for new photos. Whoever has made a picture of it keeps that."
         ),
+        // The law wants this said to whoever agrees to something here (47 U.S.C. § 230(d)).
+        (
+            "For parents",
+            "There are parental controls for phones and the internet that help to keep things from children. The rules say where to find some."
+        ),
     ]
 
     /// Right over the button that sends.
     static func promise(_ count: Int) -> String {
-        "By sending you confirm that you’re 18 or older and took \(count == 1 ? "this photo" : "these photos") yourself."
+        "By sending you agree to the rules, and confirm that you’re 18 or older and took \(count == 1 ? "this photo" : "these photos") yourself."
     }
 
     static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count) photos" }
@@ -179,8 +184,9 @@ extension SentPhotos.State {
         "weapons": "This photo seems to be about a weapon, alcohol, tobacco or drugs. Pick one of the trail.",
         "advertising": "This photo looks like advertising. Pick one of the trail.",
         "elsewhere": "This photo doesn’t seem to be about a trail. Pick one that helps others on the way.",
-        // These two aren't from the check.
+        // These aren't from the check.
         "place": "This photo doesn’t seem to be from that spot on the trail. Move the spot or pick another one.",
         "double": "There is a photo like this one already. Pick another one.",
+        "copyright": "Somebody told us that this photo is theirs. Pick one you took yourself.",
     ]
 }

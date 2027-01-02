@@ -47,11 +47,14 @@ final class SendPhotosUITests: XCTestCase {
         let send = app.buttons["Send 2 photos"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         XCTAssertTrue(said("18 or older", in: app).exists)
+        XCTAssertTrue(said("agree to the rules", in: app).exists)
 
         // Nothing has gone so far, and nothing goes without the yes and the sign-in.
         send.tap()
         XCTAssertTrue(app.staticTexts["Before your first photo"].waitForExistence(timeout: 5))
         XCTAssertTrue(said("a computer model at Cloudflare", in: app).exists)
+        let rules = NSPredicate(format: "label BEGINSWITH 'The rules for photos'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(rules).firstMatch.exists)
         app.buttons["Not now"].tap()
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(sent.asked, [])
