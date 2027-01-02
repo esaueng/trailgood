@@ -9,14 +9,25 @@
   "routes": [{ "pattern": "share.trailgood.app", "custom_domain": true }],
   // Private: no public address, no custom domain of their own. Each hike is deleted after 365 days (README.md).
   "r2_buckets": [
+    // PHOTOS: { "binding": "PHOTOS_STORE", "bucket_name": "trailgood-photos" },
+    // PHOTOS: { "binding": "HELD", "bucket_name": "trailgood-held-photos" },
     { "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" },
     // Routes for other hikers. A route stays until the hiker or we take it back.
     { "binding": "ROUTES", "bucket_name": "trailgood-routes" }
   ],
   // Routes for other hikers (README.md, "Publishing a route"). Anything but "on", and those addresses don't exist.
-  "vars": { "PUBLISHING": "on" },
+  // Photos for other hikers (README.md, "Going live with photos"): "on", "closed" (nothing comes in and nobody gets one, but taking back goes on), or
+  // "off", and then it is as if there were none. Before "on", take the "// PHOTOS: " off each line that begins with it. Once there are photos, never
+  // "off" and never without these lines: nobody could take one back.
+  "vars": { "PUBLISHING": "on", "PHOTOS": "off" },
+  // PHOTOS: "services": [{ "binding": "CHECK", "service": "trailgood-photos" }],
+  // PHOTOS: "triggers": { "crons": ["*/5 * * * *"] },
   // By address, which is not stored. More than anybody needs, and little for someone who wants to fill the storage.
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
+  "ratelimits": [
+    // For the pictures alone. A phone gets those of a whole region at once.
+    // PHOTOS: { "name": "PICTURES", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } },
+    { "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }
+  ],
   // Nothing about any request is written down.
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
   "logpush": false

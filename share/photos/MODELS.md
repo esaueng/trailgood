@@ -114,30 +114,33 @@ from a Worker it can't be told not to [20]. So `redraw.js` takes out every note 
 
 ## Pictures of child abuse
 
-This names what to ask a lawyer. It isn't advice.
+**This is research of January 1, 2027, and not legal advice.** It says what was found, and how TrailGood goes by it. What is left open for a lawyer is at the end.
 
-- **What the law says** (18 U.S.C. § 2258A [21]). A "provider" that gets actual knowledge of such a picture has to report it to the
-  CyberTipline of NCMEC, as soon as reasonably possible. Not doing so knowingly and willfully can cost up to $600,000 the first time,
-  for a service with fewer than 100 million users. It has to keep what it reported for a year, in a safe place that as few people as
-  possible can reach. It doesn't have to search for such pictures.
-- **OpenRouter now does search**, in what we send. A report by it would be about its customer, and that is us. It doesn't know the hiker.
-  If its report replaces ours isn't said, and we may never hear of it.
+- **We act as a "provider" from the first photo on.** The law means an "electronic communication service provider or remote computing service" [23]. A service that stores photos for people is most likely one, and
+  acting as one is the safe side.
+- **The duty begins with actual knowledge.** A provider that gets actual knowledge of such a picture has to report it to the CyberTipline of NCMEC, as soon as reasonably possible [21]. Not doing so knowingly and
+  willfully can cost up to $600,000 the first time, for a service with fewer than 100 million users.
+- **There is no duty to search**, or to watch anybody [21].
+- **A model that is unsure is probably not knowledge yet.** That is why a person looks soon, and doesn't leave it lying there. Each held photo is an alert, and after 72 hours without an answer no other photo comes in
+  ([README](../README.md#what-is-held)).
+- **A refusal by OpenRouter or a model is a weak sign.** They refuse for many reasons. It holds the photo all the same, at the first time, and nobody else gets it. **A notice that OpenRouter reported something is a strong
+  one**: then report it without waiting.
+- **OpenRouter does search**, in what we send. A report by it would be about its customer, and that is us. It doesn't know the hiker. So **its report doesn't replace ours**, and we may never hear of it.
+- **What goes into a report:** our own contact details are needed: address, phone, email and a person. What we know of the hiker may go in, and doesn't have to [21]. We know the account, the trail, the place and the times, and no name, email or address.
+- **Keep it for a year after the report**, with what else is there and helps to understand it, in a safe place that as few people as possible can reach [21]. So the account and its other photos are kept too.
+- **Who reports and keeps as the law says is protected** from claims about just that, unless it was done on purpose for something else, or recklessly. In return as few people as possible may have access, and a picture has to be
+  destroyed when the police ask for it [26].
+- **For anybody else who has such a picture**, it is a defense to have had fewer than three, and to have destroyed or reported them at once, without letting anybody but the police see them [27]. That is no plan
+  for a service. It shows that looking, deciding and deleting have to be quick, and that no copies are made.
 - **What Cloudflare offers.** Its CSAM Scanning Tool compares what is *served* from the website through its cache with known lists [22]. So
-  it helps for photos that are already public, not for new ones. It is worth turning on for the address that will show photos.
+  it helps for photos that are already public, not for new ones. Our pictures aren't cached, so it wouldn't see them either.
 - **Nothing used here finds new pictures for sure.** The check holds back every photo in which it can't rule out both a child and
   nudity.
 
-Questions for the lawyer:
+Left open for a lawyer:
 
-1. Is TrailGood a "provider"? The law means an "electronic communication service provider or remote computing service" [23].
-2. Is it "actual knowledge" when a model only isn't sure, and nobody has looked? If not, may or must somebody look, and who?
-3. Is it "actual knowledge" when OpenRouter refuses a photo, or tells us that it reported one? Does its report replace ours?
-4. May we send photos that nobody has looked at to these companies at all? And one that was refused, a second and third time, as is done now?
-5. May a held photo be kept, how, and for how long? What if it was held by mistake?
-6. Only the new drawing is kept, never the original. So the place, the time and the exact file are gone. Is that all right for a report?
-7. What goes into a report? We know the account, but no name, email or address.
-8. Should TrailGood register with NCMEC before the first photo, and may a company that does this for others take it over?
-9. Are the terms of OpenRouter all right for photos of others: that we vouch for each, and the right to use them "in anonymized form"?
+1. Does just this procedure protect the operator, by federal law and by the law of Michigan: holding, one person looking, then deleting or reporting?
+2. Do the terms of the companies allow that we send them photos that nobody has looked at yet, and that we vouch for each?
 
 ## What Apple asks for
 
@@ -158,7 +161,7 @@ weren't looked at more closely.
 
 ## Pages
 
-All read on December 28, 2026.
+Read on December 28, 2026, and 21, 23, 26 and 27 on January 1, 2027.
 
 1. [Clef 2 at OpenRouter](https://openrouter.ai/cloudflare/clef-2)
 2. [Claude Haiku 5.5 at OpenRouter](https://openrouter.ai/anthropic/claude-haiku-5.5), and
@@ -187,3 +190,5 @@ All read on December 28, 2026.
 23. [18 U.S.C. § 2258E](https://www.law.cornell.edu/uscode/text/18/2258E)
 24. [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
 25. [What the Claude API keeps](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)
+26. [18 U.S.C. § 2258B](https://www.law.cornell.edu/uscode/text/18/2258B)
+27. [18 U.S.C. § 2252A (d)](https://www.law.cornell.edu/uscode/text/18/2252A)

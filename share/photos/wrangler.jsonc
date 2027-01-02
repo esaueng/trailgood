@@ -1,5 +1,5 @@
-// Checks photos (../README.md, "Checking photos"). Not deployed, and nothing calls it yet. No account ID here, and no secret: the key
-// for OpenRouter is set with `wrangler secret put OPENROUTER_API_KEY`.
+// Checks photos (../README.md, "Checking photos"). Not deployed. Only the timer of the service calls it, once that has photos switched on. It has no
+// storage. No account ID here, and no secret: the key for OpenRouter is set with `wrangler secret put OPENROUTER_API_KEY`.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "trailgood-photos",
@@ -24,8 +24,6 @@
   "images": { "binding": "IMAGES" },
   "durable_objects": { "bindings": [{ "name": "SPENDING", "class_name": "Spending" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Spending"] }],
-  // What nobody should open. Private, locked, and apart from everything else.
-  "r2_buckets": [{ "binding": "HELD", "bucket_name": "trailgood-held-photos" }],
   // Nothing about any photo is written down.
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
   "logpush": false

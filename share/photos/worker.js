@@ -3,7 +3,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { check } from "./check.js";
 import { MODELS } from "./models.js";
-import { nameOf } from "./picture.js";
 import { redraw } from "./redraw.js";
 
 export { Spending } from "./budget.js";
@@ -11,7 +10,10 @@ export { Spending } from "./budget.js";
 const modelOf = (name) => (Object.hasOwn(MODELS, name) ? MODELS[name] : undefined);
 
 export default class Photos extends WorkerEntrypoint {
-  /** See check.js. The photo as bytes, and `again` from the last answer for this photo. Nothing else is asked for. */
+  /**
+   * See check.js. The photo as bytes, and `again` from the last answer for this photo. Nothing else is asked for, and nothing is kept here: also one that
+   * is held goes back to whoever asked, who knows whose it is and puts it away (held.js).
+   */
   async check(photo, again) {
     const { env } = this;
     const waits = { outcome: "waits", why: "off", ...(again && { again }) };
@@ -24,7 +26,7 @@ export default class Photos extends WorkerEntrypoint {
     // Millionths of a dollar. Without a limit that is a number nothing is spent.
     const limit = Math.floor(Number(env.DOLLARS_A_MONTH || NaN) * 1e6);
     try {
-      const result = await check(bytes, {
+      return await check(bytes, {
         model,
         backup,
         env,
@@ -37,7 +39,6 @@ export default class Photos extends WorkerEntrypoint {
           settle: (month, most, cost) => counter.settle(month, most, cost),
         },
       });
-      return result.outcome === "held" ? { outcome: "held", name: await lockAway(result.photo, env.HELD) } : result;
     } catch {
       // Without a word about why, here or in a log.
       return { ...waits, why: "failed" };
@@ -48,13 +49,4 @@ export default class Photos extends WorkerEntrypoint {
   fetch() {
     return new Response(null, { status: 404 });
   }
-}
-
-/**
- * Into a storage of its own, as it was drawn anew. Nothing here can read, list or delete what is in it. The same photo is there once.
- */
-async function lockAway(photo, held) {
-  const name = await nameOf(photo);
-  await held.put(name, photo, { onlyIf: new Headers({ "If-None-Match": "*" }) });
-  return name;
 }

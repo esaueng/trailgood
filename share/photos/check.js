@@ -1,5 +1,5 @@
 // Checks one photo: draws it anew, looks at the new file, then has the picture looked at by a model, then applies the rules.
-import { decide, REFUSALS } from "./decide.js";
+import { decide } from "./decide.js";
 import { faultAtArrival, faultOf, nameOf } from "./picture.js";
 
 // ms, for each step. Longer than any of the models needs.
@@ -11,25 +11,26 @@ export const TRIES = 3;
  * Gives an outcome of decide.js, or that the photo waits and has to be tried again later:
  *
  *   { outcome: "refused", reasons: ["file"], fault }   it is no photo, or something hidden is in it even now (picture.js)
+ *   { outcome: "held", because: { refused: true } }    a model refused to look at it
  *   { outcome: "waits", why, again }                   "redraw": it couldn't be drawn anew.
  *                                                      "limit": too much was spent this month. "model": it gave no answer.
- *                                                      "form": its answer was wrong. "refused": it won't look at this photo.
+ *                                                      "form": its answer was wrong.
  *                                                      "closed": the account at OpenRouter doesn't let us.
  *
- * `photo` in the answer is the one that was drawn anew, and the only one that may be kept. Without it, nothing may be: then the
- * phone has to send the photo again. `again` is for the next try, together with that photo.
+ * `photo` in the answer is the one that was drawn anew, and the only one that may be shown to anybody. Without it, nothing may be. `again` is
+ * for the next try, together with that photo.
  *
- * Whatever goes wrong, it is never "fine", and it is never "person" for a photo that no model has looked at: nobody should open
- * something that a model refuses to see. After a few refusals it is held.
+ * Whatever goes wrong, it is never "fine", and it is never "person" for a photo that no model has looked at. One refusal is enough to hold it: no model
+ * and no company gets it again, and a person settles that soon (held.js).
  *
  * The backup is only asked when the first model gave no answer to this photo, in TRIES tries. Never because of what it said, and
- * not when it ever refused to look: then the photo goes to nobody else. So its misses are forgotten, and no longer counted. `spending` sets money aside for each question (budget.js).
+ * not when it refused to look. `spending` sets money aside for each question (budget.js).
  */
 export async function check(photo, { model, backup, env, spending, redraw, everyPhotoToAPerson = true, again, patience = PATIENCE }) {
   const wrong = faultAtArrival(photo);
   if (wrong) return { outcome: "refused", reasons: ["file"], fault: wrong };
 
-  const { refusals, misses } = { refusals: countOf(again?.refusals), misses: countOf(again?.misses) };
+  let misses = countOf(again?.misses);
   let clean = photo;
   let name = await nameOf(photo);
   // The one that this gave back the last time isn't drawn again. Each time would make it a little worse.
@@ -37,7 +38,7 @@ export async function check(photo, { model, backup, env, spending, redraw, every
     try {
       clean = await inTime(patience, () => redraw(photo));
     } catch {
-      return { outcome: "waits", why: "redraw", again: { refusals, misses } };
+      return { outcome: "waits", why: "redraw", again: { misses } };
     }
     name = await nameOf(clean);
   }
@@ -45,22 +46,17 @@ export async function check(photo, { model, backup, env, spending, redraw, every
   if (fault) return { outcome: "refused", reasons: ["file"], fault };
 
   const how = { env, spending, patience };
-  let missed = misses;
   let answer = await ask(model, clean, how);
-  if (answer.why === "refused") missed = 0;
   if (answer.missed) {
-    // Refusals of the backup come only after all TRIES.
-    const didRefuse = refusals > 0 && misses < TRIES;
-    if (!didRefuse) missed += 1;
-    if (backup && missed >= TRIES) answer = await ask(backup, clean, how);
+    misses += 1;
+    if (backup && misses >= TRIES) answer = await ask(backup, clean, how);
   }
   if (answer.form) {
     const decision = decide(answer.form, everyPhotoToAPerson);
     return decision.outcome === "refused" ? decision : { ...decision, photo: clean };
   }
-  const refused = refusals + (answer.why === "refused" ? 1 : 0);
-  if (refused >= REFUSALS) return { outcome: "held", photo: clean };
-  return { outcome: "waits", why: answer.why, photo: clean, again: { name, refusals: refused, misses: missed } };
+  if (answer.why === "refused") return { outcome: "held", because: { refused: true }, photo: clean };
+  return { outcome: "waits", why: answer.why, photo: clean, again: { name, misses } };
 }
 
 const countOf = (number) => (Number.isSafeInteger(number) && number > 0 ? number : 0);

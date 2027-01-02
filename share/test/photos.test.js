@@ -24,11 +24,10 @@ const original = Buffer.concat([file.subarray(0, 2), ...Object.values(HIDDEN), f
 /** One that is known to be drawn anew, so that it isn't again. There is no picture in it. */
 const photo = jpeg();
 const name = createHash("sha256").update(photo).digest("hex");
-const known = { name, refusals: 0, misses: 0 };
+const known = { name, misses: 0 };
 
 let built;
 let service;
-let held;
 const said = [];
 const asked = [];
 /** What the pretended OpenRouter answers next. */
@@ -49,7 +48,6 @@ before(async () => {
       bindings: { ...setup.vars, OPENROUTER_API_KEY: "not-a-key" },
       images: { binding: "IMAGES" },
       durableObjects: { SPENDING: { className: "Spending", useSQLite: true } },
-      r2Buckets: ["HELD"],
       // Everything that goes out of the Worker ends here.
       outboundService: async (request) => {
         asked.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.json() });
@@ -58,7 +56,6 @@ before(async () => {
       handleStructuredLogs: ({ message }) => said.push(message),
     }),
   );
-  held = await service.getR2Bucket("HELD");
 });
 after(async () => {
   await service?.dispose();
@@ -117,7 +114,7 @@ test("makes a large photo light enough", async () => {
 });
 
 test("lets the photo wait on the phone when it can't be drawn anew", async () => {
-  const waits = { outcome: "waits", why: "redraw", again: { refusals: 0, misses: 0 } };
+  const waits = { outcome: "waits", why: "redraw", again: { misses: 0 } };
   // Without Images, and with a file that isn't a picture inside.
   assert.deepEqual(await send(original, { settings: { ...on.settings, IMAGES: null } }), waits);
   assert.deepEqual(await send(jpeg({ width: 900 }), { settings: on.settings }), waits);
@@ -144,7 +141,7 @@ test("asks Claude after three times without an answer, and tells nobody else", a
   for (let time = 1; time < 3; time += 1) {
     const { photo: drawn, ...rest } = await send(last.photo, { ...on, again: last.again });
     last = { photo: Buffer.from(drawn, "base64"), again: rest.again };
-    assert.deepEqual(rest, { outcome: "waits", why: "model", again: { name: createHash("sha256").update(last.photo).digest("hex"), refusals: 0, misses: time } });
+    assert.deepEqual(rest, { outcome: "waits", why: "model", again: { name: createHash("sha256").update(last.photo).digest("hex"), misses: time } });
   }
   assert.deepEqual(asked.map(({ url }) => url), [CLEF, CLEF]);
   assert.equal((await send(last.photo, { ...on, again: last.again })).outcome, "person");
@@ -192,36 +189,24 @@ test("follows no answer to another address", async () => {
   assert.deepEqual(asked.map(({ url }) => url), [CLEF]);
 });
 
-test("locks away what may be the worst, once, and tells only its name", async () => {
-  answer = () => chances({ ...good, child: "unsure", sexual: "unsure" });
-  for (let twice = 0; twice < 2; twice += 1) assert.deepEqual(await send(photo, on), { outcome: "held", name });
-  const { objects } = await held.list({ include: ["httpMetadata", "customMetadata"] });
-  assert.deepEqual(objects.map(({ key, httpMetadata, customMetadata }) => [key, httpMetadata, customMetadata]), [[name, {}, {}]]);
-  assert.deepEqual(new Uint8Array(await (await held.get(name)).arrayBuffer()), photo);
-  await held.delete(name);
-  // The original isn't kept there either.
-  const { name: other } = await send(original, { settings: on.settings });
-  assert.equal(faultOf(new Uint8Array(await (await held.get(other)).arrayBuffer())), null);
-  await held.delete(other);
-  // Not said to be held when it couldn't be locked away.
-  assert.deepEqual(await send(photo, { ...on, settings: { CHECK: "on", HELD: null } }), { outcome: "waits", why: "failed", again: known });
+test("gives back what may be the worst with the answers that say so, and keeps nothing", async () => {
+  answer = () => chances({ ...good, child: "unsure", sexual: "yes", plate: "yes" });
+  for (let twice = 0; twice < 2; twice += 1) assert.deepEqual(await send(photo, on), { outcome: "held", because: { child: "unsure", sexual: "yes" }, photo: kept });
+  // The one that was drawn anew. Whoever asked has the original.
+  const { photo: drawn } = await send(original, { settings: on.settings });
+  assert.equal(faultOf(new Uint8Array(Buffer.from(drawn, "base64"))), null);
+  assert.deepEqual([setup.r2_buckets, setup.kv_namespaces, setup.d1_databases], [undefined, undefined, undefined]);
 });
 
-test("holds what a model refuses to look at, and shows it to no other one", async () => {
+test("holds what a model refuses to look at once, and shows it to no other one", async () => {
   for (const [reply, again, urls] of [
     [() => fault(403, { error_type: "content_policy_violation" }), { ...known, misses: 5 }, [CLEF]],
     [backup(() => message("", { finish_reason: "content_filter" })), { ...known, misses: 2 }, [CLEF, CLAUDE]],
   ]) {
     answer = reply;
-    let last = { again };
-    for (const refusals of [1, 2]) {
-      asked.length = 0;
-      last = await send(photo, { ...on, again: last.again });
-      assert.deepEqual([last.outcome, last.why, last.again.refusals], ["waits", "refused", refusals]);
-      assert.deepEqual(asked.map(({ url }) => url), urls);
-    }
-    assert.deepEqual(await send(photo, { ...on, again: last.again }), { outcome: "held", name });
-    await held.delete(name);
+    asked.length = 0;
+    assert.deepEqual(await send(photo, { ...on, again }), { outcome: "held", because: { refused: true }, photo: kept });
+    assert.deepEqual(asked.map(({ url }) => url), urls);
   }
 });
 
@@ -296,6 +281,4 @@ test("has no address and says nothing, not even in a log", async () => {
   // No key in the file, and Cloudflare is given no model of its own to ask.
   assert.doesNotMatch(readFileSync(`${folder}photos/wrangler.jsonc`, "utf8"), /sk-or-/);
   assert.equal(setup.ai, undefined);
-  // Nothing in the service for hikes leads here.
-  assert.doesNotMatch(readFileSync(`${folder}wrangler.jsonc`, "utf8") + readFileSync(`${folder}worker.js`, "utf8"), /photo/i);
 });

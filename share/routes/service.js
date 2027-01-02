@@ -1,75 +1,39 @@
 // Routes that hikers offer to others (../README.md, "Publishing a route"). Only there while PUBLISHING is "on".
-import { counted } from "../hike.js";
-import { read, say } from "../request.js";
+import { leaving } from "../photos/gone.js";
+import { standingOf } from "../photos/standing.js";
+import { say } from "../request.js";
+import { answer, JSON_TYPE, NOTHING_YET, sent, session, tell } from "./answer.js";
 import { accountOf, endSignIn, personOf } from "./apple.js";
 import { edit, forget, leave, mark, takenBack } from "./gone.js";
 import { current } from "./list.js";
 import { AT, each, isID, random, reasonIn, Refused, REPORTS, ROUTE, routeIn, sha256, storedRoute, toStore } from "./route.js";
 
-const JSON_TYPE = { "Content-Type": "application/json" };
-const tell = (status, what) => say(status, JSON_TYPE, JSON.stringify({ format: 1, ...what }));
-const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 /** Of an account. */
 const SESSIONS = 5;
 
-const ADDRESSES = {
-  "/v1/routes": { GET: list, POST: publish },
-  "/v1/routes/take-back": { POST: takeBack },
-  "/v1/routes/report": { POST: report },
+/** For routes and photos together. */
+export const ACCOUNT = {
   "/v1/account": { GET: standing },
   "/v1/account/sign-in": { POST: signIn },
   "/v1/account/delete": { POST: remove },
 };
+const ADDRESSES = {
+  "/v1/routes": { GET: list, POST: publish },
+  "/v1/routes/take-back": { POST: takeBack },
+  "/v1/routes/report": { POST: report },
+  ...ACCOUNT,
+};
 
 /** The answer, or undefined when the address isn't one of these. */
 export function publishing(request, path, env, context) {
-  return Object.hasOwn(ADDRESSES, path) ? answer(request, ADDRESSES[path], env, context) : undefined;
-}
-
-async function answer(request, methods, env, context) {
-  if (!Object.hasOwn(methods, request.method)) return say(405, { Allow: Object.keys(methods).join(", ") });
-  const who = counted(request.headers.get("CF-Connecting-IP"));
+  if (!Object.hasOwn(ADDRESSES, path)) return undefined;
+  const methods = ADDRESSES[path];
   // The list by itself, or a house full of hikers couldn't send anything for a minute.
-  const { success } = await env.LIMIT.limit({ key: methods[request.method] === list ? `list ${who}` : who });
-  if (!success) return say(429, { "Retry-After": "60" });
-  // Goes on when the phone loses the connection, so that nothing stays half done.
-  const work = methods[request.method](request, env);
-  context.waitUntil(work.catch(() => {}));
-  try {
-    return await work;
-  } catch (error) {
-    if (error instanceof Refused) return error.word ? tell(error.status, { error: error.word }) : say(error.status);
-    throw error;
-  }
+  return answer(request, methods, env, context, (who, method) => env.LIMIT.limit({ key: methods[method] === list ? `list ${who}` : who }));
 }
 
-/** What was sent. */
-async function sent(request) {
-  if (request.headers.get("Content-Type") !== "application/json") throw new Refused(400, "unreadable");
-  const text = await read(request, ROUTE.body).catch(() => undefined);
-  if (text === null) throw new Refused(413, "tooLarge");
-  let body;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new Refused(400, "unreadable");
-  }
-  if (body?.format !== 1) throw new Refused(400, "unreadable");
-  return body;
-}
-
-/** The account of the session in the header, and what is stored of it. */
-async function session(request, { ROUTES: storage }) {
-  const [, account, secret] = /^Bearer ([0-9a-f]{64})\.([0-9a-f]{64})$/.exec(request.headers.get("Authorization") ?? "") ?? [];
-  const there = account && (await storage.get(AT.account(account)));
-  const own = there && JSON.parse(await there.text());
-  const name = secret && (await sha256(secret));
-  if (!own?.sessions.includes(name)) throw new Refused(401, "signIn");
-  return { account, own, name };
-}
-
-async function list(_, { ROUTES: storage }) {
-  const there = await current(storage);
+async function list(_, env) {
+  const there = await current(env.ROUTES, leaving(env));
   // Not an empty one, or one that lacks some: phones would take it for the newest, and throw away what they have.
   return there ? say(200, JSON_TYPE, there.body) : say(503);
 }
@@ -88,7 +52,7 @@ async function signIn(request, env) {
   const there = await env.ROUTES.head(AT.account(account));
   // A deletion that was cut off is finished first. While one is under way, this says "not now".
   const seen = there?.customMetadata?.deleting;
-  if (seen) await leave(env.ROUTES, account, seen);
+  if (seen) await leave(env.ROUTES, account, seen, leaving(env));
   await edit(env.ROUTES, AT.account(account), (own) => {
     if (own?.deleting) throw new Refused(503);
     return { format: 1, routes: {}, gone: [], ...own, sessions: [...(own?.sessions ?? []), name].slice(-SESSIONS) };
@@ -190,14 +154,14 @@ async function standing(request, env) {
     if (mark) return routes.set(id, { id, name, state: "refused", reason: reasonIn(await mark.text()) });
     if (there) routes.set(id, { id, name, state: (await storage.head(AT.published(id))) ? "published" : "waiting" });
   });
-  return tell(200, { blocked: Boolean(await storage.head(AT.blocked(account))), routes: [...routes.values()].filter(Boolean) });
+  const photos = await standingOf(env, own);
+  return tell(200, { blocked: Boolean(await storage.head(AT.blocked(account))), routes: [...routes.values()].filter(Boolean), ...(photos && { photos }) });
 }
 
 async function remove(request, env) {
-  const storage = env.ROUTES;
   const body = await sent(request);
   const account = await person(body, env);
-  await leave(storage, account);
+  await leave(env.ROUTES, account, undefined, leaving(env));
   // Last, and the rest is gone whatever Apple says.
   const isCode = typeof body.code === "string" && /^[\x21-\x7e]{1,1024}$/.test(body.code);
   return tell(200, { revoked: isCode && (await endSignIn(body.code, env)) });

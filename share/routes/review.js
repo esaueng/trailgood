@@ -2,7 +2,7 @@
 // server, nothing but the storage that is given. The Worker carries out what is decided here (list.js).
 import { ROUTE_KEYS } from "./keys.js";
 import { Problem } from "./problem.js";
-import { AT, decode, inFolder, isID, isListed, message, REASONS, REPORTS, sha256, storedRoute } from "./route.js";
+import { AT, decode, isID, isListed, message, namesIn, REASONS, REPORTS, sha256, storedRoute, unreadableIn } from "./route.js";
 import { isSigned, signRoute } from "./sign.js";
 
 const ACCOUNT = /^[0-9a-f]{64}$/;
@@ -20,20 +20,9 @@ async function jsonAt(storage, key) {
   }
 }
 
-/** How many files the Worker couldn't read when it made the list. It says so in the metadata, which comes with the names. */
-async function unreadableIn(storage) {
-  const { objects } = await storage.list({ prefix: AT.list, include: ["customMetadata"] });
-  const number = Number(objects.find(({ key }) => key === AT.list)?.customMetadata?.unreadable);
-  return Number.isSafeInteger(number) && number > 0 ? number : 0;
-}
-
 /** The IDs of what waits, is approved or published, what was reported for what, and how many files are damaged. Reads no route. */
 export async function overview(storage) {
-  const names = async (folder) => {
-    const found = new Set();
-    for await (const [name] of inFolder(storage, folder)) found.add(name);
-    return found;
-  };
+  const names = (folder) => namesIn(storage, folder);
   // A mark comes after its route. So the routes are last, and what is missing then is gone.
   const [published, refused, approved, reports, blocked] = [
     await names("published"), await names("refused"), await names("approved"), await names("reports"), await names("blocked"),
