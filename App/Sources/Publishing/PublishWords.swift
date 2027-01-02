@@ -92,7 +92,7 @@ enum PublishWords {
     static func problem(_ error: any Error) -> String? {
         switch error {
         case SignInTrouble.cancelled: nil
-        case SignInTrouble.failed: "The sign-in with Apple didn’t work. Try again later."
+        case SignInTrouble.failed: "Sign in with Apple didn’t work. Try again later."
         case let problem as RouteBoxProblem: problem.words
         case let another as HikerRoutes.AnotherAccount: another.errorDescription
         default: "That didn’t work. \(error.localizedDescription)"

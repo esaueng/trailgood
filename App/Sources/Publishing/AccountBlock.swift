@@ -72,7 +72,7 @@ struct AccountBlock: View {
                 SignInSheet(
                     title: "Delete your account?",
                     texts: [
-                        "All routes you published with it, or that still wait, are deleted from our server, and go from other iPhones with their next look for new trails. Whoever has saved a copy keeps it. Your own routes stay on this iPhone."
+                        "All routes you published with it, or that still wait, are deleted from our server, and go from other phones with their next look for new trails. Whoever has saved a copy keeps it. Your own routes stay on this iPhone."
                     ]
                         + (hasPhotos
                             ? [

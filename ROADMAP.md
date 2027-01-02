@@ -3,7 +3,7 @@
 **Goal:** the easiest way to find, plan and track a hike, on iPhone and Apple Watch and later Android. First all of
 Michigan, then the whole US. Open source, free, paid for by donations, and it works with no signal.
 
-**The first public version covers all of Michigan.** Nothing public comes before that, neither in the App Store nor as
+**The first public version covers all of Michigan.** Nothing public comes before that, neither on the App Store nor as
 an open TestFlight. Until then only invited people test it.
 
 Two projects make it. **App** is this repository. **Data** is
