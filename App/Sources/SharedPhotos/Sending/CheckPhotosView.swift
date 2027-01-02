@@ -77,7 +77,7 @@ struct CheckPhotosView: View {
         if let problem = draft.problem {
             CareNotice(SentPhotoWords.problem(problem)).accessibilityIdentifier("cannot-send")
         } else {
-            ReadyPicture(data: draft.ready?.picture)
+            ReadyPicture(data: draft.ready?.picture) { photos.saw($0, of: draft.id) }.id(draft.id)
             if let blurs = draft.blurs {
                 Text(SentPhotoWords.blurred(blurs, wasLookedAt: draft.wasLookedAt)).foregroundStyle(.ink)
                     .padding(.top, 12).accessibilityIdentifier("blurred")
@@ -129,7 +129,7 @@ struct CheckPhotosView: View {
                 Button("Send \(SentPhotoWords.photos(photos.drafts.count))") { send() }.buttonStyle(.main)
                     .disabled(photos.offers == nil)
             } else {
-                Button("Next") { go(to: index + 1) }.buttonStyle(.main).disabled(draft?.isReady != true)
+                Button("Next") { go(to: index + 1) }.buttonStyle(.main).disabled(draft?.isSeen != true)
             }
         } other: {
             if index > 0 { Button("Back") { go(to: index - 1) }.buttonStyle(.outline) }
@@ -152,7 +152,7 @@ struct CheckPhotosView: View {
     /// First the yes, then the account, and only then it goes.
     private func send() {
         guard model.sentPhotos.isAgreed else { return asks = .first }
-        guard model.hikers.isSignedIn else { return asks = .signIn }
+        guard model.sentPhotos.isSignedIn else { return asks = .signIn }
         // One can have been removed meanwhile, such as with its hike.
         let there = Set((model.photos.of(photos.hike) ?? []).map(\.id))
         guard let offers = photos.offers?.filter({ there.contains($0.of) }) else { return }
@@ -186,7 +186,12 @@ struct CheckPhotosView: View {
 /// The very bytes that would go.
 private struct ReadyPicture: View {
     let data: Data?
-    @State private var picture: UIImage?
+    /// It is on the screen.
+    let onShow: (Data) -> Void
+    @State private var read: (data: Data, picture: UIImage)?
+
+    /// Never one from before the last change.
+    private var picture: UIImage? { read?.data == data ? read?.picture : nil }
 
     var body: some View {
         ZStack {
@@ -201,9 +206,9 @@ private struct ReadyPicture: View {
         .accessibilityLabel(picture == nil ? "The photo isn’t ready yet" : "The photo as others get it")
         .accessibilityAddTraits(.isImage).accessibilityIdentifier("ready-photo")
         .task(id: data) {
-            guard let data else { return picture = nil }
-            let new = await Self.read(data)
-            if !Task.isCancelled { picture = new }
+            guard let data, let new = await Self.read(data), !Task.isCancelled else { return }
+            read = (data, new)
+            onShow(data)
         }
     }
 

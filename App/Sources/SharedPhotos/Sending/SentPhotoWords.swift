@@ -118,14 +118,44 @@ enum SentPhotoWords {
     // MARK: Deleting
 
     /// For the question before hikes are deleted, or a photo is removed. Nil when others have none of them.
-    static func beforeDeleting(_ entries: [SentPhotos.Entry]) -> String? {
-        let count = entries.count { $0.state != .takingBack && !$0.state.isOver }
-        return switch count {
-        case 0: nil
-        case 1: "The photo you sent to other hikers is taken back too."
-        default: "The \(count) photos you sent to other hikers are taken back too."
+    ///
+    /// - Parameters:
+    ///   - ofAnother: Those that were sent with another Apple Account.
+    ///   - isLost: The list on this iPhone was damaged. Then it can be any of them.
+    static func beforeDeleting(
+        _ entries: [SentPhotos.Entry], ofAnother: [SentPhotos.Entry] = [], isLost: Bool = false
+    ) -> String? {
+        if isLost {
+            return
+                "TrailGood lost track of which hikes the photos you sent are from, so all of them are taken back too."
+        }
+        func count(_ entries: [SentPhotos.Entry]) -> Int {
+            entries.count { $0.state != .takingBack && !$0.state.isOver }
+        }
+        let later = count(ofAnother)
+        return switch (count(entries), later) {
+        case (0, _): nil
+        case (1, 0): "The photo you sent to other hikers is taken back too."
+        case (1, _):
+            "The photo you sent to other hikers is taken back too, once you sign in with the Apple Account you sent it with."
+        case (let all, 0): "The \(all) photos you sent to other hikers are taken back too."
+        case (let all, _) where all == later:
+            "The \(all) photos you sent to other hikers are taken back too, once you sign in with the Apple Account you sent them with."
+        case (let all, _):
+            "The \(all) photos you sent to other hikers are taken back too. For \(later) of them you first have to sign in with the other Apple Account you sent them with."
         }
     }
+
+    // MARK: Another Apple Account
+
+    /// On the line of one that was sent with it.
+    static func ofAnother(_ state: SentPhotos.State) -> String {
+        state == .takingBack
+            ? "It may still be there until you sign in with the Apple Account you sent it with."
+            : "You sent it with another Apple Account, so we can’t tell how it stands."
+    }
+    static let needsOther =
+        "Some of this waits for another Apple Account. You sent it with that one, so only that one can take it back."
 }
 
 extension SentPhotos.State {

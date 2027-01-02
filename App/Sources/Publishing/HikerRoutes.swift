@@ -10,7 +10,7 @@ protocol SameAccount: AnyObject {
     func run()
     func stop()
     /// Nothing of it is on its way while the account is deleted, and nothing of it is left here after that.
-    func deleting(_ delete: @escaping @Sendable () async throws -> Bool) async throws -> Bool
+    func deleting(_ account: String, _ delete: @escaping @Sendable () async throws -> Bool) async throws -> Bool
 }
 
 /// Routes that hikers offer to each other: those of others, which are all on this iPhone, and what became of the hiker's own. Nothing
@@ -36,6 +36,8 @@ final class HikerRoutes {
     /// The hiker's own ones that are gone, for as long as the app runs. A list that is being read just then still has them.
     @ObservationIgnored private var gone: Set<PublishedRoute.ID> = []
     private(set) var isSignedIn = false
+    /// With which account, as in `SignInProof`. Nil also for a session from before that was kept.
+    private(set) var signedInAs: String?
     /// The account was to be deleted, and nobody knows whether that went through.
     private(set) var isLeaving = false
     /// Why something of the hiker's own still waits, or isn't known.
@@ -146,6 +148,7 @@ final class HikerRoutes {
     func signIn() async throws {
         guard let parts else { return }
         try await parts.publisher.signIn(try await proof(parts.signIn), mayConnect: isFree)
+        if other != nil { try? parts.mine.keepFolder() }
         look()
     }
 
@@ -187,15 +190,23 @@ final class HikerRoutes {
         var errorDescription: String? { "It’s still here, as we couldn’t take it back from other hikers. \(reason)" }
     }
 
+    struct AnotherAccount: LocalizedError {
+        var errorDescription: String? {
+            "That’s another Apple Account than the one you’re signed in with, so nothing was deleted. Use the one you’re signed in with."
+        }
+    }
+
     /// - Returns: Whether Apple has ended the sign-in too.
     func deleteAccount() async throws -> Bool {
         guard let parts else { return true }
         defer { look() }
         let (publisher, proof, isFree) = (parts.publisher, try await proof(parts.signIn), isFree)
+        // The service would delete that one, and here it would look as if it were this one.
+        if publisher.isOfAnother(proof) { throw AnotherAccount() }
         let delete: @Sendable () async throws -> Bool = {
             try await publisher.deleteAccount(proof, mayConnect: isFree)
         }
-        if let other { return try await other.deleting(delete) }
+        if let other { return try await other.deleting(proof.account, delete) }
         return try await delete()
     }
 
@@ -258,14 +269,15 @@ final class HikerRoutes {
         if others.all.contains(where: { gone.contains($0.id) }) { others = others.without(gone) }
         mine = now
         if let now = try? parts.mine.isLeaving { isLeaving = now }
-        isSignedIn = parts.publisher.isSignedIn
+        let session = parts.safe.session
+        (isSignedIn, signedInAs) = (session != nil, session?.account)
     }
 }
 
 #if DEBUG
     /// A folder in place of the service and of Apple, for UI tests and pictures. What others have published is in `list.json`, signed
     /// with the key of the test. A file named `offline` means that there is no connection, `full` that the service takes nothing now,
-    /// `cancel` that the hiker doesn't sign in, and `out` that the session has ended. What arrives is in `<id>.json`, and
+    /// `cancel` that the hiker doesn't sign in, and `out` that the session has ended. `user` says which Apple Account it is. What arrives is in `<id>.json`, and
     /// `<id>.state` says what became of it, such as `refused closed`.
     struct TestRouteBox: RouteBox {
         private let folder: URL
@@ -316,7 +328,7 @@ final class HikerRoutes {
             note("sign-in")
             try connect()
             try? FileManager.default.removeItem(at: url("out"))
-            return "session"
+            return "session of \(proof.account)"
         }
 
         func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
@@ -382,7 +394,8 @@ final class HikerRoutes {
 
             func ask() async throws(SignInTrouble) -> SignInProof {
                 if box.isThere("cancel") { throw .cancelled }
-                return SignInProof(token: "token", nonce: .init(), code: "code")
+                let user = (try? String(contentsOf: box.url("user"), encoding: .utf8)) ?? "hiker"
+                return SignInProof(token: "token", nonce: .init(), code: "code", user: user)
             }
         }
     }

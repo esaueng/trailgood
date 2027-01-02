@@ -79,11 +79,15 @@ public actor PhotoSender {
         var problem: SentPhotoProblem?
         do {
             // First what is to go, as that also makes room for others.
-            for entry in try sent.entries where entry.state == .takingBack { try await takeBack(entry.id, mayConnect) }
-            for entry in try sent.entries where entry.state == .sending { try await send(entry.id, mayConnect) }
-            if asksHowTheyStand, let session = safe.session {
+            try await takeBackAll(mayConnect)
+            for entry in try sent.waiting(as: safe.session) where entry.state == .sending {
+                try await send(entry.id, mayConnect)
+            }
+            if try sent.takesBackUnknown || (asksHowTheyStand && safe.session?.account != nil) {
+                let (session, account) = try signedIn()
                 try await check(mayConnect)
-                try sent.take(try await box.standing(as: session))
+                try sent.take(try await box.standing(as: session.key), of: account)
+                try await takeBackAll(mayConnect)
             }
         } catch let error as SentPhotoProblem { problem = error } catch is CancellationError { return nil } catch {
             // The file can't be read or changed now.
@@ -99,52 +103,68 @@ public actor PhotoSender {
         guard await mayConnect(), !Task.isCancelled else { throw CancellationError() }
     }
 
+    /// The session, and whose it is. Without that nobody could tell later with which account to take a photo back.
+    private func signedIn() throws -> (session: AccountSession, account: String) {
+        guard let session = safe.session, let account = session.account else { throw SentPhotoProblem.signIn }
+        return (session, account)
+    }
+
     private func send(_ id: PhotoForOthers.ID, _ mayConnect: @Sendable () async -> Bool) async throws {
         try await check(mayConnect)
-        guard let session = safe.session else { throw SentPhotoProblem.signIn }
+        let (session, account) = try signedIn()
         // As it is now, not as it was when the round began.
-        if let now = try sent.sendNow(id) {
+        if let now = try sent.sendNow(id, as: account) {
             do throws(SentPhotoProblem) {
-                try await box.send(now.photo, asked: now.asked, as: session)
+                try await box.send(now.photo, asked: now.asked, as: session.key)
                 try? sent.became(id, .waiting)
             } catch {
                 if error != .notNow { try sent.hasNotArrived(id, mayBeThere: now.mayBeThere) }
                 switch error {
                 case .refused: try sent.became(id, .notTaken(.other))
                 // Each of the others is a large file that would go for nothing.
-                case .tooMany: try sent.allStay(.tooMany)
-                case .blocked: try sent.allStay(.blocked)
-                case .ask: try sent.allStay(.ask)
+                case .tooMany: try sent.allStay(.tooMany, of: account)
+                case .blocked: try sent.allStay(.blocked, of: account)
+                case .ask: try sent.allStay(.ask, of: account)
                 case .noConnection, .notNow, .signIn: throw error
                 }
             }
         }
-        if try sent.entries.contains(where: { $0.id == id && $0.state == .takingBack }) {
-            try await takeBack(id, mayConnect)
+        try await takeBack(id, mayConnect)
+    }
+
+    private func takeBackAll(_ mayConnect: @Sendable () async -> Bool) async throws {
+        for entry in try sent.waiting(as: safe.session) where entry.state == .takingBack {
+            try await takeBack(entry.id, mayConnect)
         }
     }
 
+    /// Unless the hiker doesn't want that, or is signed in with another account by now: the service would say that it isn't theirs.
     private func takeBack(_ id: PhotoForOthers.ID, _ mayConnect: @Sendable () async -> Bool) async throws {
+        let isToGo = { [sent] session in
+            try sent.waiting(as: session).contains { $0.id == id && $0.state == .takingBack }
+        }
+        guard try isToGo(safe.session) else { return }
         try await check(mayConnect)
-        guard let session = safe.session else { throw SentPhotoProblem.signIn }
-        do throws(SentPhotoProblem) { try await box.takeBack(id, as: session) } catch {
+        let (session, _) = try signedIn()
+        guard try isToGo(session) else { return }
+        do throws(SentPhotoProblem) { try await box.takeBack(id, as: session.key) } catch {
             // It isn't ours, so there is nothing to take back.
             if error != .refused { throw error }
         }
         try sent.isGone(id)
     }
 
-    /// Deletes the account with `delete`, while nothing of this is on its way. What still waited to be sent isn't sent any more, whatever
-    /// comes of it. Once it is deleted, nothing is known here either.
+    /// Deletes this account with `delete`, while nothing of this is on its way. What still waited to be sent isn't sent any more, whatever
+    /// comes of it. Once it is deleted, nothing of it is known here either. What was sent with another account is still there.
     public nonisolated func deleting<Value: Sendable>(
-        _ delete: @escaping @Sendable () async throws -> Value
+        _ account: String, _ delete: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         // Before its turn comes: a round that is under way looks at that right before it sends each photo.
-        try sent.stopSending()
+        try sent.stopSending(to: account)
         return try await next { [sent] () async -> Result<Value, any Error> in
             do {
                 let value = try await delete()
-                try? sent.forgetAll()
+                try? sent.forgetAll(of: account)
                 return .success(value)
             } catch { return .failure(error) }
         }.get()

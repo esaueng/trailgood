@@ -17,6 +17,10 @@ final class PhotoSending: SameAccount {
     private(set) var entries: [SentPhotos.Entry] = []
     /// The hiker has said yes to what is asked before the first photo.
     private(set) var isAgreed = false
+    /// The list on this iPhone was damaged, so nobody knows here which photo of which hike one is.
+    private(set) var isLost = false
+    /// Something of those has to be taken back, and only the service knows which ones there are.
+    private var takesBackUnknown = false
     /// Why something still waits, or isn't known.
     private(set) var problem: SentPhotoProblem?
     private var rounds = 0
@@ -78,9 +82,26 @@ final class PhotoSending: SameAccount {
         return account.isLeaving
     }
 
+    /// It was sent with another Apple Account than the one that the hiker is signed in with now. So nobody knows how it stands, and it can't
+    /// be taken back with this one.
+    func isOfAnother(_ entry: SentPhotos.Entry) -> Bool {
+        if case .notTaken = entry.state { return false }
+        return entry.isOfAnother(than: account.signedInAs)
+    }
+
+    /// For sending. Whose photo one is has to be known then, for taking it back.
+    var isSignedIn: Bool { account.signedInAs != nil }
+
     /// Something waits until the hiker signs in again.
-    var needsSignIn: Bool {
-        !account.isSignedIn && entries.contains { [.sending, .takingBack].contains($0.state) }
+    var needsSignIn: Bool { !account.isSignedIn && (takesBackUnknown || entries.contains(where: \.isWaiting)) }
+    /// Or until they sign in with the other account.
+    var needsOtherAccount: Bool { entries.contains { $0.isWaiting && isOfAnother($0) } }
+    /// Or for the service.
+    var isWaiting: Bool { takesBackUnknown || entries.contains { $0.isWaiting && !isOfAnother($0) } }
+
+    /// For the question before the hiker deletes what these were made of. Nil when others have none of them.
+    func textBeforeDeleting(_ entries: [SentPhotos.Entry]) -> String? {
+        SentPhotoWords.beforeDeleting(entries, ofAnother: entries.filter(isOfAnother), isLost: isLost)
     }
 
     /// A small picture of what was sent. There is none of one from another iPhone.
@@ -125,17 +146,19 @@ final class PhotoSending: SameAccount {
         run()
     }
 
-    func deleting(_ delete: @escaping @Sendable () async throws -> Bool) async throws -> Bool {
+    func deleting(
+        _ account: String, _ delete: @escaping @Sendable () async throws -> Bool
+    ) async throws -> Bool {
         guard let parts else { return try await delete() }
         defer { look() }
-        return try await parts.sender.deleting(delete)
+        return try await parts.sender.deleting(account, delete)
     }
 
     // MARK: Rounds
 
     func cameToFront() {
         let isOld = !(0..<86_400).contains(Date.now.timeIntervalSince(askedAt))
-        if isOld, entries.contains(where: { $0.state == .waiting }) { run(asksHowTheyStand: true) }
+        if isOld, entries.contains(where: { $0.state == .waiting && !isOfAnother($0) }) { run(asksHowTheyStand: true) }
     }
 
     func run() { run(asksHowTheyStand: false) }
@@ -162,7 +185,8 @@ final class PhotoSending: SameAccount {
     private func tryLater() {
         next?.cancel()
         // Only the hiker can sign in again.
-        guard isInFront, problem != .signIn, let parts, (try? parts.sent.isWaiting) ?? true else { return }
+        guard isInFront, problem != .signIn, let parts, (try? parts.sent.isWaiting(as: account.safe?.session)) ?? true
+        else { return }
         next = Task { [pause, account] in
             repeat {
                 do { try await Task.sleep(for: pause) } catch { return }
@@ -179,6 +203,8 @@ final class PhotoSending: SameAccount {
         guard let parts else { return }
         entries = (try? parts.sent.entries) ?? entries
         isAgreed = (try? parts.sent.isAgreed) ?? isAgreed
+        isLost = (try? parts.sent.isLost) ?? isLost
+        takesBackUnknown = (try? parts.sent.takesBackUnknown) ?? takesBackUnknown
     }
 }
 
@@ -244,22 +270,33 @@ final class PhotoSending: SameAccount {
                 "format": 1, "id": photo.id, "trail": photo.trail, "at": [photo.at.latitude, photo.at.longitude],
                 "month": photo.month, "asked": asked, "picture": photo.picture.base64EncodedString(),
             ]
-            do { try JSONSerialization.data(withJSONObject: all).write(to: url("\(photo.id).json")) } catch {
-                throw .notNow
-            }
+            do {
+                try Data(session.utf8).write(to: url("\(photo.id).of"))
+                try JSONSerialization.data(withJSONObject: all).write(to: url("\(photo.id).json"))
+            } catch { throw .notNow }
+        }
+
+        /// Of another account the service says nothing, and takes nothing back.
+        private func isOf(_ session: String, _ id: PhotoForOthers.ID) -> Bool {
+            guard let own = try? String(contentsOf: url("\(id).of"), encoding: .utf8) else { return true }
+            return own == session
         }
 
         func takeBack(_ id: PhotoForOthers.ID, as session: String) async throws(SentPhotoProblem) {
             try connect("take-back")
-            for kind in ["json", "state"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
+            guard isOf(session, id) else { throw .refused }
+            for kind in ["json", "state", "of"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
             try? Data((gone + [id]).joined(separator: "\n").utf8).write(to: url("gone.txt"))
         }
 
         func standing(as session: String) async throws(SentPhotoProblem) -> PhotoStanding {
             try connect("standing")
             let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-            let photos = files.filter { $0.wholeMatch(of: /[0-9a-f]{32}\.json/) != nil }.sorted().map { file in
-                let id = String(file.dropLast(5))
+            let ids = files.filter { $0.wholeMatch(of: /[0-9a-f]{32}\.json/) != nil }.sorted().map {
+                String($0.dropLast(5))
+            }
+            .filter { isOf(session, $0) }
+            let photos = ids.map { id in
                 let words = (try? String(contentsOf: url("\(id).state"), encoding: .utf8))?
                     .split(whereSeparator: \.isWhitespace).map(String.init)
                 var now = ["id": id, "state": words?.first ?? "waiting"]

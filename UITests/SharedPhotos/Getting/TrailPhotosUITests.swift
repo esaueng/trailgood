@@ -84,6 +84,40 @@ final class TrailPhotosUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Photos from hikers"].exists)
     }
 
+    /// A newer list takes it away while the hiker says why. What they said isn't about the one that shows then.
+    func testAReportIsAboutThePhotoThatWasOpen() throws {
+        let (edition, hikers) = try world()
+        let ids = try hikers.publish([0.1, 0.4, 0.7].map { (Self.ridge, along($0)) })
+        let app = app(edition, hikers)
+        app.launch()
+        openTheTrail(in: app)
+        let first = photos(in: app).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 30), "Asked for: \(hikers.asked)")
+        bringUp(app.staticTexts["Photos from hikers"], in: app)
+        for _ in 0..<15 where photos(in: app).count < 3 { sleep(1) }
+        first.tap()
+        let large = app.images["large-trail-photo"].firstMatch
+        XCTAssertTrue(large.waitForExistence(timeout: 5))
+        for (button, isReport) in [("Report this photo", true), ("Hide this photo", false)] {
+            XCTAssertTrue(app.buttons[button].wait(for: \.isHittable, toEqual: true, timeout: 5))
+            let asked = hikers.asked.count { $0 == "list" }
+            app.buttons[button].tap()
+            let act = app.buttons[isReport ? "Somebody can be recognized" : "Hide"]
+            XCTAssertTrue(act.waitForExistence(timeout: 5))
+            try hikers.takeDown(ids[isReport ? 0 : 1])
+            XCUIDevice.shared.press(.home)
+            sleep(1)
+            app.activate()
+            for _ in 0..<15 where hikers.asked.count(where: { $0 == "list" }) == asked { sleep(1) }
+            sleep(1)
+            act.tap()
+            XCTAssertTrue(large.wait(for: \.words, toEqual: isReport ? "1 of 2" : "1 of 1", timeout: 5), large.words)
+            sleep(2)
+            XCTAssertEqual(large.words, isReport ? "1 of 2" : "1 of 1")
+        }
+        XCTAssertEqual(hikers.asked.filter { $0.hasPrefix("report") }, ["report \(ids[0]) person"])
+    }
+
     func testTheSignsOnTheMapOpenThem() throws {
         let (edition, hikers) = try world()
         try hikers.publish([0.2, 0.2005, 0.5].map { (Self.ridge, along($0)) })
@@ -461,8 +495,9 @@ struct TestTrailPhotos {
         return try FileManager.default.contentsOfDirectory(atPath: pictures)
     }
 
-    /// In place of the list that was there.
-    func publish(_ photos: [(trail: String, place: XCTestCase.Place)], isLarge: Bool = false) throws {
+    /// In place of the list that was there. Gives their IDs.
+    @discardableResult
+    func publish(_ photos: [(trail: String, place: XCTestCase.Place)], isLarge: Bool = false) throws -> [String] {
         let entries = try photos.enumerated().map { index, photo -> [String: Any] in
             let size =
                 index.isMultiple(of: 3) ? CGSize(width: 960, height: 1280) : CGSize(width: 1280, height: 960)
@@ -477,10 +512,26 @@ struct TestTrailPhotos {
                 "bytes": data.count, "width": Int(shown.width), "height": Int(shown.height),
             ]
         }
+        try write(entries)
+        return entries.compactMap { $0["id"] as? String }
+    }
+
+    private var list: URL { folder.appending(path: "list.json") }
+    private func write(_ entries: [[String: Any]]) throws {
         let list: [String: Any] = [
             "format": 1, "mark": "test", "number": Int(Date.now.timeIntervalSince1970 * 1000), "photos": entries,
         ]
-        try JSONSerialization.data(withJSONObject: list).write(to: folder.appending(path: "list.json"))
+        try JSONSerialization.data(withJSONObject: list).write(to: self.list)
+    }
+
+    /// The next list is without it, and the app gets that as soon as it comes to the front.
+    func takeDown(_ id: String) throws {
+        let old = try JSONSerialization.jsonObject(with: Data(contentsOf: list)) as? [String: Any]
+        let entries = try XCTUnwrap(old?["photos"] as? [[String: Any]])
+        try write(entries.filter { $0["id"] as? String != id })
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-200_000)],
+            ofItemAtPath: phone.appending(path: "list.json").path)
     }
 
     /// Trees by a lake, in other colors each time.

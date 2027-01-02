@@ -196,7 +196,7 @@ public struct OfferedRoutes: Sendable {
 
     /// Without the folder, the next start would take the session for one from before TrailGood was deleted here. Whoever has only sent
     /// photos has no route in it.
-    func keepFolder() throws {
+    public func keepFolder() throws {
         try disk.makeFolder(folder)
         try disk.excludeFromBackups(folder)
     }

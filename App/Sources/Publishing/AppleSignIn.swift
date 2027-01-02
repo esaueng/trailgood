@@ -38,9 +38,12 @@ final class SignInAtApple: NSObject, AppleSignIn {
         } catch {
             throw (error as? ASAuthorizationError)?.code == .canceled ? .cancelled : .failed
         }
-        guard let token = credential?.identityToken, let code = credential?.authorizationCode else { throw .failed }
+        guard let credential, let token = credential.identityToken, let code = credential.authorizationCode else {
+            throw .failed
+        }
         return SignInProof(
-            token: String(decoding: token, as: UTF8.self), nonce: nonce, code: String(decoding: code, as: UTF8.self))
+            token: String(decoding: token, as: UTF8.self), nonce: nonce, code: String(decoding: code, as: UTF8.self),
+            user: credential.user)
     }
 
     private func end(_ result: Result<ASAuthorizationAppleIDCredential?, any Error>) {
@@ -105,21 +108,26 @@ struct KeychainSafe: SessionSafe {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "session"]
     }
 
-    var session: String? {
+    var session: AccountSession? {
         var found: CFTypeRef?
-        let query = item.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
+        let query = item.merging([
+            kSecReturnData: true, kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitOne,
+        ]) { $1 }
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let all = found as? [CFString: Any],
+            let key = (all[kSecValueData] as? Data).flatMap({ String(data: $0, encoding: .utf8) })
+        else { return nil }
+        let account = (all[kSecAttrGeneric] as? Data).flatMap { String(data: $0, encoding: .utf8) }
+        return AccountSession(key: key, account: account?.isEmpty == false ? account : nil)
     }
 
-    func keep(_ session: String?) throws {
+    func keep(_ session: AccountSession?) throws {
         let isGone = SecItemDelete(item as CFDictionary)
         guard [errSecSuccess, errSecItemNotFound].contains(isGone) else { throw Trouble(status: isGone) }
         guard let session else { return }
         let new = item.merging([
-            kSecValueData: Data(session.utf8), kSecAttrSynchronizable: false,
+            kSecValueData: Data(session.key.utf8), kSecAttrSynchronizable: false,
+            // In the same item, so that one is never there with the other of somebody else.
+            kSecAttrGeneric: Data((session.account ?? "").utf8),
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]) { $1 }
         let status = SecItemAdd(new as CFDictionary, nil)

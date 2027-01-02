@@ -688,6 +688,9 @@ sheet and the camera. The map itself is never a new one.
     "Taking it back". "Can't be used" always comes with its reason, in the words of `share/photos/words.js`, and never accuses:
     the check can be wrong. Without a reason that the app knows it says only "We can't use this photo. Pick another one."
   - "Photos you sent" under "Your data" has all of them, also from another iPhone, and the same account as "Published routes".
+  - Whoever signs in with another Apple Account still has what they sent with the one before. It says "Not known", as we can't
+    tell, and never that it is gone. Taking it back waits for the account that it was sent with, and the page says so.
+  - "Next" and "Send" only work once the very picture that goes is on the screen.
   - Removing a photo and deleting a hike take the sent copy back first, and the question says so. When that can't be written
     down, the photo stays.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also

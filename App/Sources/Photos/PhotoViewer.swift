@@ -58,7 +58,7 @@ struct PhotoViewer: View {
             AskSheet(
                 title: "Remove this photo?",
                 texts: ["TrailGood deletes its copy. Nothing changes in Photos."]
-                    + [model.sentPhotos.entry(of: shown).flatMap { SentPhotoWords.beforeDeleting([$0]) }]
+                    + [model.sentPhotos.textBeforeDeleting(model.sentPhotos.entry(of: shown).map { [$0] } ?? [])]
                     .compactMap(\.self)
             ) {
                 Button("Remove") {

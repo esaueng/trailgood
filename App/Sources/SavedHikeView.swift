@@ -107,7 +107,7 @@ struct SavedHikeView: View {
                         ])
                     + [
                         PhotoWords.beforeDeleting(photos.count),
-                        SentPhotoWords.beforeDeleting(model.sentPhotos.entries(of: recording.id)),
+                        model.sentPhotos.textBeforeDeleting(model.sentPhotos.entries(of: recording.id)),
                         model.sending.textBeforeDeleting([recording]),
                     ]
                     .compactMap(\.self)

@@ -171,6 +171,48 @@ final class SendPhotosUITests: XCTestCase {
         XCTAssertEqual(try sent.arrived().count, 1)
     }
 
+    /// The hiker has changed the Apple Account of their iPhone. What they sent before isn't forgotten, and says what it waits for.
+    func testWhatWasSentWithAnotherAppleAccount() throws {
+        let (app, hikers, sent, _) = try world([(0.3, ""), (0.6, "")])
+        app.launch()
+        sendTheFirst([0, 1], of: 2, in: app)
+        XCTAssertTrue(rows("Waiting", in: app).element(boundBy: 1).waitForExistence(timeout: 15))
+        try sent.set("out", true)
+        openTheSentPhotos(in: app)
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        try sent.set("out", false)
+        try hikers.signsIn(as: "another")
+        bringUp(again, in: app)
+        again.tap()
+        tapApple(in: app)
+        let unknown = rows("Not known", in: app)
+        XCTAssertTrue(unknown.element(boundBy: 1).waitForExistence(timeout: 15))
+        XCTAssertTrue(unknown.firstMatch.label.contains("with another Apple Account"), unknown.firstMatch.label)
+        XCTAssertFalse(app.staticTexts["other-account"].exists)
+        app.swipeDown()
+        sleep(1)
+        keepPicture(of: app, "Sent with another Apple Account")
+
+        takeBack(in: app)
+        let goes = rows("Taking it back", in: app).firstMatch
+        XCTAssertTrue(goes.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["other-account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Try now"].exists)
+        XCTAssertEqual(try sent.arrived().count, 2)
+        bringUp(app.staticTexts["other-account"], in: app)
+        keepPicture(of: app, "It waits for another Apple Account")
+
+        try hikers.signsIn(as: "hiker")
+        let other = app.buttons["Sign in with another account"]
+        bringUp(other, in: app)
+        other.tap()
+        tapApple(in: app)
+        XCTAssertTrue(goes.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(rows("Waiting", in: app).firstMatch.exists)
+        XCTAssertEqual(try sent.arrived().count, 1)
+    }
+
     func testAsksAgainWhenTheServiceWantsAnotherYes() throws {
         let (app, _, sent, _) = try world([(0.3, "")])
         app.launch()

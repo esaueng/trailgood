@@ -91,6 +91,17 @@ public struct SentPhotos: Sendable {
         public var state: State
         /// The service may have it, as it was asked to take it and didn't say no.
         var mayBeThere = false
+        /// With which account it was sent, as in `SignInProof`. Only with that one it can be taken back. Nil when it never left, or isn't known.
+        var account: String?
+
+        /// Something is still to be done with it.
+        public var isWaiting: Bool { state == .sending || state == .takingBack }
+
+        /// Whether it was sent with another account than this one, which can't know how it stands. False when nobody can tell.
+        public func isOfAnother(than account: String?) -> Bool {
+            guard let own = self.account, let account else { return false }
+            return own != account
+        }
     }
 
     /// One that the hiker wants to send.
@@ -112,6 +123,10 @@ public struct SentPhotos: Sendable {
         /// The number of the text that the hiker has said yes to. Nil before that.
         var agreed: Int?
         var entries: [Entry] = []
+        /// It was damaged. So there can be photos at the service of which nobody knows here which photo of which hike they are.
+        var isLost: Bool?
+        /// The hiker has removed a photo or a hike since then, and others may still have something of it.
+        var takesBackUnknown: Bool?
     }
 
     /// Looking at the file and changing it is one step.
@@ -127,8 +142,22 @@ public struct SentPhotos: Sendable {
     /// Throws when it can't be read now, such as on a locked iPhone.
     public var entries: [Entry] { get throws { try Self.changes.withLock { _ in try read().entries } } }
 
-    public var isWaiting: Bool {
-        get throws { try entries.contains { [.sending, .takingBack].contains($0.state) } }
+    /// Those that something is still to be done with. With a session only those that can be done with that one.
+    func waiting(as session: AccountSession?) throws -> [Entry] {
+        try entries.filter {
+            $0.isWaiting && (session == nil || !$0.isOfAnother(than: session?.account))
+        }
+    }
+    public func isWaiting(as session: AccountSession? = nil) throws -> Bool {
+        try !waiting(as: session).isEmpty || takesBackUnknown
+    }
+
+    /// The list of what was sent was damaged. So when the hiker removes a photo or a hike, nobody can tell which of those that others have
+    /// it is, and all of them are taken back.
+    public var isLost: Bool { get throws { try Self.changes.withLock { _ in try read().isLost == true } } }
+    /// That has to be done, and first the service has to say which ones there are.
+    public var takesBackUnknown: Bool {
+        get throws { try Self.changes.withLock { _ in try read().takesBackUnknown == true } }
     }
 
     /// Whether the hiker has said yes to what holds now. Nothing goes before that.
@@ -190,6 +219,8 @@ public struct SentPhotos: Sendable {
 
     private func forget(_ isToGo: (Entry) -> Bool) throws {
         try change { file in
+            // It can be one that isn't known any more. Better too many go than one that the hiker has deleted stays.
+            if file.isLost == true { file.takesBackUnknown = true }
             for entry in file.entries where isToGo(entry) {
                 file.letGo(entry.id)
                 for index in file.entries.indices where file.entries[index].id == entry.id {
@@ -201,13 +232,17 @@ public struct SentPhotos: Sendable {
 
     // MARK: What the service says
 
-    /// The one to send now with what the hiker has agreed to, and whether it may be there already. That it may be there from now on is
-    /// written down first, as no answer may ever come. Nil when the hiker has changed their mind, or has to be asked again.
-    func sendNow(_ id: PhotoForOthers.ID) throws -> (photo: PhotoForOthers, asked: Int, mayBeThere: Bool)? {
+    /// The one to send now with what the hiker has agreed to, and whether it may be there already. That it may be there from now on, and with
+    /// which account, is written down first, as no answer may ever come. Nil when the hiker has changed their mind, or has to be asked again.
+    func sendNow(
+        _ id: PhotoForOthers.ID, as account: String
+    ) throws -> (photo: PhotoForOthers, asked: Int, mayBeThere: Bool)? {
         try change { file in
-            guard let index = file.entries.firstIndex(where: { $0.id == id && $0.state == .sending }) else {
-                return nil
-            }
+            guard
+                let index = file.entries.firstIndex(where: {
+                    $0.id == id && $0.state == .sending && !$0.isOfAnother(than: account)
+                })
+            else { return nil }
             let entry = file.entries[index]
             guard let agreed = entry.asked, agreed == asked, file.agreed == asked else {
                 file.entries[index].state = .notTaken(.ask)
@@ -219,7 +254,7 @@ public struct SentPhotos: Sendable {
                 file.entries[index].state = .notTaken(.other)
                 return nil
             }
-            file.entries[index].mayBeThere = true
+            (file.entries[index].mayBeThere, file.entries[index].account) = (true, account)
             return (
                 PhotoForOthers(id: id, trail: trail, at: at, month: month, picture: data), agreed, entry.mayBeThere
             )
@@ -231,6 +266,8 @@ public struct SentPhotos: Sendable {
         try change { file in
             for index in file.entries.indices where file.entries[index].id == id {
                 file.entries[index].mayBeThere = mayBeThere
+                // So it can go with any account.
+                if !mayBeThere { file.entries[index].account = nil }
             }
         }
     }
@@ -245,45 +282,47 @@ public struct SentPhotos: Sendable {
         }
     }
 
-    /// The service has said that of one, and would say it of each. So the others stay here too.
-    func allStay(_ trouble: Trouble) throws {
+    /// The service has said that of one, and would say it of each of this account. So the others stay here too.
+    func allStay(_ trouble: Trouble, of account: String) throws {
         try change { file in
             if trouble == .ask { file.agreed = nil }
-            for index in file.entries.indices where file.entries[index].state == .sending {
-                file.entries[index].state = .notTaken(trouble)
-            }
+            file.stay(trouble, of: account)
         }
     }
 
     func isGone(_ id: PhotoForOthers.ID) throws { try change { $0.entries.removeAll { $0.id == id } } }
 
-    /// How each of them stands. What the service doesn't have isn't shown to anybody, whatever was known here.
-    func take(_ standing: PhotoStanding) throws {
+    /// How those of this account stand. What the service doesn't have isn't shown to anybody, whatever was known here. It says nothing about
+    /// those that were sent with another account.
+    func take(_ standing: PhotoStanding, of account: String) throws {
         // It says nothing about photos while the service for them is switched off. That doesn't mean that they are gone.
         guard let photos = standing.photos else { return }
         try change { file in
             for now in photos {
                 if let index = file.entries.firstIndex(where: { $0.id == now.id }) {
+                    file.entries[index].account = account
                     if file.entries[index].state != .takingBack { file.entries[index].state = now.known }
                 } else {
-                    file.entries.append(Entry(id: now.id, state: now.known))
+                    file.entries.append(Entry(id: now.id, state: now.known, account: account))
                 }
             }
             let there = Set(photos.map(\.id))
-            file.entries.removeAll { $0.state.isKnownThere && !there.contains($0.id) }
-            if standing.blocked == true {
-                for index in file.entries.indices where file.entries[index].state == .sending {
-                    file.entries[index].state = .notTaken(.blocked)
+            file.entries.removeAll { $0.account == account && $0.state.isKnownThere && !there.contains($0.id) }
+            if standing.blocked == true { file.stay(.blocked, of: account) }
+            if file.takesBackUnknown == true {
+                for entry in file.entries where entry.photo == nil && !entry.isOfAnother(than: account) {
+                    file.letGo(entry.id)
                 }
+                (file.isLost, file.takesBackUnknown) = (nil, nil)
             }
         }
     }
 
     /// Whoever wants the account deleted doesn't want to send what still waits, whatever comes of the deletion. As for routes: what may
     /// be there is taken back, and the rest only goes when the hiker sends it again.
-    func stopSending() throws {
+    func stopSending(to account: String) throws {
         try change { file in
-            for entry in file.entries where entry.state == .sending {
+            for entry in file.entries where entry.state == .sending && !entry.isOfAnother(than: account) {
                 if entry.mayBeThere {
                     file.letGo(entry.id)
                 } else if let index = file.entries.firstIndex(of: entry) {
@@ -293,16 +332,18 @@ public struct SentPhotos: Sendable {
         }
     }
 
-    /// The account is deleted. Whoever sends a photo after that is asked again.
-    func forgetAll() throws { try change { $0 = File() } }
+    /// The account is deleted, and all of its photos with it. Whoever sends one after that is asked again.
+    func forgetAll(of account: String) throws {
+        try change { file in file = File(entries: file.entries.filter { $0.isOfAnother(than: account) }) }
+    }
 
     // MARK: The file
 
     private func read() throws -> File {
         let data: Data
         do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return File() }
-        // A damaged one can't be mended. The service still knows which photos there are.
-        return (try? JSONDecoder().decode(File.self, from: data)) ?? File()
+        // A damaged one can't be mended. The service still knows which photos there are, but not of which hikes.
+        return (try? JSONDecoder().decode(File.self, from: data)) ?? File(isLost: true)
     }
 
     private func prepare() throws {
@@ -335,6 +376,8 @@ public struct SentPhotos: Sendable {
                 [self.file] + file.large.map(picture) + file.entries.map { small($0.id) }
             ).map(\.lastPathComponent)
             for url in disk.contents(of: folder) where !wanted.contains(url.lastPathComponent) {
+                // The service can still say which ones these are, and then the hiker sees them.
+                if file.isLost == true, url.lastPathComponent.hasSuffix("-small.jpg") { continue }
                 try? disk.remove(url)
             }
         }
@@ -345,6 +388,14 @@ extension SentPhotos.File {
     /// Those whose whole picture still has to go.
     fileprivate var large: [PhotoForOthers.ID] { entries.filter { $0.state == .sending }.map(\.id) }
 
+    /// What waits to be sent to this account isn't sent.
+    fileprivate mutating func stay(_ trouble: SentPhotos.Trouble, of account: String) {
+        for index in entries.indices
+        where entries[index].state == .sending && !entries[index].isOfAnother(than: account) {
+            entries[index].state = .notTaken(trouble)
+        }
+    }
+
     /// One that may be there has to be taken back. Anything else never left, and is simply forgotten.
     fileprivate mutating func letGo(_ id: PhotoForOthers.ID) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
@@ -353,6 +404,32 @@ extension SentPhotos.File {
         } else {
             entries.remove(at: index)
         }
+    }
+}
+
+extension SentPhotos.File {
+    private enum Key: CodingKey { case agreed, entries, isLost, takesBackUnknown }
+
+    /// Whatever can still be read of it. Of a photo that can't be read its ID is enough to take it back.
+    init(from decoder: any Decoder) throws {
+        struct Lenient: Decodable {
+            struct Name: Decodable { var id: PhotoForOthers.ID }
+            var entry: SentPhotos.Entry?
+            var isWhole = true
+            init(from decoder: any Decoder) throws {
+                do { entry = try SentPhotos.Entry(from: decoder) } catch {
+                    entry = (try? Name(from: decoder)).map { SentPhotos.Entry(id: $0.id, state: .waiting) }
+                    isWhole = false
+                }
+            }
+        }
+        let values = try decoder.container(keyedBy: Key.self)
+        let all = try values.decode([Lenient].self, forKey: .entries)
+        entries = all.compactMap(\.entry)
+        // Then they are asked again.
+        agreed = try? values.decodeIfPresent(Int.self, forKey: .agreed)
+        takesBackUnknown = try? values.decodeIfPresent(Bool.self, forKey: .takesBackUnknown)
+        isLost = all.allSatisfy(\.isWhole) ? try? values.decodeIfPresent(Bool.self, forKey: .isLost) : true
     }
 }
 
@@ -375,7 +452,7 @@ extension SentPhotos.State {
 }
 
 extension SentPhotos.Entry: Codable {
-    private enum Key: CodingKey { case id, hike, photo, trail, at, month, asked, state, reason, mayBeThere }
+    private enum Key: CodingKey { case id, hike, photo, trail, at, month, asked, state, reason, mayBeThere, account }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
@@ -387,6 +464,7 @@ extension SentPhotos.Entry: Codable {
         month = try values.decodeIfPresent(String.self, forKey: .month)
         asked = try values.decodeIfPresent(Int.self, forKey: .asked)
         mayBeThere = try values.decodeIfPresent(Bool.self, forKey: .mayBeThere) ?? false
+        account = try values.decodeIfPresent(String.self, forKey: .account)
         let reason = try values.decodeIfPresent(String.self, forKey: .reason) ?? ""
         state =
             switch try values.decode(String.self, forKey: .state) {
@@ -410,6 +488,7 @@ extension SentPhotos.Entry: Codable {
         try values.encodeIfPresent(month, forKey: .month)
         try values.encodeIfPresent(asked, forKey: .asked)
         if mayBeThere { try values.encode(true, forKey: .mayBeThere) }
+        try values.encodeIfPresent(account, forKey: .account)
         let (word, reason): (String, String?) =
             switch state {
             case .sending: ("sending", nil)

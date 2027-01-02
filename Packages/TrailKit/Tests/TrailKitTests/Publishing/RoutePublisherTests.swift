@@ -97,10 +97,13 @@ final class FakeRouteBox: RouteBox {
 }
 
 final class FakeSafe: SessionSafe {
-    private let value: Mutex<String?>
-    init(_ session: String? = "session") { value = Mutex(session) }
-    var session: String? { value.withLock(\.self) }
-    func keep(_ session: String?) throws { value.withLock { $0 = session } }
+    private let value: Mutex<AccountSession?>
+    init(_ key: String? = "session", of account: String? = "me") {
+        value = Mutex(key.map { AccountSession(key: $0, account: account) })
+    }
+    var session: AccountSession? { value.withLock(\.self) }
+    func keep(_ session: AccountSession?) throws { value.withLock { $0 = session } }
+    func keep(_ key: String, of account: String? = "me") throws { try keep(AccountSession(key: key, account: account)) }
 }
 
 struct RoutePublisherTests {
@@ -362,7 +365,7 @@ struct RoutePublisherTests {
 
     // MARK: A hike begins while the account is in work
 
-    private let proof = SignInProof(token: "t", nonce: .init(), code: "code")
+    private let proof = SignInProof(token: "t", nonce: .init(), code: "code", user: "me")
     /// Stops everything as soon as the service has been asked.
     private func stopping<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) async -> Result<
         Value, any Error

@@ -102,7 +102,7 @@ struct AccountBlock: View {
                 guard let words = PublishWords.problem(error) else { return }
                 ask = nil
                 // The notice says it, and more than that nobody knows.
-                result = routes.isLeaving ? nil : words
+                result = routes.isLeaving && !(error is HikerRoutes.AnotherAccount) ? nil : words
             }
         }
     }

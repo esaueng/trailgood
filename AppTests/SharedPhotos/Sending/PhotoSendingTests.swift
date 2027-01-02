@@ -16,6 +16,9 @@ struct PhotoSendingTests {
         let noConnection = Mutex(false)
         let noDeletion = Mutex(false)
         let hasEnded = Mutex(false)
+        /// With which Apple Account the hiker signs in, and what the service says of it.
+        let user = Mutex("a")
+        let standing = Mutex<[String: [PhotoStanding.One]]>([:])
         func ask(_ what: String) { all.withLock { $0.append(what) } }
     }
     private struct Routes: RouteBox {
@@ -24,7 +27,7 @@ struct PhotoSendingTests {
         func signIn(_ proof: SignInProof) async throws(RouteBoxProblem) -> String {
             asked.ask("sign-in")
             asked.hasEnded.withLock { $0 = false }
-            return "session"
+            return asked.user.withLock { $0 }
         }
         func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
             asked.ask("publish")
@@ -55,17 +58,18 @@ struct PhotoSendingTests {
         }
         func standing(as session: String) async throws(SentPhotoProblem) -> PhotoStanding {
             try ask("standing")
-            return PhotoStanding(photos: nil)
+            return PhotoStanding(photos: asked.standing.withLock { $0[session] })
         }
     }
     private final class Safe: SessionSafe {
-        let kept = Mutex<String?>(nil)
-        var session: String? { kept.withLock { $0 } }
-        func keep(_ session: String?) throws { kept.withLock { $0 = session } }
+        let kept = Mutex<AccountSession?>(nil)
+        var session: AccountSession? { kept.withLock { $0 } }
+        func keep(_ session: AccountSession?) throws { kept.withLock { $0 = session } }
     }
     private struct Apple: AppleSignIn {
+        let asked: Asked
         func ask() async throws(SignInTrouble) -> SignInProof {
-            SignInProof(token: "token", nonce: .init(), code: "code")
+            SignInProof(token: "token", nonce: .init(), code: "code", user: asked.user.withLock { $0 })
         }
     }
     private struct Finder: PrivatePartsFinder {
@@ -87,7 +91,8 @@ struct PhotoSendingTests {
     }
     private static func routes(in folder: URL, _ box: Asked, _ safe: Safe) -> HikerRoutes.Parts {
         HikerRoutes.parts(
-            in: folder.appending(path: "Published"), keys: [], box: Routes(asked: box), safe: safe, signIn: Apple())
+            in: folder.appending(path: "Published"), keys: [], box: Routes(asked: box), safe: safe,
+            signIn: Apple(asked: box))
     }
     private static func photos(in folder: URL, _ box: Asked, _ hikers: HikerRoutes) -> PhotoSending.Parts? {
         PhotoSending.parts(
@@ -233,6 +238,57 @@ struct PhotoSendingTests {
         #expect(!hikers.isLeaving && !photos.isUnsure(entry))
     }
 
+    /// The hiker has changed the Apple Account of this iPhone. What they have sent before is still there, and the app says so.
+    @Test func whatWasSentWithAnotherAccountIsNotForgotten() async throws {
+        try await hikers.signIn()
+        try photos.agree()
+        try photos.send([offer(), offer()])
+        try await until { photos.entries.map(\.state) == [.waiting, .waiting] && !photos.isBusy }
+        let (one, two) = (photos.entries[0], photos.entries[1])
+        #expect(photos.isSignedIn && !photos.isOfAnother(one))
+        box.user.withLock { $0 = "b" }
+        box.standing.withLock { $0 = ["b": []] }
+        // Neither can it be deleted with the other one.
+        await #expect(throws: HikerRoutes.AnotherAccount.self) { try await hikers.deleteAccount() }
+        #expect(!asked.contains("delete") && photos.entries == [one, two])
+
+        try await hikers.signIn()
+        photos.run(asksHowTheyStand: true)
+        try await until { asked.contains("standing") && !photos.isBusy }
+        #expect(photos.entries == [one, two] && photos.isOfAnother(one) && !photos.needsOtherAccount)
+        #expect(photos.textBeforeDeleting([one])?.contains("once you sign in with the Apple Account") == true)
+        hikers.isInFront = true
+        try photos.takeBack(one.id)
+        try await until { !photos.isBusy }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(photos.entries.map(\.state) == [.takingBack, .waiting] && !asked.contains("take-back"))
+        #expect(photos.needsOtherAccount && !photos.isWaiting && !photos.needsSignIn && photos.problem == nil)
+
+        #expect(try await hikers.deleteAccount())
+        #expect(photos.entries.map(\.id) == [one.id, two.id] && !hikers.isSignedIn)
+        box.user.withLock { $0 = "a" }
+        try await hikers.signIn()
+        hikers.run()
+        try await until { photos.entries.map(\.id) == [two.id] }
+        #expect(asked.contains("take-back") && !photos.isOfAnother(two))
+    }
+
+    @Test func aDamagedListTakesAllBackWithTheNextDeletion() async throws {
+        try await hikers.signIn()
+        try photos.agree()
+        try photos.send([offer()])
+        try await until { photos.entries.map(\.state) == [.waiting] && !photos.isBusy }
+        let id = photos.entries[0].id
+        try Data("{".utf8).write(to: folder.appending(path: "SentPhotos/sent.json"))
+        photos.run()
+        #expect(photos.isLost && photos.textBeforeDeleting([])?.contains("all of them are taken back") == true)
+        try await until { !photos.isBusy }
+        box.standing.withLock { $0 = ["a": [.init(id: id, state: "published")]] }
+        try photos.forget { _ in false }
+        try await until { asked.contains("take-back") && !photos.isBusy }
+        #expect(photos.entries.isEmpty && !photos.isLost && !photos.isWaiting)
+    }
+
     @Test func whatWasOfADeletedHikeIsTakenBack() async throws {
         try await hikers.signIn()
         try photos.agree()
@@ -296,6 +352,11 @@ struct PhotoSendingTests {
         await ready.prepare(one.photo.id)
         #expect(ready.offers == nil && ready[one.photo.id]?.blurs?.map(\.box) == [PhotoBlur(box).box])
         await ready.prepare(two.photo.id)
+        // Ready isn't seen: nothing goes before its picture was on the screen.
+        for draft in ready.drafts {
+            #expect(draft.isReady && !draft.isSeen && ready.offers == nil)
+            ready.saw(try #require(draft.ready).picture, of: draft.id)
+        }
         let first = try #require(ready.drafts.first)
         #expect(first.isReady && first.wasLookedAt && first.at == one.places.first)
         ready.move(first.id, to: 0)
@@ -310,7 +371,10 @@ struct PhotoSendingTests {
         // With another blur it isn't ready until that is in the picture.
         ready.set([], of: first.id)
         #expect(ready.offers == nil)
-        try await until { ready.offers != nil }
+        try await until { ready.drafts[0].isReady }
+        // The one of before was on the screen, and that doesn't count.
+        #expect(ready.offers == nil)
+        ready.saw(try #require(ready.drafts[0].ready).picture, of: first.id)
         #expect(ready.drafts[0].ready != first.ready)
         ready.leaveOut(first.id)
         #expect(ready.offers?.map(\.of) == [two.photo.id])
@@ -329,7 +393,8 @@ struct PhotoSendingTests {
             ready.set(blurs, of: one.photo.id)
             try await Task.sleep(for: .milliseconds(15))
         }
-        try await until { ready.offers != nil }
+        try await until { ready.drafts[0].isReady }
+        ready.saw(try #require(ready.drafts[0].ready).picture, of: one.photo.id)
         #expect(try ready.offers?[0].photo.picture == ReadyPhoto(of: one.file, blurs: blurs).picture)
     }
 
@@ -353,15 +418,15 @@ struct PhotoSendingTests {
         for match in words.matches(of: /\n  ([a-z]+):\s+"([^"]+)"/) {
             found[String(match.1)] = String(match.2).replacing("'", with: "’")
         }
-        let outcomes = ["waits", "person", "fine", "held"]
+        let outcomes = ["waits", "person", "held"]
         #expect(Set(outcomes).subtracting(["person"]).isSubset(of: Set(found.keys)))
         let reasons = SentPhotos.State.reasons
         for (reason, text) in found where !outcomes.contains(reason) || reason == "person" {
             #expect(reasons[reason] == text, "\(reason)")
         }
-        #expect(SentPhotos.State.waiting.long == found["waits"] && SentPhotos.State.published.long == found["fine"])
+        #expect(SentPhotos.State.waiting.long == found["waits"])
         for reason in ["other", "a new one", ""] { #expect(SentPhotos.State.refused(reason).long == found["held"]) }
-        #expect(reasons["place"] != nil && reasons["double"] != nil)
+        for reason in ["place", "double", "copyright"] { #expect(found[reason] != nil, "\(reason)") }
     }
 
     /// What the law, Apple and the service want to have said before the first photo, with the number 1.
@@ -393,5 +458,11 @@ struct PhotoSendingTests {
         #expect(SentPhotoWords.beforeDeleting([entry(.refused("home")), entry(.takingBack)]) == nil)
         #expect(SentPhotoWords.beforeDeleting([entry(.published)])?.hasPrefix("The photo you sent") == true)
         #expect(SentPhotoWords.beforeDeleting([entry(.hidden), entry(.waiting)])?.hasPrefix("The 2 photos") == true)
+        let all = [entry(.hidden), entry(.waiting), entry(.takingBack)]
+        for (others, end) in [(0, "taken back too."), (1, "sent them with."), (2, "sent them with.")] {
+            let text = SentPhotoWords.beforeDeleting(all, ofAnother: Array(all.prefix(others)))
+            #expect(text?.hasPrefix("The 2 photos") == true && text?.hasSuffix(end) == true, "\(others)")
+        }
+        #expect(SentPhotoWords.beforeDeleting([], isLost: true) != nil)
     }
 }

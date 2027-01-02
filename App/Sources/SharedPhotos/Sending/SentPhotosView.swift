@@ -15,16 +15,18 @@ struct SentPhotosView: View {
             Text(
                 !sent.entries.isEmpty
                     ? "What others see of your photos, or may see soon."
-                    : model.hikers.isSignedIn
-                        ? "You haven’t sent any photos."
-                        : "You’re not signed in. You only need that to send a photo, from the page of a hike."
+                    : sent.isLost
+                        ? "The list on this iPhone is damaged. Our server still knows which photos you sent, but not which hikes they are from."
+                        : model.hikers.isSignedIn
+                            ? "You haven’t sent any photos."
+                            : "You’re not signed in. You only need that to send a photo, from the page of a hike."
             )
             .foregroundStyle(.ink).padding(.top, 6).padding(.bottom, 10)
         } content: {
             if !sent.entries.isEmpty {
                 SettingsList { ForEach(sent.entries) { SentPhotoRow(entry: $0, edition: edition) } }
-                SentPhotosNews()
             }
+            SentPhotosNews()
             AccountBlock { sent.run(asksHowTheyStand: true) }
         }
         .onMap(MapScene())
@@ -41,8 +43,13 @@ struct SentPhotoRow: View {
     @State private var picture: UIImage?
 
     private var isUnsure: Bool { model.sentPhotos.isUnsure(entry) }
+    private var isOfAnother: Bool { model.sentPhotos.isOfAnother(entry) }
     private var name: String {
-        entry.trail.flatMap { edition?.outline($0)?.name } ?? (entry.trail == nil ? "From another iPhone" : "A photo")
+        entry.trail.flatMap { edition?.outline($0)?.name }
+            ?? (entry.trail == nil && !model.sentPhotos.isLost ? "From another iPhone" : "A photo")
+    }
+    private var short: String {
+        isUnsure || (isOfAnother && entry.state != .takingBack) ? "Not known" : entry.state.short
     }
 
     var body: some View {
@@ -66,10 +73,13 @@ struct SentPhotoRow: View {
                 .accessibilityHidden(picture == nil)
             VStack(alignment: .leading, spacing: 2) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isUnsure ? "Not known" : entry.state.short).fontWeight(.semibold).foregroundStyle(.ink)
+                    Text(short).fontWeight(.semibold).foregroundStyle(.ink)
                     Text([name, entry.month.map(SentPhotoWords.month)].compactMap(\.self).joined(separator: ", "))
                         .font(.subheadline).foregroundStyle(.ink)
-                    if !isUnsure { Text(entry.state.long).font(.subheadline).foregroundStyle(.soft) }
+                    if !isUnsure {
+                        Text(isOfAnother ? SentPhotoWords.ofAnother(entry.state) : entry.state.long)
+                            .font(.subheadline).foregroundStyle(.soft)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine).accessibilityIdentifier("sent-photo")
@@ -113,7 +123,6 @@ struct SentPhotosNews: View {
     private var sent: PhotoSending { model.sentPhotos }
 
     var body: some View {
-        let isWaiting = sent.entries.contains { [.sending, .takingBack].contains($0.state) }
         Group {
             if model.hikers.isLeaving {
                 if saysUnfinished { CareNotice(PublishWords.unfinished) }
@@ -121,14 +130,21 @@ struct SentPhotosNews: View {
                 CareNotice("Your sign-in has ended, so nothing can be sent or taken back. Sign in again.")
                     .accessibilityIdentifier("sign-in-again")
                 Button("Sign in") { asksToSignIn = true }.buttonStyle(.outline).padding(.top, 10)
-            } else if isWaiting {
-                SmallPrint(
-                    sent.isBusy
-                        ? "Our server is being asked."
-                        : sent.problem == .noConnection
-                            ? "Waiting for a connection." : "Our server can’t take it right now.")
-                Button(sent.isBusy ? "One moment" : "Try now") { sent.run() }.buttonStyle(ChipButton())
-                    .disabled(sent.isBusy).padding(.top, 10)
+            } else {
+                if sent.isWaiting {
+                    SmallPrint(
+                        sent.isBusy
+                            ? "Our server is being asked."
+                            : sent.problem == .noConnection
+                                ? "Waiting for a connection." : "Our server can’t take it right now.")
+                    Button(sent.isBusy ? "One moment" : "Try now") { sent.run() }.buttonStyle(ChipButton())
+                        .disabled(sent.isBusy).padding(.top, 10)
+                }
+                if sent.needsOtherAccount {
+                    CareNotice(SentPhotoWords.needsOther).accessibilityIdentifier("other-account")
+                    Button("Sign in with another account") { asksToSignIn = true }.buttonStyle(.outline)
+                        .padding(.top, 10)
+                }
             }
         }
         .sheet(isPresented: $asksToSignIn) {
