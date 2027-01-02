@@ -1,7 +1,10 @@
 // A storage in memory that does one thing at a time, for tests that go between two steps of something.
 import { createHash, randomUUID } from "node:crypto";
 
-/** As R2 does it. `before` is called before each request, to do something in between. */
+const textOf = (saved) => (typeof saved === "string" ? saved : new TextDecoder().decode(saved));
+const bytesOf = (saved) => (typeof saved === "string" ? new TextEncoder().encode(saved) : saved);
+
+/** As R2 does it. What is put is text, or bytes. `before` is called before each request, to do something in between. */
 export class Storage {
   files = new Map();
   before = async () => {};
@@ -15,16 +18,17 @@ export class Storage {
     if (!onlyIf) return true;
     const there = this.files.get(key);
     if (onlyIf instanceof Headers) return !there;
-    const { etagMatches, uploadedBefore } = onlyIf;
+    const { etagMatches, etagDoesNotMatch, uploadedBefore } = onlyIf;
+    if (etagDoesNotMatch !== undefined) return there?.etag !== etagDoesNotMatch;
     if (etagMatches !== undefined) return there?.etag === etagMatches;
     return !there || there.uploaded < uploadedBefore;
   }
   set(key, text, { age = 0, customMetadata } = {}) {
-    const file = { key, version: randomUUID(), etag: createHash("md5").update(text).digest("hex"), uploaded: new Date(Date.now() - age), customMetadata, saved: text };
+    const file = { key, version: randomUUID(), etag: createHash("md5").update(text).digest("hex"), uploaded: new Date(Date.now() - age), customMetadata, saved: text, size: text.length };
     this.files.set(key, file);
     return file;
   }
-  #object = (file, isWhole) => file && { ...file, ...(isWhole && { body: file.saved, text: async () => file.saved }) };
+  #object = (file, isWhole) => file && { ...file, ...(isWhole && { body: file.saved, text: async () => textOf(file.saved), arrayBuffer: async () => bytesOf(file.saved).slice().buffer }) };
   get = (key, { onlyIf } = {}) => this.#do("get", key, () => this.#object(this.files.get(key), this.#isMet(key, onlyIf)) ?? null);
   head = (key) => this.#do("head", key, () => this.#object(this.files.get(key), false) ?? null);
   put = (key, text, { onlyIf, ...more } = {}) => this.#do("put", key, () => (this.#isMet(key, onlyIf) ? this.set(key, text, more) : null));

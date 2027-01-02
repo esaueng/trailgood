@@ -1,5 +1,5 @@
-// Checks photos (../README.md, "Checking photos"). Not deployed, and nothing calls it yet. No account ID here, and no secret: the key
-// for OpenRouter is set with `wrangler secret put OPENROUTER_API_KEY`.
+// Checks photos (../README.md, "Checking photos"). Not deployed. Only the timer of the service calls it, once that has photos switched on. It has no
+// storage. No account ID here. Its one secret is LIMITS, how careful it is (limits.js). Without it every photo waits.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "trailgood-photos",
@@ -9,23 +9,19 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    // "on" to ask a model. Otherwise every photo waits.
+    // "on" to ask the model. Otherwise every photo waits.
     "CHECK": "off",
-    // Two of models.js. The app has to say who gets the photos, so never change them without the app.
+    // One of models.js. The app has to say who gets the photos, so never change it without the app.
     "MODEL": "clef-2",
-    // Only asked for a photo that the first one gave no answer to, in three tries. "" for none.
-    "BACKUP": "claude-haiku-5-5",
-    // Somebody also looks at the photos that the model finds fine. "no" only after the test with 1,000 photos.
-    "EVERY_PHOTO_TO_A_PERSON": "yes",
     // Then photos wait for the next month.
     "DOLLARS_A_MONTH": "5"
   },
+  // Looks at each photo (models.js). Run by Cloudflare itself, and without AI Gateway, which would keep what goes through it.
+  "ai": { "binding": "AI" },
   // Draws each photo anew (redraw.js), and is asked to store nothing.
   "images": { "binding": "IMAGES" },
   "durable_objects": { "bindings": [{ "name": "SPENDING", "class_name": "Spending" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Spending"] }],
-  // What nobody should open. Private, locked, and apart from everything else.
-  "r2_buckets": [{ "binding": "HELD", "bucket_name": "trailgood-held-photos" }],
   // Nothing about any photo is written down.
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
   "logpush": false

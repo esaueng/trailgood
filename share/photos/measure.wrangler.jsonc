@@ -1,0 +1,7 @@
+// Only for measure.js, and never deployed: lets this computer ask Workers AI, in the account that Wrangler is signed in to.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "trailgood-measure",
+  "compatibility_date": "2026-12-01",
+  "ai": { "binding": "AI", "remote": true }
+}

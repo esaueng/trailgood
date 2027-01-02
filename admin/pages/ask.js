@@ -1,11 +1,12 @@
 // Asks the site's own Worker. In the page and in its worker.
 import { Plain } from "../../share/plain.js";
 
-/** With the number that the answer had. 0 is no answer. */
+/** With the number that the answer had, and for photos the `code` of what is wrong. 0 is no answer. */
 export class Problem extends Plain {
-  constructor(status, words) {
+  constructor(status, words, code) {
     super(words);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -29,7 +30,7 @@ export async function ask(path, body, accept = []) {
   if (answer.ok || accept.includes(answer.status)) return answer;
   if (answer.type === "opaqueredirect" || answer.status === 401 || answer.status === 403) throw new Problem(403, SIGNED_OUT);
   const said = await answer.json().catch(() => null);
-  throw new Problem(answer.status, typeof said?.problem === "string" ? said.problem : "That didn't work. Try again.");
+  throw new Problem(answer.status, typeof said?.problem === "string" ? said.problem : "That didn't work. Try again.", said?.code);
 }
 
 export const get = async (path, body) => (await ask(path, body)).json();

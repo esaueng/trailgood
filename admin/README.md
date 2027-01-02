@@ -10,7 +10,8 @@ Cloudflare Worker with plain pages, and [a helper](#lines-that-hikers-sent) that
 | Trail data | Which edition is out, closures, how sure we are, regions, the daily check and the weather, open issues |
 | Servers | Whether data., share. and trailgood.app answer, how old the files are, and [totals for each day](#keys) |
 | App | TestFlight and the App Store, without names or addresses of testers |
-| Photos, Routes | Nobody can send either yet. Each page says what comes before that |
+| Photos | [Photos that hikers sent](#photos-that-hikers-sent): those that were reported, and those that wait for a yes. It isn't switched on yet |
+| Routes | The page says what comes before the first one |
 | Dates | Keys, certificates and so on that run out. Today reminds you 30 days ahead |
 
 ## The lock
@@ -22,8 +23,8 @@ Cloudflare Worker with plain pages, and [a helper](#lines-that-hikers-sent) that
 - **Without its three secrets it lets nobody in.** Whatever is wrong, the answer is 403 and says no more. There is no switch that turns this
   off: trying it out on your own computer uses [the same lock with invented keys](#trying-it-out).
 - **Another website can't use your sign-in.** Changing anything takes a POST with JSON from our own page, and nothing allows another origin.
-- **The pages load nothing from outside**, and set no cookie. Only Today and Trail data may ask one other address, GitHub's public API. The page with the lines
-  may not.
+- **The pages load nothing from outside**, and set no cookie. Only Today and Trail data may ask one other address, GitHub's public API. The pages with lines
+  and photos may not.
 - **No log, no trace, no preview address, no workers.dev address.**
 
 What is from hikers, testers or another service goes into the pages as text, never as HTML.
@@ -63,6 +64,73 @@ We found no other field that differs from piece to piece, besides how long each 
 The index and all whole files are checked in the page, by our signature and their hash. A piece of a map can't be: the hash is for the whole
 file. So a base map is as trustworthy as our own server, which is fine for looking at, and nothing of it goes into a drawing.
 
+## Photos that hikers sent
+
+One photo at a time, large, with its month, its trail and the spot on the map. Those that were reported come first, then those that wait, the oldest first. What
+each answer does is in [the contract](../share/README.md#photos-for-other-hikers). The page uses the modules of `share/photos/` that it names, and says so when one of
+them says no.
+
+- **It is off until this Worker has both storages**, `PHOTOS_STORE` for the photos and `ROUTES` for the accounts. `wrangler.jsonc` has the lines as comments, as a deploy
+  fails while a storage isn't there. Once both are, take the slashes away and deploy. The third line, `HELD`, is for [the alerts](#alerts).
+  Without it nothing is said about them.
+- **It never asks the service whether that is on.** So it goes on working when `PHOTOS` is `"closed"`.
+- **A picture comes when it is its turn, and not before you tap "Look at the photos".** "Show it to hikers" and "Keep it" work only once it was there for a moment, so a
+  second tap that was meant for the last photo does nothing. "Don't use it" and "Take it down" ask for a reason first. That can't be undone. A wrong yes can: "Look at it again", then take it down.
+- **If a report comes while you look**, your answer isn't done. The page says so, shows the photo again with what is new, and waits for another answer. The same when another picture came under the same ID.
+- **A damaged photo that hikers could get** can't be shown, but it can be taken down, or made an alert when it may be evidence. One that only waits is left alone.
+- **Keys** stand on the buttons where there is a keyboard. They can be switched off.
+- **Blocking** is for all photos and all routes of an account. The page says which photos you decided about just now are from the same account, and never what the
+  account is called. It can be unblocked there until you leave the page, and later with `unblock` of `share/routes/review.js`.
+
+**What may not be opened.** `pages/photo-rules.js` decides that, for the page and for the Worker:
+
+| | |
+|---|---|
+| "sexual" or "violence" is open, or it was reported as `intimate`, `child` or `violence` | Blurred until a tap. What is on the page before that are about 14 by 10 dots, and not the picture |
+| A child **and** something sexual are both open or reported | Never. The Worker gives out no picture, and takes no answer but "Make it an alert", as it may be evidence. A report that you left before counts too |
+
+The last one is `isLocked` in `share/photos/review.js`, for the service as well. What the page says then is `LOCKED` in `pages/photo-rules.js`.
+
+**What is kept where**
+
+- **The picture** is only in memory: of the Worker while it passes through, and of the page until the next one comes. The page checks it against the length and SHA-256 that were announced, and
+  draws it on a canvas. So it has no address in the browser, and can't be a page or a script. It is never in a log, an error, a cache or the storage of the browser. As with any page, the
+  browser or the system could write memory to the disk, or show the window in the list of open apps.
+- **The ID of a photo and the name of an account** are only ever in the body of a request or an answer.
+- **What you decide** is in the storage of the photos (`approved/`, `refused/`, `kept/`), and who is blocked in the one of the routes. This site writes nothing else there. The service
+  carries it out, and deletes the photo.
+- **Alerts** are in a storage of their own, `HELD`. This site deletes there, and notes that somebody looked and the number of a report.
+- **Today** gets the numbers, and since when the oldest alert waits, and no photo is read for them.
+
+**What Cloudflare can see**
+
+- It has the storages, so it could read all that is in them, as with everything here.
+- Of [each operation in a storage](https://developers.cloudflare.com/r2/platform/metrics-analytics/) it keeps the name of the file, whether it worked and the time, for 31 days. So there is which photo was looked at and
+  decided about, by its ID, and when. Which account it is from isn't in that name, but the names of the files of accounts are in the same list, at the same time.
+- Of the page's own requests, [the address](#lines-that-hikers-sent), the time and the size. The address is the same for every photo, such as `/api/photos/picture`. **The size is close to that of the picture**, and the public list will have the
+  exact size of each. So whoever has both could tell which photo was looked at. That is less than the names above say, so it isn't hidden.
+- For the map: which region, as for lines. The spot itself is in no request.
+
+### Alerts
+
+A photo that may show abuse of a child is held by the service, and so is one that the model refused to look at. Each is an alert, and you have to settle it: delete it, or report it.
+Alerts come first on Today and on Photos. **Once one has waited for 72 hours, the service takes no photos any more.** What each step does is in
+`share/photos/held.js`. The page is `pages/alert.js`, what it says is in `pages/alert-words.js`, and the Worker's part is `held.js`.
+
+- **An alert has a page of its own**, and is never in the row of the other photos. It says what led to it, and asks for no picture.
+- **"Look once"** comes with a warning. The picture is small, gray and blurred, and clear only while you hold the button. It goes when you leave the window, and the
+  page then asks for it anew. That somebody looked, and when first, is noted once it was clear, as a report has to be true about that. There is no menu on it, no dragging, and it isn't printed. A
+  picture of the screen can't be prevented.
+- **"Nothing of that kind. Delete it"** works only after you have seen it clearly, or somebody had looked before. It asks once more. One
+  without any picture can be deleted too, after that question.
+- **"I have to report this"** works without looking too. It has the steps, the facts to copy, and a field for the number of the report. With that number, everything is kept for a
+  year, with the account and its other photos, and the account is blocked. Only after that year "Delete now" is there.
+- **A report that broke off** after its number was noted still waits, and says so. It can only be finished then, with that number, and not be deleted.
+- **"This has to be reported"** is under each photo in the review, and makes it an alert. It passes on whether the picture was ever there clearly, as a report has to be true about that.
+- **Only the name of an alert is in an address**, behind the `#`, which the browser sends to nobody. It is made of the ID and the SHA-256 of the photo. It does stay in the history of the
+  browser. The account, the trail and the spot are only in the answer for that one alert.
+- **The facts that you copy** are in the clipboard of your device, until something else is. Some devices share it with others of yours.
+
 ## Taking drawings into the trail data
 
 This site holds no key for GitHub and can't publish anything. Drawings wait in the bucket `trailgood-admin`, as the files that `surveys/` in
@@ -101,12 +169,12 @@ pnpm try            # the whole site with invented data, on http://127.0.0.1:879
 pnpm try nothing    # nothing waits, and there are only 4 testers
 pnpm try failing    # jobs fail, and keys aren't taken
 pnpm try silent     # no service answers
-pnpm try nokeys     # without the keys for Cloudflare and Apple
+pnpm try nokeys     # without the keys for Cloudflare and Apple, and photos aren't switched on
 pnpm test
 pnpm check          # what a deploy would do, without doing it
 ```
 
-Lines, drawings, dates, issues, testers and totals are invented. No account is needed. Only the public trails and maps are real: they come from
+Lines, photos, drawings, dates, issues, testers and totals are invented. The photos are drawn in code (`try/pictures.js`). No account is needed. Only the public trails and maps are real: they come from
 data.trailgood.app, and the first start fetches about 16 MB into `../share/.maps/`. The map of another region is fetched whole when you open it, up to 162 MB.
 
 It is the Worker and its helper as they would be deployed, with the settings of both `wrangler.jsonc` and the lock. `try/try.js` stands where Access stands, and signs tokens with a key that it
@@ -192,7 +260,7 @@ If the site ever has to go at once, `pnpm exec wrangler secret delete OWNER_EMAI
 ## Adding a page
 
 A line in `PAGES` of `answers.js` with what it may ask, one in `MENU` of `build.js`, a sign in `pages/signs/` and a script in `pages/`. What it shows comes from a route in `worker.js`.
-Reviewing routes and photos belongs in the pages that are there for it. A page with anything that hikers sent never gets `github`.
+Reviewing routes belongs in the page that is there for it. A page with anything that hikers sent never gets `github`.
 
 The Worker stays small, as it may have only 10 ms for a request: it checks who asks, and passes on. Comparing lines, reading maps, checking signatures and counting trails all
 happen in the browser.

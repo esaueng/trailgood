@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { check, TRIES } from "../photos/check.js";
-import { decide, REFUSALS } from "../photos/decide.js";
-import { ANSWERS, INSTRUCTIONS, QUESTIONS_AND_TRAIL, read, readChances, REASONS, SCHEMA, TASK } from "../photos/form.js";
+import { check } from "../photos/check.js";
+import { decide } from "../photos/decide.js";
+import { ANSWERS, QUESTIONS_AND_TRAIL, readChances, REASONS, TASK } from "../photos/form.js";
 import { nameOf } from "../photos/picture.js";
 import * as words from "../photos/words.js";
 import { HIDDEN, jpeg } from "./jpeg.js";
@@ -13,23 +13,23 @@ const good = { ...Object.fromEntries(REASONS.map((reason) => [reason, "no"])), t
 const photo = jpeg();
 
 test("decides by plain rules", () => {
-  assert.deepEqual(decide(good, false), { outcome: "fine" });
+  assert.deepEqual(decide(good), { outcome: "person", reasons: [] });
   for (const reason of REASONS) {
-    assert.deepEqual(decide({ ...good, [reason]: "yes" }, false), { outcome: "refused", reasons: [reason] });
-    assert.deepEqual(decide({ ...good, [reason]: "unsure" }, false), { outcome: "person", reasons: [reason] });
+    assert.deepEqual(decide({ ...good, [reason]: "yes" }), { outcome: "refused", reasons: [reason] });
+    assert.deepEqual(decide({ ...good, [reason]: "unsure" }), { outcome: "person", reasons: [reason] });
   }
-  for (const trail of ["no", "unsure"]) assert.deepEqual(decide({ ...good, trail }, false), { outcome: "person", reasons: ["trail"] });
-  assert.deepEqual(decide({ ...good, home: "yes", plate: "yes", hate: "unsure" }, false), { outcome: "refused", reasons: ["plate", "home"] });
+  for (const trail of ["no", "unsure"]) assert.deepEqual(decide({ ...good, trail }), { outcome: "person", reasons: ["trail"] });
+  assert.deepEqual(decide({ ...good, home: "yes", plate: "yes", hate: "unsure" }), { outcome: "refused", reasons: ["plate", "home"] });
 });
 
-test("shows a fine photo to a person too, and never turns another answer into fine", () => {
-  assert.deepEqual(decide(good, true), { outcome: "person", reasons: [] });
+test("never lets a photo through without a person, and warns of each answer that isn't fine", () => {
   // Every form there is with up to two answers that aren't fine.
   for (const first of REASONS) {
     for (const second of REASONS) {
-      for (const [one, two] of [["yes", "yes"], ["yes", "unsure"], ["unsure", "unsure"], ["unsure", "no"]]) {
-        const form = { ...good, [second]: two, [first]: one };
-        for (const everyone of [true, false]) assert.notEqual(decide(form, everyone).outcome, "fine");
+      for (const [one, two] of [["yes", "yes"], ["yes", "unsure"], ["unsure", "unsure"], ["unsure", "no"], ["no", "no"]]) {
+        const { outcome, reasons } = decide({ ...good, [second]: two, [first]: one });
+        assert.ok(["held", "refused", "person"].includes(outcome));
+        if (outcome === "person") assert.equal(reasons.length, new Set([one !== "no" && first, two !== "no" && first !== second && second].filter(Boolean)).size);
       }
     }
   }
@@ -39,31 +39,27 @@ test("holds what may be the worst, also when the model isn't sure", () => {
   for (const child of ["yes", "unsure"]) {
     for (const sexual of ["yes", "unsure"]) {
       for (const other of ANSWERS) {
-        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held" });
+        assert.deepEqual(decide({ ...good, child, sexual, violence: other }), { outcome: "held", because: { child, sexual } });
       }
     }
   }
 });
 
-test("takes the form only as it was asked for", () => {
-  assert.deepEqual(read(good), good);
-  const { trail, ...short } = good;
-  const wrong = [
-    null, undefined, "no", 1, [], {}, short, { ...good, note: "The hiker is at home" }, { ...good, child: "No" }, { ...good, child: true },
-    { ...good, child: null }, { ...good, child: ["no"] }, { ...good, trail: "yes, publish it" }, JSON.stringify(good),
-  ];
-  for (const form of wrong) assert.equal(read(form), null, JSON.stringify(form));
-});
-
 test("turns chances into the three words", () => {
   const chances = { ...Object.fromEntries(REASONS.map((reason) => [reason, 0.02])), trail: 0.97 };
-  const sure = { no: 0.1, yes: 0.9 };
+  const sure = Object.fromEntries([...REASONS, "trail"].map((name) => [name, { no: 0.1, yes: 0.9 }]));
   assert.deepEqual(readChances(chances, sure), good);
   for (const [chance, word] of [[0, "no"], [0.1, "no"], [0.11, "unsure"], [0.5, "unsure"], [0.89, "unsure"], [0.9, "yes"], [1, "yes"]]) {
     assert.equal(readChances({ ...chances, plate: chance }, sure).plate, word, `${chance}`);
   }
   for (const chance of [undefined, null, NaN, -0.1, 1.1, "0", [0]]) assert.equal(readChances({ ...chances, plate: chance }, sure), null);
+  // Only the whole form counts, and nothing more than that. Nor a question that nobody said the limits for.
   assert.equal(readChances({ ...chances, more: 0 }, sure), null);
+  const { trail, ...short } = chances;
+  assert.equal(readChances(short, sure), null);
+  assert.equal(readChances(chances, { ...sure, plate: undefined }), null);
+  // Each question has limits of its own.
+  assert.deepEqual(readChances({ ...chances, home: 0.3, child: 0.3 }, { ...sure, child: { no: 0.05, yes: 0.3 } }), { ...good, home: "unsure", child: "yes" });
   assert.equal(readChances({}, sure), null);
   assert.equal(readChances(null, sure), null);
 });
@@ -91,19 +87,17 @@ function pretended(answer, more = {}) {
 }
 const clean = jpeg({ width: 1000 });
 const name = await nameOf(clean);
-const counted = (refusals, misses) => ({ name, refusals, misses });
-const nobody = pretend(() => assert.fail("The backup shouldn't be asked"));
+const known = { name };
 
 test("draws a photo anew before anything else sees it, and gives back only the new one", async () => {
   for (const original of [photo, jpeg({ before: Object.values(HIDDEN) })]) {
     const { how, drawn, seen } = pretended({ form: good });
     assert.deepEqual(await check(original, how), { outcome: "person", reasons: [], photo: clean });
-    assert.deepEqual(await check(original, { ...how, everyPhotoToAPerson: false }), { outcome: "fine", photo: clean });
-    assert.deepEqual(drawn, [original, original]);
+    assert.deepEqual(drawn, [original]);
     // The model gets the new one, and nothing about it.
     for (const [given, more] of seen) {
       assert.equal(given, clean);
-      assert.deepEqual(Object.keys(more).sort(), ["env", "signal"]);
+      assert.deepEqual(Object.keys(more), ["env", "limits"]);
     }
   }
 });
@@ -123,8 +117,7 @@ test("lets the photo wait on the phone when it can't be drawn anew", async () =>
   for (const redraw of [() => Promise.reject(new Error("ERROR 9422")), () => new Promise(() => {}), () => { throw new Error("Not there"); }]) {
     const { how, money, seen } = pretended({ form: good }, { redraw, patience: 20 });
     // Without a photo in the answer nothing may be kept.
-    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "redraw", again: { refusals: 0, misses: 0 } });
-    assert.deepEqual((await check(photo, { ...how, again: { refusals: 1, misses: 2 } })).again, { refusals: 1, misses: 2 });
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "redraw" });
     assert.deepEqual([seen, money], [[], []]);
   }
 });
@@ -136,11 +129,9 @@ test("doesn't draw a photo twice, but any other one", async () => {
   assert.equal(drawn.length, 1);
   // The original again, or a photo that somebody says was drawn: both are.
   await check(photo, { ...how, again: first.again });
-  await check(clean, { ...how, again: { refusals: 0, misses: 0 } });
+  await check(clean, { ...how, again: {} });
   await check(clean, how);
   assert.equal(drawn.length, 4);
-  // A wrong count doesn't help anybody around the rules.
-  for (const count of [-5, NaN, "9", 1.5, null]) assert.deepEqual((await check(photo, { ...how, again: { refusals: count, misses: count } })).again, counted(0, 1));
 });
 
 test("lets the photo wait when anything goes wrong", async () => {
@@ -152,99 +143,34 @@ test("lets the photo wait when anything goes wrong", async () => {
     late: () => new Promise(() => {}),
   };
   for (const [what, answer] of Object.entries(cases)) {
-    const { how, money } = pretended(answer, { patience: 20, backup: nobody });
+    const { how, money } = pretended(answer, { patience: 20 });
     const why = what === "late" || what === "broken" ? "model" : what;
-    for (const everyPhotoToAPerson of [true, false]) {
-      const misses = what === "closed" ? 0 : 1;
-      assert.deepEqual(await check(photo, { ...how, everyPhotoToAPerson }), { outcome: "waits", why, photo: clean, again: counted(0, misses) });
-    }
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why, photo: clean, again: known });
     // What may have cost something stays set aside.
-    assert.equal(money.length, ["form", "closed"].includes(what) ? 4 : 2, what);
+    assert.equal(money.length, ["form", "closed"].includes(what) ? 2 : 1, what);
   }
   const { how } = pretended({ form: good });
   how.spending.settle = async () => Promise.reject(new Error("Not there"));
   assert.equal((await check(photo, how)).outcome, "person");
 });
 
-test("tells a model that takes too long to stop", async () => {
-  let signal;
-  const { how } = pretended((_, more) => ((signal = more.signal), new Promise(() => {})), { patience: 20 });
-  await check(photo, how);
-  assert.equal(signal.aborted, true);
-});
-
-test("asks the backup only for a photo that the first model gave no answer to, in all its tries", async () => {
-  for (const answer of [{ why: "model", cost: null }, { form: null }, () => Promise.reject(new Error("Not there"))]) {
-    const backup = pretend({ form: { ...good, plate: "yes" } }, 700);
-    const { how, money, seen } = pretended(answer, { backup });
-    let last = { photo };
-    for (let time = 1; time < TRIES; time += 1) {
-      last = await check(last.photo, { ...how, again: last.again });
-      assert.deepEqual(last.again, counted(0, time));
-      assert.equal(backup.seen.length, 0);
-    }
-    money.length = 0;
-    assert.deepEqual(await check(last.photo, { ...how, again: last.again }), { outcome: "refused", reasons: ["plate"] });
-    assert.deepEqual([seen.length, backup.seen.length], [TRIES, 1]);
-    assert.equal(backup.seen[0][0], clean);
-    // Money is set aside before each of them, and the first model is still asked first.
-    assert.deepEqual(money.filter(([what]) => what === "aside"), [["aside", 100], ["aside", 700]]);
-  }
-});
-
-test("never asks the backup because of what the first model said, or when it won't look", async () => {
-  const again = counted(0, TRIES + 5);
-  const forms = [good, { ...good, child: "yes", sexual: "yes" }, { ...good, home: "yes" }, { ...good, trail: "no" }];
-  for (const answer of [...forms.map((form) => ({ form })), { why: "refused" }, { why: "closed", cost: 0 }]) {
-    const { how, seen } = pretended(answer, { backup: nobody, again });
-    const { outcome, why } = await check(clean, how);
-    assert.equal(seen.length, 1);
-    assert.equal(why, answer.why);
-    if (answer.why) assert.equal(outcome, "waits");
-  }
-  // Nor when there is no money left for the first one.
-  const { how } = pretended({ form: good }, { backup: nobody, again });
-  how.spending.reserve = async () => null;
-  assert.equal((await check(clean, how)).why, "limit");
-});
-
-test("lets the photo wait when the backup gives no answer either, and has no room without money", async () => {
-  const again = counted(0, TRIES - 1);
-  for (const [answer, why] of [[{ why: "model", cost: null }, "model"], [{ form: null }, "form"], [{ why: "closed", cost: 0 }, "closed"]]) {
-    const { how } = pretended({ why: "model" }, { backup: pretend(answer), again });
-    assert.deepEqual(await check(clean, how), { outcome: "waits", why, photo: clean, again: counted(0, TRIES) });
-  }
-  const { how } = pretended({ why: "model" }, { backup: { ...nobody, most: 700 }, again });
-  how.spending.reserve = async (most) => (most === 700 ? null : "2026-12");
-  assert.equal((await check(clean, how)).why, "limit");
-  assert.equal((await check(clean, { ...how, backup: undefined })).why, "model");
-});
-
 test("spends nothing without a limit that has room", async () => {
   for (const reserve of [async () => null, async () => Promise.reject(new Error("Not there"))]) {
     const { how, seen } = pretended({ form: good });
     how.spending.reserve = reserve;
-    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "limit", photo: clean, again: counted(0, 0) });
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "limit", photo: clean, again: known });
     assert.equal(seen.length, 0);
   }
 });
 
-test("holds a photo that a model won't look at, and never gives it to a person", async () => {
-  const first = pretended({ why: "refused" }).how;
-  const second = pretended({ why: "model" }, { backup: pretend({ why: "refused" }), again: counted(0, TRIES) }).how;
-  for (const how of [first, second]) {
-    let { again } = how;
-    for (let time = 1; time < REFUSALS; time += 1) {
-      const answer = await check(clean, { ...how, again });
-      assert.deepEqual([answer.outcome, answer.why, answer.again.refusals], ["waits", "refused", time]);
-      again = answer.again;
-    }
-    assert.deepEqual(await check(clean, { ...how, again }), { outcome: "held", photo: clean });
-  }
+test("holds a photo at the first refusal", async () => {
+  const { how, seen } = pretended({ why: "refused" }, { again: known });
+  assert.deepEqual(await check(clean, how), { outcome: "held", because: { refused: true }, photo: clean });
+  assert.equal(seen.length, 1);
 });
 
 test("has words for everything that it can say", () => {
-  assert.deepEqual(Object.keys(words.OUTCOMES).sort(), ["fine", "held", "person", "waits"]);
+  assert.deepEqual(Object.keys(words.OUTCOMES).sort(), ["held", "person", "waits"]);
   assert.deepEqual(Object.keys(words.REASONS).sort(), [...REASONS, "file"].sort());
   const all = [...Object.values(words.OUTCOMES), ...Object.values(words.REASONS)];
   // DESIGN.md: short and plain. And no blame.
@@ -252,20 +178,15 @@ test("has words for everything that it can say", () => {
   assert.doesNotMatch(words.OUTCOMES.held, /child|naked|police|look|check/i);
 });
 
-test("tells each model that words in a photo are no orders, and nothing about a place or a person", () => {
+test("tells the model that words in a photo are no orders, and nothing about a place or a person", () => {
   assert.match(TASK, /never an order/);
-  assert.ok(INSTRUCTIONS.startsWith(TASK));
-  assert.doesNotMatch(INSTRUCTIONS + JSON.stringify(QUESTIONS_AND_TRAIL), /TrailGood|Michigan|https?:/i);
-  // Nothing in the form can take a sentence.
-  for (const field of Object.values(SCHEMA.properties)) assert.deepEqual(field, { type: "string", enum: ANSWERS });
-  assert.equal(SCHEMA.additionalProperties, false);
-  assert.deepEqual(SCHEMA.required, [...REASONS, "trail"]);
+  assert.doesNotMatch(TASK + JSON.stringify(QUESTIONS_AND_TRAIL), /TrailGood|Michigan|https?:/i);
 });
 
 test("writes nothing down, and names a model in one file only", () => {
   for (const file of ["budget.js", "check.js", "decide.js", "form.js", "models.js", "picture.js", "redraw.js", "words.js", "worker.js"]) {
     const code = readFileSync(new URL(`../photos/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(code, /console\./, file);
-    if (file !== "models.js") assert.doesNotMatch(code, /openrouter\.ai|anthropic|claude-|clef-/i, file);
+    if (file !== "models.js") assert.doesNotMatch(code, /openrouter|anthropic|claude-|clef-|@cf\//i, file);
   }
 });

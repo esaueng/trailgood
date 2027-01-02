@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { MODULES } from "./service-files.js";
+import { setupOf, withPhotos, WRITTEN } from "./setup.js";
 import { counted, isMark, LIMITS, LOOKED_AT, MARK, rebuild } from "../hike.js";
 
 const example = readFileSync(new URL("example.json", import.meta.url), "utf8");
@@ -309,24 +310,51 @@ test("says nothing about a request, here or in a log", async () => {
   for (const file of ["worker.js", "hike.js"]) assert.doesNotMatch(readFileSync(folder + file, "utf8"), /console\./);
 });
 
-test("is set up to keep nothing about requests", () => {
-  const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-  const setup = JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, ""));
-  assert.equal(setup.observability.enabled, false);
-  assert.equal(setup.observability.logs.enabled, false);
-  assert.equal(setup.logpush, false);
-  assert.equal(setup.workers_dev, false);
-  assert.equal(setup.preview_urls, false);
-  assert.equal(setup.account_id, undefined);
-  assert.equal(setup.tail_consumers, undefined);
+test("is set up to keep nothing about requests, with photos and without", () => {
+  for (const setup of [setupOf(WRITTEN), setupOf(withPhotos())]) {
+    assert.equal(setup.observability.enabled, false);
+    assert.equal(setup.observability.logs.enabled, false);
+    assert.equal(setup.logpush, false);
+    assert.equal(setup.workers_dev, false);
+    assert.equal(setup.preview_urls, false);
+    assert.equal(setup.account_id, undefined);
+    assert.equal(setup.tail_consumers, undefined);
+  }
 });
 
-test("publishing routes is switched on, and each kind of thing has its own storage", () => {
-  const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-  const setup = JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, ""));
-  assert.deepEqual(setup.vars, { PUBLISHING: "on" });
+test("publishing routes is switched on, photos are not, and each kind of thing has its own storage", () => {
+  const setup = setupOf(WRITTEN);
+  assert.deepEqual(setup.vars, { PUBLISHING: "on", PHOTOS: "off" });
   assert.deepEqual(setup.r2_buckets, [
     { binding: "HIKES", bucket_name: "trailgood-shared-hikes" },
     { binding: "ROUTES", bucket_name: "trailgood-routes" },
   ]);
+  assert.deepEqual(setup.ratelimits.map(({ name }) => name), ["LIMIT"]);
+  for (const key of ["services", "triggers"]) assert.equal(setup[key], undefined);
+});
+
+test("the lines that switch photos on fit, and wrangler takes them", () => {
+  const [now, later] = [setupOf(WRITTEN), setupOf(withPhotos())];
+  const { services, triggers, ...rest } = later;
+  assert.deepEqual(services, [{ binding: "CHECK", service: setupOf(readFileSync(`${folder}photos/wrangler.jsonc`, "utf8")).name }]);
+  assert.deepEqual(triggers, { crons: ["*/5 * * * *"] });
+  assert.deepEqual(rest, {
+    ...now,
+    vars: { ...now.vars, PHOTOS: "on" },
+    r2_buckets: [{ binding: "PHOTOS_STORE", bucket_name: "trailgood-photos" }, { binding: "HELD", bucket_name: "trailgood-held-photos" }, ...now.r2_buckets],
+    ratelimits: [{ name: "PICTURES", namespace_id: "4102", simple: { limit: 300, period: 60 } }, ...now.ratelimits],
+  });
+  const built = mkdtempSync(`${tmpdir()}/built-`);
+  const file = `${built}/wrangler.jsonc`;
+  writeFileSync(file, withPhotos().replace('"main": "worker.js"', `"main": ${JSON.stringify(`${folder}worker.js`)}`));
+  try {
+    const { status, stdout, stderr } = spawnSync("pnpm", ["exec", "wrangler", "deploy", "--dry-run", "--config", file, "--outdir", `${built}/out`], {
+      cwd: folder, encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_WRITE_LOGS: "false", WRANGLER_HIDE_BANNER: "true" },
+    });
+    assert.equal(status, 0, stderr);
+    assert.doesNotMatch(stdout + stderr, /warning|unexpected/i);
+    for (const binding of ["PHOTOS_STORE", "HELD", "CHECK", "PICTURES"]) assert.ok(stdout.includes(`env.${binding} `), binding);
+  } finally {
+    rmSync(built, { recursive: true });
+  }
 });

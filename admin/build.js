@@ -18,13 +18,12 @@ const IN_BAR = 4;
 
 /** `pages/page.html` with what differs from page to page. The words in the pages come from their scripts. */
 export async function page(path) {
-  const { file, map } = PAGES[path];
-  const title = MENU.find(([address]) => address === path)[1];
+  const { file, map, title = MENU.find(([address]) => address === path)[1], under = path } = PAGES[path];
   const sign = (name) => readFile(here(`pages/signs/${name}.svg`), "utf8").then((text) => text.trim().replace("<svg ", '<svg aria-hidden="true" '));
   const link = async ([address, name]) =>
-    `<li><a href="${address}"${address === path ? ' aria-current="page"' : ""}>${await sign(PAGES[address].file)}<span>${name}</span></a></li>`;
+    `<li><a href="${address}"${address === under ? ` aria-current="${under === path ? "page" : "true"}"` : ""}>${await sign(PAGES[address].file)}<span>${name}</span></a></li>`;
   const links = await Promise.all(MENU.map(link));
-  const isBehind = MENU.findIndex(([address]) => address === path) >= IN_BAR;
+  const isBehind = MENU.findIndex(([address]) => address === under) >= IN_BAR;
   const parts = {
     TITLE: title,
     NAME: file,
