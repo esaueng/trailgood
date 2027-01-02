@@ -114,10 +114,12 @@ struct KeychainSafe: SessionSafe {
             kSecReturnData: true, kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitOne,
         ]) { $1 }
         guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let all = found as? [CFString: Any],
-            let key = (all[kSecValueData] as? Data).flatMap({ String(data: $0, encoding: .utf8) })
+            let key = (all[kSecValueData] as? Data).flatMap({ String(data: $0, encoding: .utf8) }),
+            // One from before that was kept is no good any more: the hiker signs in once again.
+            let account = (all[kSecAttrGeneric] as? Data).flatMap({ String(data: $0, encoding: .utf8) }),
+            !account.isEmpty
         else { return nil }
-        let account = (all[kSecAttrGeneric] as? Data).flatMap { String(data: $0, encoding: .utf8) }
-        return AccountSession(key: key, account: account?.isEmpty == false ? account : nil)
+        return AccountSession(key: key, account: account)
     }
 
     func keep(_ session: AccountSession?) throws {
@@ -127,7 +129,7 @@ struct KeychainSafe: SessionSafe {
         let new = item.merging([
             kSecValueData: Data(session.key.utf8), kSecAttrSynchronizable: false,
             // In the same item, so that one is never there with the other of somebody else.
-            kSecAttrGeneric: Data((session.account ?? "").utf8),
+            kSecAttrGeneric: Data(session.account.utf8),
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]) { $1 }
         let status = SecItemAdd(new as CFDictionary, nil)

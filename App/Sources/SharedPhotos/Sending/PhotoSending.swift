@@ -88,7 +88,7 @@ final class PhotoSending: SameAccount {
     }
 
     /// For sending. Whose photo one is has to be known then, for taking it back.
-    var isSignedIn: Bool { account.signedInAs != nil }
+    var isSignedIn: Bool { account.isSignedIn }
 
     /// For that reason everything that was sent before is being taken back.
     var takesAllBack: Bool { loss?.isOpen(for: account.signedInAs) == true }

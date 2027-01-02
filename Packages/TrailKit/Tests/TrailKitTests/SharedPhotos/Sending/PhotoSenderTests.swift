@@ -411,14 +411,6 @@ struct PhotoSenderTests {
         #expect(try sent.isAgreed != works)
     }
 
-    /// Signed in before that was kept. Nobody could tell later with which account it was sent.
-    @Test func asksToSignInWhenItDoesNotKnowTheAccount() async throws {
-        try safe.keep("session", of: nil)
-        #expect(await run(true) == nil && box.asked.isEmpty && safe.session != nil)
-        try sent.send([offer()])
-        #expect(await run() == .signIn && box.asked.isEmpty && safe.session == nil)
-    }
-
     // MARK: A damaged file
 
     private var list: URL { folder.appending(path: "sent.json") }

@@ -218,8 +218,11 @@ struct RouteView: View {
             texts: [
                 "\(plan.route.name), \(Units.long(plan.route.length)). You can’t undo this. Hikes you did on it stay."
             ]
-                + (model.hikers.entry(of: plan.id) == nil
-                    ? [] : ["What others can get of it is taken back too. Whoever has saved a copy keeps it."])
+                + (model.hikers.entry(of: plan.id).map {
+                    [
+                        "What others can get of it is taken back too\(model.hikers.whyNotKnown($0) != nil ? ", once you sign in with the Apple Account you published it with" : ""). Whoever has saved a copy keeps it."
+                    ]
+                } ?? [])
         ) {
             Button("Delete") {
                 asksToDelete = false

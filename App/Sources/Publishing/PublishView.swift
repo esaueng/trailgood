@@ -39,6 +39,10 @@ struct PublishView: View {
     }
     /// Deleting the account didn't finish. Until it has, nobody knows what is still there.
     private var isUnsure: Bool { routes.isLeaving && !isOpen }
+    /// Only that one can say how it stands, and take it back.
+    private var needsOther: Bool { !isOpen && entry.map(routes.isOfAnother) == true }
+    /// It is from before TrailGood kept with which account it was published, and the account of now doesn't say that it has it.
+    private var isOfUnknown: Bool { !isOpen && entry?.isOfUnknown == true }
     private var needsSignIn: Bool { !routes.isSignedIn && [.sending, .takingBack].contains(state) }
 
     var body: some View {
@@ -67,8 +71,19 @@ struct PublishView: View {
             if !Task.isCancelled { made = Made(offer: offer, route: plan.route, edition: edition.number) }
         }
         // What became of it is asked when somebody wants to know.
-        .task { if let state, !state.isOver, state != .sending { routes.run(.standing) } }
-        .sheet(isPresented: $asksToSignIn) { SignInSheet(isBusy: isSigningIn) { signIn() } }
+        .task { if let state, !state.isOver, state != .sending, !needsOther { routes.run(.standing) } }
+        .sheet(isPresented: $asksToSignIn) {
+            if needsOther || isOfUnknown {
+                SignInSheet(
+                    title: signInAsAuthor,
+                    texts: [
+                        "Use the Apple Account you published it with. We ask for neither your name nor your email address."
+                    ], isBusy: isSigningIn
+                ) { signIn() }
+            } else {
+                SignInSheet(isBusy: isSigningIn) { signIn() }
+            }
+        }
     }
 
     // MARK: At the top
@@ -86,6 +101,12 @@ struct PublishView: View {
                 text:
                     "Deleting your account didn’t finish. Delete it once more: in Settings, under “Your data” and “Published routes”."
             )
+        case let state? where needsOther:
+            Standing(
+                title: state == .takingBack ? "Waiting for another account" : "Not known whether it’s there",
+                text: PublishWords.ofAnother(state))
+        case _ where isOfUnknown:
+            Standing(title: "Not known whether it’s there", text: PublishWords.ofUnknown)
         case nil: problem
         case .refused, .notTaken:
             VStack(alignment: .leading, spacing: 0) {
@@ -201,6 +222,9 @@ struct PublishView: View {
 
     @ViewBuilder private var buttons: some View {
         switch state {
+        case let state? where needsOther || isOfUnknown:
+            Button(signInAsAuthor) { asksToSignIn = true }.buttonStyle(.main)
+            if state != .takingBack { Button("Take it back") { takeBack() }.buttonStyle(.outline) }
         case .sending, .takingBack:
             if needsSignIn {
                 Button("Sign in") { asksToSignIn = true }.buttonStyle(.main)
@@ -213,6 +237,8 @@ struct PublishView: View {
         }
     }
 
+    private var signInAsAuthor: String { routes.isSignedIn ? "Sign in with another account" : "Sign in" }
+
     private func signIn() {
         isSigningIn = true
         Task {
@@ -220,7 +246,8 @@ struct PublishView: View {
             do {
                 try await routes.signIn()
                 asksToSignIn = false
-                if isOpen { send() } else { routes.run() }
+                // The page is open, so how it stands is asked too. That may be another account than before.
+                if isOpen { send() } else { routes.run(.standing) }
             } catch {
                 guard let words = PublishWords.problem(error) else { return }
                 asksToSignIn = false

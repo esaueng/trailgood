@@ -35,9 +35,9 @@ final class HikerRoutes {
     private(set) var mine: [OfferedRoutes.Entry] = []
     /// The hiker's own ones that are gone, for as long as the app runs. A list that is being read just then still has them.
     @ObservationIgnored private var gone: Set<PublishedRoute.ID> = []
-    private(set) var isSignedIn = false
-    /// With which account, as in `SignInProof`. Nil also for a session from before that was kept.
+    /// With which account, as in `SignInProof`.
     private(set) var signedInAs: String?
+    var isSignedIn: Bool { signedInAs != nil }
     /// The account was to be deleted, and nobody knows whether that went through.
     private(set) var isLeaving = false
     /// Why something of the hiker's own still waits, or isn't known.
@@ -141,7 +141,23 @@ final class HikerRoutes {
     /// How it stands, on a line that leads to its page.
     func short(_ entry: OfferedRoutes.Entry) -> String {
         // Those that are over weren't there any more anyway.
-        isLeaving && !entry.state.isOver ? "Not known" : entry.state.short
+        (isLeaving || isOfAnother(entry) || entry.isOfUnknown) && !entry.state.isOver ? "Not known" : entry.state.short
+    }
+
+    /// It was published with another Apple Account than the one that the hiker is signed in with now. So nobody knows how it stands, and it
+    /// can't be taken back with this one.
+    func isOfAnother(_ entry: OfferedRoutes.Entry) -> Bool {
+        if case .notTaken = entry.state { return false }
+        return entry.isOfAnother(than: signedInAs)
+    }
+
+    /// Something waits until the hiker signs in with the other account.
+    var needsOtherAccount: Bool { mine.contains { $0.isWaiting && isOfAnother($0) } }
+
+    /// Why nobody knows here how it stands. Nil when that is known.
+    func whyNotKnown(_ entry: OfferedRoutes.Entry) -> String? {
+        if isOfAnother(entry) { return PublishWords.ofAnother(entry.state) }
+        return entry.isOfUnknown ? PublishWords.ofUnknown : nil
     }
 
     /// Only with this the service knows whose routes they are. Apple asks the hiker.
@@ -215,7 +231,9 @@ final class HikerRoutes {
     /// With the other files for the trails, at most once a day.
     func cameToFront() {
         var wish = RoutePublisher.Wish.others
-        if mine.contains(where: { $0.state == .waiting }), !(0..<86_400).contains(Date.now.timeIntervalSince(askedAt)) {
+        if mine.contains(where: { $0.state == .waiting && !isOfAnother($0) }),
+            !(0..<86_400).contains(Date.now.timeIntervalSince(askedAt))
+        {
             wish.insert(.standing)
         }
         run(wish)
@@ -243,7 +261,8 @@ final class HikerRoutes {
     private func tryLater() {
         next?.cancel()
         // Only the hiker can sign in again.
-        guard isInFront, problem != .signIn, let parts, (try? parts.mine.isWaiting) ?? true else { return }
+        guard isInFront, problem != .signIn, let parts, (try? parts.mine.isWaiting(as: parts.safe.session)) ?? true
+        else { return }
         next = Task { [pause] in
             repeat {
                 do { try await Task.sleep(for: pause) } catch { return }
@@ -269,8 +288,7 @@ final class HikerRoutes {
         if others.all.contains(where: { gone.contains($0.id) }) { others = others.without(gone) }
         mine = now
         if let now = try? parts.mine.isLeaving { isLeaving = now }
-        let session = parts.safe.session
-        (isSignedIn, signedInAs) = (session != nil, session?.account)
+        signedInAs = parts.safe.session?.account
     }
 }
 
@@ -336,13 +354,23 @@ final class HikerRoutes {
             try connect(session)
             // As the service does it: never again under the same ID.
             if gone.contains(route.id) { throw .refused }
-            do { try JSONEncoder().encode(route).write(to: url("\(route.id).json")) } catch { throw .notNow }
+            do {
+                try Data(session.utf8).write(to: url("\(route.id).of"))
+                try JSONEncoder().encode(route).write(to: url("\(route.id).json"))
+            } catch { throw .notNow }
+        }
+
+        /// Of another account the service says nothing, and takes nothing back.
+        private func isOf(_ session: String, _ id: PublishedRoute.ID) -> Bool {
+            guard let own = try? String(contentsOf: url("\(id).of"), encoding: .utf8) else { return true }
+            return own == session
         }
 
         func takeBack(_ id: PublishedRoute.ID, as session: String) async throws(RouteBoxProblem) {
             note("take-back")
             try connect(session)
-            for kind in ["json", "state"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
+            guard isOf(session, id) else { throw .refused }
+            for kind in ["json", "state", "of"] { try? FileManager.default.removeItem(at: url("\(id).\(kind)")) }
             try? Data((gone + [id]).joined(separator: "\n").utf8).write(to: url("gone.txt"))
         }
 
@@ -353,7 +381,7 @@ final class HikerRoutes {
         func standing(as session: String) async throws(RouteBoxProblem) -> Standing {
             note("standing")
             try connect(session)
-            let routes = arrived.map { route -> [String: String] in
+            let routes = arrived.filter { isOf(session, $0.id) }.map { route -> [String: String] in
                 let words = (try? String(contentsOf: url("\(route.id).state"), encoding: .utf8))?
                     .split(whereSeparator: \.isWhitespace).map(String.init)
                 var now = ["id": route.id, "name": route.name, "state": words?.first ?? "waiting"]
@@ -374,7 +402,7 @@ final class HikerRoutes {
         func deleteAccount(_ proof: SignInProof) async throws(RouteBoxProblem) -> Bool {
             note("delete")
             try connect()
-            for route in arrived { try? await takeBack(route.id, as: "session") }
+            for route in arrived { try? await takeBack(route.id, as: "session of \(proof.account)") }
             return !isThere("apple-is-away")
         }
 
