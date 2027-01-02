@@ -76,7 +76,7 @@ let project = Project(
                 "com.apple.developer.healthkit": true,
                 // Links to a trail open the app. iOS asks Apple's servers which links those are, not this app.
                 "com.apple.developer.associated-domains": ["applinks:trailgood.app"],
-                // Only for publishing a route, which is switched off (`PublishedRoutes.isLive`).
+                // Only for publishing a route.
                 "com.apple.developer.applesignin": ["Default"],
             ]),
             dependencies: [

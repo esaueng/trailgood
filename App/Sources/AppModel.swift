@@ -132,7 +132,7 @@ final class AppModel {
     let paces: Paces
     /// Hikes that go to TrailGood, to help the map.
     let sending: Sending
-    /// Routes that hikers offer to each other. Switched off: `PublishedRoutes.isLive`.
+    /// Routes that hikers offer to each other.
     let hikers = HikerRoutes()
     /// The hiker's own photos of finished hikes.
     let photos: HikePhotos

@@ -114,8 +114,8 @@ struct HikerRoutesTests {
         try await off.signIn()
         try off.forget(UUID()) {}
         #expect(!off.isOffered && !off.isBusy && !off.isSignedIn && off.mine.isEmpty && off.others.all.isEmpty)
-        // As the app makes it, in a build like those that people get.
-        #expect(!PublishedRoutes.isLive && !HikerRoutes().isOffered)
+        // As the app makes it, in a build like those that people get, it is on.
+        #expect(PublishedRoutes.isLive && HikerRoutes().isOffered)
     }
 
     /// The keychain outlives the app.

@@ -237,11 +237,12 @@ final class HikerRoutes {
         /// Between two tries.
         let pause: Duration
 
-        /// Nil when the test brings none along.
+        /// Nil when the app wasn't started by a test. One that brings no routes along gets a service that isn't there, so that it never
+        /// needs a connection.
         init?() {
             let given = ProcessInfo.processInfo.environment
-            guard let path = given["ROUTES_TO"] else { return nil }
-            folder = URL(filePath: path, directoryHint: .isDirectory)
+            guard let path = given["ROUTES_TO"] ?? given["TRAILS_ROOT"].map({ "\($0)/../NoRoutes" }) else { return nil }
+            folder = URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
             key = given["ROUTES_KEY"].flatMap { SigningKey(id: "test", base64: $0) }
             pause = .seconds(given["ROUTES_PAUSE"].flatMap(Double.init) ?? 70)
         }

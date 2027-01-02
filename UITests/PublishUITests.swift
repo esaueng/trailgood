@@ -348,33 +348,26 @@ final class PublishUITests: XCTestCase {
         XCTAssertFalse(hikers.asked.contains("take-back"))
     }
 
-    /// As it is for everybody until it is switched on.
-    func testShowsNothingWhileItIsSwitchedOff() throws {
+    /// As it is for everybody who publishes nothing: the same list for all, once a day, and nobody is asked to sign in.
+    func testOnlyGetsTheListUntilSomebodyPublishes() throws {
         let (edition, hikers) = try world()
         try hikers.publish([("Ridge in the morning", Self.part)])
         let app = app(edition, hikers, opening: "Evening walk")
-        app.launchEnvironment["ROUTES_TO"] = nil
         app.launch()
         saveTheRoute("Evening walk", in: app)
         raiseTheSheet(in: app)
-        scroll(to: app.buttons["Rename"], in: app)
-        XCTAssertFalse(publishLine(in: app).exists)
+        bringUp(publishLine(in: app), in: app)
         openTheTrail(in: app)
-        scroll(to: app.staticTexts["Sources"], in: app)
-        XCTAssertFalse(app.staticTexts["Routes from hikers"].exists)
-        search(for: "ridge", in: app)
-        sleep(2)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'from hikers'")).count, 0)
-        // The keyboard is over the bar.
-        app.typeText("\n")
+        scroll(to: app.staticTexts["Routes from hikers"], in: app)
         openTheData(in: app)
-        let policy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Privacy policy'")).firstMatch
-        for _ in 0..<12 where !policy.exists || !policy.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        XCTAssertEqual(
-            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'publish'"))
-                .allElementsBoundByIndex
-                .filter { !$0.label.contains("never published") }.count, 0)
-        XCTAssertEqual(hikers.asked, [])
+        XCTAssertTrue(said("an account only if you publish a route", in: app).waitForExistence(timeout: 5))
+        XCTAssertEqual(hikers.asked, ["list"])
+        app.terminate()
+        app.launchEnvironment["TRAILS_ROUTE"] = nil
+        app.launch()
+        openTheRoute("Evening walk", in: app)
+        sleep(2)
+        XCTAssertEqual(hikers.asked, ["list"])
     }
 }
 
