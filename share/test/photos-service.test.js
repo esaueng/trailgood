@@ -206,6 +206,9 @@ test("pictures have a limit of their own, and so has everything else", async () 
     for (let index = 0; index < times; index += 1) statuses.push((await world.ask(...what)).status);
     return statuses;
   };
+  // It is counted by the minute of the clock. So all of this has to be in the same one.
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 10_000) await new Promise((go) => setTimeout(go, left + 50));
   // A few at once, as no machine likes hundreds of new connections in one moment.
   const pictures = [];
   while (pictures.length < 310) {

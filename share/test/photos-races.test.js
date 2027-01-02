@@ -429,6 +429,33 @@ async function afterwards(world, breaks) {
   }
   await later(world);
 }
+test("a turn isn't over while something of it is still under way, also when something else of it failed", async () => {
+  const world = quick();
+  const { photos } = world.stores;
+  const ids = ["1", "2"].map((digit) => digit.repeat(32));
+  for (const id of ids) photos.set(AT.check(id), '{"format":1,"outcome":"waits","closed":true}', { customMetadata: { outcome: "waits", closed: "yes" }, age: 11 * MINUTE });
+  let goOn;
+  const slow = new Promise((go) => (goOn = go));
+  const asked = [];
+  photos.before = async (what, key) => {
+    if (what !== "get" || !ids.map(AT.check).includes(key)) return;
+    asked.push(key);
+    if (asked.length === 1) throw new Error("Not now");
+    await slow;
+  };
+  const one = world.turn();
+  // Real time, as nothing tells when it would have been over.
+  while (asked.length < 2) await new Promise((go) => setImmediate(go));
+  for (let rounds = 0; rounds < 200; rounds += 1) await new Promise((go) => setImmediate(go));
+  assert.ok(JSON.parse(photos.files.get(AT.turn).saved).by, "The turn was given back too early");
+  const before = new Map(photos.files);
+  await world.turn();
+  assert.deepEqual(photos.files, before);
+  goOn();
+  await one;
+  assert.equal(JSON.parse(photos.files.get(AT.turn).saved).by, undefined);
+});
+
 test("there is only ever one turn, whatever happens at the same time", async () => {
   const counts = new Set();
   await inAnyOrder("three turns", 4, async (choose, breaks) => {
