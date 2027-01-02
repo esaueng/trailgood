@@ -43,7 +43,7 @@ export function exactly(when, timeZone) {
 
 /** What goes into the form of a report, as text. */
 export function facts(alert, timeZone) {
-  const { id, account, trail, pictures, at, month, files, arrived, held, looked, because } = alert;
+  const { id, account, trail, pictures, at, month, files, arrived, held, looked, because, destroyed } = alert;
   const { refused, unanswered, person, reports } = because ?? {};
   const model = [...said(because).map(([name, answer]) => `  ${name}: ${answer}`), ...(refused ? ["  refused to look"] : []), ...(unanswered ? ["  not known, as the check broke off"] : [])];
   return [
@@ -58,6 +58,7 @@ export function facts(alert, timeZone) {
     `Month in which it was taken, as the sender gave it: ${month ? monthOf(month) : "not known"}`,
     ...Object.entries(files ?? {}).flatMap(([name, { sha256, bytes }]) => [`File: ${name}${name.startsWith("came") ? " (as it was sent)" : name.startsWith("drawn") ? " (made smaller by us)" : ""}`, `  SHA-256: ${sha256}`, `  Length: ${bytes} bytes`]),
     ...(Object.keys(files ?? {}).length ? [] : [`File: ${pictures?.length === 0 ? "no picture of it is kept" : "not known"}`]),
+    ...(destroyed ? [`Our copies of it were destroyed, as the police asked: ${exactly(destroyed, timeZone)}`] : []),
     `Looked at by a person: ${looked ? `yes, first on ${exactly(looked, timeZone)}` : "no"}`,
     ...(person ? ["A person who reviews photos decided that it has to be reported."] : []),
     ...(Array.isArray(reports) && reports.length ? ["Reported in the app, by hikers we don't know:", ...reported(reports).map((words) => `  ${words}`)] : []),

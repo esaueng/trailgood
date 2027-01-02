@@ -77,6 +77,9 @@ them says no.
 - **A picture comes when it is its turn, and not before you tap "Look at the photos".** "Show it to hikers" and "Keep it" work only once it was there for a moment, so a
   second tap that was meant for the last photo does nothing. "Don't use it" and "Take it down" ask for a reason first. That can't be undone. A wrong yes can: "Look at it again", then take it down.
 - **If a report comes while you look**, your answer isn't done. The page says so, shows the photo again with what is new, and waits for another answer. The same when another picture came under the same ID.
+- **"Find a photo"** is for somebody who writes to us and wants one taken down. They can say which trail, perhaps the month, and what is in it. So it lists the trails of all photos that hikers get now, as
+  on their own list, and shows those of one trail one after the other. The names of the trails are found in the browser, so what you type goes nowhere. One that is reported isn't there, but at the top of Photos.
+  An intimate picture has to be gone within 48 hours of such a message, by law.
 - **A damaged photo that hikers could get** can't be shown, but it can be taken down, or made an alert when it may be evidence. One that only waits is left alone.
 - **Keys** stand on the buttons where there is a keyboard. They can be switched off.
 - **Blocking** is for all photos and all routes of an account. The page says which photos you decided about just now are from the same account, and never what the
@@ -125,6 +128,8 @@ Alerts come first on Today and on Photos. **Once one has waited for 72 hours, th
   without any picture can be deleted too, after that question.
 - **"I have to report this"** works without looking too. It has the steps, the facts to copy, and a field for the number of the report. With that number, everything is kept for a
   year, with the account and its other photos, and the account is blocked. Only after that year "Delete now" is there.
+- **"Destroy the picture"** is on the page of a report, for when the police ask for that. It deletes each copy of that one picture. What is known about it stays for its year. It says so when it is too early,
+  as the service needs about half an hour after a report to delete the photo itself.
 - **A report that broke off** after its number was noted still waits, and says so. It can only be finished then, with that number, and not be deleted.
 - **"This has to be reported"** is under each photo in the review, and makes it an alert. It passes on whether the picture was ever there clearly, as a report has to be true about that.
 - **Only the name of an alert is in an address**, behind the `#`, which the browser sends to nobody. It is made of the ID and the SHA-256 of the photo. It does stay in the history of the

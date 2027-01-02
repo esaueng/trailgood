@@ -289,6 +289,7 @@ function reported(alert) {
     heading(isDone ? "This report was kept for its year" : "Reported"),
     text(isDone ? keptWords(alert) : `Kept until ${alert.until ? day(new Date(alert.until)) : "a year from now"}. Don't delete anything of it.`, isDone ? "" : "care"),
     text(`The number of the report is ${alert.report}. It was noted here ${exactly(alert.reportedAt)}. ${alert.isBlocked ? "The account is blocked." : alert.account ? "" : "It isn't known which account sent it, so none is blocked."}`.trim()),
+    alert.destroyed && text(`The picture was destroyed ${exactly(alert.destroyed)}, as the police asked.`),
     alert.isBlocked === false && [
       text("The account isn't blocked any more. It was when the report was noted, so somebody has unblocked it since.", "care"),
       element("div", { className: "row" }, button("Block the account", async (event) => {
@@ -310,6 +311,16 @@ function reported(alert) {
     about(alert),
     element("h2", {}, "The facts"),
     element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, facts(alert)),
+    !isDone && !alert.destroyed && [
+      element("h2", {}, "If the police ask you to destroy the picture"),
+      text("Only then, and best in writing. What is known about the photo stays until its year is over, and so do the other photos of the account."),
+      element("div", { className: "row" }, button("Destroy the picture", () => sure("Did the police ask for this?", ["Each copy of this picture that we keep is deleted for good. You can't undo this.", "Without their request it has to be kept, as it is evidence."], "Yes, destroy it", async () => {
+        await get("/api/held/destroy", { name: alert.name });
+        const now = await read(alert.name);
+        // `sure` closes the question first.
+        setTimeout(() => reported(now));
+      }, "Back"), "stop")),
+    ],
   );
   begin();
 }

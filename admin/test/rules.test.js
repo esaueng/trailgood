@@ -10,6 +10,7 @@ import { askedFor, inTrails } from "../pages/drawn.js";
 import { jobWords, summary } from "../pages/trail-data.js";
 import { JOBS } from "../pages/github.js";
 import { facts, isOver, led, PATIENCE, stopping } from "../pages/alert-words.js";
+import { byTrail, monthsOf } from "../pages/find-photo.js";
 import { can, showing } from "../pages/photo-rules.js";
 import { monthOf, reasons, reported, unsure, whyBlurred } from "../pages/photo-words.js";
 import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
@@ -210,8 +211,24 @@ test("photos are told in words, also what is new to us", () => {
   assert.deepEqual(unsure(["plate", "trail", "new"]), ["Is there a number plate in it that can be read, even in part?", "Would it help other hikers on this trail?", "“new”"]);
   assert.equal(whyBlurred(photo(["sexual", "violence"])), "something sexual or violence");
   assert.equal(whyBlurred(photo([], ["child"])), "a child");
-  // Each reason of the form can be chosen, and the three more that only a person knows.
-  assert.deepEqual(reasons.map(({ id }) => id).sort(), [...REASONS, "place", "double", "other"].sort());
+  // Each reason of the form can be chosen, and the four more that only a person knows.
+  assert.deepEqual(reasons.map(({ id }) => id).sort(), [...REASONS, "place", "double", "copyright", "other"].sort());
+  // The hiker gets to know each of them but "something else".
+  assert.deepEqual(reasons.filter(({ told }) => !told).map(({ id }) => id), ["other"]);
+});
+
+test("a published photo is found by what somebody can know of it", () => {
+  const photos = [["a", "norway-ridge", "2026-10"], ["b", "norway-ridge", "2026-12"], ["c", "old-mission", "2026-12"], ["d", "norway-ridge", "2026-10"], ["e", "bass-lake", "2025-07"]].map(([id, trail, month]) => ({ id, trail, month, at: [44.5, -84.7] }));
+  const names = new Map([["norway-ridge", "Norway Ridge Pathway"], ["bass-lake", "Bass Lake"]]);
+  const found = (given) => byTrail(photos, names, given).map(({ name, photos: these }) => [name, these.map(({ id }) => id).join("")]);
+  // The newest first, and one whose name we don't have under its ID.
+  assert.deepEqual(found(), [["Bass Lake", "e"], ["Norway Ridge Pathway", "bad"], ["old-mission", "c"]]);
+  assert.deepEqual(found({ words: " pathway NOR ", month: "" }), [["Norway Ridge Pathway", "bad"]]);
+  assert.deepEqual(found({ words: "norway-ridge" }), [["Norway Ridge Pathway", "bad"]]);
+  assert.deepEqual(found({ words: "old mission" }), [["old-mission", "c"]]);
+  assert.deepEqual(found({ month: "2026-12" }), [["Norway Ridge Pathway", "b"], ["old-mission", "c"]]);
+  assert.deepEqual(found({ words: "lake", month: "2026-12" }), []);
+  assert.deepEqual(monthsOf(photos), ["2026-12", "2026-10", "2025-07"]);
 });
 
 test("an alert says until when it can wait, and what led to it", () => {

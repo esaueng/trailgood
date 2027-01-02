@@ -19,7 +19,7 @@ export const LIST = { photos: 50_000, bytes: 16_000_000 };
 /** The texts with which the app asks that still hold. Each names the companies that get a photo. With another company there is another number. */
 export const ASKED = [1];
 /** Why a photo isn't used. */
-export const REASONS = [...QUESTIONS, "file", "place", "double", "other"];
+export const REASONS = [...QUESTIONS, "file", "place", "double", "copyright", "other"];
 /** What somebody can report a photo for. */
 export const REPORTS = ["intimate", "child", "person", "private", "violence", "hate", "place", "copyright", "other"];
 /** In the account, for a photo that was on the list. Others have a reason there, or null while they wait. */
