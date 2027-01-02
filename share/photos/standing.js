@@ -15,11 +15,13 @@ export async function standingOf(env, own) {
   if (!found.size) return [];
   // Few at any time, as the timer carries them out.
   const refused = await namesIn(storage, "refused");
+  const handed = await namesIn(storage, "handed");
   const reports = reportsIn(await namesIn(storage, "reports"));
   await each(found.keys(), async (id) => {
     const so = mine[id];
     if (so !== null && so !== PUBLISHED) return found.set(id, { id, state: "refused", reason: so });
     // Just decided: the timer wasn't there yet.
+    if (handed.has(id)) return found.set(id, { id, state: "refused", reason: "other" });
     const mark = refused.has(id) && (await storage.get(AT.refused(id)));
     if (mark) return found.set(id, { id, state: "refused", reason: reasonIn(await mark.text()) });
     if (so === PUBLISHED) return found.set(id, { id, state: (await openReports(storage, id, reports.get(id))).length ? "hidden" : "published" });

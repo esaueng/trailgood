@@ -1,6 +1,7 @@
 // The service and its timer with storages in memory, a made-up Apple and a stand-in for the check, for tests that go between two steps of something.
 // Nothing reaches the internet, and every picture is invented and shows nothing (jpeg.js).
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { AT, PUBLISHED } from "../photos/photo.js";
 import { turn } from "../photos/timer.js";
 import { AT as ROUTES, idOf, linesOf } from "../routes/route.js";
@@ -108,6 +109,55 @@ export async function cutOff({ stores }, at, work) {
   beforeEach(stores);
   return { result, isOver: count <= at };
 }
+const who = new AsyncLocalStorage();
+/**
+ * Does all of `works` at the same time, one step of a storage after the other. `choose` gets the steps that wait, `{ me, what, key }` with the number of the
+ * work, and says which is next. `breaks` says for a step, with how many that work had before, whether it fails. Gives what each gave, and all steps.
+ */
+export async function together({ stores }, works, choose, breaks = () => false) {
+  const waiting = [];
+  const steps = [];
+  const counts = works.map(() => 0);
+  const isDone = works.map(() => false);
+  beforeEach(stores, (what, key) => new Promise((go, stop) => waiting.push({ me: who.getStore(), what, key: String(key), go, stop })));
+  const results = works.map((work, me) => who.run(me, async () => {
+    try {
+      return { value: await work() };
+    } catch (error) {
+      return { error };
+    } finally {
+      isDone[me] = true;
+    }
+  }));
+  while (waiting.length || isDone.includes(false)) {
+    // Until each of them waits for a step, but for one that is busy with something else for long.
+    for (let round = 0; round < 50 && isDone.some((done, me) => !done && !waiting.some((step) => step.me === me)); round += 1) await new Promise((done) => setImmediate(done));
+    if (!waiting.length) continue;
+    const [step] = waiting.splice(waiting.indexOf(choose(waiting)), 1);
+    const isBroken = breaks(step, counts[step.me]++);
+    steps.push({ me: step.me, what: step.what, key: step.key, isBroken });
+    if (isBroken) step.stop(new Error("Cut off"));
+    else step.go();
+  }
+  beforeEach(stores);
+  return { results: await Promise.all(results), steps };
+}
+/** The one with the number `a` does `i` steps, then `b` does `j`, then `a` the rest. */
+export const first = (i, j, [a, b] = [0, 1]) => {
+  let count = 0;
+  return (waiting) => {
+    count += 1;
+    return waiting.find(({ me }) => me === (count <= i || count > i + j ? a : b)) ?? waiting[0];
+  };
+};
+/** Numbers by chance, the same ones for the same seed (mulberry32). */
+export const chance = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
 /** Everything again with one step more each time, until there is none left. Gives how many there were. */
 export async function everywhere(begin, go) {
   for (let at = 0; ; at += 1) {

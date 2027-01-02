@@ -83,13 +83,17 @@ test("a turn that is cut off anywhere is finished by a later one, and a held pho
         mock.timers.tick(11 * MINUTE);
         await world.turn();
       }
-      assert.ok(world.asked.length <= 2);
+      assert.ok(world.asked.length <= 1);
       const own = world.own(session).photos[id];
-      assert.equal(own, { person: null, fine: PUBLISHED, refused: "person", held: "other" }[outcome]);
       const held = await listHeld(stores.held);
-      assert.equal(held.length, outcome === "held" ? 1 : 0);
+      // Cut off while it was asked, when nobody can know what the answer was: then it counts as the worst.
+      const isUnanswered = held[0]?.because.unanswered === true;
+      assert.equal(own, isUnanswered ? "other" : { person: null, fine: PUBLISHED, refused: "person", held: "other" }[outcome]);
+      assert.equal(held.length, outcome === "held" || isUnanswered ? 1 : 0);
+      if (!isUnanswered) assert.equal(world.asked.length, 1);
       if (held.length) {
-        assert.deepEqual(held[0].pictures, ["came", "drawn"]);
+        // The one that was drawn anew can be lost with what was cut off.
+        assert.ok(held[0].pictures.includes("came"));
         assert.deepEqual(await lookAtHeld(stores.held, held[0].name, "came"), cameOf(photo));
       }
       isTidy(world);
@@ -163,9 +167,6 @@ test("one that waits is looked at again with what the check has said, and isn't 
   const no = [
     () => undefined, () => null, () => ({}), () => "fine", () => ({ outcome: "fine" }), () => ({ outcome: "person", reasons: [] }), () => ({ outcome: "person", reasons: ["nonsense"], photo: drawing() }),
     () => ({ outcome: "person", photo: drawing() }), () => ({ outcome: "fine", photo: new Uint8Array(20) }), () => ({ outcome: "great", photo: drawing() }),
-    () => {
-      throw new Error("No");
-    },
   ];
   for (const say of no) {
     world.says = say;
@@ -209,8 +210,36 @@ test("the real check fits: what it says is taken as it is, and it gets back what
   }
 });
 
-test("a check that never answers is given up, and the photo waits", async () => {
-  const { world, id } = await begin();
+test("when the call of the check fails, nobody knows what it would have said: it isn't asked again, and the turn ends", async () => {
+  const { world, stores, session, id } = await begin();
+  for (let index = 0; index < 9; index += 1) await world.send(world.photo(), session);
+  world.says = () => {
+    throw new Error("The connection was lost");
+  };
+  await world.turn();
+  const asked = world.asked.length;
+  assert.ok(asked <= 3, String(asked));
+  world.says = SAYS.person;
+  for (let turns = 0; turns < 3; turns += 1) {
+    mock.timers.tick(6 * MINUTE);
+    await world.turn();
+  }
+  assert.equal(world.asked.length, 10);
+  assert.equal(new Set(world.asked.map(({ sha256 }) => sha256)).size, 10);
+  const held = await listHeld(stores.held);
+  assert.deepEqual(held.map(({ because, pictures }) => [because, pictures]), Array(asked).fill([{ unanswered: true }, ["came"]]));
+  assert.equal((await overview(stores)).waiting.length, 10 - asked);
+  assert.ok(id);
+  isTidy(world);
+  // Without a check nothing is begun.
+  const other = await begin();
+  other.env.CHECK = undefined;
+  await other.world.turn();
+  assert.deepEqual(other.world.about(other.id).map((key) => key.split("/")[1]).toSorted(), ["photos", "received"]);
+});
+
+test("a check that never answers is given up, and isn't asked again", async () => {
+  const { world, stores, id } = await begin();
   world.says = () => new Promise(() => {});
   mock.timers.reset();
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: START });
@@ -222,6 +251,9 @@ test("a check that never answers is given up, and the photo waits", async () => 
     mock.timers.tick(120_000);
     await turn;
     assert.equal(saved(world, AT.check(id)).outcome, "waits");
+    mock.timers.tick(11 * MINUTE);
+    await world.turn();
+    assert.deepEqual([world.asked.length, (await listHeld(stores.held)).map(({ because }) => because), world.about(id)], [1, [{ unanswered: true }], []]);
   } finally {
     mock.timers.reset();
     mock.timers.enable({ apis: ["Date"], now: START });
