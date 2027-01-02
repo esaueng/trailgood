@@ -97,6 +97,21 @@ test("no photo is shown without a person, whatever the check or a file says, and
   assert.deepEqual(world.listed(), [good]);
 });
 
+test("nobody gets another picture than the one that a person has said yes to", async () => {
+  const { world, stores, id } = await begin({ approves: true });
+  await world.turn();
+  await world.turn();
+  assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 200);
+  const files = new Map(stores.photos.files);
+  for (const [key, what] of [[AT.picture(id), drawing()], [AT.approved(id), JSON.stringify({ format: 1, sha256: shaOf(drawing()) })], [AT.approved(id), "{"], [AT.approved(id), "null"], [AT.approved(id)], [AT.picture(id)]]) {
+    if (what) stores.photos.set(key, what);
+    else stores.photos.files.delete(key);
+    assert.deepEqual([world.listed(), (await world.ask("GET", `photos/picture/${id}`)).status], [[id], 404], key);
+    stores.photos.files.set(key, files.get(key));
+  }
+  assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 200);
+});
+
 test("a turn that is cut off anywhere is finished by a later one, and a held photo is never lost", async () => {
   for (const [outcome, approves] of [["person"], ["person", true], ["refused"], ["held"]]) {
     const steps = await everywhere(() => begin({ says: SAYS[outcome], approves }), async ({ world, stores, session, id, photo }, at) => {

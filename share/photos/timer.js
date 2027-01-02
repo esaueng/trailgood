@@ -170,7 +170,7 @@ async function sweep(env, lines, isClosed) {
   });
   for (const id of isBlockedNow) if (!stays.has(id)) photos.delete(id);
 
-  // What others may see: the check is done, a person has said yes or nobody has to, and nobody has reported it since.
+  // What others may see: the check is done, a person has said yes, and nobody has reported it since.
   const hidden = new Set();
   await each([...reports].filter(([id]) => photos.has(id)), async ([id, reasons]) => {
     if (!(await openReports(storage, id, reasons)).length) return;
