@@ -82,7 +82,7 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          for path in / /trails /trail /privacy /support /.well-known/apple-app-site-association; do
+          for path in / /trails /trail /privacy /support /photos /.well-known/apple-app-site-association; do
             curl --fail --silent --show-error --max-time 10 --retry 5 --retry-all-errors \
               --output /dev/null "$URL$path"
           done

@@ -1,6 +1,6 @@
 # The website (trailgood.app)
 
-Plain HTML and CSS in `site/public/`: the front page, `/trails`, `/trail` for a shared link, `/privacy`, `/support` and a page for wrong addresses. There is no
+Plain HTML and CSS in `site/public/`: the front page, `/trails`, `/trail` for a shared link, `/privacy`, `/support`, `/photos` and a page for wrong addresses. There is no
 build step, no cookie and no statistics, and nothing is loaded from another origin. Only the front page and `/trail` have scripts: three plain
 modules of our own. Cloudflare serves it as an
 assets-only Worker, **`trailgood-site`** (`site/wrangler.jsonc`): no code, bindings, routes or account ID.
@@ -22,7 +22,13 @@ Opening the files directly doesn't work, as links and styles use paths such as `
   anything in the app that is kept, shared or sent, and compare it with `App/Resources/PrivacyInfo.xcprivacy` and the
   privacy answers in App Store Connect. A feature that sends anything needs the policy first. `support.html` uses the
   names of buttons in the app, so it changes with them too.
-- The top and bottom are the same on each page and are changed by hand on all six.
+- The top and bottom are the same on each page and are changed by hand on all seven.
+- **`photos.html` has the rules for photos from hikers, and how anybody gets one taken down.** They have to fit what the app asks
+  before the first photo (`SentPhotoWords.swift`), what the check refuses (`share/photos/form.js`) and the privacy policy. Who changes
+  what hikers agree to also gives `HikerPhotos.asked` another number.
+- **What nobody knows yet stands in capital letters in square brackets**, such as `[NAME OF THE AGENT]`. `scripts/check-site` fails while
+  there is one on any page, so the site isn't deployed with it. The address of the agent for copyright has to be the same as
+  in the [directory of the Copyright Office](https://www.copyright.gov/dmca-directory/).
 - `<!--email_off-->` around the mail address keeps Cloudflare from replacing it with a script, which the security policy
   would block.
 
@@ -93,7 +99,7 @@ WebP, without metadata. The credit on the map stays visible. Take them again whe
 ## Deploying
 
 `.github/workflows/site.yml` checks the site in pull requests that touch it. On `main` it then deploys it, and asks for
-`/`, `/trails`, `/trail`, `/privacy`, `/support` and the file for iPhones on the Worker's `workers.dev` address. It can also be started by hand, on `main` only.
+`/`, `/trails`, `/trail`, `/privacy`, `/support`, `/photos` and the file for iPhones on the Worker's `workers.dev` address. It can also be started by hand, on `main` only.
 
 It needs a GitHub environment `production`, limited to the branch `main`, with these as **environment secrets**, never
 repository secrets:

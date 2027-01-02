@@ -12,6 +12,7 @@
 - .well-known/apple-app-site-association hands only /trail#... to the app, and is served as JSON.
 - Every local link, anchor, image, font and stylesheet exists.
 - Every page has a language, title and description, and every image has alt text, a width and a height.
+- No page still has a placeholder for what nobody knew yet, such as [NAME OF THE AGENT].
 - Images hold no metadata, which could say who made them, on what and where.
 
 Usage: scripts/check-site [folder]   (default: site)
@@ -56,6 +57,8 @@ FORBIDDEN = re.compile(
     r"location|history|navigation|open|submit|src|srcset|href|action|Image|Audio|FontFace|cssText|insertRule|backgroundImage)\b"
     r"|https?:|//[a-z0-9-]+\.[a-z]|url\(|\b(setTimeout|setInterval)\(\s*[\"'`]",
 )
+# Capital letters in square brackets, also over two lines: something that still has to be filled in.
+PLACEHOLDER = re.compile(r"\[\s*[A-Z][A-Z\s,.'’&/-]+\]")
 RELS = {"canonical", "icon", "apple-touch-icon", "preload", "stylesheet"}
 # Anything else could run or load something.
 TAGS = set(
@@ -190,9 +193,10 @@ class Page(HTMLParser):
 
 def check_pages(public: Path) -> list[str]:
     pages = {path: Page(path) for path in sorted(public.rglob("*.html"))}
-    problems = [f"{public}: needs {n}" for n in ("index", "trail", "trails", "privacy", "support", "404") if public / f"{n}.html" not in pages]
+    problems = [f"{public}: needs {n}" for n in ("index", "trail", "trails", "privacy", "support", "photos", "404") if public / f"{n}.html" not in pages]
     for path, page in pages.items():
         found = list(page.problems)
+        found += [f"still has the placeholder {' '.join(text.split())}" for text in PLACEHOLDER.findall(path.read_text(encoding="utf-8"))]
         found += [f"needs a {name}" for name in ("lang", "title") if not getattr(page, name)]
         if page.scripts != SCRIPTS.get(str(path.relative_to(public)), []):
             found.append(f"its scripts must be {SCRIPTS.get(str(path.relative_to(public)), [])}")
