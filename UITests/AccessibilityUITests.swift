@@ -750,6 +750,17 @@ final class AccessibilityUITests: XCTestCase {
             {
                 return true
             }
+            // And for the month under those of other hikers.
+            if screen.hasPrefix("Trail photos,"), issue.auditType == .contrast,
+                element.label.wholeMatch(of: /[A-Z][a-z]{2} [0-9]{4}/) != nil
+            {
+                return true
+            }
+            // With the largest text the words under a large photo scroll, and those out of sight are behind it.
+            if screen.hasPrefix("Trail photo, its end"), issue.auditType == .contrast {
+                let words = app.scrollViews.containing(.button, identifier: "Report this photo").firstMatch
+                if element.frame.minY < words.frame.minY { return true }
+            }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")
             return false
         }
