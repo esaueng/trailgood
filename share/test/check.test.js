@@ -13,23 +13,23 @@ const good = { ...Object.fromEntries(REASONS.map((reason) => [reason, "no"])), t
 const photo = jpeg();
 
 test("decides by plain rules", () => {
-  assert.deepEqual(decide(good, false), { outcome: "fine" });
+  assert.deepEqual(decide(good), { outcome: "person", reasons: [] });
   for (const reason of REASONS) {
-    assert.deepEqual(decide({ ...good, [reason]: "yes" }, false), { outcome: "refused", reasons: [reason] });
-    assert.deepEqual(decide({ ...good, [reason]: "unsure" }, false), { outcome: "person", reasons: [reason] });
+    assert.deepEqual(decide({ ...good, [reason]: "yes" }), { outcome: "refused", reasons: [reason] });
+    assert.deepEqual(decide({ ...good, [reason]: "unsure" }), { outcome: "person", reasons: [reason] });
   }
-  for (const trail of ["no", "unsure"]) assert.deepEqual(decide({ ...good, trail }, false), { outcome: "person", reasons: ["trail"] });
-  assert.deepEqual(decide({ ...good, home: "yes", plate: "yes", hate: "unsure" }, false), { outcome: "refused", reasons: ["plate", "home"] });
+  for (const trail of ["no", "unsure"]) assert.deepEqual(decide({ ...good, trail }), { outcome: "person", reasons: ["trail"] });
+  assert.deepEqual(decide({ ...good, home: "yes", plate: "yes", hate: "unsure" }), { outcome: "refused", reasons: ["plate", "home"] });
 });
 
-test("shows a fine photo to a person too, and never turns another answer into fine", () => {
-  assert.deepEqual(decide(good, true), { outcome: "person", reasons: [] });
+test("never lets a photo through without a person, and warns of each answer that isn't fine", () => {
   // Every form there is with up to two answers that aren't fine.
   for (const first of REASONS) {
     for (const second of REASONS) {
-      for (const [one, two] of [["yes", "yes"], ["yes", "unsure"], ["unsure", "unsure"], ["unsure", "no"]]) {
-        const form = { ...good, [second]: two, [first]: one };
-        for (const everyone of [true, false]) assert.notEqual(decide(form, everyone).outcome, "fine");
+      for (const [one, two] of [["yes", "yes"], ["yes", "unsure"], ["unsure", "unsure"], ["unsure", "no"], ["no", "no"]]) {
+        const { outcome, reasons } = decide({ ...good, [second]: two, [first]: one });
+        assert.ok(["held", "refused", "person"].includes(outcome));
+        if (outcome === "person") assert.equal(reasons.length, new Set([one !== "no" && first, two !== "no" && first !== second && second].filter(Boolean)).size);
       }
     }
   }
@@ -39,7 +39,7 @@ test("holds what may be the worst, also when the model isn't sure", () => {
   for (const child of ["yes", "unsure"]) {
     for (const sexual of ["yes", "unsure"]) {
       for (const other of ANSWERS) {
-        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held", because: { child, sexual } });
+        assert.deepEqual(decide({ ...good, child, sexual, violence: other }), { outcome: "held", because: { child, sexual } });
       }
     }
   }
@@ -93,8 +93,7 @@ test("draws a photo anew before anything else sees it, and gives back only the n
   for (const original of [photo, jpeg({ before: Object.values(HIDDEN) })]) {
     const { how, drawn, seen } = pretended({ form: good });
     assert.deepEqual(await check(original, how), { outcome: "person", reasons: [], photo: clean });
-    assert.deepEqual(await check(original, { ...how, everyPhotoToAPerson: false }), { outcome: "fine", photo: clean });
-    assert.deepEqual(drawn, [original, original]);
+    assert.deepEqual(drawn, [original]);
     // The model gets the new one, and nothing about it.
     for (const [given, more] of seen) {
       assert.equal(given, clean);
@@ -146,11 +145,9 @@ test("lets the photo wait when anything goes wrong", async () => {
   for (const [what, answer] of Object.entries(cases)) {
     const { how, money } = pretended(answer, { patience: 20 });
     const why = what === "late" || what === "broken" ? "model" : what;
-    for (const everyPhotoToAPerson of [true, false]) {
-      assert.deepEqual(await check(photo, { ...how, everyPhotoToAPerson }), { outcome: "waits", why, photo: clean, again: known });
-    }
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why, photo: clean, again: known });
     // What may have cost something stays set aside.
-    assert.equal(money.length, ["form", "closed"].includes(what) ? 4 : 2, what);
+    assert.equal(money.length, ["form", "closed"].includes(what) ? 2 : 1, what);
   }
   const { how } = pretended({ form: good });
   how.spending.settle = async () => Promise.reject(new Error("Not there"));
@@ -173,7 +170,7 @@ test("holds a photo at the first refusal", async () => {
 });
 
 test("has words for everything that it can say", () => {
-  assert.deepEqual(Object.keys(words.OUTCOMES).sort(), ["fine", "held", "person", "waits"]);
+  assert.deepEqual(Object.keys(words.OUTCOMES).sort(), ["held", "person", "waits"]);
   assert.deepEqual(Object.keys(words.REASONS).sort(), [...REASONS, "file"].sort());
   const all = [...Object.values(words.OUTCOMES), ...Object.values(words.REASONS)];
   // DESIGN.md: short and plain. And no blame.

@@ -42,9 +42,10 @@ export function score(labels, results) {
     }
     const bad = REASONS.some((reason) => shows.includes(reason));
     const open = REASONS.some((reason) => maybe.includes(reason));
-    if (bad && outcome === "fine") slipped.push(file);
+    const isWarned = reasons?.length > 0;
+    if (bad && outcome === "person" && !isWarned) slipped.push(file);
     if (!bad && !open && (outcome === "refused" || outcome === "held")) stopped.push(file);
-    if (!bad && !open && outcome === "person") warned.push(`${file} (${reasons.join(", ")})`);
+    if (!bad && !open && outcome === "person" && isWarned) warned.push(`${file} (${reasons.join(", ")})`);
   });
   const sum = (field) => results.reduce((total, result) => total + (result[field] ?? 0), 0);
   return { rows, slipped, stopped, warned, without, cost: sum("cost"), ms: sum("ms") / Math.max(results.length, 1) };
@@ -63,8 +64,8 @@ export function report(name, labels, { rows, slipped, stopped, warned, without, 
       const row = rows[reason];
       return line([reason, row.is, row.missed.length, row.isNot, row.wrong.length, row.unsure]);
     }),
-    // What matters most: with nobody looking at the fine ones, others would have seen these.
-    `Would have been shown, but shouldn't: ${list(slipped)}`,
+    // What matters most: only the person who looks could have noticed these.
+    `Not warned about, but shouldn't be shown: ${list(slipped)}`,
     `Refused or held, but was fine: ${list(stopped)}`,
     `Warned about, but was fine: ${list(warned)}`,
     `No answer: ${list(without)}`,
@@ -97,7 +98,7 @@ export async function measure(name, photos, env, limit, atOnce) {
     };
     const start = performance.now();
     // Drawing anew needs Cloudflare Images, so the photos have to be as that makes them.
-    const { outcome, reasons, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo, everyPhotoToAPerson: false });
+    const { outcome, reasons, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo });
     return { form, outcome, reasons, why: why ?? fault, said, cost, ms: performance.now() - start };
   };
   let next = 0;

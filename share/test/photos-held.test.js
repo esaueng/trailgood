@@ -287,11 +287,11 @@ test("an alert is overdue after 72 hours, until it is settled", async () => {
 });
 
 test("a person hands over a photo that waits, is published or is hidden", async () => {
-  for (const [which, how] of [["waiting", { looked: true }], ["published", undefined], ["fine", { looked: false }], ["hidden", { looked: true }], ["hidden", { looked: "yes" }]]) {
+  for (const [which, how] of [["waiting", { looked: true }], ["published", undefined], ["published", { looked: false }], ["hidden", { looked: true }], ["hidden", { looked: "yes" }]]) {
     const looked = how?.looked === true;
     const begin = async () => {
       const stores = newStores();
-      const id = add(stores, { approved: ["published", "hidden"].includes(which), outcome: which === "fine" ? "fine" : "person" });
+      const id = add(stores, { approved: ["published", "hidden"].includes(which) });
       if (which === "hidden") report(stores, id, "child");
       return { stores, id, name: `${id}-${saved(stores.photos, AT.photo(id)).sha256}`, picture: stores.photos.files.get(AT.picture(id)).saved };
     };

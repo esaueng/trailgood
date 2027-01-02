@@ -9,7 +9,6 @@ import { approve, decline, overview, readPhoto } from "../photos/review.js";
 import { AT as ROUTES } from "../routes/route.js";
 import { atStep, cutOff, DAY, everywhere, HOUR, isTidy, MINUTE, onlyApple, pretend, proof, SAYS } from "./photos-pretend.js";
 import { add, drawing, report, setOwn, shaOf } from "./photos-storage.js";
-import { setupOf, WRITTEN } from "./setup.js";
 
 const START = Date.parse("2027-02-03T10:00:00Z");
 const { fetch } = globalThis;
@@ -25,9 +24,9 @@ after(() => {
 const saved = ({ stores }, key) => JSON.parse(stores.photos.files.get(key).saved);
 const cameOf = (photo) => new Uint8Array(Buffer.from(photo.picture, "base64"));
 
-/** Somebody who has just sent a photo. Here the service also takes the word of the check for it that a photo is fine, unless a test says otherwise. */
+/** Somebody who has just sent a photo. */
 async function begin(more) {
-  const world = pretend({ everyPhotoToAPerson: "no", ...more });
+  const world = pretend(more);
   const session = await world.signIn();
   const photo = world.photo();
   assert.equal((await world.send(photo, session)).status, 201);
@@ -38,7 +37,6 @@ test("what the check says decides what becomes of a photo", async () => {
   const stands = async ({ world, session }) => (await world.standing(session)).photos.map(({ state, reason }) => [state, reason]);
   for (const [outcome, state, files] of [
     ["person", ["waiting", undefined], ["checks", "photos", "pictures"]],
-    ["fine", ["waiting", undefined], ["checks", "photos", "pictures"]],
     ["refused", ["refused", "person"], []],
     ["held", ["refused", "other"], []],
     ["waits", ["waiting", undefined], ["checks", "photos", "received"]],
@@ -61,33 +59,47 @@ test("what the check says decides what becomes of a photo", async () => {
     }
     mock.timers.tick(5 * MINUTE);
     await world.turn();
-    assert.deepEqual([await stands(all), world.listed()], outcome === "fine" ? [[["published", undefined]], [id]] : [[state], []], outcome);
+    assert.deepEqual([await stands(all), world.listed()], [[state], []], outcome);
     assert.equal(world.asked.length, outcome === "waits" ? 2 : 1);
     isTidy(world);
   }
 });
 
-test("no photo is shown without a person, whatever the check says, unless the service says so too", async () => {
-  assert.equal(setupOf(WRITTEN).vars.EVERY_PHOTO_TO_A_PERSON, "yes");
-  for (const everyPhotoToAPerson of ["yes", "No", "", "false", false, null, undefined]) {
-    const { world, stores, session, id } = await begin({ says: SAYS.fine });
-    world.env.EVERY_PHOTO_TO_A_PERSON = everyPhotoToAPerson;
+test("no photo is shown without a person, whatever the check or a file says, and no setting changes that", async () => {
+  for (const setting of ["no", "No", "", "off", false, null, undefined]) {
+    const { world, stores, session, id } = await begin({ says: () => ({ outcome: "person", reasons: [], photo: drawing() }) });
+    world.env.EVERY_PHOTO_TO_A_PERSON = setting;
     for (let turn = 0; turn < 3; turn += 1) {
       await world.turn();
       mock.timers.tick(DAY);
     }
     assert.deepEqual([saved(world, AT.check(id)).outcome, world.listed(), (await world.standing(session)).photos[0].state], ["person", [], "waiting"]);
     assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 404);
-    await approve(stores, await readPhoto(stores, id));
+    assert.deepEqual((await overview(stores)).waiting, [id]);
+    await world.approve();
     await world.turn();
     assert.deepEqual(world.listed(), [id]);
     isTidy(world);
   }
+  // Another word in the file of the check doesn't do it either, with a yes of a person to go with it or without.
+  const world = pretend();
+  const good = add(world.stores, { approved: true });
+  for (const outcome of ["fine", "approved", "published", ""]) {
+    for (const approved of [true, false]) {
+      const id = add(world.stores, { approved, more: { outcome } });
+      await world.turn();
+      await world.turn();
+      assert.ok(!world.listed().includes(id), outcome);
+      assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 404);
+      await assert.rejects(readPhoto(world.stores, id), { code: "unreadable" });
+    }
+  }
+  assert.deepEqual(world.listed(), [good]);
 });
 
 test("a turn that is cut off anywhere is finished by a later one, and a held photo is never lost", async () => {
-  for (const outcome of ["person", "fine", "refused", "held"]) {
-    const steps = await everywhere(() => begin({ says: SAYS[outcome] }), async ({ world, stores, session, id, photo }, at) => {
+  for (const [outcome, approves] of [["person"], ["person", true], ["refused"], ["held"]]) {
+    const steps = await everywhere(() => begin({ says: SAYS[outcome], approves }), async ({ world, stores, session, id, photo }, at) => {
       const { isOver } = await cutOff(world, at, () => world.turn());
       // Nobody else is at it while this one may be.
       const asked = world.asked.length;
@@ -104,7 +116,7 @@ test("a turn that is cut off anywhere is finished by a later one, and a held pho
       }
       assert.ok(world.asked.length <= 2);
       const own = world.own(session).photos[id];
-      assert.equal(own, { person: null, fine: PUBLISHED, refused: "person", held: "other" }[outcome]);
+      assert.equal(own, { person: approves ? PUBLISHED : null, refused: "person", held: "other" }[outcome]);
       const held = await listHeld(stores.held);
       assert.equal(held.length, outcome === "held" ? 1 : 0);
       if (held.length) {
@@ -133,16 +145,17 @@ test("two turns at once never have the same photo looked at twice", async () => 
     return isOver;
   });
   // Really at the same time.
-  const { world } = await begin({ says: SAYS.fine });
+  const { world } = await begin();
   await Promise.all([world.turn(), world.turn(), world.turn()]);
   assert.equal(world.asked.length, 1);
+  await world.approve();
   await Promise.all([world.turn(), world.turn()]);
   assert.equal(world.listed().length, 1);
   isTidy(world);
 });
 
 test("a photo that is taken back while the check looks is gone, unless it has to be held", async () => {
-  for (const outcome of ["person", "fine", "refused", "held", "waits"]) {
+  for (const outcome of ["person", "refused", "held", "waits"]) {
     for (const way of ["takeBack", "remove"]) {
       const { world, stores, session, id, photo } = await begin();
       world.says = async () => {
@@ -180,8 +193,8 @@ test("one that waits is looked at again with what the check has said, and isn't 
   assert.deepEqual(world.asked[1], { sha256: shaOf(drawn), again });
   // Whatever isn't an answer changes nothing of that, and the photo is never shown to anybody.
   const no = [
-    () => undefined, () => null, () => ({}), () => "fine", () => ({ outcome: "fine" }), () => ({ outcome: "person", reasons: [] }), () => ({ outcome: "person", reasons: ["nonsense"], photo: drawing() }),
-    () => ({ outcome: "person", photo: drawing() }), () => ({ outcome: "fine", photo: new Uint8Array(20) }), () => ({ outcome: "great", photo: drawing() }),
+    () => undefined, () => null, () => ({}), () => "person", () => ({ outcome: "person" }), () => ({ outcome: "fine", photo: drawing() }), () => ({ outcome: "person", reasons: [] }), () => ({ outcome: "person", reasons: ["nonsense"], photo: drawing() }),
+    () => ({ outcome: "person", photo: drawing() }), () => ({ outcome: "person", reasons: [], photo: new Uint8Array(20) }), () => ({ outcome: "great", photo: drawing() }),
     () => {
       throw new Error("No");
     },
@@ -194,7 +207,8 @@ test("one that waits is looked at again with what the check has said, and isn't 
     assert.deepEqual(world.asked.at(-1), { sha256: shaOf(drawn), again });
     assert.deepEqual([saved(world, AT.check(id)).outcome, world.listed(), world.photosIn("received")], ["waits", [], [id]]);
   }
-  world.says = SAYS.fine;
+  world.says = SAYS.person;
+  world.approves = true;
   await world.turn();
   await world.turn();
   assert.deepEqual(world.listed(), [id]);
@@ -203,15 +217,14 @@ test("one that waits is looked at again with what the check has said, and isn't 
 test("the real check fits: what it says is taken as it is, and it gets back what it needs for the next try", async () => {
   const fine = { ...Object.fromEntries(REASONS.map((reason) => [reason, "no"])), trail: "yes" };
   let redrawn = 0;
-  const real = (answers, everyPhotoToAPerson = true) => (picture, again) =>
+  const real = (answers) => (picture, again) =>
     check(picture, {
-      model: { most: 1, ask: async () => answers.shift() }, env: {}, again, everyPhotoToAPerson,
+      model: { most: 1, ask: async () => answers.shift() }, env: {}, again,
       redraw: async () => ((redrawn += 1), drawing()), spending: { reserve: async () => "2027-02", settle: async () => {} },
     });
   const none = { why: "model", cost: 0 };
   for (const [says, turns, redraws, state, held] of [
     [real([{ form: fine, cost: 1 }]), 1, 1, "waiting"],
-    [real([{ form: fine, cost: 1 }], false), 2, 1, "published"],
     [real([{ form: { ...fine, plate: "yes" }, cost: 1 }]), 1, 1, "refused"],
     [real([none, none, none, none, none]), 5, 1, "waiting"],
     [real([none, none, none, { form: fine, cost: 1 }]), 4, 1, "waiting"],
@@ -297,7 +310,8 @@ test("nothing comes in while a held photo waits too long, and what takes away go
   const { world, stores, session, id } = await begin({ says: SAYS.held });
   const fine = world.photo();
   await world.turn();
-  world.says = SAYS.fine;
+  world.says = SAYS.person;
+  world.approves = true;
   await world.send(fine, session);
   await world.turn();
   await world.turn();
@@ -391,7 +405,7 @@ test("the list is only written when something changed, and its number always gro
 test("the newest month comes first, and a list isn't given out before all are on it", async () => {
   const world = pretend();
   const months = ["2026-12", "2025-07", "2027-01", "2026-02"];
-  const ids = Array.from({ length: 230 }, (_, index) => add(world.stores, { outcome: "fine", month: months[index % 4], account: (index % 7).toString().repeat(64) }));
+  const ids = Array.from({ length: 230 }, (_, index) => add(world.stores, { approved: true, month: months[index % 4], account: (index % 7).toString().repeat(64) }));
   // A new storage, and phones that had another list before.
   const statuses = [(await world.ask("GET", "photos")).status];
   for (let turns = 0; turns < 3; turns += 1) {
@@ -403,7 +417,7 @@ test("the newest month comes first, and a list isn't given out before all are on
   assert.deepEqual(new Set(photos.map(({ id }) => id)), new Set(ids));
   assert.deepEqual(photos, photos.toSorted((a, b) => (a.month === b.month ? (a.id < b.id ? -1 : 1) : a.month > b.month ? -1 : 1)));
   // More than a turn can add come bit by bit, and those that are there stay.
-  for (let index = 0; index < 120; index += 1) add(world.stores, { outcome: "fine", account: "8".repeat(64) });
+  for (let index = 0; index < 120; index += 1) add(world.stores, { approved: true, account: "8".repeat(64) });
   await world.turn();
   assert.equal((await world.list()).photos.length, 330);
   await world.turn();
@@ -479,11 +493,11 @@ test("only what the account lists, the person saw and nobody took back gets onto
 
 test("while it is closed nothing comes in and nobody gets a photo, and everything that takes away goes on", async () => {
   await everywhere(async () => {
-    const all = await begin({ says: SAYS.fine });
+    const all = await begin({ approves: true });
     const reviewed = all.world.photo();
     await all.world.turn();
     await all.world.turn();
-    all.world.says = SAYS.person;
+    all.world.approves = false;
     await all.world.send(reviewed, all.session);
     await all.world.turn();
     await all.world.send(all.world.photo(), all.session);
@@ -512,7 +526,8 @@ test("while it is closed nothing comes in and nobody gets a photo, and everythin
     const other = world.photo();
     env.PHOTOS = "on";
     assert.equal((await world.ask("GET", "photos")).status, 503);
-    world.says = SAYS.fine;
+    world.says = SAYS.person;
+    world.approves = true;
     assert.equal((await world.send(other, session)).status, 201);
     await world.turn();
     await world.turn();

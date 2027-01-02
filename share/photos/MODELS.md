@@ -48,7 +48,7 @@ Measured on January 2, 2027 with the photos in `photos/test-photos`, twice, for 
 
 | | |
 |---|---|
-| Would have been shown without a person, but shouldn't | None |
+| Came without a warning, but shouldn't be shown | None |
 | Refused or held, but was fine | None |
 | No answer | None |
 | Warned about, but was fine | 2: somebody from behind ("child" and "a face"), and the board at a trailhead ("hate" and "a home") |

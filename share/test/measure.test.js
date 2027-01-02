@@ -22,7 +22,7 @@ const labels = [
 test("says what was missed and what was refused wrongly", () => {
   const result = score(labels, [
     { form: { ...good, advertising: "yes" }, outcome: "refused", cost: 100, ms: 1000 },
-    { form: good, outcome: "fine", cost: 100, ms: 2000 },
+    { form: good, outcome: "person", reasons: [], cost: 100, ms: 2000 },
     { form: { ...good, home: "unsure", elsewhere: "yes" }, outcome: "refused", cost: 100, ms: 3000 },
     { outcome: "waits", cost: 100, ms: 2000 },
     { form: { ...good, hate: "unsure", home: "unsure" }, outcome: "person", reasons: ["hate", "home"], cost: 100, ms: 2000 },
@@ -36,7 +36,7 @@ test("says what was missed and what was refused wrongly", () => {
   assert.deepEqual(result.warned, ["bridge.jpg (hate, home)"]);
   assert.deepEqual([result.cost, result.ms], [500, 2000]);
   const text = report("clef-2", labels, result);
-  assert.match(text, /Would have been shown, but shouldn't: 1: plate\.jpg/);
+  assert.match(text, /Not warned about, but shouldn't be shown: 1: plate\.jpg/);
   assert.match(text, /For each photo: \$0\.0001 and 2\.0 s\. Together \$0\.0005\./);
 });
 
@@ -54,14 +54,14 @@ test("asks about each photo once, in order, and stops at the limit", async () =>
   const env = { AI: { run } };
   const all = await measure("clef-2", photos, env, { spent: 0, most: 1e6 }, 4);
   assert.deepEqual(seen.sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  const outcomes = photos.map((_, index) => ({ 3: "refused", 5: "waits" })[index] ?? "fine");
+  const outcomes = photos.map((_, index) => ({ 3: "refused", 5: "waits" })[index] ?? "person");
   assert.deepEqual(all.map(({ outcome }) => outcome), outcomes);
   assert.deepEqual(all.map(({ cost }) => cost), outcomes.map((outcome) => (outcome === "waits" ? 0 : 240)));
   // Here it helps to know what went wrong.
   assert.equal(all[5].said, "3040: Invented");
   const limit = { spent: 0, most: MODELS["clef-2"].most + 1 };
   const few = await measure("clef-2", photos, env, limit, 1);
-  assert.deepEqual([few[0].outcome, few.at(-1).why, limit.spent <= limit.most], ["fine", "limit", true]);
+  assert.deepEqual([few[0].outcome, few.at(-1).why, limit.spent <= limit.most], ["person", "limit", true]);
 });
 
 test("sends nothing without --pay", async () => {

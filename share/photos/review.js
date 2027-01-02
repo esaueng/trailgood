@@ -54,7 +54,7 @@ export async function overview({ photos, routes }) {
 
   const left = there.filter(({ id, account }) => !refused.has(id) && !going.has(id) && (!account || (accounts.has(account) && !blocked.has(account))));
   const checking = left.filter(({ id }) => (checks.get(id) ?? "waits") === "waits").length;
-  const isPublic = ({ id }) => checks.get(id) === "fine" || (checks.get(id) === "person" && approved.has(id));
+  const isPublic = ({ id }) => checks.get(id) === "person" && approved.has(id);
   const waiting = left.filter((photo) => checks.get(photo.id) === "person" && !isPublic(photo));
   const reported = new Map();
   await each(left.filter((photo) => isPublic(photo) && reports.has(photo.id)), async (photo) => {
@@ -104,7 +104,7 @@ export async function readPhoto(stores, id) {
   const refused = await textAt(photos, AT.refused(id));
   if (refused !== undefined) return { ...read, state: "refused", reason: reasonIn(refused) };
   const approved = await textAt(photos, AT.approved(id));
-  if (check.outcome === "fine" || (approved !== undefined && shaIn(approved) === sha256)) {
+  if (approved !== undefined && shaIn(approved) === sha256) {
     return { ...read, state: read.reports.length ? "hidden" : "published" };
   }
   // One that is published stays, and can be taken down. But nobody decides about one that may have been taken back.
@@ -148,9 +148,7 @@ export async function approve(stores, photo) {
 }
 
 /** Others may have it already. */
-async function isPublic(photos, id) {
-  return Boolean(await photos.get(AT.approved(id))) || storedCheck((await textAt(photos, AT.check(id))) ?? "")?.outcome === "fine";
-}
+const isPublic = async (photos, id) => Boolean(await photos.get(AT.approved(id)));
 
 const refuse = (states) => async (stores, id, reason) => {
   if (!REASONS.includes(reason)) throw new Problem("reason", "There is no such reason.");

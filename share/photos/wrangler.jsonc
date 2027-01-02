@@ -13,9 +13,6 @@
     "CHECK": "off",
     // One of models.js. The app has to say who gets the photos, so never change it without the app.
     "MODEL": "clef-2",
-    // Somebody also looks at the photos that the model finds fine: the owner wants to approve each one. "no" only after the test with 1,000 photos, and
-    // it has to be "no" in ../wrangler.jsonc as well.
-    "EVERY_PHOTO_TO_A_PERSON": "yes",
     // Then photos wait for the next month.
     "DOLLARS_A_MONTH": "5"
   },

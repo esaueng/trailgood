@@ -164,8 +164,8 @@ async function takeBack(request, env) {
   return say(204);
 }
 
-/** Whether others could have got it: a person has said yes, or nobody had to. */
-const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id))) || (await storage.head(AT.check(id)))?.customMetadata?.outcome === "fine";
+/** Whether others could have got it: a person has said yes. */
+const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id)));
 
 async function report(request, { PHOTOS_STORE: storage }) {
   const { id, reason: word } = await sent(request);

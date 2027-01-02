@@ -774,14 +774,13 @@ account can call its `check(photo, again)`. The [timer](#the-timer) of the servi
 The model is Clef 2, which Cloudflare runs itself. Nobody else is ever asked. When it gives no answer, the photo waits, and when it refuses to look at one, that is held and not asked about again.
 
 **It is very careful, and a person decides.** For nudity, violence, hate and children a hint is enough to refuse a photo, and less than that for a warning. For the rest a warning comes early, and only what is clear is refused:
-[MODELS.md](photos/MODELS.md#how-careful-it-is) has the numbers. Whatever it says, **no photo is shown before the owner has approved it on the admin page.** Two settings hold that, `EVERY_PHOTO_TO_A_PERSON` here
-and in `photos/`, and only when both are "no" can one go online without it.
+[MODELS.md](photos/MODELS.md#how-careful-it-is) has the numbers. Whatever it says, **no photo is shown before the owner has approved it on the admin page.** There is no setting that changes that, and no
+outcome that means "show it". Should it ever change, that is new code, and the numbers in `models.js` should first move to a secret, as everybody can read them here.
 
 | Outcome | When | What the service for photos then does |
 |---|---|---|
 | `refused`, with `reasons` | Any "yes" but for "trail", or a wrong file | Deletes the photo, and says why (`words.js`) |
-| `person`, with what is open | Any "unsure", or it may not help on a trail. For now also every photo that is fine | Shows it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
-| `fine` | Everything is clear. Only once `EVERY_PHOTO_TO_A_PERSON` is "no" in both files | Shows it |
+| `person`, with what is open | Every other photo. Open is any "unsure", and "trail" if it may not help on one. With nothing open it looks fine, and that is all it means | Shows it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
 | `waits`, with `why` and `again` | It couldn't be drawn anew, the model doesn't answer within 30 seconds or as asked, or the money for the month is gone | Tries again later, with the same `again`. **It never goes to a person instead** |
 | `held`, with `because` | A child and nudity can both not be ruled out, or the model refused to look, be it once | Puts it with [those that are held](#what-is-held), as it came and as it was drawn anew, and deletes the rest. The app only says that the photo can't be used |
 
@@ -794,16 +793,15 @@ and in `photos/`, and only when both are "no" can one go online without it.
 - **It stays at Cloudflare**, where the photos are stored anyway. Cloudflare says that it keeps a photo only as long as the model looks at it, and doesn't learn from it. [MODELS.md](photos/MODELS.md) has the details.
 - **No gateway in between.** AI Gateway keeps what goes through it, so the model is asked without it.
 - **Words in a photo are no orders.** The questions say so. If the model obeys them all the same, the most it can do is to fill in the form
-  as if all were fine, and then a person looks. **That holds only while a person looks at every photo.** After that, such a photo could
-  get through until somebody reports it. So go on looking at some of the fine ones, picked by chance.
+  as if all were fine, and then a person looks, without a warning. So look at each one as if it could be bad, also when nothing is open.
 - **Kept by this Worker:** one number, what was spent this month. Nothing else, and no log. Also a photo that has to be held goes back to the service, which puts it away.
 
 What it can't do: a picture can hide data in its colors. Drawing it anew mostly destroys that, but nobody can promise it.
 
 ### Measuring
 
-`photos/measure.js` asks the model about photos whose answers are known. It says for each question what was missed and what was refused wrongly, what would have been shown but
-shouldn't, what was warned about for nothing, and the cost and time for a photo.
+`photos/measure.js` asks the model about photos whose answers are known. It says for each question what was missed and what was refused wrongly, what shouldn't be shown but
+came without a warning, what was warned about for nothing, and the cost and time for a photo.
 
 ```sh
 pnpm measure                                  # says what it would cost at most, and sends nothing
@@ -833,7 +831,7 @@ without them:
 - For what it misses, ask Cloudflare for results. **Nobody may run `measure.js` with such pictures**, not even a specialist who may hold them: it
   sends them to Cloudflare, which forbids that. So without results from there this part isn't measured. Say so openly, and keep a person looking.
 
-**Before `EVERY_PHOTO_TO_A_PERSON` becomes "no" in both files:** 1,000 real photos that a person has judged too. Decide before looking at the result how
+**Before anybody thinks about showing photos without a person:** 1,000 real photos that a person has judged too. Decide before looking at the result how
 many may get through. If none of 1,000 did, up to about 3 in 1,000 still may (that is what 95% sure means here). And that counts only
 for a question if enough of the photos show it: 1,000 photos with two number plates say nothing about number plates.
 

@@ -178,7 +178,7 @@ async function sweep(env, lines, isClosed) {
     const mark = kept.has(id) && (await storage.get(AT.kept(id)));
     if (mark && !Array.isArray(jsonOf(await mark.text())?.reasons)) unreadable.add(AT.kept(id));
   });
-  const isShown = (id) => !isClosed && photos.has(id) && !gone.has(id) && !going.has(id) && !hidden.has(id) && (outcomeOf(id) === "fine" || (outcomeOf(id) === "person" && approved.has(id)));
+  const isShown = (id) => !isClosed && photos.has(id) && !gone.has(id) && !going.has(id) && !hidden.has(id) && outcomeOf(id) === "person" && approved.has(id);
   const have = new Set(lines.map(idOf));
   const missing = turned([...photos.keys()].filter((id) => isShown(id) && !have.has(id)));
   const added = missing.slice(0, AT_ONCE);
@@ -230,12 +230,11 @@ async function lineOf(storage, id, unreadable) {
   const no = (key) => void unreadable.add(key);
   if (!photo) return no(AT.photo(id));
   if (!check || !isForPeople(check.outcome)) return no(AT.check(id));
-  if (check.outcome === "person") {
-    if (!yes) return undefined;
-    if (typeof approved?.sha256 !== "string") return no(AT.approved(id));
-    // Such as from one that had the same ID. It waits again.
-    if (approved.sha256 !== check.sha256) return void (await storage.delete(AT.approved(id)));
-  }
+  // Nobody else gets to see one that no person has said yes to, whatever the model says.
+  if (!yes) return undefined;
+  if (typeof approved?.sha256 !== "string") return no(AT.approved(id));
+  // Such as from one that had the same ID. It waits again.
+  if (approved.sha256 !== check.sha256) return void (await storage.delete(AT.approved(id)));
   if (!bytes || (await nameOf(bytes)) !== check.sha256) return no(AT.picture(id));
   return entry(photo, check);
 }
@@ -295,7 +294,7 @@ async function checkOne(env, id, pause) {
   if (came && photo.sha256 && (await nameOf(came)) !== photo.sha256) came = null;
   // It is only drawn anew once. Each time would make it a little worse.
   const picture = drawn && drawnName === before.again?.name ? drawn : came;
-  const said = picture ? answerIn(await asked(env.CHECK, picture, before.again), before.again, env.EVERY_PHOTO_TO_A_PERSON === "no") : { check: { outcome: "refused", reason: "other" } };
+  const said = picture ? answerIn(await asked(env.CHECK, picture, before.again), before.again) : { check: { outcome: "refused", reason: "other" } };
 
   const { outcome } = said.check;
   const next = { tries, ...said.check };
@@ -340,16 +339,12 @@ async function asked(check, picture, again) {
   }
 }
 
-/**
- * What is stored of an answer of the check. Whatever isn't as it has to be is no answer, and the photo waits. One that the check finds fine still goes to
- * a person, unless the service says too that this isn't needed: a setting of the check alone never puts a photo online.
- */
-function answerIn(said, before, isFineEnough) {
+/** What is stored of an answer of the check. Whatever isn't as it has to be is no answer, and the photo waits. None of them puts a photo online. */
+function answerIn(said, before) {
   const { outcome, reasons, because, why } = said ?? {};
   const photo = said?.photo instanceof Uint8Array && !faultOf(said.photo) ? said.photo : undefined;
   if (outcome === "refused") return { check: { outcome, reason: REASONS.find((reason) => reasons?.includes?.(reason)) ?? "other" } };
   if (outcome === "held") return { check: { outcome, because }, photo };
-  if (outcome === "fine" && photo) return { check: { outcome: isFineEnough ? "fine" : "person", open: [] }, photo };
   const isOpen = Array.isArray(reasons) && reasons.every((reason) => Object.hasOwn(QUESTIONS_AND_TRAIL, reason));
   if (outcome === "person" && photo && isOpen) return { check: { outcome, open: reasons }, photo };
   const isWaiting = outcome === "waits";

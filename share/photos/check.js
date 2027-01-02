@@ -18,11 +18,10 @@ const PATIENCE = 30_000;
  * `photo` in the answer is the one that was drawn anew, and the only one that may be shown to anybody. Without it, nothing may be. `again` is
  * for the next try, together with that photo.
  *
- * Whatever goes wrong, it is never "fine", and it is never "person" for a photo that the model hasn't looked at. One refusal is enough to hold it: the
- * model doesn't get it again, and a person settles that soon (held.js). Nobody else is ever asked. `spending` sets money aside for each question
- * (budget.js).
+ * Whatever goes wrong, it is never "person" for a photo that the model hasn't looked at. One refusal is enough to hold it: the model doesn't get it
+ * again, and a person settles that soon (held.js). Nobody else is ever asked. `spending` sets money aside for each question (budget.js).
  */
-export async function check(photo, { model, env, spending, redraw, everyPhotoToAPerson = true, again, patience = PATIENCE }) {
+export async function check(photo, { model, env, spending, redraw, again, patience = PATIENCE }) {
   const wrong = faultAtArrival(photo);
   if (wrong) return { outcome: "refused", reasons: ["file"], fault: wrong };
 
@@ -42,7 +41,7 @@ export async function check(photo, { model, env, spending, redraw, everyPhotoToA
 
   const { form, why } = await ask(model, clean, { env, spending, patience });
   if (form) {
-    const decision = decide(form, everyPhotoToAPerson);
+    const decision = decide(form);
     return decision.outcome === "refused" ? decision : { ...decision, photo: clean };
   }
   if (why === "refused") return { outcome: "held", because: { refused: true }, photo: clean };

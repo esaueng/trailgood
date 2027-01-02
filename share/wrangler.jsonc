@@ -19,9 +19,7 @@
   // Photos for other hikers (README.md, "Going live with photos"): "on", "closed" (nothing comes in and nobody gets one, but taking back goes on), or
   // "off", and then it is as if there were none. Before "on", take the "// PHOTOS: " off each line that begins with it. Once there are photos, never
   // "off" and never without these lines: nobody could take one back.
-  // EVERY_PHOTO_TO_A_PERSON: the owner approves each photo on the admin page before others see it. Only when this and the one in photos/wrangler.jsonc
-  // are both "no" can a photo go online without that.
-  "vars": { "PUBLISHING": "on", "PHOTOS": "off", "EVERY_PHOTO_TO_A_PERSON": "yes" },
+  "vars": { "PUBLISHING": "on", "PHOTOS": "off" },
   // PHOTOS: "services": [{ "binding": "CHECK", "service": "trailgood-photos" }],
   // PHOTOS: "triggers": { "crons": ["*/5 * * * *"] },
   // By address, which is not stored. More than anybody needs, and little for someone who wants to fill the storage.

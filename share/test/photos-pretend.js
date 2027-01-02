@@ -2,6 +2,7 @@
 // Nothing reaches the internet, and every picture is invented and shows nothing (jpeg.js).
 import assert from "node:assert/strict";
 import { AT, PUBLISHED } from "../photos/photo.js";
+import { approve, overview, readPhoto } from "../photos/review.js";
 import { turn } from "../photos/timer.js";
 import { AT as ROUTES, idOf, linesOf } from "../routes/route.js";
 import service from "../worker.js";
@@ -24,7 +25,6 @@ Uint8Array.fromBase64 ??= (text) => {
 /** Answers of the check. */
 export const SAYS = {
   person: () => ({ outcome: "person", reasons: ["trail"], photo: drawing() }),
-  fine: () => ({ outcome: "fine", photo: drawing() }),
   refused: () => ({ outcome: "refused", reasons: ["person", "intimate"] }),
   held: () => ({ outcome: "held", because: { child: "unsure", sexual: "yes" }, photo: drawing() }),
   waits: () => ({ outcome: "waits", why: "model" }),
@@ -36,11 +36,11 @@ export const proof = (person = "somebody") => {
   return { token: apple.token(person, nonce), nonce };
 };
 
-export function pretend({ word = "on", says = SAYS.person, everyPhotoToAPerson = "yes" } = {}) {
+export function pretend({ word = "on", says = SAYS.person, approves = false } = {}) {
   const stores = newStores();
   const asked = [];
   const env = {
-    PUBLISHING: "on", PHOTOS: word, EVERY_PHOTO_TO_A_PERSON: everyPhotoToAPerson, ROUTES: stores.routes, PHOTOS_STORE: stores.photos, HELD: stores.held, HIKES: null, ACCOUNT_KEY: "5".repeat(64),
+    PUBLISHING: "on", PHOTOS: word, ROUTES: stores.routes, PHOTOS_STORE: stores.photos, HELD: stores.held, HIKES: null, ACCOUNT_KEY: "5".repeat(64),
     LIMIT: { limit: async () => ({ success: true }) },
     CHECK: {
       check: async (picture, again) => {
@@ -62,7 +62,7 @@ export function pretend({ word = "on", says = SAYS.person, everyPhotoToAPerson =
   };
   const photosIn = (folder) => [...stores.photos.files.keys()].filter((key) => key.startsWith(`v1/${folder}/`)).map((key) => key.split("/")[2].slice(0, 32));
   const it = {
-    stores, env, asked, says, ask,
+    stores, env, asked, says, approves, ask,
     signIn: async (person) => (await ask("POST", "account/sign-in", proof(person))).body.session,
     photo: (more = {}) => {
       const picture = more.bytes ?? drawing();
@@ -74,7 +74,17 @@ export function pretend({ word = "on", says = SAYS.person, everyPhotoToAPerson =
     report: (id, reason = "child") => ask("POST", "photos/report", { id, reason }),
     standing: async (session) => (await ask("GET", "account", undefined, session)).body,
     remove: (person) => ask("POST", "account/delete", proof(person)),
-    turn: () => turn(env, { pause: 0 }),
+    /** A turn, and if `approves` is on, the person says yes to everything that waits after it. */
+    turn: async () => {
+      await turn(env, { pause: 0 });
+      if (!it.approves) return;
+      await it.approve().catch((error) => {
+        if (error.message !== "Cut off") throw error;
+      });
+    },
+    approve: async () => {
+      for (const id of (await overview(stores)).waiting) await approve(stores, await readPhoto(stores, id));
+    },
     list: async () => (await ask("GET", "photos")).body,
     /** What is on the list, also while nobody gets it. */
     listed: () => linesOf(stores.photos.files.get(AT.list)?.saved ?? "").map(idOf),
@@ -139,10 +149,10 @@ export function isTidy({ stores, photosIn, listed }) {
     }
   }
   assert.deepEqual(photos.toSorted(), owned.toSorted());
-  for (const id of photosIn("received")) assert.ok(!["person", "fine"].includes(files.get(AT.check(id))?.customMetadata.outcome), "received");
+  for (const id of photosIn("received")) assert.notEqual(files.get(AT.check(id))?.customMetadata.outcome, "person", "received");
   for (const id of listed()) {
     assert.ok(files.has(AT.picture(id)), "picture");
-    assert.ok(files.has(AT.approved(id)) || files.get(AT.check(id)).customMetadata.outcome === "fine", "approved");
+    assert.ok(files.has(AT.approved(id)), "approved");
   }
 }
 export { ROUTES };

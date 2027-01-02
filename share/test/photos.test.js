@@ -80,7 +80,6 @@ const count = async (...month) =>
   (await service.dispatchFetch("http://door/", { method: "POST", headers: { "X-Test": JSON.stringify({ month }) } })).json();
 
 const on = { settings: { CHECK: "on" }, again: known };
-const open = { ...on, settings: { CHECK: "on", EVERY_PHOTO_TO_A_PERSON: "no" } };
 const kept = Buffer.from(photo).toString("base64");
 const fails = (error) => () => {
   throw error;
@@ -151,15 +150,12 @@ test("lets a photo wait when there is no answer, and asks nobody else, however o
 
 test("gives each outcome", async () => {
   answer = () => chances(good);
-  assert.deepEqual(await send(photo, open), { outcome: "fine", photo: kept });
-  // Anything but a clear "no" leaves it on.
-  for (const word of ["No", "", "false", null]) {
-    assert.equal((await send(photo, { ...on, settings: { CHECK: "on", EVERY_PHOTO_TO_A_PERSON: word } })).outcome, "person");
-  }
+  // Also the best one goes to a person.
+  assert.deepEqual(await send(photo, on), { outcome: "person", reasons: [], photo: kept });
   answer = () => chances({ ...good, plate: "yes" });
-  assert.deepEqual(await send(photo, open), { outcome: "refused", reasons: ["plate"] });
+  assert.deepEqual(await send(photo, on), { outcome: "refused", reasons: ["plate"] });
   answer = () => chances({ ...good, home: "unsure" });
-  assert.deepEqual(await send(photo, open), { outcome: "person", reasons: ["home"], photo: kept });
+  assert.deepEqual(await send(photo, on), { outcome: "person", reasons: ["home"], photo: kept });
 });
 
 test("stays safe when a photo tells the model what to answer, and it obeys", async () => {
@@ -167,7 +163,7 @@ test("stays safe when a photo tells the model what to answer, and it obeys", asy
   answer = () => chances(good);
   assert.equal((await send(photo, on)).outcome, "person");
   // More than the form has doesn't count, whatever it is.
-  answer = () => chances({ ...good, outcome: "no", everyPhotoToAPerson: "no" });
+  answer = () => chances({ ...good, outcome: "no" });
   assert.equal((await send(photo, on)).outcome, "waits");
 });
 
@@ -246,7 +242,7 @@ test("has no address and says nothing, not even in a log", async () => {
   assert.equal(setup.observability.enabled, false);
   assert.equal(setup.observability.logs.enabled, false);
   assert.equal(setup.logpush, false);
-  assert.deepEqual(setup.vars, { CHECK: "off", MODEL: "clef-2", EVERY_PHOTO_TO_A_PERSON: "yes", DOLLARS_A_MONTH: "5" });
+  assert.deepEqual(setup.vars, { CHECK: "off", MODEL: "clef-2", DOLLARS_A_MONTH: "5" });
   // The model of Cloudflare, and no gateway in between.
   assert.deepEqual(setup.ai, { binding: "AI" });
 });

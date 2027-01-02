@@ -29,8 +29,6 @@ export default class Photos extends WorkerEntrypoint {
         env,
         again,
         redraw: (original) => redraw(original, env.IMAGES),
-        // Only a clear "no" turns it off.
-        everyPhotoToAPerson: env.EVERY_PHOTO_TO_A_PERSON !== "no",
         spending: {
           reserve: (most) => counter.reserve(most, limit),
           settle: (month, most, cost) => counter.settle(month, most, cost),
