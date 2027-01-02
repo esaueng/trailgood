@@ -27,22 +27,22 @@ export async function edit(storage, key, change) {
  * The next version of the list. Its number is higher than that of the one before, whatever the clock says. Its state goes into the metadata:
  * `swept` is when everything was last looked at, and `unfinished` is there while it may lack routes that are published, so that nobody gets it.
  */
-export async function putList(storage, lines, before, state, there) {
+export async function putList(storage, lines, before, state, there, what) {
   const number = Math.max(Date.now(), before + 1);
-  return storage.put(AT.list, listOf(lines, random(8), number), { onlyIf: sameAs(there), customMetadata: state });
+  return storage.put(AT.list, listOf(lines, random(8), number, what), { onlyIf: sameAs(there), customMetadata: state });
 }
 
 /**
  * Takes routes off the list. It is written anew even when they aren't on it: `renew` may be about to add them, and sees by that
  * that it has to look again. That isn't a look at everything, so the state of the list stays as it is.
  */
-export async function takeOff(storage, ids) {
+export async function takeOff(storage, ids, what) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(AT.list);
     if (!there) return;
     const text = await there.text();
     const lines = linesOf(text).filter((line) => !ids.has(idOf(line)));
-    if (await putList(storage, lines, numberOf(text), there.customMetadata ?? {}, there)) return;
+    if (await putList(storage, lines, numberOf(text), there.customMetadata ?? {}, there, what)) return;
   }
   throw new Error("Too many at once");
 }

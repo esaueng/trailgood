@@ -5,6 +5,9 @@
 /** Bytes, for a photo that arrives. The app sends smaller ones. */
 export const HEAVIEST = 1_000_000;
 
+/** For a photo that arrives (../README.md, "A photo"). The app made it, so it has to be as plain as one that was drawn anew. */
+export const ARRIVING = { heaviest: HEAVIEST, longest: 1600, shortest: 1, scans: 20 };
+
 /** For a photo that was drawn anew. Only such a one is sent to a model, kept and shown. */
 export const PICTURE = {
   // Bytes. Cloudflare takes no picture for Clef that is longer than 65,536 tokens, and counts one for 4 letters of base64. So
@@ -20,7 +23,7 @@ export const PICTURE = {
 
 const text = (bytes, from, length) => String.fromCharCode(...bytes.subarray(from, from + length));
 
-/** What is wrong with a file that arrives, in one word, or null. Something hidden in it is no fault here: that is taken out next. */
+/** What is wrong with a file that the check is given, in one word, or null. Something hidden in it is no fault here: that is taken out next. */
 export function faultAtArrival(bytes) {
   if (!(bytes instanceof Uint8Array)) return "type";
   if (bytes.length > HEAVIEST) return "heavy";
@@ -59,10 +62,18 @@ export function withoutNotes(bytes) {
   return all;
 }
 
+/** Width and height of a plain JPEG, in px. */
+export function sizeOf(bytes) {
+  for (let at = 2; bytes[at] === 0xff; at += 2 + bytes[at + 2] * 256 + bytes[at + 3]) {
+    if (bytes[at + 1] === 0xc0 || bytes[at + 1] === 0xc2) return { width: bytes[at + 7] * 256 + bytes[at + 8], height: bytes[at + 5] * 256 + bytes[at + 6] };
+  }
+  return null;
+}
+
 /** What is wrong with the file, in one word. Null when it is a plain JPEG with nothing hidden in it. */
-export function faultOf(bytes) {
+export function faultOf(bytes, limits = PICTURE) {
   if (!(bytes instanceof Uint8Array)) return "type";
-  if (bytes.length > PICTURE.heaviest) return "heavy";
+  if (bytes.length > limits.heaviest) return "heavy";
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return "type";
   // Tables for the coarseness of colors: the ones that are there, and the ones that the picture uses.
   const tables = new Set();
@@ -107,12 +118,12 @@ export function faultOf(bytes) {
       const colors = body[5];
       if (size || body[0] !== 8 || (colors !== 1 && colors !== 3) || body.length !== 6 + 3 * colors) return "broken";
       size = [body[3] * 256 + body[4], body[1] * 256 + body[2]].sort((a, b) => a - b);
-      if (size[1] > PICTURE.longest) return "large";
-      if (size[0] < PICTURE.shortest) return "small";
+      if (size[1] > limits.longest) return "large";
+      if (size[0] < limits.shortest) return "small";
       for (let color = 0; color < colors; color += 1) used.add(body[8 + 3 * color]);
     } else if (marker === 0xda) {
       scans += 1;
-      if (!size || scans > PICTURE.scans || body.length !== 4 + 2 * body[0]) return "broken";
+      if (!size || scans > limits.scans || body.length !== 4 + 2 * body[0]) return "broken";
       const end = endOfScan(bytes, at);
       if (!(end > at)) return "broken";
       at = end;

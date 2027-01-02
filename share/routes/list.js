@@ -1,6 +1,6 @@
 // Makes the list that phones get, from what the review has decided, and throws away what isn't needed any more.
 import { edit, finish, putList, sameAs, turned, Unreadable } from "./gone.js";
-import { AT, each, entry, idOf, inFolder, isListed, jsonOf, linesOf, marksOf, numberOf, reasonIn, storedRoute } from "./route.js";
+import { AT, each, entry, idOf, inFolder, isListed, jsonOf, linesOf, marksOf, namesIn, numberOf, reasonIn, storedRoute } from "./route.js";
 
 /** ms. So old may the list get, and so long is a used sign-in remembered. */
 const [OLD, USED] = [600_000, 3_600_000];
@@ -61,11 +61,7 @@ const isText = (value, form) => typeof value === "string" && form.test(value);
  * stays as it is: it may never keep the others from the hikers.
  */
 async function sweep(storage, lines) {
-  const names = async (folder) => {
-    const found = new Set();
-    for await (const [name] of inFolder(storage, folder)) found.add(name);
-    return found;
-  };
+  const names = (folder) => namesIn(storage, folder);
   // In this order: a mark is made after its route, and a route after its account. So what isn't there when its turn comes is gone.
   const published = await names("published");
   const refused = await names("refused");
