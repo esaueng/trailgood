@@ -21,7 +21,7 @@ const PATIENCE = 30_000;
  * Whatever goes wrong, it is never "person" for a photo that the model hasn't looked at. One refusal is enough to hold it: the model doesn't get it
  * again, and a person settles that soon (held.js). Nobody else is ever asked. `spending` sets money aside for each question (budget.js).
  */
-export async function check(photo, { model, env, spending, redraw, again, patience = PATIENCE }) {
+export async function check(photo, { model, env, limits, spending, redraw, again, patience = PATIENCE }) {
   const wrong = faultAtArrival(photo);
   if (wrong) return { outcome: "refused", reasons: ["file"], fault: wrong };
 
@@ -39,7 +39,7 @@ export async function check(photo, { model, env, spending, redraw, again, patien
   const fault = faultOf(clean);
   if (fault) return { outcome: "refused", reasons: ["file"], fault };
 
-  const { form, why } = await ask(model, clean, { env, spending, patience });
+  const { form, why } = await ask(model, clean, { env, limits, spending, patience });
   if (form) {
     const decision = decide(form);
     return decision.outcome === "refused" ? decision : { ...decision, photo: clean };
@@ -49,7 +49,7 @@ export async function check(photo, { model, env, spending, redraw, again, patien
 }
 
 /** Asks the model once. Gives its form, or why there is none. */
-async function ask(model, photo, { env, spending, patience }) {
+async function ask(model, photo, { env, limits, spending, patience }) {
   let month;
   try {
     month = await spending.reserve(model.most);
@@ -60,7 +60,7 @@ async function ask(model, photo, { env, spending, patience }) {
 
   let answer;
   try {
-    answer = await inTime(patience, model.ask(photo, { env }));
+    answer = await inTime(patience, model.ask(photo, { env, limits }));
   } catch {
     // It may have cost something all the same, so the money stays set aside.
     return { why: "model" };

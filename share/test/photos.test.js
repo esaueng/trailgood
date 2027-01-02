@@ -11,10 +11,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { LOOSEST } from "../photos/limits.js";
 import { MODELS } from "../photos/models.js";
 import { faultOf } from "../photos/picture.js";
 import { HIDDEN, jpeg } from "./jpeg.js";
-import { chances, fault, good } from "./workers-ai.js";
+import { asSecret, chances, fault, good } from "./workers-ai.js";
 
 const folder = fileURLToPath(new URL("..", import.meta.url));
 const setup = JSON.parse(readFileSync(`${folder}photos/wrangler.jsonc`, "utf8").replaceAll(/^\s*\/\/.*$/gm, ""));
@@ -45,7 +46,7 @@ before(async () => {
       modulesRoot: built,
       modules: ["door.js", "worker.js"].map((file) => ({ type: "ESModule", path: join(built, file) })),
       compatibilityDate: setup.compatibility_date,
-      bindings: setup.vars,
+      bindings: { ...setup.vars, LIMITS: asSecret(LOOSEST) },
       images: { binding: "IMAGES" },
       durableObjects: { SPENDING: { className: "Spending", useSQLite: true } },
       // Everything that goes out of the Worker ends here.
@@ -89,6 +90,8 @@ test("is switched off, and then asks nobody", async () => {
   assert.deepEqual(await send(photo), { outcome: "waits", why: "off" });
   assert.deepEqual(await send(photo, { again: known }), { outcome: "waits", why: "off", again: known });
   const wrong = [{ CHECK: "yes" }, { CHECK: "on", MODEL: "another" }, { CHECK: "on", MODEL: "constructor" }, { CHECK: "on", MODEL: "" }];
+  // Without the secret it can't tell, and a wrong one is none.
+  for (const LIMITS of [null, "", "on", asSecret({ ...LOOSEST, child: { no: 0.1, yes: 0.3 } })]) wrong.push({ CHECK: "on", LIMITS });
   for (const settings of wrong) assert.equal((await send(photo, { settings })).why, "off");
   assert.deepEqual(asked, []);
 });

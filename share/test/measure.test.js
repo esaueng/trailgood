@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { REASONS } from "../photos/form.js";
+import { LOOSEST } from "../photos/limits.js";
 import { MODELS } from "../photos/models.js";
 import { measure, report, score } from "../photos/measure.js";
 import { jpeg } from "./jpeg.js";
@@ -51,8 +52,8 @@ test("asks about each photo once, in order, and stops at the limit", async () =>
     if (nth === 5) throw fault(3040);
     return chances(nth === 3 ? { ...good, plate: "yes" } : good, { tokens: 1000 });
   };
-  const env = { AI: { run } };
-  const all = await measure("clef-2", photos, env, { spent: 0, most: 1e6 }, 4);
+  const how = { env: { AI: { run } }, limits: LOOSEST };
+  const all = await measure("clef-2", photos, how, { spent: 0, most: 1e6 }, 4);
   assert.deepEqual(seen.sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const outcomes = photos.map((_, index) => ({ 3: "refused", 5: "waits" })[index] ?? "person");
   assert.deepEqual(all.map(({ outcome }) => outcome), outcomes);
@@ -60,7 +61,7 @@ test("asks about each photo once, in order, and stops at the limit", async () =>
   // Here it helps to know what went wrong.
   assert.equal(all[5].said, "3040: Invented");
   const limit = { spent: 0, most: MODELS["clef-2"].most + 1 };
-  const few = await measure("clef-2", photos, env, limit, 1);
+  const few = await measure("clef-2", photos, how, limit, 1);
   assert.deepEqual([few[0].outcome, few.at(-1).why, limit.spent <= limit.most], ["person", "limit", true]);
 });
 

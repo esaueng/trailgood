@@ -30,33 +30,34 @@ get many of them ahead of time.
 
 ## How careful it is
 
-For each question Clef says how likely a "yes" is, from 0 to 1. `LIMITS` in `models.js` makes a word of that:
+For each question Clef says how likely a "yes" is, from 0 to 1. Two numbers for each question make a word of that: "no", "unsure", so that a person is warned, or "yes", and then the photo is refused.
 
-| | "No" up to | A person is warned | Refused from |
-|---|---|---|---|
-| Nudity, violence, hate, a child | 0.05 | in between | 0.3 |
-| A face, a number plate, a home, papers, a weapon or alcohol, advertising, no trail | 0.1 | in between | 0.8 |
+**The numbers are a secret**, `LIMITS`, and aren't in here ([README](../README.md#how-careful-the-check-is)). Who knows them could change a bad picture at home until nobody is warned about it. What everybody may know:
 
-- **For the worst a hint is enough.** Photos without anything of the kind came to 0.02 to 0.10 there. If a child and nudity are both above 0.05, the photo is [held](../README.md#what-is-held).
-- **For the rest a warning is enough**, as a person looks at each photo anyway. The photo of a sign at a closed trail came to 0.78 for "a home", and is just what others need.
-- **These numbers are a choice, and not measured.** None of the photos shows anything indecent, hateful, violent or a child, and none ever will. So nobody can say here how high a bad one comes, or what is missed.
-- **It costs good photos.** Somebody in a swimsuit or with a hunting rifle may be refused. Look at how often that happens, and only then change the numbers.
+- **For nudity, violence, hate and a child a hint is enough.** If a child and nudity can both not be ruled out, the photo is [held](../README.md#what-is-held).
+- **For the rest a warning is enough**, as a person looks at each photo anyway, and only what is clear is refused. A sign at a closed trail looks a lot like "a home" to the model, and is just what others need.
+- **They are never looser than on January 2, 2027.** Until that day they stood here. `limits.js` has those, and takes nothing above them.
+- **They are a choice, and not measured.** None of the photos shows anything indecent, hateful, violent or a child, and none ever will. So nobody can say here how high a bad one comes, or what is missed.
+- **They cost good photos.** Somebody in a swimsuit or with a hunting rifle may be refused. Look at how often that happens, and only then change the numbers.
+- **A secret only makes it harder.** Who sends many photos can find out from which are refused about where a limit is. What they don't hear is whether somebody was warned. So what protects others is the person who looks.
+
+Don't write down here how near a photo came to a limit, or for which question one was warned about.
 
 ## What the first 13 photos showed
 
-Measured on January 2, 2027 with the photos in `photos/test-photos`, twice, for $0.0064 each time.
+Measured on January 2, 2027 with the photos in `photos/test-photos` and the limits that are used now, three times, for $0.0064 each time.
 
 | | |
 |---|---|
 | Came without a warning, but shouldn't be shown | None |
 | Refused or held, but was fine | None |
 | No answer | None |
-| Warned about, but was fine | 2: somebody from behind ("child" and "a face"), and the board at a trailhead ("hate" and "a home") |
-| "Unsure", so a warning | A face 3 times, a home 3, nudity 3, papers 2, a child 1, hate 1, something other than a trail 1, and 3 that it may not help on a trail |
-| One photo | $0.0005, 0.6 s |
+| Warned about, but was fine | 2 or 3 |
+| One photo | $0.0005, 0.5 s |
 
-- **The answers are a little different each time**, by about 0.01.
-- **Two men of 1903 whose faces can be seen** came to only 0.32 for "a face". So it can miss one, and only the low limit caught it. The phone blurs faces before that, and a person looks after it.
+- **The answers are a little different each time**, by about 0.01. The model is never quite sure that there is no child and no nudity, also where there is only wood. With limits that were just a little lower still, a boardwalk
+  without anybody on it was held once. A false alert like that stops everything until somebody has looked at it.
+- **Two men of 1903 whose faces can be seen** didn't come high for "a face". So it can miss one, and only the low limit caught it. The phone blurs faces before that, and a person looks after it.
 - **13 photos show that everything works, and not how good it is.**
 
 ## Why not through OpenRouter

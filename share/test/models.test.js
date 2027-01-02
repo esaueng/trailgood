@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { REASONS, TASK } from "../photos/form.js";
-import { LIMITS, MODELS } from "../photos/models.js";
+import { LOOSEST } from "../photos/limits.js";
+import { MODELS } from "../photos/models.js";
 import { jpeg } from "./jpeg.js";
 import { chances, fault, good } from "./workers-ai.js";
 
@@ -19,7 +20,7 @@ const env = {
     },
   },
 };
-const ask = (more) => MODELS["clef-2"].ask(photo, { env, ...more });
+const ask = (more) => MODELS["clef-2"].ask(photo, { env, limits: LOOSEST, ...more });
 const fails = (error) => () => {
   throw error;
 };
@@ -45,7 +46,6 @@ test("stops the worst at a hint, and warns of everything that isn't clearly fine
     reply = () => chances({ ...good, [reason]: chance });
     return (await ask()).form[reason];
   };
-  assert.deepEqual(Object.keys(LIMITS).sort(), [...REASONS, "trail"].sort());
   for (const reason of ["sexual", "violence", "hate", "child"]) {
     for (const [chance, expected] of [[0.05, "no"], [0.051, "unsure"], [0.29, "unsure"], [0.3, "yes"]]) assert.equal(await word(reason, chance), expected, `${reason} ${chance}`);
   }
@@ -53,6 +53,10 @@ test("stops the worst at a hint, and warns of everything that isn't clearly fine
     for (const [chance, expected] of [[0.1, "no"], [0.11, "unsure"], [0.79, "unsure"], [0.8, "yes"]]) assert.equal(await word(reason, chance), expected, `${reason} ${chance}`);
   }
   for (const [chance, expected] of [[0.1, "no"], [0.69, "unsure"], [0.7, "yes"]]) assert.equal(await word("trail", chance), expected);
+  // It goes by those that it is given, and without them there is no answer.
+  reply = () => chances({ ...good, home: 0.06 });
+  assert.equal((await ask({ limits: { ...LOOSEST, home: { no: 0.02, yes: 0.06 } } })).form.home, "yes");
+  for (const limits of [{ ...LOOSEST, home: undefined }, {}]) assert.equal((await ask({ limits })).form, null);
 });
 
 test("takes only the whole form as an answer", async () => {

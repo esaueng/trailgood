@@ -11,5 +11,8 @@ export const chances = (form, { tokens = 2000, ...more } = {}) => ({
   ...more,
 });
 
+/** The limits as the secret has them (limits.js). The tests use the loosest there may be, and none that is really used. */
+export const asSecret = (limits) => Object.entries(limits).map(([name, { no, yes }]) => `${name} ${no} ${yes}`).join(", ");
+
 /** As it fails: with the number of its list of errors in front. */
 export const fault = (number, text = "Invented") => Object.assign(new Error(`${number}: ${text}`), { name: "AiError" });

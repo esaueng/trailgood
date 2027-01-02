@@ -573,7 +573,7 @@ whoever reads something ignores the fields and words that they don't know.
 | Address | Body | Needs | Answer |
 |---|---|---|---|
 | `GET /v1/photos` | | | 200 and [the list](#the-list-of-photos) |
-| `GET /v1/photos/picture/<id>` | | | 200 and the JPEG. 404 when it isn't on the list, or not any more |
+| `GET /v1/photos/picture/<id>` | | | 200 and the JPEG. 404 when it isn't on the list, or not any more, or isn't just the picture that a person has said yes to |
 | `POST /v1/photos` | [a photo](#a-photo) | session | 201, or 200 when the same one is there already |
 | `POST /v1/photos/take-back` | `{"format":1,"id":"…"}` | session | 204. Gone for good, also when it hadn't come yet |
 | `POST /v1/photos/report` | `{"format":1,"id":"…","reason":"…"}` | | 204, also when there is no such photo |
@@ -773,9 +773,9 @@ account can call its `check(photo, again)`. The [timer](#the-timer) of the servi
 
 The model is Clef 2, which Cloudflare runs itself. Nobody else is ever asked. When it gives no answer, the photo waits, and when it refuses to look at one, that is held and not asked about again.
 
-**It is very careful, and a person decides.** For nudity, violence, hate and children a hint is enough to refuse a photo, and less than that for a warning. For the rest a warning comes early, and only what is clear is refused:
-[MODELS.md](photos/MODELS.md#how-careful-it-is) has the numbers. Whatever it says, **no photo is shown before the owner has approved it on the admin page.** There is no setting that changes that, and no
-outcome that means "show it". Should it ever change, that is new code, and the numbers in `models.js` should first move to a secret, as everybody can read them here.
+**It is very careful, and a person decides.** For nudity, violence, hate and children a hint is enough to refuse a photo, and less than that for a warning. For the rest a warning comes early, and only what is clear is refused.
+[The numbers are a secret](#how-careful-the-check-is). Whatever it says, **no photo is shown before the owner has approved it on the admin page.** There is no setting that changes that, and no
+outcome that means "show it". The address of a picture looks once more that a person has said yes to just this one.
 
 | Outcome | When | What the service for photos then does |
 |---|---|---|
@@ -798,6 +798,24 @@ outcome that means "show it". Should it ever change, that is new code, and the n
 
 What it can't do: a picture can hide data in its colors. Drawing it anew mostly destroys that, but nobody can promise it.
 
+### How careful the check is
+
+[MODELS.md](photos/MODELS.md#how-careful-it-is) says what the limits do. The numbers are in the keychain of the owner's Mac, as "TrailGood photo limits", and as the secret `LIMITS` of the Worker `trailgood-photos`. **Never in a file, a commit,
+a pull request or a log.** They look like this, with all twelve questions, and the first number is up to where it is a "no", the second from where on a "yes":
+
+```
+sexual 0.01 0.02, violence 0.01 0.02, …, trail 0.98 0.99
+```
+
+`photos/limits.js` takes them only if all are there and none is looser than on January 2, 2027. Otherwise, and without the secret, nobody is asked and every photo waits.
+
+**To change them:** in Keychain Access, open "TrailGood photo limits", and change the text. Then measure, which takes them from there, and only then bring them to Cloudflare. They go through a pipe and aren't shown:
+
+```sh
+pnpm measure --pay --limit 0.10
+security find-generic-password -s "TrailGood photo limits" -a limits -w | pnpm exec wrangler secret put LIMITS --config photos/wrangler.jsonc
+```
+
 ### Measuring
 
 `photos/measure.js` asks the model about photos whose answers are known. It says for each question what was missed and what was refused wrongly, what shouldn't be shown but
@@ -809,7 +827,7 @@ pnpm measure --pay --limit 0.10               # asks Clef 2, for ten cents at mo
 pnpm measure --pay --limit 2 ../../my-photos  # photos of your own, with a labels.json as in photos/test-photos
 ```
 
-It needs no key. It asks by the account that Wrangler is signed in to (`pnpm exec wrangler login`). With more than one account, set `CLOUDFLARE_ACCOUNT_ID` for that one command. The photos have to be as light as after drawing them
+It needs no key, but [the limits](#how-careful-the-check-is) in the keychain. It asks by the account that Wrangler is signed in to (`pnpm exec wrangler login`). With more than one account, set `CLOUDFLARE_ACCOUNT_ID` for that one command. The photos have to be as light as after drawing them
 anew, for example made with `magick in.jpg -auto-orient -resize '1000x1000>' -colorspace sRGB -strip -define jpeg:extent=175KB out.jpg`.
 They go to Cloudflare, so take only photos that may.
 
@@ -860,7 +878,7 @@ Nothing of this is done. Each step needs the owner's go, in this order. Commands
 10. Try the drawing with the real Images once, with a photo that has a place, a copyright note and a color profile in it: `images` with
     `"remote": true` in `photos/wrangler.jsonc`, then `wrangler dev`. The tests only use the stand-in on this computer. Should Cloudflare write a JPEG
     that `picture.js` doesn't know, it would refuse every photo.
-11. Deploy it: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then, and needs no key. Then set `CHECK` to `"on"` there, with a pull request, and deploy it again. Nothing calls it yet.
+11. Deploy it: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then, and needs no key. Bring [its limits](#how-careful-the-check-is) there: without them every photo waits, and nothing says why. Then set `CHECK` to `"on"` there, with a pull request, and deploy it again. Nothing calls it yet.
 
 **The service.** Its account at Cloudflare needs **Workers Paid**. The free plan gives a request 10 ms of computing, and a photo of 1 MB can need more than that. It also gives a turn of the timer only 1,000 requests to
 the storage.

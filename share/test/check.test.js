@@ -97,7 +97,7 @@ test("draws a photo anew before anything else sees it, and gives back only the n
     // The model gets the new one, and nothing about it.
     for (const [given, more] of seen) {
       assert.equal(given, clean);
-      assert.deepEqual(Object.keys(more), ["env"]);
+      assert.deepEqual(Object.keys(more), ["env", "limits"]);
     }
   }
 });

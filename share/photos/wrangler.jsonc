@@ -1,5 +1,5 @@
 // Checks photos (../README.md, "Checking photos"). Not deployed. Only the timer of the service calls it, once that has photos switched on. It has no
-// storage. No account ID here, and it needs no secret.
+// storage. No account ID here. Its one secret is LIMITS, how careful it is (limits.js). Without it every photo waits.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "trailgood-photos",

@@ -8,8 +8,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { security } from "../routes/keychain.js";
 import { check } from "./check.js";
 import { REASONS } from "./form.js";
+import { limitsIn } from "./limits.js";
 import { MODELS } from "./models.js";
 import { faultOf } from "./picture.js";
 
@@ -77,8 +79,16 @@ export function report(name, labels, { rows, slipped, stopped, warned, without, 
   ].join("\n");
 }
 
+/** The limits that the check has at Cloudflare, from the keychain of this Mac, where they come from (../README.md, "How careful the check is"). Never shown. */
+export async function limitsHere(ask = security) {
+  const { status, said } = await ask(["find-generic-password", "-s", "TrailGood photo limits", "-a", "limits", "-w"]);
+  const limits = status === 0 ? limitsIn(said.trim()) : null;
+  if (!limits) throw new Error("The keychain of this Mac has no limits, or not as limits.js wants them.");
+  return limits;
+}
+
 /** Asks one model about each photo, some at once. */
-export async function measure(name, photos, env, limit, atOnce) {
+export async function measure(name, photos, { env, limits }, limit, atOnce) {
   const results = [];
   const one = async (photo) => {
     let form;
@@ -98,7 +108,7 @@ export async function measure(name, photos, env, limit, atOnce) {
     };
     const start = performance.now();
     // Drawing anew needs Cloudflare Images, so the photos have to be as that makes them.
-    const { outcome, reasons, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo });
+    const { outcome, reasons, why, fault } = await check(photo, { model, env, limits, spending, redraw: async () => photo });
     return { form, outcome, reasons, why: why ?? fault, said, cost, ms: performance.now() - start };
   };
   let next = 0;
@@ -141,13 +151,14 @@ async function main() {
   for (const name of names) console.log(`  ${name}: ${dollars(MODELS[name].most * photos.length)}, to ${MODELS[name].company}`);
   if (!values.pay) return console.log("Nothing was sent. With --pay the model is asked, for at most --limit dollars.");
 
+  const limits = await limitsHere();
   // Only now, as this already connects to Cloudflare.
   const { getPlatformProxy } = await import("wrangler");
   const { env, dispose } = await getPlatformProxy({ configPath: fileURLToPath(new URL("measure.wrangler.jsonc", import.meta.url)), persist: false });
   try {
     const limit = { spent: 0, most };
     for (const name of names) {
-      const results = await measure(name, photos, env, limit, atOnce);
+      const results = await measure(name, photos, { env, limits }, limit, atOnce);
       console.log(`\n${report(name, labels, score(labels, results))}`);
       const without = results.filter(({ form }) => !form).map(({ why, outcome, said }) => `"${why ?? outcome}"${said ? `: ${said}` : ""}`);
       for (const [why, some] of Object.entries(Object.groupBy(without, (why) => why))) console.log(`  no answer, ${some.length} times, ${why}`);

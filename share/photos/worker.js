@@ -2,6 +2,7 @@
 // model. It has no address: only another Worker of the same account can call check(), once one is bound to it.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { check } from "./check.js";
+import { limitsIn } from "./limits.js";
 import { MODELS } from "./models.js";
 import { redraw } from "./redraw.js";
 
@@ -18,7 +19,8 @@ export default class Photos extends WorkerEntrypoint {
     const { env } = this;
     const waits = { outcome: "waits", why: "off", ...(again && { again }) };
     const model = modelOf(env.MODEL);
-    if (env.CHECK !== "on" || !model) return waits;
+    const limits = limitsIn(env.LIMITS);
+    if (env.CHECK !== "on" || !model || !limits) return waits;
     const bytes = photo instanceof ArrayBuffer ? new Uint8Array(photo) : photo;
     const counter = env.SPENDING.get(env.SPENDING.idFromName("all"));
     // Millionths of a dollar. Without a limit that is a number nothing is spent.
@@ -27,6 +29,7 @@ export default class Photos extends WorkerEntrypoint {
       return await check(bytes, {
         model,
         env,
+        limits,
         again,
         redraw: (original) => redraw(original, env.IMAGES),
         spending: {
