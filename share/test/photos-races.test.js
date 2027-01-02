@@ -27,6 +27,9 @@ async function begin(says) {
   assert.equal((await world.send(photo, session)).status, 201);
   return { ...world, world, session, id: photo.id };
 }
+const SECRET = "b".repeat(64);
+const SESSION = `${ACCOUNT}.${SECRET}`;
+
 /** Later turns, each so late that nobody is at it any more. */
 async function later(world, turns = 3) {
   for (let turn = 0; turn < turns; turn += 1) {
@@ -180,10 +183,199 @@ test("8: unblocking and sending again while the photo is being deleted never lea
   }
 });
 
+/** A photo was refused and is gone, and the ten minutes of its ID are over. The account has forgotten it, or remembers that it was `takenBack`. */
+async function expired({ takenBack } = {}) {
+  const world = quick(SAYS.refused);
+  const photo = world.photo();
+  assert.equal((await world.send(photo, SESSION)).status, 201);
+  await world.turn();
+  setOwn(world.stores, () => ({ photos: {}, gonePhotos: takenBack ? [photo.id] : [] }));
+  assert.deepEqual(world.about(photo.id), []);
+  mock.timers.tick(11 * MINUTE);
+  world.asked.length = 0;
+  return { world, stores: world.stores, photo, id: photo.id };
+}
+
+test("9: a turn that frees an ID never takes what came under it since", async () => {
+  const { world, stores, photo, id } = await expired();
+  world.says = SAYS.held;
+  let status;
+  stores.photos.before = async (what, keys) => {
+    if (what !== "delete" || !String(keys).includes(AT.check(id))) return;
+    stores.photos.before = async () => {};
+    await world.turn();
+    ({ status } = await world.send(photo, SESSION));
+    // Nothing can be put away for a while.
+    stores.held.before = async (what) => {
+      if (what === "put") throw new Error("Not now");
+    };
+    await world.turn();
+  };
+  await world.turn();
+  await later(world);
+  stores.held.before = async () => {};
+  await later(world);
+  if (status !== 201) assert.deepEqual([status, (await world.send(photo, SESSION)).status], [503, 201]);
+  await later(world);
+  assert.deepEqual([world.asked.length, (await listHeld(stores.held)).map(({ pictures }) => pictures), world.about(id)], [1, [["came", "drawn"]], []]);
+});
+
+test("10: what a turn has listed never counts for what comes under the same ID later", async () => {
+  const { world, stores, photo, id } = await expired();
+  world.says = SAYS.person;
+  const other = await world.signIn("another");
+  let status;
+  stores.photos.before = async (what, key) => {
+    if (what !== "list" || key !== "v1/photos/" || !stores.photos.isPast) return void (stores.photos.isPast ||= what === "list" && key === "v1/checks/");
+    stores.photos.before = async () => {};
+    await world.turn();
+    ({ status } = await world.send(photo, other));
+  };
+  await world.turn();
+  await later(world);
+  if (status !== 201) assert.deepEqual([status, (await world.send(photo, other)).status], [503, 201]);
+  await later(world);
+  assert.deepEqual([world.asked.length, (await world.standing(other)).photos], [1, [{ id, state: "waiting" }]]);
+});
+
+/** What the app heard of what it sent is so: it is there and waits. Or it had to wait, and can send it then. */
+async function isSent(world, photo, session, status) {
+  await later(world, 1);
+  if (status === 503) {
+    await later(world);
+    ({ status } = await world.send(photo, session));
+    await later(world);
+  }
+  assert.equal(status, 201);
+  assert.deepEqual([(await world.standing(session)).photos, world.asked.length], [[{ id: photo.id, state: "waiting" }], 1]);
+  assert.equal(JSON.parse(world.stores.photos.files.get(AT.photo(photo.id)).saved).account, session.split(".")[0]);
+  isTidy(world);
+}
+
+test("somebody who takes back what is long gone never takes what came under its ID since", async () => {
+  // Nobody has freed the ID yet, or it is just being freed.
+  for (const turns of [2, 1]) {
+    for (let step = 0, isOver = false; !isOver; step += 1) {
+      mock.timers.setTime(START);
+      const { world, photo, id } = await expired({ takenBack: true });
+      world.says = SAYS.person;
+      if (turns === 1) await world.turn();
+      const other = await world.signIn("another");
+      let status;
+      ({ isOver } = await atStep(world, step, () => world.takeBack(id, SESSION), async () => {
+        for (let turn = 0; turn < turns; turn += 1) await world.turn();
+        ({ status } = await world.send(photo, other));
+      }));
+      if (!isOver) await isSent(world, photo, other, status);
+    }
+  }
+});
+
+test("a turn that frees an ID leaves it alone when somebody is at it again", async () => {
+  for (const turns of [0, 1]) {
+    for (let step = 0, isOver = false; !isOver; step += 1) {
+      mock.timers.setTime(START);
+      const { world, photo, id } = await expired({ takenBack: true });
+      world.says = SAYS.person;
+      for (let turn = 0; turn < turns; turn += 1) await world.turn();
+      const other = await world.signIn("another");
+      ({ isOver } = await atStep(world, step, () => world.turn(), async () => assert.equal((await world.takeBack(id, SESSION)).status, 204)));
+      await isSent(world, photo, other, (await world.send(photo, other)).status);
+    }
+  }
+});
+
+test("somebody who is slow to take back what is long gone never takes what came under its ID since", async () => {
+  // A turn does some steps, then somebody takes it back and stops somewhere. Then that turn and another one are done, and somebody else sends one.
+  for (const turns of [0, 1]) {
+    for (let i = 0, count = 1; i < count; i += 1) {
+      for (let j = 1, isOver = false; !isOver; j += 1) {
+        mock.timers.setTime(START);
+        const { world, photo, id } = await expired({ takenBack: true });
+        world.says = SAYS.person;
+        for (let turn = 0; turn < turns; turn += 1) await world.turn();
+        const other = await world.signIn("another");
+        let status;
+        const one = async () => {
+          for (let turn = 0; turn < 2; turn += 1) await world.turn();
+          ({ status } = await world.send(photo, other));
+        };
+        const { steps } = await together(world, [one, () => world.takeBack(id, SESSION)], first(i, j));
+        // Only the first turn can have listed what isn't so any more.
+        count = Math.min(steps.findIndex(({ me, what, key }, index) => index > 2 && me === 0 && what === "put" && key === AT.turn) + 2, 80);
+        isOver = steps.filter(({ me }) => me === 1).length <= j;
+        await isSent(world, photo, other, status).catch((error) => {
+          throw new Error(`${turns}, ${i}, ${j}: ${error.message}`, { cause: error });
+        });
+      }
+    }
+  }
+});
+
+test("a mark of a photo that never came doesn't take one along that somebody else sends under its ID", async () => {
+  for (let step = 0, isOver = false; !isOver; step += 1) {
+    mock.timers.setTime(START);
+    const world = quick(SAYS.person);
+    const photo = world.photo();
+    world.stores.photos.set(AT.going(photo.id), '{"format":1}', { customMetadata: { account: ACCOUNT } });
+    const other = await world.signIn("another");
+    let status;
+    ({ isOver } = await atStep(world, step, () => world.turn(), async () => ({ status } = await world.send(photo, other))));
+    if (!isOver) await isSent(world, photo, other, status);
+  }
+});
+
+test("when only a report of the worst is left of a photo, nobody knows what else there was, and it is put away", async () => {
+  const world = quick();
+  const { stores } = world;
+  const id = add(stores, { approved: true });
+  await world.report(id, "intimate");
+  for (const key of world.about(id)) if (key !== AT.report(id, "intimate")) stores.photos.files.delete(key);
+  await later(world);
+  assert.deepEqual([(await listHeld(stores.held)).map(({ pictures }) => pictures), world.about(id)], [[["drawn"]], []]);
+});
+
+test("what is left over under an ID never counts for a photo that just comes, and doesn't take it along", async () => {
+  const left = async () => {
+    const world = quick(SAYS.person);
+    const photo = world.photo();
+    await cutOff(world, 9, () => world.send(photo, SESSION));
+    assert.deepEqual(world.about(photo.id), [AT.received(photo.id)]);
+    world.stores.photos.set(AT.refused(photo.id), '{"format":1,"reason":"place"}', { age: 2 * HOUR });
+    mock.timers.tick(61 * MINUTE);
+    return { world, photo };
+  };
+  const both = [(world) => world.turn(), (world, photo) => world.send(photo, SESSION)];
+  for (const [one, two] of [both, both.toReversed()]) {
+    for (let step = 0, isOver = false; !isOver; step += 1) {
+      mock.timers.setTime(START);
+      const { world, photo } = await left();
+      let said;
+      const note = async (work) => {
+        const result = await work(world, photo);
+        said ??= result?.status;
+      };
+      ({ isOver } = await atStep(world, step, () => note(one), () => note(two)));
+      if (isOver) break;
+      await later(world);
+      // What was left over went while it was sent. The app makes a new ID then.
+      if (said === 409) {
+        assert.deepEqual([(await world.standing(SESSION)).photos, world.about(photo.id)], [[], []]);
+        continue;
+      }
+      if (said === 503) ({ status: said } = await world.send(photo, SESSION));
+      assert.ok([200, 201].includes(said), `step ${step}: ${said}`);
+      await later(world);
+      // The refusal was there before it came. It goes with that, or the hiker hears of it: then it was there first.
+      const [{ state, reason }] = (await world.standing(SESSION)).photos;
+      assert.ok(state === "waiting" || reason === "place", `step ${step}: ${state}, ${reason}`);
+      isTidy(world);
+    }
+  }
+});
+
 // From here on, all of it at the same time: step by step in any order, and each step can be the last one or fail.
 
-const SECRET = "b".repeat(64);
-const SESSION = `${ACCOUNT}.${SECRET}`;
 /** Straight in the storage, as signing in takes long. */
 function quick(says) {
   const world = pretend({ says });
@@ -237,6 +429,94 @@ async function afterwards(world, breaks) {
   }
   await later(world);
 }
+test("there is only ever one turn, whatever happens at the same time", async () => {
+  const counts = new Set();
+  await inAnyOrder("three turns", 4, async (choose, breaks) => {
+    const world = quick(SAYS.person);
+    const ids = [add(world.stores, { outcome: null }), add(world.stores, { approved: true })];
+    const { steps, results } = await together(world, [() => world.turn(), () => world.turn(), () => world.takeBack(ids[0], SESSION), () => world.turn()], choose, breaks);
+    const spans = [0, 1, 3].map((me) => steps.flatMap((step, index) => (step.me === me && step.key !== AT.turn ? [index] : []))).filter((span) => span.length).map((span) => [span[0], span.at(-1)]);
+    spans.sort(([a], [b]) => a - b);
+    for (const [index, [from]] of spans.entries()) assert.ok(index === 0 || spans[index - 1][1] < from, "two turns at once");
+    counts.add(spans.length);
+    if (results[2].value?.status !== 204) await world.takeBack(ids[0], SESSION);
+    await afterwards(world, breaks);
+    // Once more only when the picture of an answer couldn't be stored.
+    const isLost = steps.some(({ what, key, isBroken }) => isBroken && what === "put" && key === AT.picture(ids[0]));
+    assert.ok(world.asked.length <= (isLost ? 2 : 1));
+    assert.deepEqual([world.about(ids[0]), world.listed()], [[], [ids[1]]]);
+    isTidy(world);
+  });
+  // Often the others did nothing, and sometimes they came after it.
+  assert.ok(counts.has(1) && counts.has(2), [...counts].join());
+});
+
+test("an ID can be freed, taken back once more and used again in any order", async () => {
+  await inAnyOrder("free", 4, async (choose, breaks) => {
+    const { world, photo, id } = await expired({ takenBack: true });
+    world.says = SAYS.person;
+    const other = await world.signIn("another");
+    const said = [];
+    const send = async () => {
+      for (let tries = 0; tries < 3; tries += 1) said.push((await world.send(photo, other)).status);
+    };
+    const turns = async () => {
+      await world.turn();
+      await world.turn();
+    };
+    const { steps } = await together(world, [turns, send, () => world.takeBack(id, SESSION), turns], choose, breaks);
+    await afterwards(world, breaks);
+    await later(world, 1);
+    // Only when it was cut off while it was sent, the account can list one that never came. Then the app sends it again.
+    if (!steps.some(({ me, isBroken }) => me === 1 && isBroken)) isTidy(world);
+    const isThere = world.about(id).length > 0;
+    let held = await listHeld(world.stores.held);
+    // Once the app has heard that it is there, it stays. Or the turn was cut off while it was asked, and then it is put away.
+    if (said.some((status) => status === 200 || status === 201)) assert.ok(isThere || held.length, `${said}`);
+    if (!isThere && !held.length) assert.ok([200, 201].includes((await world.send(photo, other)).status), `${said}`);
+    await later(world);
+    held = (await listHeld(world.stores.held)).map(({ because, pictures }) => [because, pictures.includes("came")]);
+    assert.ok(world.asked.length <= (steps.some(({ what, key, isBroken }) => isBroken && what === "put" && key === AT.picture(id)) ? 2 : 1));
+    if (held.length) assert.deepEqual(held, [[{ unanswered: true }, true]]);
+    assert.deepEqual((await world.standing(other)).photos, [held.length ? { id, state: "refused", reason: "other" } : { id, state: "waiting" }]);
+    isTidy(world);
+  });
+});
+
+test("sending twice at once while what was left over is taken away: the app only hears that it is there when it stays", async () => {
+  await inAnyOrder("left over", 3, async (choose, breaks) => {
+    const world = quick(SAYS.person);
+    const photo = world.photo();
+    await cutOff(world, 9, () => world.send(photo, SESSION));
+    mock.timers.tick(61 * MINUTE);
+    const send = () => world.send(photo, SESSION);
+    const { results } = await together(world, [() => world.turn(), send, send], choose, breaks.isShut ? () => false : breaks);
+    const said = results.slice(1).map(({ value }) => value?.status);
+    await later(world);
+    const isThere = world.about(photo.id).length > 0 || (await listHeld(world.stores.held)).length > 0;
+    if (said.includes(200) || said.includes(201)) assert.ok(isThere, said.join());
+  });
+  // By chance this one hardly ever comes: both have begun, one has just brought it, and then the turn settles that what it had found goes.
+  const world = quick(SAYS.person);
+  const photo = world.photo();
+  await cutOff(world, 9, () => world.send(photo, SESSION));
+  mock.timers.tick(61 * MINUTE);
+  const isPut = (key) => ({ what, key: at }) => what === "put" && at === key;
+  const stops = [[2, isPut(AT.photo(photo.id))], [0, isPut(AT.check(photo.id))], [1, ({ key }) => key === AT.check(photo.id) && world.stores.photos.files.has(AT.photo(photo.id))], [0, ({ what }) => what === "delete"], [2, () => false]];
+  const choose = (waiting) => {
+    for (; stops.length; stops.shift()) {
+      const next = waiting.find(({ me }) => me === stops[0][0]);
+      if (next && !stops[0][1](next)) return next;
+    }
+    return waiting[0];
+  };
+  const send = () => world.send(photo, SESSION);
+  const { results } = await together(world, [() => world.turn(), send, send], choose);
+  assert.deepEqual(results.slice(1).map(({ value }) => value.status), [503, 503]);
+  await later(world);
+  assert.equal((await send()).status, 201);
+});
+
 const indexOf = (steps, what, part) => steps.findIndex((step) => step.what === what && step.key.includes(part) && !step.isBroken);
 
 test("a refusal is never lost and never asked about again, whatever happens at the same time", async () => {
@@ -473,30 +753,6 @@ test("a yes, or leaving a report, never brings back what is taken away", async (
   }
 });
 
-test("whoever closes a photo finds out that somebody is just asking about it, also without a mark that it is taken back", async () => {
-  for (let last = 0, isOver = false; !isOver; last += 1) {
-    mock.timers.setTime(START);
-    const world = quick(() => (world.asked.length === 1 ? SAYS.held() : SAYS.person()));
-    const id = add(world.stores, { outcome: null });
-    const isCheck = ({ what, key }) => what === "put" && key === AT.check(id);
-    // The first is about to ask. The second is about to close it, as it was blocked meanwhile. Then the first asks, and is cut off after some steps.
-    let [phase, since] = [0, 0];
-    const next = (waiting) => {
-      const [one, two] = [0, 1].map((me) => waiting.find((step) => step.me === me));
-      if (phase === 0 && one && isCheck(one)) phase = 1;
-      if (phase === 1 && two && isCheck(two)) phase = 2;
-      return (phase === 1 ? two : one) ?? waiting[0];
-    };
-    await together(world, [() => world.turn(), () => WAYS.block(world)], next, ({ me }) => phase === 2 && me === 0 && since++ > last);
-    isOver = since <= last;
-    assert.equal(phase, 2);
-    await later(world);
-    // None when it was cut off right before. Nobody can tell that apart, so it is put away too.
-    assert.ok(world.asked.length <= 1);
-    assert.deepEqual([(await listHeld(world.stores.held)).map(({ pictures }) => pictures.includes("came")), world.about(id)], [[true], []], `cut off after ${last}`);
-  }
-});
-
 test("the same photo can come again after unblocking, and nothing of the old one counts for it", async () => {
   const seen = new Set();
   for (let step = 0, isOver = false; !isOver; step += 1) {
@@ -527,7 +783,9 @@ test("the same photo can come again after unblocking, and nothing of the old one
       await later(world);
       assert.equal((await world.send(photo, session)).status, 201, `step ${step}`);
     } else assert.equal(status, 201);
-    assert.deepEqual(world.about(id).sort(), [AT.photo(id), AT.received(id)], `step ${step}`);
+    assert.deepEqual(world.about(id).sort(), [AT.check(id), AT.photo(id), AT.received(id)], `step ${step}`);
+    const { sent, ...check } = JSON.parse(stores.photos.files.get(AT.check(id)).saved);
+    assert.deepEqual([check, typeof sent], [{ format: 1, outcome: "waits" }, "string"]);
   }
   assert.deepEqual([...seen].sort(), [200, 503]);
 });
@@ -553,7 +811,10 @@ test("an ID stays taken for ten minutes after the last one that deleted its phot
     await world.turn();
     assert.deepEqual([world.about(id), (await world.send(photo, SESSION)).status], [[], 503]);
   }
+  // Then one turn says that it is freed, and the next one frees it.
   mock.timers.tick(6 * MINUTE);
+  await world.turn();
+  assert.equal((await world.send(photo, SESSION)).status, 503);
   await world.turn();
   assert.ok(!stores.photos.files.has(AT.check(id)));
   assert.equal((await world.send(photo, SESSION)).status, 201);

@@ -9,8 +9,12 @@
 //   Somebody reports it, or  They write the picture down with it, in the same file (`witnessed` in photo.js), and only who has looked at that file
 //   hands it over            deletes it. So whoever closes a photo sees it in time, or it is left over, and the timer puts it away from there. It doesn't
 //                            matter if the photo is gone by then, nor for how long nothing can be put away.
-//   The same ID comes again  checks/<id> stays for ten minutes after all else is gone, and while it is there nobody can send a photo under that ID
-//                            (`send` in service.js). So whoever still deletes, and is slower, is done by then, and never takes another photo along.
+//   The same ID comes again  checks/<id> stays for ten minutes after all else is gone, also when nothing was there, and while it is there nobody can send
+//                            a photo under that ID (`send` in service.js). So whoever still deletes, and is slower, is done by then, and never takes
+//                            another photo along. And whoever has just sent one writes there too, before the app hears that it is there.
+//
+// Only the timer frees an ID, and of that there is only ever one turn at a time. It marks the file as `freed` first, only if nobody has closed it anew,
+// and from then on nobody touches it or deletes anything under that ID. The end of the next turn deletes it.
 //
 // What is closed stays so, and is put away again before each try to delete it. held.js knows what a person has settled meanwhile.
 import { begun, edit, mark as note, sameAs, takeOff, turned, Unreadable } from "../routes/gone.js";
@@ -67,7 +71,7 @@ const bytesAt = async (storage, key) => {
 /** Only if it is still the version that was seen. What counts for finding it is in the metadata too, as that comes with the names. */
 export const putCheck = (storage, id, check, there) =>
   storage.put(AT.check(id), JSON.stringify({ format: 1, ...check }), {
-    onlyIf: sameAs(there), customMetadata: { outcome: check.outcome, ...(check.at !== undefined && { at: String(check.at) }), ...(check.closed && { closed: "yes" }) },
+    onlyIf: sameAs(there), customMetadata: { outcome: check.outcome, ...(check.at !== undefined && { at: String(check.at) }), ...(check.closed && { closed: "yes" }), ...(check.freed && { freed: "yes" }) },
   });
 
 /** What is known of a check that can't be read, from its metadata. What isn't counts as the worst. */
@@ -78,34 +82,38 @@ function guessed({ outcome, at } = {}) {
 }
 
 /**
- * Settles that a photo goes, before anything else is looked at. Gives what the check said about it, or null when there is nothing of that any more. Throws
- * while the check looks at it: then it has to wait. It says too which reports it `saw`, as all others came too late for whoever deletes it.
+ * Settles that a photo goes, before anything else is looked at, also when there is none: one could just be coming. Gives what the check said about it.
+ * Throws while the check looks at it: then it has to wait. It says too which reports it `saw`, as all others came too late for whoever deletes it.
  *
  * @param isSo Whether the reason still holds, for one that can end. It is asked after the file was read. So if it ends after that and the photo is sent
- * again, that changes the file (`wasSentAgain`), and all is looked at once more. Gives undefined when it has ended.
+ * (again), that changes the file (`wasSent`), and all is looked at once more. Gives undefined when it has ended, or when the ID is being freed. Then
+ * nothing of it may be deleted.
  */
 export async function close(storage, id, isSo) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(AT.check(id));
-    if (!there && !(await storage.head(AT.photo(id)))) return null;
     const check = there ? (storedCheck(await there.text()) ?? guessed(there.customMetadata)) : { outcome: "waits" };
+    if (check.freed) return undefined;
     // Written anew when that is a while ago, as the ID is only kept for so long from then on.
     if (check.closed && Date.now() - there.uploaded.getTime() < OWN / 2) return check;
     if (!check.closed && isAsked(check) && isBusy(check.at)) throw new Error("The check looks at it");
     if (isSo && !check.closed && !(await isSo())) return undefined;
     const { at, by, sent, ...rest } = check;
-    const saw = check.closed ? check.saw : [...(await namesIn(storage, `reports/${id}`))];
-    const after = { ...rest, ...(isAsked(check) && { outcome: "held", because: { unanswered: true } }), closed: true, saw };
+    // Of one that is gone already nobody knows what was reported.
+    const isKnown = there || (await storage.head(AT.photo(id)));
+    const saw = check.closed ? check.saw : isKnown ? [...(await namesIn(storage, `reports/${id}`))] : [];
+    // `by` makes it another version each time. The ETag is made of what is in the file, so without that nobody would see that it was closed anew.
+    const after = { ...rest, ...(isAsked(check) && { outcome: "held", because: { unanswered: true } }), closed: true, saw, by: random(8) };
     if (await putCheck(storage, id, after, there)) return after;
   }
   throw new Error("Too many at once");
 }
 
 /**
- * A photo that is there was sent once more, and its app will hear that it is there. Gives whether that is so: not when it was settled before that it goes.
+ * A photo was sent, now or once more, and its app will hear that it is there. Gives whether that is so: not when it was settled before that it goes.
  * While the check is at it nothing is written, as the answer wouldn't count any more. Nobody can close it then either.
  */
-export async function wasSentAgain(storage, id) {
+export async function wasSent(storage, id) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(AT.check(id));
     const check = there ? storedCheck(await there.text()) : { outcome: "waits" };
@@ -162,14 +170,18 @@ async function putAway({ PHOTOS_STORE: storage, HELD }, id, check) {
  * Deletes photos and all that is about them, but for what says that they were closed. Whatever says that they have to go is still there until the end.
  * The `open` ones keep the mark that they are being taken back. One that the check looks at, or that has to be put away and can't be now, stays until
  * that works. Nobody sees it meanwhile. What somebody reports after this has looked stays too, and the timer does the same with that.
+ *
+ * @param isSo As for `close`, with the ID. Whoever goes by what they have seen before says with it that this is still so.
  */
-export async function drop(env, ids, open = []) {
+export async function drop(env, ids, { open = [], isSo } = {}) {
   const storage = env.PHOTOS_STORE;
   const all = [];
   const seen = [];
   await each(ids, async (id) => {
     try {
-      seen.push(...(await putAway(env, id, await close(storage, id))));
+      const check = await close(storage, id, isSo && (() => isSo(id)));
+      if (!check) return;
+      seen.push(...(await putAway(env, id, check)));
       all.push(id);
     } catch {
       // The timer tries again.
@@ -181,10 +193,16 @@ export async function drop(env, ids, open = []) {
   await remove(storage, all.filter((id) => !open.includes(id)).map(AT.going));
 }
 
-/** The same, and off the list at once. That is written anew even when they aren't on it: the timer may be about to add them, and sees by that that it has to look again. */
-export async function forget(env, ids) {
+/** For `drop`: there is no photo under the ID, or the one that is there is from this account. */
+export const isFrom = (storage, account) => async (id) => {
+  const there = await storage.head(AT.photo(id));
+  return !there || there.customMetadata?.account === account;
+};
+
+/** The same for what an account has, and off the list at once. That is written anew even when they aren't on it: the timer may be about to add them, and sees by that that it has to look again. */
+export async function forget(env, ids, account) {
   await takeOff(env.PHOTOS_STORE, new Set(ids), PHOTOS);
-  await drop(env, ids);
+  await drop(env, ids, { isSo: isFrom(env.PHOTOS_STORE, account) });
 }
 
 /** From here on a photo is being taken back, whatever happens. */
@@ -206,7 +224,7 @@ export function leaving(env) {
     }
     return {
       mark: () => each(uploads, ([id, version]) => mark(storage, id, account, version)),
-      forget: async () => void (ids.size && (await forget(env, [...ids]))),
+      forget: async () => void (ids.size && (await forget(env, [...ids], account))),
     };
   };
 }
@@ -220,10 +238,12 @@ export async function finish(env) {
   // Those first whose photo is still there, as that always goes. The others only wait for their account, which can be for ever.
   const first = [...marks.filter(isHere), ...marks.filter((mark) => !isHere(mark))].slice(0, 50);
   const due = new Map();
+  const versions = new Map();
   await each(first, async ([id, more]) => {
     const photo = await storage.head(AT.photo(id));
     // This one came later than the mark, so the mark is done. Whether it counts is up to its account.
     if (photo && photo.version !== more?.version) return storage.delete(AT.going(id));
+    versions.set(id, more?.version);
     due.set(more?.account, [...(due.get(more?.account) ?? []), id]);
   });
   const [going, open, unreadable] = [[], [], new Set()];
@@ -238,6 +258,10 @@ export async function finish(env) {
       open.push(...ids);
     }
   });
-  await drop(env, [...going, ...open], open);
+  const isSo = async (id) => {
+    const photo = await storage.head(AT.photo(id));
+    return !photo || photo.version === versions.get(id);
+  };
+  await drop(env, [...going, ...open], { open, isSo });
   return unreadable;
 }
