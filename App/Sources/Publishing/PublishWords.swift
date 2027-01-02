@@ -115,5 +115,5 @@ enum PublishWords {
 
     /// When the sign-in couldn't be ended at Apple.
     static let endAtApple =
-        "Everything you published is deleted, but we couldn’t tell Apple. To end the sign-in there too, open Settings on your iPhone, tap your name, and remove TrailGood under “Sign in with Apple”."
+        "Your account and everything you published with it are deleted, but we couldn’t tell Apple. To end the sign-in there too, open Settings on your iPhone, tap your name, and remove TrailGood under “Sign in with Apple”."
 }

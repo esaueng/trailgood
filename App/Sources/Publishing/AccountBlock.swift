@@ -49,8 +49,8 @@ struct AccountBlock: View {
                 ActionLine(
                     isBusy ? "One moment" : "Delete your account",
                     hasPhotos
-                        ? "All routes you published and photos you sent go with it."
-                        : "Everything you published goes with it.", color: .stop
+                        ? "All routes you published and photos you sent with it go too."
+                        : "Everything you published with it goes too.", color: .stop
                 ) { ask = .delete }
                 .disabled(isBusy)
             }
@@ -72,11 +72,11 @@ struct AccountBlock: View {
                 SignInSheet(
                     title: "Delete your account?",
                     texts: [
-                        "All routes you published, or that still wait, are deleted from our server, and go from other iPhones with their next look for new trails. Whoever has saved a copy keeps it. Your own routes stay on this iPhone."
+                        "All routes you published with it, or that still wait, are deleted from our server, and go from other iPhones with their next look for new trails. Whoever has saved a copy keeps it. Your own routes stay on this iPhone."
                     ]
                         + (hasPhotos
                             ? [
-                                "The same goes for all photos you sent. Only when one may be against the law can we keep it, together with the others. Your own photos stay on this iPhone."
+                                "The same goes for all photos you sent with it. Only when one may be against the law can we keep it, together with the others. Your own photos stay on this iPhone."
                             ] : [])
                         + ["You can’t undo this. To show that it’s you, sign in once more."], isBusy: isBusy
                 ) { delete() }
