@@ -28,6 +28,7 @@ export const PUBLISHED = "published";
 /** Where things are in the storage. ../README.md, "What is stored of photos", says what they are and who writes them. */
 export const AT = {
   list: "v1/list.json",
+  turn: "v1/turn.json",
   photo: (id) => `v1/photos/${id}.json`,
   received: (id) => `v1/received/${id}.jpg`,
   picture: (id) => `v1/pictures/${id}.jpg`,
@@ -115,7 +116,9 @@ export function photosOf(own) {
  *   refused   With the `reason`. The timer deletes it.
  *   held      With `because`. The timer takes it to where those are (held.js).
  *
- * `closed` is there from when it is settled that the photo goes, and never goes away again (`close` in gone.js). With it, `saw` has the reports of then.
+ * `closed` is there from when it is settled that the photo goes, and never goes away again (`close` in gone.js). With it, `saw` has the reports of then,
+ * and `by` is another one each time.
+ * `freed` comes last: the photo is long gone, nobody touches this any more, and the timer deletes it with its next turn.
  *
  * Undefined when the service can't have written it.
  */
@@ -130,7 +133,7 @@ export function storedCheck(text) {
 }
 /** Somebody has the check look at it, or was cut off while they did. */
 export const isAsked = (check) => check?.outcome === "waits" && check.at !== undefined;
-/** ms. Longer than a turn or a request can take. For so long a photo belongs to the turn that looks at it, and its ID to whoever deletes it. */
+/** ms. Longer than a request can take, or a turn for one photo. For so long a photo belongs to the turn that looks at it, and its ID to whoever deletes it. */
 export const OWN = 600_000;
 export const isBusy = (at) => Math.abs(Date.now() - Number(at ?? NaN)) < OWN;
 

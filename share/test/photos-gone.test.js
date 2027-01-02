@@ -57,7 +57,12 @@ test("sending can be cut off anywhere: done again it is there once, and else not
       // What never came is listed by the account alone, and the app may send it again.
       if (!isThere) {
         assert.deepEqual(world.about(photo.id), []);
-        assert.ok([200, 201].includes((await world.send(photo, session)).status));
+        // Where its picture was left over, that has just been taken away, and for a while nothing can come under the ID.
+        const { status } = await world.send(photo, session);
+        if (status === 503) {
+          await settle(world);
+          assert.equal((await world.send(photo, session)).status, 201);
+        } else assert.equal(status, 201);
         await settle(world);
       }
       isTidy(world);

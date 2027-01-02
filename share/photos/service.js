@@ -5,7 +5,7 @@ import { answer, JSON_TYPE, NOTHING_YET, sent, session, tell } from "../routes/a
 import { putList, takeOff } from "../routes/gone.js";
 import { AT as ROUTES, idOf, isID, jsonOf, linesOf, numberOf, Refused } from "../routes/route.js";
 import { ACCOUNT } from "../routes/service.js";
-import { drop, editPhotos, forget, mark, openReports, PHOTOS, takenBack, wasSentAgain, without } from "./gone.js";
+import { drop, editPhotos, forget, isFrom, mark, openReports, PHOTOS, takenBack, wasSent, without } from "./gone.js";
 import { isOverdue, wasHeld } from "./held.js";
 import { AT, GRAVE, PHOTO, photoIn, PUBLISHED, REPORTS, toStore, witnessed } from "./photo.js";
 import { nameOf } from "./picture.js";
@@ -126,14 +126,17 @@ async function send(request, env) {
     return { photos: { ...photos, [id]: null } };
   }, signedOut);
   // It stays, unless it was settled meanwhile that it goes. Whoever is about to settle that finds out that it was sent again, and looks once more.
-  if (wasThere && isListed && !(await wasSentAgain(storage, id))) throw new Refused(503);
+  if (wasThere && isListed && !(await wasSent(storage, id))) throw new Refused(503);
   // Somebody has looked at it since. The app hears about that from the account.
   if (wasThere || isDecided) return tell(200);
   if (isTaken) throw new Refused(409, "taken");
 
   const isStored = (await bring(storage, id, account, picture, photo.sha256)) && (await storage.put(AT.photo(id), text, { onlyIf: NOTHING_YET, customMetadata: { account } }));
   if (!isStored) {
-    if (await isSame()) return tell(200);
+    if (await isSame()) {
+      if (!(await wasSent(storage, id))) throw new Refused(503);
+      return tell(200);
+    }
     // Not when this account is sending it at the same time, with another picture. That one counts.
     const theirs = [await storage.head(AT.received(id)), await storage.head(AT.photo(id))];
     if (!theirs.some((there) => there?.customMetadata?.account === account)) await editPhotos(env, account, ({ photos }) => ({ photos: without(photos, [id]) }));
@@ -142,15 +145,22 @@ async function send(request, env) {
   // Left over from a try long ago, and the timer has just taken it away.
   await bring(storage, id, account, picture, photo.sha256);
 
+  // Somebody can have settled just before it came that what was left under this ID goes. Then it goes too. From here on they see that it is there.
+  const isKept = await wasSent(storage, id);
   // It was taken back, or the account deleted, while this was under way.
   const now = await routes.get(ROUTES.account(account));
   const own = now && JSON.parse(await now.text());
   if (!own || own.deleting || !Object.hasOwn(own.photos ?? {}, id)) {
     // Like any other, as the check may look at it already.
-    await drop(env, [id]);
+    await drop(env, [id], { isSo: isFrom(storage, account) });
     if (!own || own.deleting) throw new Refused(401, "signIn");
     // Else it was blocked meanwhile.
     throw own.gonePhotos?.includes(id) ? new Refused(410, "takenBack") : new Refused(503);
+  }
+  if (!isKept) {
+    await drop(env, [id]);
+    await editPhotos(env, account, ({ photos }) => (photos[id] === null ? { photos: without(photos, [id]) } : undefined));
+    throw new Refused(503);
   }
   return tell(201);
 }
@@ -181,7 +191,7 @@ async function takeBack(request, env) {
     throw error;
   }
   // One that never came has left nothing. Else all of it again, also when an earlier try was cut off.
-  await (isKnown ? forget(env, [id]) : storage.delete(AT.going(id)));
+  await (isKnown ? forget(env, [id], account) : storage.delete(AT.going(id)));
   return say(204);
 }
 
