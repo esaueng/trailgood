@@ -146,6 +146,17 @@ for (const [name, answer] of both) {
     assert.deepEqual(await ask(name), { form: good, cost: null });
   });
 
+  test(`${name}: doesn't know the cost when the tokens aren't counted, and never takes it for nothing`, async () => {
+    const named = name === "clef-2" ? ["input_tokens"] : ["prompt_tokens", "completion_tokens"];
+    for (const missing of named) {
+      for (const strange of [null, undefined, "", "2000", -1, 1.5, [], true, ...(missing === "completion_tokens" ? [] : [0])]) {
+        const usage = { input_tokens: 2000, prompt_tokens: 2000, completion_tokens: 100, [missing]: strange };
+        reply = () => (name === "clef-2" ? chances(good, { usage }) : message(good, {}, { usage }));
+        assert.deepEqual(await ask(name), { form: good, cost: null }, `${missing}: ${JSON.stringify(strange)}`);
+      }
+    }
+  });
+
   test(`${name}: tells what went wrong only to who asks for it`, async () => {
     reply = () => fault(404);
     const heard = [];

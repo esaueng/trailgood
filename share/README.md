@@ -546,9 +546,15 @@ nothing there. To take all routes from the phones, leave it on and take them dow
 ## Photos for other hikers
 
 **Agreed on January 1, 2027, and being built. Nothing of it is there yet.** This is what the app, the service and the admin site each
-keep to, so that they can be built side by side. Everything about it is behind `PHOTOS` in `wrangler.jsonc`. While that isn't `"on"`, each
-address below answers 404 like any other that doesn't exist, `GET /v1/account` says nothing about photos, and nothing of it is read or
-stored. The app has a switch of its own, `HikerPhotos.isLive`.
+keep to, so that they can be built side by side. The app has a switch of its own, `HikerPhotos.isLive`. The service has `PHOTOS` in `wrangler.jsonc`:
+
+| `PHOTOS` | |
+|---|---|
+| `"off"`, or anything else | Before the first photo. Each address below answers 404 like any other that doesn't exist, `GET /v1/account` says nothing about photos, and nothing of it is read or stored |
+| `"on"` | All of it |
+| `"closed"` | **To stop it once there are photos.** Sending is a 503. The list is there and empty, with a new `number`, so that phones delete what they have, and no picture is given out. Everything that takes something away goes on: taking back, reports, deleting the account, blocking, a person's "no", and the timer that carries it out. Nothing is sent to the check |
+
+Never go back to `"off"` once a photo has come: nobody could take one back any more, and a deleted account would leave its photos behind.
 
 What others get is a picture, the trail, a spot on it, and the month. No name, no words, no day, no path, and not who took it. We can know
 no more than that two photos are from the same account. **Nobody else gets a photo before the [check](#checking-photos) and a person have
@@ -652,18 +658,20 @@ photo that the check has no outcome for after 30 days is deleted and `refused` w
 
 ### The modules for reviewing photos
 
-Plain functions in `photos/review.js`, by the rules of [those for routes](#the-modules-for-the-review), with the same `Problem`s. `storage` is the one for photos.
+Plain functions in `photos/review.js`, by the rules of [those for routes](#the-modules-for-the-review), with the same `Problem`s. `stores` is `{ photos, routes }`, both storages, as the accounts and who is blocked are
+in the one for routes. **Each function looks at the account anew**, and not only when a photo is opened: one that isn't listed by its account any more, or whose account is blocked or is being
+deleted, is `gone` or `blocked`. And what a person has said "yes" to goes onto the list only if that still holds when the Worker makes it.
 
 | | Gives | |
 |---|---|---|
-| `overview(storage)` | `{ waiting, published, reported, checking, unreadable }` | `waiting`: IDs for a person to look at, the oldest first. `reported`: `{ id, reasons }` of those that are hidden now. `checking`: how many the check isn't done with |
-| `readPhoto(storage, id)` | `{ id, trail, at, month, account, state, open, reports, reason, sha256, bytes, width, height }`, or `null` | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them |
-| `readPicture(storage, id)` | The bytes of the JPEG, or `null` | |
-| `approve(storage, photo)` | nothing | `photo` as it was read and **shown** |
-| `decline(storage, id, reason)`, `takeDown(storage, id, reason)` | nothing | For one that waits, for one that is published or hidden |
-| `keep(storage, id)` | nothing | The reports are settled, and it is shown again |
+| `overview(stores)` | `{ waiting, published, reported, checking, unreadable }` | `waiting`: IDs for a person to look at, the oldest first. `reported`: `{ id, reasons }` of those that are hidden now. `checking`: how many the check isn't done with |
+| `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, reason, sha256, bytes, width, height }`, or `null` | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them |
+| `readPicture(stores, id)` | The bytes of the JPEG, or `null` | |
+| `approve(stores, photo)` | nothing | `photo` as it was read and **shown**. With a report that it doesn't have, this is `changed` |
+| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden |
+| `keep(stores, photo)` | nothing | `photo` as it was read and **shown**. Only the `reports` that it has are settled. It is shown again if there is no other by then, and else this is `changed` |
 
-Blocking an account is `block` and `unblock` of `routes/review.js`, and is for photos and routes together. How many are held, `held(storage)` of `photos/held.js` says.
+Blocking an account is `block` and `unblock` of `routes/review.js`, and is for photos and routes together. How many are held, `held(storage)` of `photos/held.js` says, with the storage for those.
 
 ## Checking photos
 

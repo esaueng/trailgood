@@ -208,6 +208,19 @@ test("never asks the backup because of what the first model said, or when it won
   assert.equal((await check(clean, how)).why, "limit");
 });
 
+test("gives a photo that the first model once refused to nobody else, however often it gives no answer after that", async () => {
+  for (const misses of [0, TRIES - 1, TRIES, TRIES + 5]) {
+    let { again } = await check(clean, pretended({ why: "refused" }, { backup: nobody, again: counted(0, misses) }).how);
+    assert.deepEqual(again, counted(1, 0));
+    for (let time = 0; time < TRIES + 2; time += 1) {
+      const answer = await check(clean, pretended({ why: "model" }, { backup: nobody, again }).how);
+      assert.deepEqual([answer.outcome, answer.why], ["waits", "model"]);
+      again = answer.again;
+    }
+    assert.deepEqual(again, counted(1, 0));
+  }
+});
+
 test("lets the photo wait when the backup gives no answer either, and has no room without money", async () => {
   const again = counted(0, TRIES - 1);
   for (const [answer, why] of [[{ why: "model", cost: null }, "model"], [{ form: null }, "form"], [{ why: "closed", cost: 0 }, "closed"]]) {

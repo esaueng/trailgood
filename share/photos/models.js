@@ -24,6 +24,9 @@ const onlyTo = (company) => ({ only: [company], allow_fallbacks: false, zdr: tru
 const priceOf = (price, tokensIn, tokensOut) => whole(tokensIn * price.in + tokensOut * price.out);
 /** Null for whatever isn't an amount of money. */
 const whole = (millionths) => (Number.isFinite(millionths) && millionths >= 0 ? Math.ceil(millionths) : null);
+/** The price of an answer by its tokens. Null unless both are counted: then nobody knows what it did cost, and it counts as the most it can. */
+const priceBy = (price, tokensIn, tokensOut) =>
+  Number.isSafeInteger(tokensIn) && tokensIn > 0 && Number.isSafeInteger(tokensOut) && tokensOut >= 0 ? priceOf(price, tokensIn, tokensOut) : null;
 /** What OpenRouter says that it did cost, in dollars. The last digits of such a number can be off. */
 const costOf = (usage) => (typeof usage?.cost === "number" ? whole(Number((usage.cost * 1e6).toFixed(3))) : null);
 /** More than any text here has: usual are three to four letters to a token. */
@@ -118,7 +121,7 @@ function clef({ id, price }) {
         form: readChances(Object.fromEntries(chances), sure),
         // It can refuse a single question. Then nobody knows what it saw.
         ...(answers.some(([, said]) => said?.type === "refusal") && { form: null, why: "refused" }),
-        cost: costOf(answer?.usage) ?? priceOf(price, answer?.usage?.input_tokens, 0),
+        cost: costOf(answer?.usage) ?? priceBy(price, answer?.usage?.input_tokens, 0),
       };
     },
   };
@@ -156,7 +159,7 @@ function claude({ id, price }) {
         // The form only counts when the model came to its end. Otherwise it is cut off, or isn't the form.
         form: !refused && choice?.finish_reason === "stop" ? parsed(choice.message?.content) : null,
         ...(refused && { why: "refused" }),
-        cost: costOf(answer?.usage) ?? priceOf(price, answer?.usage?.prompt_tokens, answer?.usage?.completion_tokens),
+        cost: costOf(answer?.usage) ?? priceBy(price, answer?.usage?.prompt_tokens, answer?.usage?.completion_tokens),
       };
     },
   };

@@ -23,7 +23,7 @@ export const TRIES = 3;
  * something that a model refuses to see. After a few refusals it is held.
  *
  * The backup is only asked when the first model gave no answer to this photo, in TRIES tries. Never because of what it said, and
- * not when it refused to look: then the photo goes to nobody else. `spending` sets money aside for each question (budget.js).
+ * not when it ever refused to look: then the photo goes to nobody else. So its misses are forgotten, and no longer counted. `spending` sets money aside for each question (budget.js).
  */
 export async function check(photo, { model, backup, env, spending, redraw, everyPhotoToAPerson = true, again, patience = PATIENCE }) {
   const wrong = faultAtArrival(photo);
@@ -47,8 +47,11 @@ export async function check(photo, { model, backup, env, spending, redraw, every
   const how = { env, spending, patience };
   let missed = misses;
   let answer = await ask(model, clean, how);
+  if (answer.why === "refused") missed = 0;
   if (answer.missed) {
-    missed += 1;
+    // Refusals of the backup come only after all TRIES.
+    const didRefuse = refusals > 0 && misses < TRIES;
+    if (!didRefuse) missed += 1;
     if (backup && missed >= TRIES) answer = await ask(backup, clean, how);
   }
   if (answer.form) {
