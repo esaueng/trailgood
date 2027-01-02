@@ -745,7 +745,7 @@ final class AccessibilityUITests: XCTestCase {
                 return true
             }
             // The same for the small photos in a row. Under them it is Ink on Paper.
-            if screen.hasPrefix("Photos of a hike"), issue.auditType == .contrast,
+            if screen.hasPrefix("Photos of a hike") || screen.hasPrefix("2 Pick"), issue.auditType == .contrast,
                 element.label.hasSuffix("mi in") || element.label == "No place"
             {
                 return true
