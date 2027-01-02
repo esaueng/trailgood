@@ -29,6 +29,13 @@ enum RouteList {
     private struct Number: Decodable { var number: Int }
     static func number(of data: Data) -> Int? { (try? JSONDecoder().decode(Number.self, from: data))?.number }
 
+    /// Whether `old`, which is on this iPhone, is the newer one of the two. The list of photos has the same rule.
+    static func isNewer(_ old: Data, than new: Data, at now: Date) -> Bool {
+        guard let have = number(of: old), have > number(of: new) ?? 0 else { return false }
+        // The numbers are ms. One from the future is wrong, and would keep out every list for who knows how long.
+        return Double(have) / 1000 < now.timeIntervalSince1970 + RouteShelf.day
+    }
+
     /// One that can't be read is left out, and the others are used.
     struct Entry: Decodable {
         var route: PublishedRoute?
@@ -98,11 +105,7 @@ public struct RouteShelf: Sendable {
     /// In place of the old one, which stays when this isn't a list, or an older one. What isn't in it is gone with that.
     public func take(_ data: Data, at now: Date = .now) throws {
         let routes = try RouteList.read(data, keys: keys)
-        if let have = (try? Data(contentsOf: list)).flatMap(RouteList.number(of:)),
-            have > RouteList.number(of: data) ?? 0,
-            // The numbers are ms. One from the future is wrong, and would keep out every list for who knows how long.
-            Double(have) / 1000 < now.timeIntervalSince1970 + Self.day
-        {
+        if let have = try? Data(contentsOf: list), RouteList.isNewer(have, than: data, at: now) {
             // It has been asked for today all the same.
             try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: list.path)
             return

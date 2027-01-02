@@ -91,14 +91,14 @@
             }
         }
 
-        private static let neverLeft: Set<URLError.Code> = [
+        static let neverLeft: Set<URLError.Code> = [
             .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive, .cannotFindHost,
             .dnsLookupFailed, .cannotConnectToHost,
         ]
     }
 
     /// Takes one answer as it comes, and stops as soon as it is longer than it may be: with gzip, a small one can become any size here.
-    private final class Answer: NSObject, URLSessionDataDelegate {
+    final class Answer: NSObject, URLSessionDataDelegate {
         private struct State {
             var data = Data()
             var status = 0
