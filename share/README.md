@@ -760,7 +760,7 @@ deleted, is `gone` or `blocked`. And what a person has said "yes" to goes onto t
 | `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, settled, reason, sha256, bytes, width, height }`, or `null` when it is gone or the check isn't done | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them. `reports`: what nobody has looked at yet. `settled`: the reports that a person has looked at and left |
 | `readPicture(stores, id)` | The bytes of the JPEG, or `null` | |
 | `approve(stores, photo)` | nothing | `photo` as it was read and **shown**. With a report that it doesn't have, this is `changed` |
-| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
+| `decline(stores, id, reason, { sha256 })`, `takeDown(stores, id, reason, { sha256 })` | nothing | For one that waits, for one that is published or hidden. `sha256` is that of the picture that was shown, and another one is `changed`. Nobody can send another one under the same ID until ten minutes after all of it is gone, so that can't happen between this and the answer. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
 | `keep(stores, photo)` | nothing | `photo` as it was read and **shown**. Only the `reports` that it has are settled. It is shown again if there is no other by then, and else this is `changed` |
 
 | `isLocked(photo)` | `true` or `false` | Whether it [may be evidence](#what-is-held), from `open`, `reports` and `settled` of `readPhoto` |

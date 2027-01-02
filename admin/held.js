@@ -95,5 +95,5 @@ export const take = (env, { id, sha256, looked }) =>
       });
       if (isReadable) fail(409, "This isn't the photo that was shown.", "changed");
     } else if (typeof sha256 !== "string" || !SHA.test(sha256)) fail(400, "It isn't clear which photo was looked at.");
-    return tell({ name: await handOver(stores, id, { looked: looked === true, sha256 }) });
+    return tell({ name: await handOver(stores, id, { looked: looked === true && sha256 !== undefined, sha256 }) });
   });

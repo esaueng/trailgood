@@ -15,6 +15,8 @@ const name = () => location.hash.slice(1);
 let clear = () => {};
 /** The same, when the page isn't seen any more. */
 let gone = () => {};
+/** When somebody comes back to the page. */
+let here = () => {};
 /** When one was seen clearly in this visit, by name. Also when that couldn't be noted: a report has to be true about it. */
 const sawAt = new Map();
 /** The alert as it is now, as somebody can have looked at it or settled it in another window. */
@@ -182,7 +184,8 @@ async function report(which) {
 }
 
 function form(alert) {
-  const all = facts(alert);
+  let all = facts(alert);
+  const list = element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, all);
   const copied = element("p", { role: "status" });
   const problem = element("p", { role: "alert" });
   const input = element("input", { id: "number", autocomplete: "off", inputMode: "numeric", maxLength: 40 });
@@ -198,7 +201,7 @@ function form(alert) {
       li("Don't save or copy the picture for it. If they ask for it, ask them how they want to get it."),
       li("Come back with the number of the report, and type it in below.")),
     element("h2", {}, "The facts"),
-    element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, all),
+    list,
     element("div", { className: "row" }, button("Copy the facts", async () => {
       copied.textContent = await navigator.clipboard.writeText(all).then(() => "Copied.", () => "This browser doesn't let us. Select the text and copy it.");
     })),
@@ -224,6 +227,14 @@ function form(alert) {
     text("Then everything about it is kept for a year, as the law asks, with the account and its other photos. The account is blocked, so nobody can use it to send anything.", "soft"),
     problem, go),
   );
+  // Somebody can have looked at it in another window meanwhile. What was typed in stays.
+  here = async () => {
+    const now = await read(alert.name).catch(() => null);
+    if (!now || !list.isConnected || facts(now) === all) return;
+    Object.assign(alert, now);
+    list.textContent = all = facts(alert);
+    copied.textContent = "The facts have changed just now. Copy them again.";
+  };
   begin();
 }
 
@@ -298,5 +309,7 @@ for (const event of ["contextmenu", "dragstart"]) addEventListener(event, (one) 
 document.addEventListener("visibilitychange", () => document.hidden && gone());
 addEventListener("pagehide", () => gone());
 addEventListener("blur", () => gone());
+addEventListener("focus", () => here());
+document.addEventListener("visibilitychange", () => document.hidden || here());
 addEventListener("hashchange", show);
 await show();

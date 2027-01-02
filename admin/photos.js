@@ -95,8 +95,8 @@ export const keepIt = (env, body) => {
   const photo = seen(body);
   return doing("keep", photo, (stores) => keep(stores, photo))(env);
 };
-export const refuse = (env, { id, sha256, reason }) => doing("decline", { id, sha256 }, (stores) => decline(stores, id, reason))(env);
-export const down = (env, { id, sha256, reason }) => doing("takeDown", { id, sha256 }, (stores) => takeDown(stores, id, reason))(env);
+export const refuse = (env, { id, sha256, reason }) => doing("decline", { id, sha256 }, (stores) => decline(stores, id, reason, { sha256 }))(env);
+export const down = (env, { id, sha256, reason }) => doing("takeDown", { id, sha256 }, (stores) => takeDown(stores, id, reason, { sha256 }))(env);
 
 const blocking = (act) => (env, { account }) =>
   within(env, async ({ routes }) => {

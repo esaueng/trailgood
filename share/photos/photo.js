@@ -181,6 +181,7 @@ export const GRAVE = ["child", "intimate"];
 /**
  * What such a report, or a person who hands a photo over, writes down with the picture itself in it. So whatever becomes of the photo in the same
  * moment, all that is needed to put it away is there as soon as anybody has said so. Undefined when the photo is gone, or its picture is as it is going.
+ * `more` gives what else is written down, once the bytes of the picture are there.
  */
 export async function witnessed(storage, id, more) {
   const there = await storage.get(AT.photo(id));
@@ -197,7 +198,7 @@ export async function witnessed(storage, id, more) {
   const bytes = picture ? new Uint8Array(await picture.arrayBuffer()) : undefined;
   let letters = "";
   for (let at = 0; at < bytes?.length; at += 32_768) letters += String.fromCharCode(...bytes.subarray(at, at + 32_768));
-  const text = JSON.stringify({ format: 1, ...more, photo, arrived: there.uploaded, open, picture: letters ? btoa(letters) : undefined });
+  const text = JSON.stringify({ format: 1, ...(await more?.(bytes)), photo, arrived: there.uploaded, open, picture: letters ? btoa(letters) : undefined });
   return { text, photo, arrived: there.uploaded, bytes };
 }
 /** The same from what was written: `{ photo, arrived, open, drawn, looked }`, or undefined when it has no picture. */

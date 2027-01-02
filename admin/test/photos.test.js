@@ -176,6 +176,15 @@ test("nothing is decided about another picture than the one that was shown, also
   assert.equal((await post("/api/photos/take-down", { id, sha256: now.sha256, reason: "other" })).status, 200);
 });
 
+test("nobody has looked at a photo that came under the same ID, also when what the check said about it is damaged", async () => {
+  const shown = await add(1, { open: [] });
+  await add(1, { open: [], picture: await draw("hiker") });
+  await damage(stores, shown.id);
+  const { name } = await json(held("take", { id: shown.id, sha256: shown.sha256, looked: true }));
+  assert.equal((await json(held("read", { name }))).looked, null);
+  assert.deepEqual(await codeOf(await held("clear", { name })), [409, "unseen"]);
+});
+
 test("a report that comes while the picture is on its way keeps it from being given out", async () => {
   const { id } = await add(1, { open: ["child"], isPublished: true });
   // Right after the bytes were read, as the last moment in which it can come.

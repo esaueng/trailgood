@@ -285,23 +285,30 @@ async function copyOthers({ photos, routes, held: storage }, name, files, accoun
  * also when it can't be put away now, the Worker does that later from there (gone.js).
  *
  * @param {{ looked?: boolean, sha256?: string }} how `looked`: only `true` when the person has really seen the picture clearly. A report has to be true about
- * that. `sha256`: that of the picture that was shown, as in `readPhoto`. If another one is there by now under the same ID, this is `changed`.
+ * that. `sha256`: that of the picture that was shown, as in `readPhoto`. If another one is there by now under the same ID, this is `changed`. If a file
+ * is damaged, so that nobody can tell, it is handed over all the same, and nobody has looked at it yet.
  * @returns {Promise<string>} The name of the alert.
  */
 export async function handOver({ photos, held: storage }, id, { looked, sha256 } = {}) {
   const there = isID(id) ? await photos.get(AT.photo(id)) : null;
   const said = there && (await photos.get(AT.check(id)));
-  const check = said && storedCheck(await said.text());
+  const check = said ? storedCheck(await said.text()) : undefined;
   const outcome = check?.outcome ?? said?.customMetadata?.outcome;
   // Nobody has seen one that the check isn't done with.
   if (!isForPeople(outcome)) throw gone();
   if (sha256 !== undefined && check && check.sha256 !== sha256) throw new Problem("changed", "This isn't the photo that was shown.");
-  const seen = looked === true ? new Date().toISOString() : undefined;
-  const witness = await witnessed(photos, id, { looked: seen });
+  let seen = looked === true ? new Date().toISOString() : undefined;
+  const witness = await witnessed(photos, id, async (bytes) => {
+    // A look only counts for the very bytes that are put away. They can be damaged, or what was said about them.
+    const isIt = bytes ? (await nameOf(bytes)) === sha256 : Boolean(check);
+    if (sha256 !== undefined && !isIt) seen = undefined;
+    return { looked: seen };
+  });
   if (!witness) {
     // The Worker is just deleting it. If somebody handed it over before, it was put away.
-    const [name] = (await folders(storage, `${id}-`)).keys();
-    if (name) return name;
+    for (const name of (await folders(storage, `${id}-`)).keys()) {
+      if (sha256 === undefined || (await jsonAt(storage, at(name, "about.json")))?.files?.[PICTURES.drawn]?.sha256 === sha256) return name;
+    }
     throw gone();
   }
   // That somebody has seen it is never written over by somebody who hasn't, nor the picture by nothing.

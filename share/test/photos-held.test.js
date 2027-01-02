@@ -363,6 +363,41 @@ test("handing over gives the name of the alert, and only takes the photo that wa
   assert.equal(await held.handOver(stores, other), `${other}-${saved(stores.photos, AT.photo(other)).sha256}`);
 });
 
+test("a look counts only for the very picture that is handed over", async () => {
+  // Damaged: what the check said, the picture, or both. Nobody can tell then whether it is the one that was seen.
+  for (const [damaged, looked] of [[[], true], [["check"], true], [["picture"], false], [["check", "picture"], false]]) {
+    const stores = newStores();
+    const id = add(stores);
+    const { sha256 } = saved(stores.photos, AT.check(id));
+    if (damaged.includes("check")) stores.photos.set(AT.check(id), "{", { customMetadata: { outcome: "person" } });
+    if (damaged.includes("picture")) stores.photos.set(AT.picture(id), new Uint8Array([1, 2, 3]));
+    const name = await held.handOver(stores, id, { looked: true, sha256 });
+    assert.equal(Boolean((await held.readHeld(stores.held, name)).looked), looked, damaged.join());
+  }
+});
+
+test("one that was just deleted is found by its picture, and not by its ID alone", async () => {
+  const stores = newStores();
+  const id = add(stores);
+  const { sha256 } = saved(stores.photos, AT.check(id));
+  await held.hold(stores.held, { id, sha256: "1".repeat(64) }, { drawn: new Uint8Array([1]) });
+  const picture = stores.photos.files.get(AT.picture(id)).saved;
+  // The Worker deletes it right after this has seen what the check said.
+  const goes = (after) => (stores.photos.before = async (what, key) => {
+    if (!after.done && key === AT.picture(id)) {
+      after.done = true;
+      for (const one of [AT.picture(id), AT.photo(id)]) stores.photos.files.delete(one);
+    }
+  });
+  const files = new Map(stores.photos.files);
+  goes({});
+  await fails("gone", held.handOver(stores, id, { sha256 }));
+  await held.hold(stores.held, { id, sha256: "2".repeat(64) }, { drawn: picture });
+  for (const [key, file] of files) stores.photos.files.set(key, file);
+  goes({});
+  assert.equal(await held.handOver(stores, id, { sha256 }), `${id}-${"2".repeat(64)}`);
+});
+
 test("one that is handed over unseen can't be deleted until somebody has looked", async () => {
   const stores = newStores();
   const id = add(stores);
