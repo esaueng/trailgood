@@ -16,7 +16,7 @@ struct InShortTests {
 
     /// The same words everywhere: nothing of a trail's length is lost, and "about" is always there in one way or the other.
     @Test func noLengthLosesAnything() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         for hike in edition.hikes {
             let long = hike.lengthLine(for: .rule)
             let short = long.inShort

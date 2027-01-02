@@ -8,19 +8,24 @@ extension Library {
     static var bundled: URL? { Bundle.main.url(forResource: "Trails", withExtension: nil) }
 
     /// The trails in the app, with a folder of its own for newer ones.
-    static func inTheApp(
-        root: URL = .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-    ) -> Library { onWatch(root: root, bundle: bundled) }
+    static func inTheApp(root: URL) -> Library { onWatch(root: root, bundle: bundled) }
+
+    /// Read the bundled edition. Its files are in the app bundle and the library's scratch directory is empty.
+    static func bundledEdition() async throws -> Edition {
+        let directory = TestFolder()
+        defer { directory.remove() }
+        return try await inTheApp(root: directory.url).open(isHiking: false)
+    }
 }
 
 func hikeInTheApp(_ id: Hike.ID, withHeights: Bool = false) async throws -> Hike {
-    try #require(try await Library.inTheApp().open(isHiking: false).hike(id, withHeights: withHeights))
+    try #require(try await Library.bundledEdition().hike(id, withHeights: withHeights))
 }
 
 struct TrailsTests {
     /// The same edition as in the iPhone app, signed with the key of the published ones, and no map with it.
     @Test func theAppHasTheTrailsOfAllMichigan() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         #expect(edition.hikes.count > 2500 && edition.regions.count == 13 && edition.overview == nil)
         #expect(edition.hikes.contains { $0.access.status == .closed })
         #expect(edition.attribution.contains("OpenStreetMap"))

@@ -14,7 +14,7 @@ struct RecoveryTests {
     /// A hike of ten minutes that ended without a word `ago` seconds ago.
     /// - Parameter edition: Changes the number of the edition it began on.
     private func cutOff(ago: Double, on edition: (Int) -> Int? = { $0 }) async throws -> HikeRecording {
-        let inTheApp = try await Library.inTheApp().open(isHiking: false)
+        let inTheApp = try await Library.bundledEdition()
         let hike = try #require(try await inTheApp.hike("cedar-run-nature-trail"))
         let store = HikeStore(root: root)
         let start = Date.now.timeIntervalSince1970 - ago - 600

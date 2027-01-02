@@ -223,7 +223,7 @@ struct MapsThatComeWhileTheMapIsOpenTests {
                 return nil
             }, { files.all })
         let keeper = MapTrailsKeeper(maps)
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let camera = MapCamera(middle: MapDrawingTests.falls, zoom: 13)
         let engine = MapEngine(
             keeper.studio(for: edition, scale: 2), camera: camera, size: MapDrawingTests.size, scale: 2)

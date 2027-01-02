@@ -14,7 +14,7 @@ struct MapEngineTests {
     private static let falls = MapDrawingTests.falls
     /// For all tests together: without optimization the outlines take some seconds.
     private static let trails = Task {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         return (edition: edition, trails: TrailsOnMap(edition))
     }
 
@@ -817,7 +817,7 @@ struct MapFilesInTheBackgroundTests {
         let slow = Slow()
         let maps = MapsOnWatch { slow.find() }
         let keeper = MapTrailsKeeper(maps)
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let camera = MapCamera(middle: MapDrawingTests.falls, zoom: 11)
         func engine() -> MapEngine {
             let engine = MapEngine(
@@ -894,7 +894,7 @@ struct PickedTrailTests {
     /// A trail that was tapped lies over the red of the map. So nothing of it is there until all that is closed on its path
     /// is known, whatever its own record says.
     @Test func nothingCoversAClosureWhileItIsRead() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         for hike in edition.hikes where hike.access.status != .closed {
             let picked = try #require(PickedTrail([hike], of: edition))
             #expect(picked.lines(over: edition) == nil, "\(hike.id)")
@@ -918,7 +918,7 @@ struct PickedTrailTests {
 
     /// Where that can't be read nothing of the trail is drawn at all: only its own green line could be.
     @Test func nothingCoversAClosureThatCantBeRead() async throws {
-        let shared = try #require(try await Library.inTheApp().open(isHiking: false).sharedPlaces().first)
+        let shared = try #require(try await Library.bundledEdition().sharedPlaces().first)
         let published = try TestEdition(closedSince: [shared.trails[1]])
         defer { published.remove() }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
@@ -948,7 +948,7 @@ struct PickedTrailTests {
     }
 
     private func open() async throws -> (ground: MapGround, line: [Coordinate]) {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let open = try #require(
             edition.hikes.first { $0.access.status == .noClosureListed && ($0.lines.first?.count ?? 0) > 20 })
         let hike = try #require(try await edition.hike(open.id))
@@ -1018,7 +1018,7 @@ struct MapCardTests {
 
     /// Those with the longest names, and the ones with the most to say.
     private func hikes() async throws -> [Hike] {
-        let all = try await Library.inTheApp().open(isHiking: false).hikes
+        let all = try await Library.bundledEdition().hikes
         let long = all.sorted { $0.name.count > $1.name.count }.prefix(3)
         let shut = all.filter { $0.access.status == .partlyClosed }.max { $0.name.count < $1.name.count }
         let land = all.filter { $0.mayBePrivate != nil }.max { $0.name.count < $1.name.count }
@@ -1079,7 +1079,7 @@ struct MapWordsTests {
 
     /// The same words as in the lists.
     @Test func theCardSaysHowLongATrailIs() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let hike = edition.hikes[0]
         let walk = try #require(hike.walk)
         #expect(

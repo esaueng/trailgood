@@ -315,7 +315,7 @@ final class ActionButtonTests {
 
     /// Along the trail, from a place where nothing of ours begins.
     private func routeFromTheMiddle() async throws -> Route {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let line = try #require(try await edition.hike(Self.cedarRun)?.lines.max { $0.count < $1.count })
         for i in line.indices.dropLast(20) where try await edition.hikes(beginningAt: line[i]).isEmpty {
             return Route(name: "Mine", savedAt: 1, line: Array(line[i...]))

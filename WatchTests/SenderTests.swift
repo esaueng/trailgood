@@ -31,15 +31,20 @@ struct SenderTests {
         func wake(at time: Date) { wakes.append(time) }
     }
 
-    private let store = HikeStore(
-        root: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    private let directory: TestFolder
+    private let store: HikeStore
     private let link = Link()
-    private let library = Library.inTheApp()
-    private let own = OwnListStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
+    private let library: Library
+    private let own: OwnListStore
     // The package has one too, for hikes that help the map.
     private let sender: TrailGoodWatch.HikeSender
 
     init() throws {
+        let directory = TestFolder()
+        self.directory = directory
+        store = HikeStore(root: directory.url.appending(path: "Hikes", directoryHint: .isDirectory))
+        library = .inTheApp(root: directory.url.appending(path: "Trails", directoryHint: .isDirectory))
+        own = OwnListStore(root: directory.url.appending(path: "Own", directoryHint: .isDirectory))
         let defaults = try #require(UserDefaults(suiteName: "sender-tests"))
         defaults.removePersistentDomain(forName: "sender-tests")
         sender = TrailGoodWatch.HikeSender(store: store, trails: library, own: own, link: link, defaults: defaults)
