@@ -71,7 +71,8 @@ each answer does is in [the contract](../share/README.md#photos-for-other-hikers
 them says no.
 
 - **It is off until this Worker has both storages**, `PHOTOS_STORE` for the photos and `ROUTES` for the accounts. `wrangler.jsonc` has the lines as comments, as a deploy
-  fails while a storage isn't there. Once both are, take the slashes away and deploy. The third line, `HELD`, is only for counting what is held.
+  fails while a storage isn't there. Once both are, take the slashes away and deploy. The third line, `HELD`, is for [the alerts](#alerts).
+  Without it nothing is said about them.
 - **It never asks the service whether that is on.** So it goes on working when `PHOTOS` is `"closed"`.
 - **A picture comes when it is its turn, and not before you tap "Look at the photos".** "Show it to hikers" and "Keep it" work only once it was there for a moment, so a
   second tap that was meant for the last photo does nothing. "Don't use it" and "Take it down" ask for a reason first. That can't be undone. A wrong yes can: "Look at it again", then take it down.
@@ -85,10 +86,9 @@ them says no.
 | | |
 |---|---|
 | "sexual" or "violence" is open, or it was reported as `intimate`, `child` or `violence` | Blurred until a tap. What is on the page before that are about 14 by 10 dots, and not the picture |
-| A child **and** something sexual are both open or reported | Never. The Worker gives out no picture, and takes no answer, as each "no" would also delete the photo |
-| Held | Only the number |
+| A child **and** something sexual are both open or reported | Never. The Worker gives out no picture, and takes no answer but "Make it an alert", as each "no" would delete what a report may need |
 
-What happens with the last two is being worked out. Change `isLocked`, `LOCKED` and `HELD` in that file, and nothing else.
+To change the last one, change `isLocked` and `LOCKED` in that file, and nothing else.
 
 **What is kept where**
 
@@ -98,7 +98,8 @@ What happens with the last two is being worked out. Change `isLocked`, `LOCKED` 
 - **The ID of a photo and the name of an account** are only ever in the body of a request or an answer.
 - **What you decide** is in the storage of the photos (`approved/`, `refused/`, `kept/`), and who is blocked in the one of the routes. This site writes nothing else there. The service
   carries it out, and deletes the photo.
-- **Today** gets two numbers, and no photo is read for them.
+- **Alerts** are in a storage of their own, `HELD`. This site deletes there, and notes that somebody looked and the number of a report.
+- **Today** gets the numbers, and since when the oldest alert waits, and no photo is read for them.
 
 **What Cloudflare can see**
 
@@ -108,6 +109,25 @@ What happens with the last two is being worked out. Change `isLocked`, `LOCKED` 
 - Of the page's own requests, [the address](#lines-that-hikers-sent), the time and the size. The address is the same for every photo, such as `/api/photos/picture`. **The size is close to that of the picture**, and the public list will have the
   exact size of each. So whoever has both could tell which photo was looked at. That is less than the names above say, so it isn't hidden.
 - For the map: which region, as for lines. The spot itself is in no request.
+
+### Alerts
+
+A photo that may show abuse of a child is held by the service, and so is one that the model refused to look at. Each is an alert, and you have to settle it: delete it, or report it.
+Alerts come first on Today and on Photos. **Once one has waited for 72 hours, the service takes no photos any more.** What each step does is in
+`share/photos/held.js`. The page is `pages/alert.js`, what it says is in `pages/alert-words.js`, and the Worker's part is `held.js`.
+
+- **An alert has a page of its own**, and is never in the row of the other photos. It says what led to it, and asks for no picture.
+- **"Look once"** comes with a warning. The picture is small, gray and blurred, and clear only while you hold the button. It goes when you leave the window, and the
+  page then asks for it anew. That somebody looked, and when first, is noted, as a report has to say so. There is no menu on it, no dragging, and it isn't printed. A
+  picture of the screen can't be prevented.
+- **"Nothing of that kind. Delete it"** works only after you have seen it clearly, or somebody had looked before. It asks once more.
+  For a photo from the review the service always notes that somebody looked, even if it was never opened. So the page doesn't count that, and says so before a report.
+- **"I have to report this"** works without looking too. It has the steps, the facts to copy, and a field for the number of the report. With that number, everything is kept for a
+  year, with the account and its other photos, and the account is blocked. Only after that year "Delete now" is there.
+- **"This has to be reported"** is under each photo in the review, and makes it an alert.
+- **Only the name of an alert is in an address**, behind the `#`, which the browser sends to nobody. It is made of the ID and the SHA-256 of the photo. It does stay in the history of the
+  browser. The account, the trail and the spot are only in the answer for that one alert.
+- **The facts that you copy** are in the clipboard of your device, until something else is. Some devices share it with others of yours.
 
 ## Taking drawings into the trail data
 
