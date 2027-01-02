@@ -134,6 +134,18 @@ struct PhotoGetterTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path + "/Pictures").count == 1)
     }
 
+    /// So the service stops all of it at once: with a newer list that is empty.
+    @Test func anEmptyListDeletesAll() async throws {
+        try offer(["north-a", "north-b"])
+        #expect(await run(north).here == [1, 2])
+        try makeOld()
+        try offer([], number: 2)
+        let end = await run(north)
+        #expect(end.here.isEmpty && end.problem == nil)
+        #expect(shelf.here(try shelf.wanted(in: north.regions, region: north.region)).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path + "/Pictures").isEmpty)
+    }
+
     @Test func turnedOffNothingIsLeft() async throws {
         try offer(["north-a"])
         await run(north)
