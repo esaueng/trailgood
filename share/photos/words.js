@@ -4,7 +4,6 @@
 export const OUTCOMES = {
   waits: "Your photo is waiting to be checked. Nobody else can see it yet.",
   person: "Somebody will look at your photo before others can see it.",
-  fine: "Your photo is checked. Others see it after their next update.",
   // The same as for a photo that can't be used, without a reason: the app must not say what it was held for.
   held: "We can't use this photo. Pick another one.",
 };

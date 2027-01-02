@@ -153,7 +153,7 @@ Wishes from using the app, sorted on December 28, 2026:
    tried on a real iPhone and watch.
 7. **Send a hike**, then **publish a route** ([step 8](#8-hikers-add-data)). They share a server and a review. Both are switched
    on. Publishing still has to be tried on two real iPhones.
-8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)).
+8. **Photos, checked before anyone sees them** ([step 8](#8-hikers-add-data)). Being built, all of it switched off.
 
 The server part of 8 can be built at the same time as the others. It stays switched off until the privacy policy says what is
 sent, and the owner has agreed to it.
@@ -487,6 +487,8 @@ leads over it, and that a closure that can't be placed gives no directions.
 - [x] Support page and privacy policy, on the [website](docs/site.md). The app's Settings lead to both.
 - [ ] VoiceOver, large text and contrast checked by people who need them.
 - [ ] Safety wording: not a substitute for posted signs, and it can't call for help.
+- [ ] Ask Apple for the hiker's age range where a state's law wants that from apps, as California's does since January 1, 2027.
+      Apple gives only the range, and it has to stay on the phone. Look the laws up again right before the launch.
 - [ ] A public TestFlight with all of Michigan in it and hikers from all over the state, through at least a month of
       real hiking.
 - [ ] Donations (see [Money](#money)).
@@ -527,7 +529,7 @@ review it see it, and the phone keeps a key to take it back. It is built for rou
 - [ ] Photos go out only after the hike has ended, so nobody can see where you are now.
 - [ ] Blur faces and number plates on the phone, and show the result before sending.
 - [ ] Every photo is checked before others see it, as below. It then shows on the map at its spot, and a few good ones
-      go on the hike's page. Your name is there only if you type one.
+      go on the hike's page. There is never a name with it.
 - [ ] Delete a photo whenever you want. It leaves the server, and other phones at their next update. So photos never go
       into the open data, which anyone may copy and nobody can take back. You keep the rights to your photo.
 - [ ] Looking at photos needs no account, and we keep no record of who looked at which hike.
@@ -543,12 +545,14 @@ Nothing private and nothing indecent may get through, and nobody should have to 
   - what is not fit to show: nudity, violence, hate;
   - what doesn't belong here: advertising, and anything that isn't about a trail.
 - [ ] It picks its answer from a fixed list. Words in a photo are part of the photo, and never an order to the model.
-- [ ] Clearly not fine: the photo isn't used, and the app says why. Not sure: a person decides. Clearly fine: a person
-      looks too, until a test with 1,000 photos shows how much the model misses.
+- [ ] Clearly not fine: the photo isn't used, and the app says why. Everything else waits until a person has said yes, also
+      what the model finds fine. No setting changes that. It may only end after a test with 1,000 photos shows how much the
+      model misses, and after the owner has decided it.
+- [ ] How careful the model has to be is a private setting, so nobody can read here how near to a limit a photo may come.
 - [ ] If the model can't be reached, the photo waits. It is never shown unchecked.
-- [ ] The model gets the photo small and already blurred, with no place, time or account. Take one whose company doesn't
-      learn from the photos, and compare how long each keeps them. Say in the app which one it is and ask before the
-      first photo goes there. Apple requires that.
+- [ ] The model gets the photo small and already blurred, with no place, time or account. It runs at Cloudflare, where the
+      photos are stored anyway, so no other company gets them. Say so in the app and ask before the first photo goes
+      there. Apple requires that.
 - [ ] A reported photo is hidden until a person has looked at it.
 - [ ] Before the first photo is taken in: know what the law asks of us if someone sends a picture of child abuse, and be
       ready to do it.
@@ -621,8 +625,8 @@ README](share/README.md#going-live-with-routes).
 
 - [x] A small upload service and a private review page. Published data stays plain files, so the app never depends on
       it. The page runs on the owner's computer, and has been tried with invented lines so far.
-- [ ] A [private site](admin/README.md) for the owner, with the same page for the phone, what waits, and the state of the data, the servers
-      and the app. Built and tried with invented data. Not live yet. Reviewing routes and photos comes there too.
+- [x] A [private site](admin/README.md) for the owner, with the same page for the phone, what waits, and the state of the data, the servers
+      and the app. Live since January 1, 2027. Reviewing routes and photos comes there too.
 - [ ] Accounts and photos are kept apart from the open trail data, and only the people who review can see what is
       waiting. Say how long things stay in backups after they are deleted.
 - [ ] Update the privacy policy and the privacy details in the App Store before the first hiker can sign in.
@@ -685,7 +689,7 @@ gaps listed.
 | Weather | Free from the National Weather Service |
 | Reading a photo on the phone | Free |
 | Reading a photo with a large model, if the phone is not good enough | An estimated 10–20 cents each, half that when it can wait. Not measured yet. Set a monthly limit. |
-| Checking a photo or a route's name with a model | Under 0.1 to about 2 cents each, by the list prices of December 2026 and depending on the model. Not measured yet. Set a monthly limit. Once it is reached, photos wait. |
+| Checking a photo with a model | About 0.05 cents each, measured in January 2027. The service has a limit of $5 a month. Once it is reached, photos wait. |
 | Storing photos | Small at first: 10,000 photos of 1 MB are 10 GB |
 
 Google has its own rules for donations. Read them before the Android app asks for any.

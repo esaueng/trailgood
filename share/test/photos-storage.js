@@ -34,7 +34,7 @@ export function add(stores, { account = ACCOUNT, outcome = "person", open = [], 
   if (!outcome) return id;
   const sha256 = shaOf(drawn);
   stores.photos.set(AT.picture(id), drawn);
-  const said = outcome === "person" || outcome === "fine" ? { open, sha256, bytes: drawn.length, ...sizeIn(drawn) } : {};
+  const said = outcome === "person" ? { open, sha256, bytes: drawn.length, ...sizeIn(drawn) } : {};
   stores.photos.set(AT.check(id), JSON.stringify({ format: 1, outcome, ...said, ...more }), { customMetadata: { outcome } });
   if (approved) stores.photos.set(AT.approved(id), JSON.stringify({ format: 1, sha256 }));
   return id;

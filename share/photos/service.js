@@ -3,11 +3,12 @@
 import { say } from "../request.js";
 import { answer, JSON_TYPE, NOTHING_YET, sent, session, tell } from "../routes/answer.js";
 import { putList, takeOff } from "../routes/gone.js";
-import { AT as ROUTES, idOf, isID, linesOf, numberOf, Refused } from "../routes/route.js";
+import { AT as ROUTES, idOf, isID, jsonOf, linesOf, numberOf, Refused } from "../routes/route.js";
 import { ACCOUNT } from "../routes/service.js";
 import { drop, editPhotos, forget, isFrom, mark, openReports, PHOTOS, takenBack, wasSent, without } from "./gone.js";
 import { isOverdue, wasHeld } from "./held.js";
 import { AT, GRAVE, PHOTO, photoIn, PUBLISHED, REPORTS, toStore, witnessed } from "./photo.js";
+import { nameOf } from "./picture.js";
 
 const ADDRESSES = {
   "/v1/photos": { GET: list, POST: send },
@@ -64,8 +65,12 @@ async function isOnList(storage, id) {
 async function picture(env, id) {
   const storage = env.PHOTOS_STORE;
   if (env.PHOTOS !== "on" || !(await isOnList(storage, id))) return say(404);
-  const there = await storage.get(AT.picture(id));
-  return there ? say(200, { "Content-Type": "image/jpeg", "Content-Length": String(there.size) }, there.body) : say(404);
+  // Just the picture that a person has said yes to. Being on the list isn't enough, should there ever be another one in its place.
+  const [there, yes] = await Promise.all([storage.get(AT.picture(id)), storage.get(AT.approved(id))]);
+  if (!there || !yes) return say(404);
+  const bytes = new Uint8Array(await there.arrayBuffer());
+  if (jsonOf(await yes.text())?.sha256 !== (await nameOf(bytes))) return say(404);
+  return say(200, { "Content-Type": "image/jpeg", "Content-Length": String(bytes.length) }, bytes);
 }
 
 /**
@@ -190,8 +195,8 @@ async function takeBack(request, env) {
   return say(204);
 }
 
-/** Whether others could have got it: a person has said yes, or nobody had to. */
-const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id))) || (await storage.head(AT.check(id)))?.customMetadata?.outcome === "fine";
+/** Whether others could have got it: a person has said yes. */
+const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id)));
 
 async function report(request, { PHOTOS_STORE: storage }) {
   const { id, reason: word } = await sent(request);

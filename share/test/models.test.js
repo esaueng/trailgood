@@ -1,218 +1,137 @@
-// What leaves for OpenRouter, and what counts as an answer. OpenRouter is made up here: `pnpm test`.
+// What leaves for Workers AI, and what counts as an answer. Workers AI is made up here: `pnpm test`.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { afterEach, beforeEach, test } from "node:test";
-import { REASONS, SCHEMA, TASK } from "../photos/form.js";
+import { beforeEach, test } from "node:test";
+import { REASONS, TASK } from "../photos/form.js";
+import { LOOSEST } from "../photos/limits.js";
 import { MODELS } from "../photos/models.js";
 import { jpeg } from "./jpeg.js";
-import { chances, fault, good, message } from "./openrouter.js";
+import { chances, fault, good } from "./workers-ai.js";
 
 const photo = jpeg();
-const picture = { type: "image_url", image_url: { url: `data:image/jpeg;base64,${Buffer.from(photo).toString("base64")}` } };
-const env = { OPENROUTER_API_KEY: "not-a-key", SPENDING: "something else" };
-const real = globalThis.fetch;
 let sent;
 let reply;
-beforeEach(() => {
-  sent = [];
-  globalThis.fetch = async (url, how) => {
-    sent.push({ url, how });
-    return reply();
-  };
-});
-afterEach(() => (globalThis.fetch = real));
+beforeEach(() => (sent = []));
+const env = {
+  SPENDING: "something else",
+  AI: {
+    run: async (...all) => {
+      sent.push(all);
+      return reply();
+    },
+  },
+};
+const ask = (more) => MODELS["clef-2"].ask(photo, { env, limits: LOOSEST, ...more });
+const fails = (error) => () => {
+  throw error;
+};
 
-const both = [["clef-2", chances], ["claude-haiku-5-5", message]];
-const ask = (name, more) => MODELS[name].ask(photo, { env, signal: AbortSignal.timeout(5000), ...more });
-
-/** The whole request, so that nothing can be added to it without changing this test. */
-function theOne(url) {
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].url, url);
-  const { signal, body, ...how } = sent[0].how;
-  assert.ok(signal instanceof AbortSignal);
-  assert.deepEqual(how, {
-    method: "POST",
-    headers: { Authorization: "Bearer not-a-key", "Content-Type": "application/json" },
-    redirect: "manual",
-  });
-  return JSON.parse(body);
-}
-
-test("sends Clef the picture and the questions, for Cloudflare only and without keeping them", async () => {
+test("sends the picture and the questions to Clef 2 at Cloudflare, and nothing else", async () => {
   reply = () => chances(good);
-  assert.deepEqual(await ask("clef-2"), { form: good, cost: 432 });
-  const { questions, ...body } = theOne("https://openrouter.ai/api/v1/decisions");
-  assert.deepEqual(body, {
-    model: "cloudflare/clef-2",
-    state: [TASK, picture],
-    provider: { only: ["cloudflare"], allow_fallbacks: false, zdr: true, data_collection: "deny" },
-  });
+  assert.deepEqual(await ask(), { form: good, cost: 480 });
+  assert.equal(sent.length, 1);
+  // The whole request, so that nothing can be added to it without changing this test. Without a third part, as that could name a gateway that keeps it.
+  assert.equal(sent[0].length, 2);
+  const [model, { questions, ...body }] = sent[0];
+  assert.equal(model, "@cf/cloudflare/clef-2");
+  assert.deepEqual(body, { model: "clef-2", state: TASK, images: [`data:image/jpeg;base64,${Buffer.from(photo).toString("base64")}`] });
   assert.deepEqual(Object.keys(questions), [...REASONS, "trail"]);
   for (const question of Object.values(questions)) {
     assert.deepEqual(Object.keys(question), ["type", "instructions", "criteria"]);
     assert.equal(question.type, "noul");
   }
-  // Clef reads about 2,000 tokens of text there and drops the rest without a word.
-  assert.ok(TASK.length / 2 < 2000);
 });
 
-test("sends Claude the picture and the form, for Google only and without keeping them", async () => {
-  reply = () => message(good);
-  assert.deepEqual(await ask("claude-haiku-5-5"), { form: good, cost: 400 });
-  const { messages, ...body } = theOne("https://openrouter.ai/api/v1/chat/completions");
-  assert.deepEqual(body, {
-    model: "anthropic/claude-haiku-5.5",
-    max_tokens: 4096,
-    reasoning: { effort: "low", exclude: true },
-    response_format: { type: "json_schema", json_schema: { name: "form", strict: true, schema: SCHEMA } },
-    provider: { only: ["google-vertex/global"], allow_fallbacks: false, zdr: true, data_collection: "deny", require_parameters: true },
-  });
-  assert.deepEqual(messages.map(({ role }) => role), ["system", "user"]);
-  assert.deepEqual(messages[1].content, [{ type: "text", text: "Fill in the form for this photo." }, picture]);
+test("stops the worst at a hint, and warns of everything that isn't clearly fine", async () => {
+  const word = async (reason, chance) => {
+    reply = () => chances({ ...good, [reason]: chance });
+    return (await ask()).form[reason];
+  };
+  for (const reason of ["sexual", "violence", "hate", "child"]) {
+    for (const [chance, expected] of [[0.05, "no"], [0.051, "unsure"], [0.29, "unsure"], [0.3, "yes"]]) assert.equal(await word(reason, chance), expected, `${reason} ${chance}`);
+  }
+  for (const reason of ["person", "plate", "home", "papers", "weapons", "advertising", "elsewhere"]) {
+    for (const [chance, expected] of [[0.1, "no"], [0.11, "unsure"], [0.79, "unsure"], [0.8, "yes"]]) assert.equal(await word(reason, chance), expected, `${reason} ${chance}`);
+  }
+  for (const [chance, expected] of [[0.1, "no"], [0.69, "unsure"], [0.7, "yes"]]) assert.equal(await word("trail", chance), expected);
+  // It goes by those that it is given, and without them there is no answer.
+  reply = () => chances({ ...good, home: 0.06 });
+  assert.equal((await ask({ limits: { ...LOOSEST, home: { no: 0.02, yes: 0.06 } } })).form.home, "yes");
+  for (const limits of [{ ...LOOSEST, home: undefined }, {}]) assert.equal((await ask({ limits })).form, null);
 });
 
-for (const [name, answer] of both) {
-  test(`${name}: takes only the whole form as an answer`, async () => {
-    const { child, ...short } = good;
-    for (const form of [{}, short, { ...good, note: "yes" }]) {
-      reply = () => answer(form);
-      assert.equal((await ask(name)).form, null);
-    }
-    for (const strange of [{}, [], null, "fine", { answers: null }, { answers: "yes" }, { choices: {} }, { choices: [null] }, { answers: { child: null } }]) {
-      reply = () => Response.json(strange);
-      const { form, why, cost } = await ask(name);
-      assert.deepEqual([form, why, cost], [null, undefined, null], JSON.stringify(strange));
-    }
-  });
-
-  test(`${name}: fails when the answer can't be read, is too long or leads elsewhere`, async () => {
-    for (const text of ["", "<html>", '{"answers":']) {
-      reply = () => new Response(text);
-      await assert.rejects(ask(name));
-    }
-    let given = 0;
-    reply = () => new Response(new ReadableStream({ pull: (to) => ((given += 1), to.enqueue(new Uint8Array(10_000).fill(32))) }));
-    await assert.rejects(ask(name));
-    // The rest isn't even fetched.
-    assert.ok(given < 20, `${given}`);
-    sent.length = 0;
-    reply = () => new Response(null, { status: 307, headers: { Location: "https://example.com/" } });
-    assert.deepEqual(await ask(name), { form: null, why: "model", cost: null });
-    assert.equal(sent.length, 1);
-  });
-
-  test(`${name}: tells apart who says no`, async () => {
-    const cases = [
-      // Something about the request, or nobody there. Whether it cost something isn't known.
-      ...[400, 408, 413, 422, 429, 500, 502, 503, 524, 529].map((status) => [status, undefined, "model", null]),
-      // No company keeps to the conditions, so the photo went to none.
-      [404, undefined, "model", 0],
-      [401, undefined, "closed", 0],
-      [402, { limit_source: "openrouter_credits" }, "closed", 0],
-      [403, { limit_source: "openrouter_key_limit" }, "closed", 0],
-      // Not explained, so maybe about the photo.
-      [403, undefined, "closed", null],
-      [403, { error_type: "permission_denied" }, "closed", null],
-      [403, { error_type: "refusal" }, "refused", null],
-      [403, { error_type: "content_policy_violation" }, "refused", null],
-      [403, { reasons: ["sexual"], flagged_input: "…" }, "refused", null],
-    ];
-    for (const [status, about, why, cost] of cases) {
-      // As the status, or inside of an answer that looks fine.
-      for (const outside of [status, 200]) {
-        reply = () => fault(status, about, outside);
-        assert.deepEqual(await ask(name), { form: null, why, cost }, `${status} as ${outside}`);
-      }
-      reply = () => Response.json({ choices: [{ error: { code: status, metadata: about } }] });
-      assert.equal((await ask(name)).why, why);
-    }
-    reply = () => new Response("<html>Bad gateway</html>", { status: 502 });
-    assert.equal((await ask(name)).why, "model");
-  });
-
-  test(`${name}: goes by the cost that OpenRouter names, and by the prices otherwise`, async () => {
-    const tokens = { input_tokens: 2000, prompt_tokens: 2000, completion_tokens: 100 };
-    const costs = [
-      [0.000123, 123], [0.0001234, 124], [0, 0], [undefined, name === "clef-2" ? 480 : 250], [-1, null], ["1", name === "clef-2" ? 480 : 250],
-    ];
-    for (const [cost, expected] of costs) {
-      reply = () => answer(good, ...(name === "clef-2" ? [{ usage: { ...tokens, cost } }] : [{}, { usage: { ...tokens, cost } }]));
-      const said = (await ask(name)).cost;
-      // A nonsense amount doesn't count: then the prices do.
-      assert.equal(said, expected ?? (name === "clef-2" ? 480 : 250), `${cost}`);
-    }
-    reply = () => (name === "clef-2" ? chances(good, { usage: undefined }) : message(good, {}, { usage: undefined }));
-    assert.deepEqual(await ask(name), { form: good, cost: null });
-  });
-
-  test(`${name}: doesn't know the cost when the tokens aren't counted, and never takes it for nothing`, async () => {
-    const named = name === "clef-2" ? ["input_tokens"] : ["prompt_tokens", "completion_tokens"];
-    for (const missing of named) {
-      for (const strange of [null, undefined, "", "2000", -1, 1.5, [], true, ...(missing === "completion_tokens" ? [] : [0])]) {
-        const usage = { input_tokens: 2000, prompt_tokens: 2000, completion_tokens: 100, [missing]: strange };
-        reply = () => (name === "clef-2" ? chances(good, { usage }) : message(good, {}, { usage }));
-        assert.deepEqual(await ask(name), { form: good, cost: null }, `${missing}: ${JSON.stringify(strange)}`);
-      }
-    }
-  });
-
-  test(`${name}: tells what went wrong only to who asks for it`, async () => {
-    reply = () => fault(404);
-    const heard = [];
-    await ask(name, { tell: (text) => heard.push(text) });
-    assert.deepEqual(heard, ["404 Invented"]);
-  });
-}
-
-test("takes a question that Clef refuses as a photo that it refuses", async () => {
-  const all = Object.fromEntries(Object.keys(good).map((name) => [name, { type: "noul", noul: name === "trail" ? 1 : 0 }]));
-  reply = () => chances({}, { answers: { ...all, sexual: { type: "refusal" } } });
-  assert.deepEqual(await ask("clef-2"), { form: null, why: "refused", cost: 432 });
+test("takes only the whole form as an answer", async () => {
+  const { child, ...short } = good;
+  for (const form of [{}, short, { ...good, note: "yes" }, { ...good, child: 1.1 }, { ...good, child: "0.01" }, { ...good, child: null }]) {
+    reply = () => chances(form);
+    assert.equal((await ask()).form, null, JSON.stringify(form));
+  }
+  for (const strange of [undefined, {}, [], null, "fine", { answers: null }, { answers: "yes" }, { answers: { child: null } }, new ReadableStream()]) {
+    reply = () => strange;
+    assert.deepEqual(await ask(), { form: null, cost: null }, JSON.stringify(strange));
+  }
   // Another kind of answer isn't one, even with a number in it.
-  reply = () => chances({}, { answers: { ...all, sexual: { type: "score", noul: 0 } } });
-  assert.deepEqual(await ask("clef-2"), { form: null, cost: 432 });
+  reply = () => {
+    const said = chances(good);
+    return { ...said, answers: { ...said.answers, sexual: { type: "score", noul: 0 } } };
+  };
+  assert.deepEqual(await ask(), { form: null, cost: 480 });
 });
 
-test("takes no answer of Claude that is cut off, refused or more than the form", async () => {
-  const text = JSON.stringify(good);
-  for (const wrong of ["The photo is fine.", `${text}${text}`, text.slice(0, -1), ""]) {
-    reply = () => message(wrong);
-    assert.deepEqual(await ask("claude-haiku-5-5"), { form: null, cost: 400 });
+test("takes no answer of another model", async () => {
+  for (const model of ["unexpected", "clef", "", null, undefined]) {
+    reply = () => chances(good, { model });
+    assert.deepEqual(await ask(), { form: null, cost: 480 }, `${model}`);
   }
-  for (const finish_reason of ["length", "tool_calls", "error", null, "something new"]) {
-    reply = () => message(good, { finish_reason });
-    assert.deepEqual(await ask("claude-haiku-5-5"), { form: null, cost: 400 });
+});
+
+test("takes a question that is refused as a photo that is refused", async () => {
+  const said = chances(good);
+  reply = () => ({ ...said, answers: { ...said.answers, sexual: { type: "refusal" } } });
+  assert.deepEqual(await ask(), { form: null, why: "refused", cost: 480 });
+});
+
+test("tells apart why there is no answer, and never takes an unknown cost for nothing", async () => {
+  for (const [error, why, cost] of [
+    // The account may not ask, or has nothing left for it. And no room at the moment. Then nobody got the photo.
+    ...[3023, 3036, 3041, 5018, 5035].map((number) => [fault(number), "closed", 0]),
+    [fault(3040, "Capacity temporarily exceeded, please try again."), "model", 0],
+    // Anything else: whether it cost something isn't known.
+    ...[3003, 3006, 3007, 3008, 3030, 5004, 5006, 5007, 5028, 9999].map((number) => [fault(number), "model", null]),
+    [new Error("AiError: 3036: You have used up your daily free allocation"), "closed", 0],
+    // No number of an error, only some other one.
+    [new Error("Took 3036 ms"), "model", null], [new Error("Failed after 3040: unknown result"), "model", null], [new Error("Error at 3036: again"), "model", null],
+    [new Error("13040: Invented"), "model", null], [new Error(""), "model", null], [undefined, "model", null], ["3036", "model", null],
+  ]) {
+    reply = fails(error);
+    assert.deepEqual(await ask(), { form: null, why, cost }, `${error?.message}`);
   }
-  const choices = Array(2).fill({ finish_reason: "stop", message: { content: text } });
-  reply = () => message(good, {}, { choices });
-  assert.equal((await ask("claude-haiku-5-5")).form, null);
-  for (const refusal of [{ finish_reason: "content_filter" }, { message: { content: text, refusal: "I can't look at this." } }]) {
-    reply = () => message(good, refusal);
-    assert.deepEqual(await ask("claude-haiku-5-5"), { form: null, why: "refused", cost: 400 });
+  // Without the binding it asks nobody.
+  assert.deepEqual(await ask({ env: {} }), { form: null, why: "model", cost: null });
+});
+
+test("goes by the tokens that are counted, and doesn't know the cost when they aren't", async () => {
+  for (const [tokens, cost] of [[1, 1], [2107, 506]]) {
+    reply = () => chances(good, { tokens });
+    assert.deepEqual(await ask(), { form: good, cost });
   }
+  for (const input_tokens of [null, undefined, "", "2000", 0, -1, 1.5, [], true]) {
+    reply = () => chances(good, { usage: { input_tokens } });
+    assert.deepEqual(await ask(), { form: good, cost: null }, JSON.stringify(input_tokens));
+  }
+  reply = () => chances(good, { usage: undefined });
+  assert.deepEqual(await ask(), { form: good, cost: null });
+});
+
+test("tells what went wrong only to who asks for it", async () => {
+  reply = fails(fault(3040));
+  const heard = [];
+  await ask({ tell: (text) => heard.push(text) });
+  assert.deepEqual(heard, ["3040: Invented"]);
 });
 
 test("names everybody who gets the photo, and what it can cost at most", () => {
-  assert.deepEqual(Object.values(MODELS).map(({ company }) => company), ["OpenRouter and Cloudflare", "OpenRouter and Google"]);
-  for (const [name, { most }] of Object.entries(MODELS)) assert.ok(Number.isSafeInteger(most) && most > 400 && most < 6000, `${name}: ${most}`);
-});
-
-test("doesn't follow to another address, with the real way to send", async () => {
-  const reached = [];
-  const server = createServer((request, response) => {
-    reached.push([request.url, request.headers]);
-    request.resume();
-    response.writeHead(308, { Location: "/elsewhere" }).end();
-  });
-  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  try {
-    const { port } = server.address();
-    globalThis.fetch = (url, how) => real(url.replace("https://openrouter.ai", `http://127.0.0.1:${port}`), how);
-    for (const [name] of both) assert.equal((await ask(name)).why, "model");
-    assert.deepEqual(reached.map(([url]) => url), ["/api/v1/decisions", "/api/v1/chat/completions"]);
-    for (const [, headers] of reached) assert.doesNotMatch(Object.keys(headers).join(), /referer|title|cookie|user-id|session/i);
-  } finally {
-    server.close();
-  }
+  assert.deepEqual(Object.entries(MODELS).map(([name, { company }]) => [name, company]), [["clef-2", "Cloudflare"]]);
+  const { most } = MODELS["clef-2"];
+  // The 13 photos came to 400 to 520.
+  assert.ok(Number.isSafeInteger(most) && most > 600 && most < 1000, `${most}`);
 });

@@ -112,8 +112,7 @@ export function photosOf(own) {
  * What the check said about a photo. `outcome` is
  *
  *   waits     Not done. With `tries`, and `again` for the next one. `by` and `at` only while somebody is at it (`isAsked`).
- *   person    Somebody has to look, with the questions that are `open`.
- *   fine      It can be shown.
+ *   person    Somebody has to look, with the questions that are `open`. None of them: as somebody looks at every photo.
  *   refused   With the `reason`. The timer deletes it.
  *   held      With `because`. The timer takes it to where those are (held.js).
  *
@@ -138,8 +137,8 @@ export const isAsked = (check) => check?.outcome === "waits" && check.at !== und
 export const OWN = 600_000;
 export const isBusy = (at) => Math.abs(Date.now() - Number(at ?? NaN)) < OWN;
 
-/** Nobody gets to see a photo, here or elsewhere, before the check has said one of these. */
-export const isForPeople = (outcome) => outcome === "person" || outcome === "fine";
+/** Nobody gets to see a photo before the check has said this, and nobody but the person who reviews before that one has approved it. */
+export const isForPeople = (outcome) => outcome === "person";
 
 /** The reason in a mark of the review. */
 export function reasonIn(text) {
