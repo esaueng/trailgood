@@ -171,7 +171,7 @@ test("holds a photo at the first refusal", async () => {
 
 test("has words for everything that it can say", () => {
   assert.deepEqual(Object.keys(words.OUTCOMES).sort(), ["held", "person", "waits"]);
-  assert.deepEqual(Object.keys(words.REASONS).sort(), [...REASONS, "file"].sort());
+  assert.deepEqual(Object.keys(words.REASONS).sort(), [...REASONS, "file", "place", "double", "copyright"].sort());
   const all = [...Object.values(words.OUTCOMES), ...Object.values(words.REASONS)];
   // DESIGN.md: short and plain. And no blame.
   for (const text of all) assert.doesNotMatch(text, /!|violat|forbidden|illegal|abuse|inappropriate|upload|\bAI\b/i, text);

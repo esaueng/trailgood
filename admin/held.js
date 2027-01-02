@@ -2,7 +2,7 @@
 // or by reporting it. What can be done is in ../share/photos/held.js. Here a picture only goes through memory, and only when it is asked for by itself.
 //
 // It needs the storage HELD. Without it there is nothing about alerts. Reporting one blocks its account, so that needs the other two as well.
-import { clearHeld, forgetHeld, handOver, held, listHeld, lookAtHeld, readHeld, reportHeld, sawHeld } from "../share/photos/held.js";
+import { clearHeld, destroyHeld, forgetHeld, handOver, held, listHeld, lookAtHeld, readHeld, reportHeld, sawHeld } from "../share/photos/held.js";
 import { readPhoto } from "../share/photos/review.js";
 import { Problem as Said } from "../share/routes/problem.js";
 import { AT } from "../share/routes/route.js";
@@ -60,6 +60,8 @@ const doing = (act) => (env, body) =>
 export const saw = doing(sawHeld);
 /** For one that somebody has looked at and that was harmless, or that has no picture. */
 export const clear = doing(clearHeld);
+/** Deletes the picture of one that was reported, when the police ask for it. */
+export const destroy = doing(destroyHeld);
 /** For one that was reported, after its year. */
 export const forget = doing(forgetHeld);
 

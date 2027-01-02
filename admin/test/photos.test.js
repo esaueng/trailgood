@@ -1,10 +1,11 @@
 // The photos that hikers sent, through the real Worker and the modules that the service shares with it. All pictures are drawn in code.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import { facts } from "../pages/alert-words.js";
 import { bytesOf } from "../pages/picture.js";
 import { picture as givePicture } from "../photos.js";
 import { AT } from "../../share/photos/photo.js";
-import { accountOf, alert, damage, idOf, put } from "../try/photos.js";
+import { accountOf, alert, damage, idOf, list as listThem, put } from "../try/photos.js";
 import { draw, square } from "../try/pictures.js";
 import { newKey, ORIGIN, PHOTO_BUCKETS, SECRETS, start, token } from "../try/world.js";
 
@@ -40,8 +41,8 @@ const add = (number, more) => put(stores, { number, picture, ...more });
 const read = (id) => json(post("/api/photos/read", { id }));
 const all = () => json(get("/api/photos"));
 
-const READS = ["/api/photos", "/api/photos/count", "/api/held", "/api/held/count"];
-const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`).concat(["read", "look", "saw", "clear", "report", "forget", "take"].map((name) => `/api/held/${name}`));
+const READS = ["/api/photos", "/api/photos/count", "/api/photos/published", "/api/held", "/api/held/count"];
+const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`).concat(["read", "look", "saw", "clear", "report", "destroy", "forget", "take"].map((name) => `/api/held/${name}`));
 
 test("nobody gets anything about photos without the lock, and no other website can ask", async () => {
   const { id } = await add(1, { open: [] });
@@ -80,6 +81,21 @@ test("the list has IDs and numbers, and the first page only gets numbers", async
   assert.deepEqual(list.reported.map(({ id, reasons }) => [id, reasons.toSorted()]), [[idOf(4), ["hate", "other"]]]);
   assert.deepEqual([list.on, list.checking, list.unreadable], [true, 1, 0]);
   assert.deepEqual(await json(get("/api/photos/count")), { on: true, waiting: 2, reported: 1 });
+});
+
+test("what hikers get now can be looked through, without a picture or an account", async () => {
+  assert.deepEqual(await json(get("/api/photos/published")), { on: true, photos: [] });
+  const [one, two] = [await add(1, { open: [], isPublished: true, month: "2026-10" }), await add(2, { open: [], isPublished: true, trail: "south" })];
+  await add(3, { open: [] });
+  await listThem(stores, [one, two]);
+  assert.deepEqual((await json(get("/api/photos/published"))).photos, [
+    { id: idOf(2), trail: "south", at: [44.5, -84.7], month: "2026-12" },
+    { id: idOf(1), trail: "north", at: [44.5, -84.7], month: "2026-10" },
+  ]);
+  // Somebody wrote that it is theirs.
+  const { sha256 } = await read(idOf(1));
+  assert.equal((await post("/api/photos/take-down", { id: idOf(1), sha256, reason: "copyright" })).status, 200);
+  assert.deepEqual(await (await stores.photos.get(AT.refused(idOf(1)))).json(), { format: 1, reason: "copyright" });
 });
 
 test("a picture comes as bytes that no browser takes for a page, and nothing keeps it", async () => {
@@ -382,9 +398,20 @@ test("what was reported can be deleted once its year is over", async () => {
   assert.deepEqual((await json(get("/api/held"))).alerts, []);
 });
 
+test("the picture of a reported one is destroyed when the police ask, and the rest is kept", async () => {
+  const name = await alert(stores, { number: 1, because });
+  assert.deepEqual(await codeOf(await held("destroy", { name })), [409, "state"]);
+  await held("report", { name, number: "7" });
+  assert.equal((await held("destroy", { name })).status, 200);
+  const now = await json(held("read", { name }));
+  assert.deepEqual([now.state, now.report, now.pictures, Boolean(now.destroyed), now.account], ["reported", "7", [], true, accountOf(51)]);
+  assert.deepEqual(await codeOf(await held("look", { name, which: "drawn" })), [404, "noPicture"]);
+  assert.match(facts(now), /^Our copies of it were destroyed, as the police asked: \w/m);
+});
+
 test("what isn't an alert is refused", async () => {
   const name = await alert(stores, { number: 1 });
-  for (const wrong of [undefined, "", "../v1", `${name}/drawn.jpg`, idOf(1), [name]]) for (const path of ["read", "look", "saw", "clear", "report", "forget"]) assert.equal((await held(path, { name: wrong, which: "drawn", number: "1" })).status, 400, path);
+  for (const wrong of [undefined, "", "../v1", `${name}/drawn.jpg`, idOf(1), [name]]) for (const path of ["read", "look", "saw", "clear", "report", "destroy", "forget"]) assert.equal((await held(path, { name: wrong, which: "drawn", number: "1" })).status, 400, path);
   for (const which of [undefined, "about", "../drawn", ["drawn"]]) assert.equal((await held("look", { name, which })).status, 400);
   assert.equal((await json(held("read", { name }))).looked ?? null, null);
 });

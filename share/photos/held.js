@@ -10,6 +10,7 @@
 //   settled.json          What a person decided: that it is nothing to report, or the number of the report, when that was, and until when to keep all of this.
 //   others/               Once it is reported: what was still there of the account and its other photos, each file as it was.
 //   report.json           Written last: all of that is there, and the account is blocked.
+//   destroyed.json        The police have asked to destroy its picture. From then on none is kept here, and none comes back.
 //
 // settled.json is only written where there is none, so there is one decision and it stays, whoever else decides at the same time. Nothing is deleted
 // before it is there. An alert that was cleared leaves it behind, and nothing else. So whoever still has the photo and puts it away once more finds out.
@@ -24,6 +25,8 @@ const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 const PATIENCE = 72 * 3_600_000;
 const NAME = /^[0-9a-f]{32}-(?:[0-9a-f]{64}|unknown)$/;
 const PICTURES = { came: "came.jpg", drawn: "drawn.jpg" };
+/** What of `others/` can have a picture in it, also as text (`witnessed` in photo.js). */
+const COPIES = /^others\/(?:received|pictures|handed|reports)\//;
 
 /** What `lookAtHeld` can give of one. */
 const picturesIn = (files) => Object.keys(PICTURES).filter((which) => files.has(PICTURES[which]));
@@ -97,7 +100,7 @@ export async function hold(storage, { id, account, trail, at: place, month, aske
   const files = {};
   for (const [which, file] of Object.entries(PICTURES)) {
     const bytes = pictures[which];
-    if (!bytes) continue;
+    if (!bytes || there.has("destroyed.json")) continue;
     await once(storage, name, there, file, bytes);
     files[file] = { sha256: await nameOf(bytes), bytes: bytes.length };
   }
@@ -125,6 +128,7 @@ async function read(storage, name, files) {
   const time = (said, file) => (isTime(said) ? said : (files.get(file) ?? new Date()).toISOString());
   const written = [...files.values()].filter(Boolean).sort((a, b) => a - b)[0];
   const reportedAt = decision ? time(decision.at, "settled.json") : null;
+  const destroyed = files.has("destroyed.json") && (await jsonAt(storage, at(name, "destroyed.json")));
   const row = {
     // With a number but waiting: the report was cut off, and has to be entered once more.
     name, state: files.has("report.json") ? "reported" : "waiting",
@@ -132,6 +136,7 @@ async function read(storage, name, files) {
     held: isTime(about?.held) ? about.held : (written ?? new Date()).toISOString(),
     arrived: about?.arrived ?? null, because: about?.because ?? null, looked: looked ? time(looked.at, "looked.json") : null,
     pictures: picturesIn(files), report: decision?.number ?? null, reportedAt, until: decision ? (isTime(decision.until) ? decision.until : yearAfter(reportedAt)) : null,
+    destroyed: destroyed ? time(destroyed.at, "destroyed.json") : null,
   };
   return { row, about: about ?? {}, decision };
 }
@@ -196,9 +201,34 @@ export async function sawHeld(storage, name) {
   await once(storage, name, files, "looked.json", JSON.stringify({ format: 1, at: new Date() }));
 }
 
-/** Finishes what was cut off after somebody cleared one. That never changes again, so nothing that anybody needs can be there. */
+/** Finishes what was cut off after somebody cleared one, or had its picture destroyed. That never changes again, so nothing that anybody needs can be there. */
 export async function tidyHeld(storage) {
-  for (const [name, files] of await folders(storage)) if (files.size > 1 && files.has("settled.json") && isCleared(await decisionOn(storage, name))) await empty(storage, name);
+  const all = await folders(storage);
+  for (const [name, files] of all) {
+    if (files.has("destroyed.json")) await destroy(storage, all, name);
+    else if (files.size > 1 && files.has("settled.json") && isCleared(await decisionOn(storage, name))) await empty(storage, name);
+  }
+}
+
+/** Deletes each copy of its picture, also those that were kept with other alerts of the same account. */
+async function destroy(storage, all, name) {
+  const id = name.slice(0, 32);
+  for (const [folder, files] of all) {
+    const isCopy = (file) => (folder === name && Object.values(PICTURES).includes(file)) || (COPIES.test(file) && file.split("/")[2].startsWith(id));
+    await remove(storage, folder, [...files.keys()].filter(isCopy));
+  }
+}
+
+/**
+ * For when the police ask to destroy the picture of one that was reported, as the law has it then (18 U.S.C. § 2258B). All that is known about it stays for
+ * its year, and so do the other photos of the account, as nobody asked about those. That it has to go is written first. Cut off after that, the Worker
+ * finishes it (`tidyHeld`).
+ */
+export async function destroyHeld(storage, name) {
+  const { files, row } = await one(storage, name);
+  if (row.state !== "reported") throw new Problem("state", "This photo wasn't reported, or that isn't finished.");
+  await once(storage, name, files, "destroyed.json", JSON.stringify({ format: 1, at: new Date() }));
+  await destroy(storage, await folders(storage), name);
 }
 
 /**

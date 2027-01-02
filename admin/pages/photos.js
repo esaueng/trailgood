@@ -4,6 +4,7 @@ import { isLocked } from "../../share/photos/review.js";
 import { button, count, element, heading, text } from "../../share/review/page/parts.js";
 import { get } from "./ask.js";
 import { isOver, keptWords, led, waitingWords } from "./alert-words.js";
+import { byTrail, monthsOf, SHOWN } from "./find-photo.js";
 import { dialog, fill, load, numbers, panel, sign, sure, tried } from "./frame.js";
 import { BEFORE_OPENING, can, LOCKED, showing } from "./photo-rules.js";
 import { monthOf, reasons, reported, unsure, whyBlurred } from "./photo-words.js";
@@ -37,6 +38,10 @@ let keys = new Map();
 let areKeysOn = true;
 /** Whether a photo can be made an alert. */
 let hasAlerts = false;
+/** While somebody looks for a published photo: what they typed, and the IDs of those that they look at now. */
+let search = null;
+/** What was taken down or declined in this visit. The list of the hikers can still have it for a few minutes. */
+const refused = new Set();
 /** What was reported, by ID, with why. Hikers could get these, so one can be taken down even when it can't be read. */
 let bad = new Map();
 
@@ -44,6 +49,7 @@ let bad = new Map();
 
 async function first(note) {
   const mine = leave();
+  search = null;
   passed.clear();
   document.body.classList.remove("reviewing");
   await load("Photos", async () => {
@@ -71,6 +77,10 @@ async function first(note) {
         })),
       ],
       numbers([["Reported", number(bad.size)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)]]),
+      published > 0 && [
+        text("Does somebody ask you to take a photo down?"),
+        element("div", { className: "row" }, button("Find a photo", () => find())),
+      ],
       unreadable > 0 && text(`${count(unreadable, "file")} of the photos can't be read. ${unreadable === 1 ? "It was" : "They were"} left alone.`, "care"),
       blocked.size > 0 && [
         element("h2", {}, "Blocked just now"),
@@ -135,11 +145,73 @@ function leave() {
   return (turn += 1);
 }
 
+// Finding one that hikers get
+
+/** For somebody who writes to us about a photo. What they can say is the trail, the month, and what is in it. */
+async function find(note) {
+  const mine = leave();
+  search = { words: "", month: "", ...search, ids: new Set() };
+  queue = [];
+  document.body.classList.remove("reviewing");
+  await load("Find a photo", async () => {
+    const all = await get("/api/photos/published");
+    if (mine !== turn) return;
+    const photos = (all.photos ?? []).filter(({ id }) => !refused.has(id));
+    const words = element("input", { id: "trail", type: "search", autocomplete: "off", value: search.words, on: { input: () => ((search.words = words.value), draw()) } });
+    const month = element("select", { id: "month", on: { change: () => ((search.month = month.value), draw()) } },
+      element("option", { value: "" }, "Any month"), monthsOf(photos).map((one) => element("option", { value: one, selected: one === search.month }, monthOf(one))));
+    // That month can be gone from the list.
+    search.month = month.value;
+    const said = element("p", { role: "status" });
+    const place = element("ul", { className: "states" });
+    const trouble = element("p", { className: "care", hidden: true });
+    let names = new Map();
+    function draw() {
+      const found = byTrail(photos, names, search);
+      said.textContent = !found.length ? "No photo that hikers get fits this." : found.length > SHOWN ? `${number(found.length)} trails have photos that fit. These are the first ${SHOWN}. Type more of the name.` : `${count(found.length, "trail has", "trails have")} photos that fit.`;
+      place.replaceChildren(...found.slice(0, SHOWN).map(({ name, photos: these }) => {
+        const [newest, oldest] = [these[0].month, these.at(-1).month];
+        return element("li", { className: "plain" },
+          element("div", {}, element("strong", {}, name), text(`${count(these.length, "photo")}, ${newest === oldest ? monthOf(newest) : `${monthOf(oldest)} to ${monthOf(newest)}`}`, "soft")),
+          element("div", { className: "row" }, button(these.length === 1 ? "Look at it" : "Look at them", () => {
+            queue = these.map(({ id }) => id);
+            search.ids = new Set(queue);
+            next();
+          })));
+      }));
+    }
+    fill(
+      button("‹ Photos", () => first(), "back"),
+      heading("Find a photo"),
+      note && noteOf(note),
+      text("All that hikers get now. One that was reported isn't here, as no hiker gets it. You look at it first under Photos."),
+      element("form", { on: { submit: (event) => event.preventDefault() } },
+        element("div", { className: "field" }, element("label", { htmlFor: "trail" }, "Name of the trail"), words),
+        element("div", { className: "field" }, element("label", { htmlFor: "month" }, "Month under the photo"), month)),
+      trouble,
+      said,
+      place,
+    );
+    draw();
+    if (note) panel.querySelector("h1").focus();
+    else words.focus();
+    try {
+      const { call } = await import("./heavy.js");
+      names = await call("names", [...new Map(photos.map(({ trail, at }) => [trail, at]))]);
+    } catch {
+      trouble.hidden = false;
+      trouble.textContent = "The names of the trails can't be read now. These are their short names.";
+    }
+    if (mine === turn) draw();
+  });
+}
+
 // One photo after the other
 
 async function next(note) {
   const id = queue.shift();
   if (id) return look(id, { note });
+  if (search) return find(note ?? { words: "That was the last one." });
   // What came meanwhile.
   const mine = leave();
   try {
@@ -157,7 +229,7 @@ async function look(id, { note, before } = {}) {
   const mine = leave();
   current = id;
   document.body.classList.add("reviewing");
-  const top = button("‹ Photos", () => first(), "back");
+  const top = search ? button("‹ Find a photo", () => find(), "back") : button("‹ Photos", () => first(), "back");
   fill(top, heading("Getting the photo"), note && noteOf(note));
   focus();
   let photo;
@@ -165,7 +237,7 @@ async function look(id, { note, before } = {}) {
     photo = await get("/api/photos/read", { id });
   } catch (error) {
     if (mine !== turn) return;
-    if (error.code === "unreadable" && (bad.has(id) || decided.has(id))) return damaged(id, top, note, isLocked({ reports: bad.get(id) }));
+    if (error.code === "unreadable" && (bad.has(id) || decided.has(id) || search?.ids.has(id))) return damaged(id, top, note, isLocked({ reports: bad.get(id) }));
     if (["gone", "blocked", "unreadable"].includes(error.code)) {
       passed.add(id);
       return next(note ?? { words: error.message, care: true });
@@ -235,6 +307,7 @@ function changed(before, now) {
 }
 
 function later(id) {
+  if (search) return next({ words: "You left that photo as it is." });
   left.add(id);
   return next({ words: "You left that photo for now. It stays as it is." });
 }
@@ -274,6 +347,7 @@ function damaged(id, top, note, mayBeEvidence) {
     },
     done: () => {
       decided.add(id);
+      refused.add(id);
       if (mine === turn) next({ words: DOWN });
     },
   }), "stop main");
@@ -333,7 +407,7 @@ function deciding(photo, how, may, mine) {
     : may.includes("keep") ? button("Keep it", () => decide("/api/photos/keep", { photo }, "kept", "You kept that photo. It goes back onto the list for hikers."), "main") : null;
   const no = may.includes("decline") ? button("Don't use it", () => why("Don't use this photo?", "Don't use it", "/api/photos/decline"), "stop")
     : may.includes("takeDown") ? button("Take it down", () => why("Take this photo down?", "Take it down", "/api/photos/take-down"), "stop") : null;
-  const wait = button("Leave it for now", () => later(id));
+  const wait = button(search ? "Leave it as it is" : "Leave it for now", () => later(id));
   const stop = may.includes("block") ? button("Block this account", block, "stop") : null;
   const report = hasAlerts && may.includes("handOver") ? button("This has to be reported", () => handOver(photo), "quiet") : null;
   const all = [yes, no, wait, stop, report].filter(Boolean);
@@ -400,6 +474,7 @@ function deciding(photo, how, may, mine) {
   }
   function done(what, words) {
     decided.add(id);
+    if (what === "refused") refused.add(id);
     if (!accounts.has(photo.account)) accounts.set(photo.account, { used: 0, not: 0 });
     accounts.get(photo.account)[what === "refused" ? "not" : "used"] += 1;
     // Not when the person has gone back meanwhile.
