@@ -2,7 +2,9 @@
 // nothing but the two storages that are given, `{ photos, routes }`. The Worker carries out what is decided here (timer.js).
 import { Problem } from "../routes/problem.js";
 import { AT as ROUTES, each, inFolder, isID, namesIn, storedAccount, unreadableIn } from "../routes/route.js";
-import { AT, isForPeople, keptIn, photosOf, reasonIn, REASONS, REPORTS, reportsIn, storedCheck, storedPhoto } from "./photo.js";
+import { AT, isForPeople, isLocked, keptIn, photosOf, reasonIn, REASONS, REPORTS, reportsIn, reportsOf, storedCheck, storedPhoto } from "./photo.js";
+
+export { isLocked };
 
 const gone = () => new Problem("gone", "This photo is gone. The hiker may have taken it back.");
 const unreadable = (what) => new Problem("unreadable", `${what} can't be read.`);
@@ -20,15 +22,6 @@ async function accountSays(routes, account, id) {
   if (own?.deleting) return "gone";
   const mine = own && photosOf(own);
   return mine && (Object.hasOwn(mine.photos, id) ? "fine" : "gone");
-}
-
-/** The reports of one photo that nobody has looked at yet. */
-async function openReports(photos, id) {
-  const found = reportsIn([...(await namesIn(photos, `reports/${id}`))].map((reason) => `${id}/${reason}`)).get(id) ?? [];
-  if (!found.length) return [];
-  const mark = await textAt(photos, AT.kept(id));
-  const kept = (mark !== undefined && keptIn(mark)) || [];
-  return REPORTS.filter((reason) => found.includes(reason) && !kept.includes(reason));
 }
 
 const shaIn = (text) => {
@@ -65,7 +58,7 @@ export async function overview({ photos, routes }) {
   const waiting = left.filter((photo) => checks.get(photo.id) === "person" && !isPublic(photo));
   const reported = new Map();
   await each(left.filter((photo) => isPublic(photo) && reports.has(photo.id)), async (photo) => {
-    const open = await openReports(photos, photo.id);
+    const { reports: open } = await reportsOf(photos, photo.id);
     if (open.length) reported.set(photo.id, open);
   });
   const listed = new Map();
@@ -107,13 +100,12 @@ export async function readPhoto(stores, id) {
   if (!isForPeople(check.outcome)) return null;
 
   const { open, sha256, bytes, width, height } = check;
-  const read = { id, trail, at, month, account, state: "waiting", open, reports: [], sha256, bytes, width, height };
+  const read = { id, trail, at, month, account, state: "waiting", open, ...(await reportsOf(photos, id)), sha256, bytes, width, height };
   const refused = await textAt(photos, AT.refused(id));
   if (refused !== undefined) return { ...read, state: "refused", reason: reasonIn(refused) };
   const approved = await textAt(photos, AT.approved(id));
   if (check.outcome === "fine" || (approved !== undefined && shaIn(approved) === sha256)) {
-    const reports = await openReports(photos, id);
-    return { ...read, state: reports.length ? "hidden" : "published", reports };
+    return { ...read, state: read.reports.length ? "hidden" : "published" };
   }
   // One that is published stays, and can be taken down. But nobody decides about one that may have been taken back.
   if (!says) throw unreadable("The account of this photo");
@@ -162,12 +154,16 @@ async function isPublic(photos, id) {
 
 const refuse = (states) => async (stores, id, reason) => {
   if (!REASONS.includes(reason)) throw new Problem("reason", "There is no such reason.");
+  let photo;
   try {
-    await photoIn(stores, id, states);
+    photo = await photoIn(stores, id, states);
   } catch (error) {
     // A damaged file may not keep a photo on the phones of others.
     if (!(error.code === "unreadable" && states.includes("published") && (await isPublic(stores.photos, id)))) throw error;
+    const check = storedCheck((await textAt(stores.photos, AT.check(id))) ?? "");
+    photo = { open: check?.open, ...(await reportsOf(stores.photos, id)) };
   }
+  if (isLocked(photo)) throw new Problem("locked", "This photo may be evidence, as it may show a child and something sexual. It can only be handed over to those that are held.");
   await write(stores.photos, AT.refused(id), { reason });
 };
 /** It isn't used. The Worker deletes it, and the hiker reads why. */
@@ -186,5 +182,5 @@ export async function keep(stores, photo) {
   const reasons = REPORTS.filter((reason) => settled.includes(reason));
   if (reasons.length) await write(stores.photos, AT.kept(now.id), { reasons });
   // After that, so that none is missed. It stays hidden for the other one.
-  if ((await openReports(stores.photos, now.id)).length) throw changed("Somebody has reported this photo for something else since it was shown.");
+  if ((await reportsOf(stores.photos, now.id)).reports.length) throw changed("Somebody has reported this photo for something else since it was shown.");
 }

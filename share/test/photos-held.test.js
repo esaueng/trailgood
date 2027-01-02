@@ -1,6 +1,6 @@
 // What happens with a photo that is held: the module without a Worker. Every picture here is invented and shows nothing (jpeg.js). `pnpm test`.
 import assert from "node:assert/strict";
-import { after, before, mock, test } from "node:test";
+import { after, before, beforeEach as first, mock, test } from "node:test";
 import * as held from "../photos/held.js";
 import { AT } from "../photos/photo.js";
 import { readPhoto } from "../photos/review.js";
@@ -11,6 +11,7 @@ import { ACCOUNT, add, beforeEach, drawing, newStores, report, shaOf } from "./p
 const HOUR = 3_600_000;
 const START = Date.parse("2027-02-03T10:00:00.000Z");
 before(() => mock.timers.enable({ apis: ["Date"], now: START }));
+first(() => mock.timers.setTime(START));
 after(() => mock.timers.reset());
 const fails = (code, work) => assert.rejects(work, (error) => error.code === code && error.name === "Error" && error.message.length > 10);
 
@@ -85,7 +86,7 @@ test("says how many wait and since when, and lists them without a picture", asyn
   mock.timers.tick(HOUR);
   const second = await holdOne(stores, { because: { refused: true } });
   assert.deepEqual(await held.held(stores.held), { waiting: 2, oldest: new Date(START).toISOString(), reported: 0, due: 0 });
-  const row = { name: first.name, state: "waiting", held: new Date(START).toISOString(), arrived: arrived.toISOString(), because: { child: "unsure", sexual: "yes" }, looked: null, report: null, reportedAt: null, until: null };
+  const row = { name: first.name, state: "waiting", held: new Date(START).toISOString(), arrived: arrived.toISOString(), because: { child: "unsure", sexual: "yes" }, looked: null, pictures: ["came", "drawn"], report: null, reportedAt: null, until: null };
   const [one, two, ...others] = await held.listHeld(stores.held);
   assert.deepEqual([one, two.name, two.because, others], [row, second.name, { refused: true }, []]);
   const known = await held.readHeld(stores.held, first.name);
@@ -122,6 +123,19 @@ test("writes down when a person first looked, before they see anything", async (
   }, async ({ stores, name, seen }) => seen.push(await held.lookAtHeld(stores.held, name, "drawn")), async ({ stores, name, seen }) => {
     if (seen.length) assert.ok((await held.readHeld(stores.held, name)).looked);
   });
+});
+
+test("one that was put away before the rest went isn't there a second time, and one without a picture can be settled", async () => {
+  const stores = newStores();
+  const { name, photo } = await holdOne(stores);
+  await held.hold(stores.held, { id: photo.id }, {});
+  assert.deepEqual((await held.listHeld(stores.held)).map((row) => row.name), [name]);
+  await held.hold(stores.held, { id: "4".repeat(32), account: ACCOUNT }, {});
+  const empty = `${"4".repeat(32)}-unknown`;
+  assert.deepEqual([(await held.readHeld(stores.held, empty)).pictures, (await held.listHeld(stores.held)).map((row) => row.pictures).toSorted((a, b) => a.length - b.length)], [[], [[], ["came", "drawn"]]]);
+  assert.equal(await held.lookAtHeld(stores.held, empty, "came"), null);
+  await held.clearHeld(stores.held, empty);
+  assert.deepEqual((await held.listHeld(stores.held)).map((row) => row.name), [name]);
 });
 
 test("deletes one only after somebody looked, and only if it isn't reported", async () => {
@@ -273,7 +287,8 @@ test("an alert is overdue after 72 hours, until it is settled", async () => {
 });
 
 test("a person hands over a photo that waits, is published or is hidden", async () => {
-  for (const which of ["waiting", "published", "fine", "hidden"]) {
+  for (const [which, how] of [["waiting", { looked: true }], ["published", undefined], ["fine", { looked: false }], ["hidden", { looked: true }], ["hidden", { looked: "yes" }]]) {
+    const looked = how?.looked === true;
     const begin = async () => {
       const stores = newStores();
       const id = add(stores, { approved: ["published", "hidden"].includes(which), outcome: which === "fine" ? "fine" : "person" });
@@ -282,15 +297,15 @@ test("a person hands over a photo that waits, is published or is hidden", async 
     };
     const check = async ({ stores, id, name, picture }) => {
       const row = await held.readHeld(stores.held, name);
-      assert.deepEqual([row.state, row.because, row.account, row.looked, row.files], ["waiting", { person: true }, ACCOUNT, new Date(START).toISOString(), { "drawn.jpg": { sha256: shaOf(picture), bytes: picture.length } }]);
+      assert.deepEqual([row.state, row.because, row.account, row.looked, row.pictures, row.files], ["waiting", { person: true }, ACCOUNT, looked ? new Date(START).toISOString() : null, ["drawn"], { "drawn.jpg": { sha256: shaOf(picture), bytes: picture.length } }]);
       assert.deepEqual(stores.held.files.get(`v1/${name}/drawn.jpg`).saved, picture);
-      assert.deepEqual(saved(stores.photos, AT.refused(id)), { format: 1, reason: "other" });
+      assert.deepEqual(saved(stores.photos, AT.refused(id)), { format: 1, reason: "other", held: true });
       assert.equal((await readPhoto(stores, id)).state, "refused");
     };
-    await cutEverywhere(begin, ({ stores, id }) => held.handOver(stores, id), async (world, at, isOver) => {
+    await cutEverywhere(begin, ({ stores, id }) => held.handOver(stores, id, how), async (world, at, isOver) => {
       // It isn't refused, and so doesn't go, before it is kept.
       if (world.stores.photos.files.has(AT.refused(world.id))) await check(world);
-      if (!isOver) await held.handOver(world.stores, world.id);
+      if (!isOver) await held.handOver(world.stores, world.id, how);
       await check(world);
     });
   }
@@ -312,4 +327,16 @@ test("hands over also what would go by itself in a moment, and nothing that nobo
   stores.photos.set(AT.photo(damaged), "{", { customMetadata: { account: ACCOUNT } });
   await held.handOver(stores, damaged);
   assert.equal((await held.readHeld(stores.held, `${damaged}-unknown`)).account, ACCOUNT);
+});
+
+test("one that is handed over unseen can't be deleted until somebody has looked", async () => {
+  const stores = newStores();
+  const id = add(stores);
+  await held.handOver(stores, id);
+  const [{ name, looked }] = await held.listHeld(stores.held);
+  assert.equal(looked, null);
+  await fails("unseen", held.clearHeld(stores.held, name));
+  // Handed over once more, by somebody who has seen it.
+  await held.handOver(stores, id, { looked: true });
+  await held.clearHeld(stores.held, name);
 });

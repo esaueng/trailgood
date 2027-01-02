@@ -20,6 +20,9 @@ const PATIENCE = 72 * 3_600_000;
 const NAME = /^[0-9a-f]{32}-(?:[0-9a-f]{64}|unknown)$/;
 const PICTURES = { came: "came.jpg", drawn: "drawn.jpg" };
 
+/** What `lookAtHeld` can give of one. */
+const picturesIn = (files) => Object.keys(PICTURES).filter((which) => files.has(PICTURES[which]));
+
 const gone = () => new Problem("gone", "There is no such photo any more.");
 const at = (name, file) => `v1/${name}/${file}`;
 const isTime = (time) => typeof time === "string" && !Number.isNaN(Date.parse(time));
@@ -31,11 +34,11 @@ async function jsonAt(storage, key) {
   return typeof said === "object" && said !== null ? said : {};
 }
 
-/** The files of each folder, or of one, with when each was written. */
-async function folders(storage, name) {
+/** The files of each folder that begins like this, with when each was written. */
+async function folders(storage, name = "") {
   const found = new Map();
   for (let cursor; ; ) {
-    const page = await storage.list({ prefix: name ? `v1/${name}/` : "v1/", ...(cursor && { cursor }) });
+    const page = await storage.list({ prefix: `v1/${name}`, ...(cursor && { cursor }) });
     for (const { key, uploaded } of page.objects) {
       const [, folder, ...file] = key.split("/");
       if (!found.has(folder)) found.set(folder, new Map());
@@ -46,7 +49,7 @@ async function folders(storage, name) {
     cursor = page.cursor;
   }
 }
-const filesOf = async (storage, name) => (NAME.test(name) && (await folders(storage, name)).get(name)) || null;
+const filesOf = async (storage, name) => (NAME.test(name) && (await folders(storage, `${name}/`)).get(name)) || null;
 
 /** Writes what isn't there yet. The storage may be locked, and then it takes nothing where something is, whatever the condition. So `files` come first. */
 async function once(storage, name, files, file, what) {
@@ -54,8 +57,8 @@ async function once(storage, name, files, file, what) {
 }
 
 /**
- * Puts a photo away, with everything that a report would need. Done twice, it is there once. What isn't known any more is left out: better that than
- * not at all.
+ * Puts a photo away, with everything that a report would need. Done twice, it is there once, also when the rest was deleted in between. What isn't
+ * known any more is left out: better that than not at all.
  *
  * @param storage The one for held photos.
  * @param {{ id: string, account?: string, trail?: string, at?: number[], month?: string, asked?: number, sha256?: string, arrived?: Date, because?: object }} photo
@@ -64,7 +67,9 @@ async function once(storage, name, files, file, what) {
  */
 export async function hold(storage, { id, account, trail, at: place, month, asked, sha256, arrived, because }, pictures) {
   const name = `${id}-${sha256 ?? (pictures.came ? await nameOf(pictures.came) : "unknown")}`;
-  const there = (await folders(storage, name)).get(name) ?? new Map();
+  const same = await folders(storage, `${id}-`);
+  if (same.size && !sha256 && !pictures.came && !pictures.drawn) return;
+  const there = same.get(name) ?? new Map();
   const files = {};
   for (const [which, file] of Object.entries(PICTURES)) {
     const bytes = pictures[which];
@@ -95,7 +100,7 @@ async function read(storage, name, files) {
     // Without about.json, as when it was cut off: since the first of its files.
     held: isTime(about?.held) ? about.held : (written ?? new Date()).toISOString(),
     arrived: about?.arrived ?? null, because: about?.because ?? null, looked: looked ? time(looked.at, "looked.json") : null,
-    report: report?.number ?? null, reportedAt, until: report ? (isTime(report.until) ? report.until : yearAfter(reportedAt)) : null,
+    pictures: picturesIn(files), report: report?.number ?? null, reportedAt, until: report ? (isTime(report.until) ? report.until : yearAfter(reportedAt)) : null,
   };
   return { row, about: about ?? {} };
 }
@@ -154,12 +159,12 @@ async function deleteAll(storage, name, files, last) {
   await storage.delete(at(name, last));
 }
 
-/** It was harmless, or at least nothing to report. Only after somebody looked. */
+/** It was harmless, or at least nothing to report. Only after somebody looked, unless there is no picture to look at. */
 export async function clearHeld(storage, name) {
   const files = await filesOf(storage, name);
   if (!files) throw gone();
   if (files.has("report.json")) throw new Problem("reported", "This photo was reported. It has to be kept for a year.");
-  if (!files.has("looked.json")) throw new Problem("unseen", "Nobody has looked at this photo yet.");
+  if (!files.has("looked.json") && picturesIn(files).length) throw new Problem("unseen", "Nobody has looked at this photo yet.");
   await deleteAll(storage, name, files, "looked.json");
 }
 
@@ -217,8 +222,10 @@ async function copyOthers({ photos, routes, held: storage }, name, files, accoun
 /**
  * A person who reviews says that a photo has to be reported. It is put away like one that the check holds, and then refused, so that the Worker takes
  * the rest away. Also when its account is blocked or has just taken it back: as long as it is there, it can be kept.
+ *
+ * @param {{ looked?: boolean }} how Only `true` when the person has really seen the picture clearly. A report has to be true about that.
  */
-export async function handOver({ photos, held: storage }, id) {
+export async function handOver({ photos, held: storage }, id, { looked } = {}) {
   const there = isID(id) ? await photos.get(AT.photo(id)) : null;
   const said = there && (await photos.get(AT.check(id)));
   const outcome = said && (storedCheck(await said.text())?.outcome ?? said.customMetadata?.outcome);
@@ -227,7 +234,7 @@ export async function handOver({ photos, held: storage }, id) {
   const photo = storedPhoto(await there.text(), id) ?? { account: there.customMetadata?.account };
   const picture = await photos.get(AT.picture(id));
   const name = `${id}-${photo.sha256 ?? "unknown"}`;
-  await noteLook(storage, name, (await folders(storage, name)).get(name) ?? new Map());
+  if (looked === true) await noteLook(storage, name, (await folders(storage, `${name}/`)).get(name) ?? new Map());
   await hold(storage, { ...photo, id, arrived: there.uploaded, because: { person: true } }, { drawn: picture ? new Uint8Array(await picture.arrayBuffer()) : undefined });
-  await photos.put(AT.refused(id), JSON.stringify({ format: 1, reason: "other" }));
+  await photos.put(AT.refused(id), JSON.stringify({ format: 1, reason: "other", held: true }));
 }

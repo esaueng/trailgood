@@ -1,7 +1,7 @@
 // What a photo from a hiker may look like, and how it is stored. The service, the timer and the review all use this, and ../README.md, "The contract
 // for photos", says the same in words.
 import { LIMITS as HIKE } from "../hike.js";
-import { isID, jsonOf, Refused } from "../routes/route.js";
+import { isID, jsonOf, namesIn, Refused } from "../routes/route.js";
 import { REASONS as QUESTIONS } from "./form.js";
 import { ARRIVING, faultOf, nameOf } from "./picture.js";
 
@@ -149,6 +149,23 @@ export function reportsIn(names) {
     if (REPORTS.includes(reason)) found.set(id, [...(found.get(id) ?? []), reason]);
   }
   return found;
+}
+
+/** The reports of one photo: those that nobody has looked at yet, and `settled`, those that a person has looked at and left. */
+export async function reportsOf(storage, id) {
+  const found = await namesIn(storage, `reports/${id}`);
+  const kept = await storage.get(AT.kept(id));
+  const settled = (kept && keptIn(await kept.text())) || [];
+  return { reports: REPORTS.filter((reason) => found.has(reason) && !settled.includes(reason)), settled };
+}
+
+/**
+ * Whether a photo may be evidence: a child and something sexual are both open from the check, or were reported, no matter which is from where and whether
+ * a person has left it since. Then nobody says "no" to it, and it is only deleted after it was put away (held.js).
+ */
+export function isLocked({ open = [], reports = [], settled = [] }) {
+  const reported = [...reports, ...settled];
+  return (open.includes("child") || reported.includes("child")) && (open.includes("sexual") || reported.includes("intimate"));
 }
 
 /** A photo of the list. `id` comes first, as with routes. */

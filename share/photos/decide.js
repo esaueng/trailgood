@@ -2,7 +2,7 @@
 import { REASONS } from "./form.js";
 
 /**
- * held     It may be the worst there is, `because` of these answers. It is put away, and nobody opens it.
+ * held     It may be the worst there is, `because` of these answers. It is put away, and one person settles it soon (held.js).
  * refused  It isn't used, for these reasons.
  * person   Somebody has to look, because of these answers. None of them: because somebody looks at every photo.
  * fine     It can be shown.
