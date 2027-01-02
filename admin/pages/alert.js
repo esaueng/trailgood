@@ -188,7 +188,9 @@ function form(alert) {
   const list = element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, all);
   /** Somebody can have looked at it in another window meanwhile. What was typed in stays. */
   const now = async () => {
-    Object.assign(alert, await read(alert.name));
+    const fresh = await read(alert.name);
+    // Answers can come in another order than they were asked for. Whoever has looked has looked, whatever an older one says.
+    Object.assign(alert, fresh, { looked: fresh.looked ?? alert.looked });
     list.textContent = all = facts(alert);
   };
   const copied = element("p", { role: "status" });
