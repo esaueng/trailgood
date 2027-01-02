@@ -25,7 +25,8 @@ struct OneHikeOnTheWatchTests {
         func wake(at time: Date) {}
     }
 
-    private let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    private let directory = TestFolder()
+    private var root: URL { directory.url }
     private let clock = TestClock()
     private let phone: OtherDevice
     private let places = TestPlaces()
@@ -117,7 +118,7 @@ struct OneHikeOnTheWatchTests {
 
     /// The closures are those of the device it was started on, also when the watch has other trails.
     @Test func neverWarnsLessThanTheIPhone() async throws {
-        let all = try await Library.inTheApp().open(isHiking: false)
+        let all = try await Library.bundledEdition()
         let closed = try #require(all.hikes.first { $0.access.status == .partlyClosed })
         var hike = try #require(try await all.hike(closed.id))
         hike.name = "As the iPhone has it"

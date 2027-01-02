@@ -257,7 +257,7 @@ final class HikeOverTheMapTests {
     /// The way ahead is what a hiker opens the map for, so it waits for nothing, and neither does the red over it. Only its
     /// exact lines are read, once for a hike.
     @Test func theHikeIsThereAtOnce() async throws {
-        let shared = try #require(try await Library.inTheApp().open(isHiking: false).sharedPlaces().first)
+        let shared = try #require(try await Library.bundledEdition().sharedPlaces().first)
         let (_, edition, published) = try await editions(closed: [shared.trails[1]])
         let hike = try #require(try await edition.hike(shared.trails[0]))
         let camera = MapCamera(middle: WorldPoint(shared.place), zoom: 14)

@@ -27,6 +27,7 @@ final class ActionButtonTests {
     private let places = TestPlaces()
     private let clock = TestClock()
     private let phone: OtherDevice
+    private var editions: [TestEdition] = []
 
     init() {
         let clock = clock
@@ -45,6 +46,8 @@ final class ActionButtonTests {
 
     private func app(_ edition: TestEdition? = nil) throws -> WatchModel {
         let edition = try edition ?? TestEdition()
+        // The model reads from the edition after this helper returns.
+        editions.append(edition)
         let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
         let notes = StepNotes(folder: root.appending(path: "Steps"), build: "1")
         let (clock, places) = (clock, places)
@@ -312,7 +315,7 @@ final class ActionButtonTests {
 
     /// Along the trail, from a place where nothing of ours begins.
     private func routeFromTheMiddle() async throws -> Route {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let line = try #require(try await edition.hike(Self.cedarRun)?.lines.max { $0.count < $1.count })
         for i in line.indices.dropLast(20) where try await edition.hikes(beginningAt: line[i]).isEmpty {
             return Route(name: "Mine", savedAt: 1, line: Array(line[i...]))

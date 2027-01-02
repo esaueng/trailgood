@@ -12,7 +12,7 @@ struct RowTests {
         .xSmall, .small, .large, .xLarge, .xxxLarge, .accessibility1, .accessibility5,
     ]
 
-    private static func all() async throws -> [Hike] { try await Library.inTheApp().open(isHiking: false).hikes }
+    private static func all() async throws -> [Hike] { try await Library.bundledEdition().hikes }
 
     private func laidOut(_ view: some View, at size: DynamicTypeSize, _ weight: LegibilityWeight?) -> Double {
         var width = 0.0

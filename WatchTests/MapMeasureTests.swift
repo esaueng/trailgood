@@ -64,7 +64,7 @@ struct MapMeasureTests {
 
     /// One screen from close up in the middle of each region, one after the other, as nobody does it.
     @Test func allOfTheState() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let trails = TrailsOnMap(edition)
         _ = await trails.outlines()
         let studio = MapStudio(maps: MapsOnWatch { Self.urls() }, trails: trails, scale: 2)
@@ -90,7 +90,7 @@ struct MapMeasureTests {
     }
 
     @Test func wayThroughDetroit() async throws {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let (begin, inUse) = (footprint, used)
         let clock = ContinuousClock()
         let trails = TrailsOnMap(edition)

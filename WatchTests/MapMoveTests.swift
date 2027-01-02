@@ -68,7 +68,7 @@ final class MapMoveTests: XCTestCase {
     private let id = "high-country-pathway"
 
     private func open(isHiking: Bool, isPicked: Bool, zoom: Double = 13) async throws -> MapOnAScreen {
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         let read = try await edition.hike(id)
         let full = try XCTUnwrap(read)
         let closed = try XCTUnwrap(full.lines(.closed).first)
@@ -213,7 +213,7 @@ final class MapMoveMeasureTests: XCTestCase {
 
     func testEachFrame() async throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["MEASURE"] == nil, "Only for whoever wants to know")
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         func points(_ hike: Hike) -> Int { hike.lines.reduce(0) { $0 + $1.count } }
         let long = try XCTUnwrap(
             edition.hikes.filter { $0.access.status != .closed }.max { points($0) < points($1) }
@@ -267,7 +267,7 @@ final class MapMovePictures: XCTestCase {
     func testPictures() async throws {
         guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { throw XCTSkip("Nobody looks") }
         let size = WKInterfaceDevice.current().screenBounds.size
-        let edition = try await Library.inTheApp().open(isHiking: false)
+        let edition = try await Library.bundledEdition()
         func save(_ map: MapOnAScreen, _ name: String) throws {
             let file = URL(filePath: folder).appending(path: "\(name)-\(Int(size.width)).png")
             try XCTUnwrap(try map.picture().pngData()).write(to: file)

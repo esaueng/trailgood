@@ -102,14 +102,17 @@ struct OneHikeTests {
         confidence: .unverified, issues: [], lines: [line])
 
     private let clock = TestClock()
-    private let store = HikeStore(
-        root: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+    private let directory: TestFolder
+    private let store: HikeStore
     private let host: TestHost
     private let there: OtherDevice
     private let companion: HikeCompanion
     private let begunAt = Date.now.timeIntervalSince1970
 
     init() {
+        let directory = TestFolder()
+        self.directory = directory
+        store = HikeStore(root: directory.url)
         let clock = clock
         host = TestHost(store: store)
         there = OtherDevice { clock.now }
@@ -619,7 +622,9 @@ struct OneHikeTests {
         there.isReachable = false
         await pass(90)
         #expect(!session.isFollowing && !session.isEnded)
-        let watch = HikeStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
+        let directory = TestFolder()
+        defer { directory.remove() }
+        let watch = HikeStore(root: directory.url)
         try watch.take(all)
         _ = await companion.hear(try watch.parcel(of: watch.close(all.recording)))
         #expect(session.isEnded && session.isSaved && host.saved == 1)
@@ -791,7 +796,9 @@ struct OneHikeTests {
         #expect(second.id == there.hike?.recording.id)
         // As the watch app sends it. On the iPhone `AppModel` does the rest.
         let all = try #require(there.saved.first)
-        let watch = HikeStore(root: .temporaryDirectory.appending(path: UUID().uuidString))
+        let directory = TestFolder()
+        defer { directory.remove() }
+        let watch = HikeStore(root: directory.url)
         try watch.take(all)
         let parcel = try watch.parcel(of: all.recording)
         #expect(try !store.receive(parcel))
@@ -1262,7 +1269,8 @@ struct OneHikeTests {
         defer { published.remove() }
         let key = try #require(SigningKey(id: "test", base64: published.publicKey))
         func edition(_ folder: URL) async throws -> Edition {
-            let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            let root = published.folder.deletingLastPathComponent().appending(
+                path: UUID().uuidString, directoryHint: .isDirectory)
             #if os(watchOS)
                 return try await Library.onWatch(root: root, bundle: folder, key: key).open(isHiking: false)
             #else
