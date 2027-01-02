@@ -1,9 +1,6 @@
 // What happens with a photo, by plain rules. The model only fills in the form.
 import { REASONS } from "./form.js";
 
-/** How often a model may refuse to look at a photo before nobody looks at it anymore. */
-export const REFUSALS = 3;
-
 /**
  * held     It may be the worst there is, `because` of these answers. It is put away, and nobody opens it.
  * refused  It isn't used, for these reasons.
