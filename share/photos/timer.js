@@ -1,0 +1,355 @@
+// What the Worker does every five minutes (../README.md, "The timer"): it carries out what was decided, makes the list that phones get, and has the check
+// look at what waits. Each part can be cut off anywhere, and two turns can run at once.
+import { finishAccounts, putList, sameAs, turned, Unreadable } from "../routes/gone.js";
+import { AT as ROUTES, each, idOf, inFolder, jsonOf, linesOf, namesIn, numberOf, random, storedAccount } from "../routes/route.js";
+import { QUESTIONS_AND_TRAIL } from "./form.js";
+import { drop, editPhotos, finish, isThere, leaving, openReports, PHOTOS, remove, without } from "./gone.js";
+import { hold, isOverdue } from "./held.js";
+import { AT, entry, inOrder, isForPeople, marksOf, PHOTO, photosOf, PUBLISHED, reasonIn, REASONS, reportsIn, storedCheck, storedPhoto } from "./photo.js";
+import { faultOf, nameOf, sizeOf } from "./picture.js";
+
+/** So many a turn. The rest comes the next time. */
+const AT_ONCE = 100;
+/** ms. What came without its photo is left over after so long. Sending takes seconds. */
+const LATE = 3_600_000;
+
+/** How the check is asked. */
+const CHECKS = {
+  // Photos in a turn, and at the same time.
+  most: 20,
+  atOnce: 3,
+  // ms. None is begun after so long, and none takes longer than that. So a turn is over before the next one begins.
+  latest: 150_000,
+  patience: 120_000,
+};
+/** ms. For so long a photo belongs to the turn that looks at it. Longer than a turn can take. */
+const OWN = 600_000;
+const isBusy = (at) => Math.abs(Date.now() - Number(at ?? NaN)) < OWN;
+/** Then no other photo would fare better now: the check is switched off, or there is no money or no way in. */
+const ENOUGH = ["off", "limit", "closed"];
+/** ms. R2 writes the same file once a second. */
+const PAUSE = 1100;
+
+/** One turn. Whatever doesn't work now is there the next time too, and nobody hears of it. */
+export async function turn(env, { pause = PAUSE } = {}) {
+  if (!isThere(env)) return;
+  for (const work of [renew, look]) await work(env, pause).catch(() => {});
+}
+
+/** Makes the list, once everything is carried out that was decided. It is only written when something changed. */
+async function renew(env) {
+  const storage = env.PHOTOS_STORE;
+  const isClosed = env.PHOTOS !== "on";
+  const damaged = [...(await finishAccounts(env.ROUTES, leaving(env))), ...(await finish(env))];
+  for (let again = 0; again < 3; again += 1) {
+    // Before anything else is looked at. So if somebody takes a photo off it meanwhile, it can't be written, and all is looked at again.
+    const there = await storage.get(AT.list);
+    if (!there) {
+      // Nobody gets it before it is whole.
+      await putList(storage, [], 0, { unfinished: "yes" }, null, PHOTOS);
+      continue;
+    }
+    const [text, state] = [await there.text(), there.customMetadata ?? {}];
+    const lines = linesOf(text);
+    const { next, isAll, unreadable } = await sweep(env, lines, isClosed);
+    const count = new Set([...damaged, ...unreadable]).size;
+    const isWhole = !(state.unfinished || state.closed) || isAll;
+    const after = { ...(isClosed ? { closed: "yes" } : !isWhole && { unfinished: "yes" }), ...(count && { unreadable: String(count) }) };
+    const isSame = next.join() === lines.join() && ["closed", "unfinished", "unreadable"].every((word) => state[word] === after[word]);
+    if (isSame || (await putList(storage, next, numberOf(text), after, there, PHOTOS))) return;
+  }
+}
+
+/** By something that several photos can have in common. */
+function grouped(ids, by) {
+  const groups = new Map();
+  for (const id of ids) groups.set(by(id), [...(groups.get(by(id)) ?? []), id]);
+  return groups;
+}
+
+/**
+ * Carries out what was decided, and takes away what is left over. Gives the lines of the new list, whether that is all of them, and what can't be read.
+ * That is left out and stays as it is: it may never keep the others from the hikers.
+ */
+async function sweep(env, lines, isClosed) {
+  const { ROUTES: routes, PHOTOS_STORE: storage } = env;
+  const withMore = { include: ["customMetadata"] };
+  // In this order: what is about a photo is made after it, and a photo after its account. Only the picture as it came is there before. So what isn't
+  // there when its turn comes is gone.
+  const [approved, refused, kept] = [await namesIn(storage, "approved"), await namesIn(storage, "refused"), await namesIn(storage, "kept")];
+  const reports = reportsIn(await namesIn(storage, "reports"));
+  const received = new Map();
+  for await (const [id, { uploaded }] of inFolder(storage, "received", {}, ".jpg")) received.set(id, uploaded);
+  const pictures = await namesIn(storage, "pictures", ".jpg");
+  const checks = new Map();
+  for await (const [id, { customMetadata }] of inFolder(storage, "checks", withMore)) checks.set(id, customMetadata ?? {});
+  const photos = new Map();
+  for await (const [id, { customMetadata, version, uploaded }] of inFolder(storage, "photos", withMore)) photos.set(id, { account: customMetadata?.account, version, uploaded });
+  const there = new Set(photos.keys());
+  const going = new Set();
+  const marks = new Set();
+  for await (const [id, { customMetadata }] of inFolder(storage, "going", withMore)) {
+    marks.add(id);
+    if (customMetadata?.version === photos.get(id)?.version) going.add(id);
+  }
+  const accounts = await namesIn(routes, "accounts");
+  const blocked = await namesIn(routes, "blocked");
+
+  const unreadable = new Set();
+  // Whoever mends a file by hand may leave out the metadata. The same is in the file.
+  await each([...checks].filter(([, { outcome }]) => !outcome), async ([id]) => {
+    const text = await (await storage.get(AT.check(id)))?.text();
+    checks.set(id, { outcome: text === undefined ? "waits" : (storedCheck(text)?.outcome ?? "unreadable") });
+    if (checks.get(id).outcome === "unreadable" && there.has(id)) unreadable.add(AT.check(id));
+  });
+  await each([...photos].filter(([, { account }]) => !account), async ([id, photo]) => {
+    const text = await (await storage.get(AT.photo(id)))?.text();
+    photo.account = text && storedPhoto(text, id)?.account;
+    if (photo.account || text === undefined) return;
+    unreadable.add(AT.photo(id));
+    photos.delete(id);
+  });
+  const outcomeOf = (id) => checks.get(id)?.outcome ?? "waits";
+  /** What has to do with an account that can't be read isn't done to it, and that is said. */
+  const editIfReadable = async (account, change) => {
+    try {
+      return { mine: await editPhotos(env, account, change) };
+    } catch (error) {
+      if (!(error instanceof Unreadable)) throw error;
+      unreadable.add(ROUTES.account(account));
+      return { isUnreadable: true };
+    }
+  };
+
+  // What isn't used: the account gets to know why, then the photo goes, and last what says so. Cut off in between, all of it is done again.
+  const isLost = (id) => !received.has(id) && !pictures.has(id);
+  const isOld = (id) => Date.now() - photos.get(id).uploaded.getTime() > PHOTO.patience;
+  const ends = [...photos.keys()].filter((id) => {
+    if (going.has(id)) return false;
+    if (refused.has(id) || ["refused", "held"].includes(outcomeOf(id))) return true;
+    return outcomeOf(id) === "waits" && !isBusy(checks.get(id)?.at) && (isOld(id) || isLost(id));
+  });
+  const reasons = new Map();
+  await each(ends.slice(0, AT_ONCE), async (id) => {
+    const mark = refused.has(id) && (await storage.get(AT.refused(id)));
+    if (mark) return reasons.set(id, reasonIn(await mark.text()));
+    if (outcomeOf(id) === "refused") return reasons.set(id, storedCheck((await (await storage.get(AT.check(id)))?.text()) ?? "")?.reason ?? "other");
+    // It may just have come.
+    if (outcomeOf(id) === "waits" && !isOld(id) && ((await storage.head(AT.received(id))) || (await storage.head(AT.picture(id))))) return undefined;
+    return reasons.set(id, "other");
+  });
+  await each(grouped(reasons.keys(), (id) => photos.get(id).account), ([account, ids]) =>
+    editIfReadable(account, (mine) => {
+      const own = ids.filter((id) => Object.hasOwn(mine.photos, id));
+      return own.length ? { photos: { ...mine.photos, ...Object.fromEntries(own.map((id) => [id, reasons.get(id)])) } } : undefined;
+    }));
+  await drop(env, [...reasons.keys()]);
+  for (const id of ends) photos.delete(id);
+
+  const gone = new Set();
+  const mine = [...photos.keys()].filter((id) => !going.has(id));
+  const isBlockedNow = [];
+  for (const id of mine) {
+    const { account } = photos.get(id);
+    if (!accounts.has(account)) gone.add(id);
+    else if (blocked.has(account)) isBlockedNow.push(id);
+  }
+  // Blocked: first the account forgets its photos, then they go. Only those that were seen here, and only while it is still blocked: it can have been
+  // unblocked since, and have sent another one.
+  const emptied = [...grouped(isBlockedNow, (id) => photos.get(id).account)];
+  const stays = new Set();
+  await each(emptied.slice(0, AT_ONCE), async ([account, ids]) => {
+    let isBlocked;
+    const see = async () => (isBlocked = Boolean(await routes.head(ROUTES.blocked(account))));
+    const { isUnreadable, mine: after } = await editIfReadable(account, async (mine) => {
+      if (!(await see()) || !ids.some((id) => Object.hasOwn(mine.photos, id))) return undefined;
+      return { photos: without(mine.photos, ids) };
+    });
+    if (isUnreadable || !after) await see();
+    for (const id of ids) (isBlocked ? gone : stays).add(id);
+  });
+  for (const id of isBlockedNow) if (!stays.has(id)) photos.delete(id);
+
+  // What others may see: the check is done, a person has said yes or nobody has to, and nobody has reported it since.
+  const hidden = new Set();
+  await each([...reports].filter(([id]) => photos.has(id)), async ([id, reasons]) => {
+    if (!(await openReports(storage, id, reasons)).length) return;
+    hidden.add(id);
+    const mark = kept.has(id) && (await storage.get(AT.kept(id)));
+    if (mark && !Array.isArray(jsonOf(await mark.text())?.reasons)) unreadable.add(AT.kept(id));
+  });
+  const isShown = (id) => !isClosed && photos.has(id) && !gone.has(id) && !going.has(id) && !hidden.has(id) && (outcomeOf(id) === "fine" || (outcomeOf(id) === "person" && approved.has(id)));
+  const have = new Set(lines.map(idOf));
+  const missing = turned([...photos.keys()].filter((id) => isShown(id) && !have.has(id)));
+  const added = missing.slice(0, AT_ONCE);
+
+  // What its account doesn't list goes. First those that would come onto the list now, as none does without this look. Then as many others as there is
+  // room for. When the account can't be read, the photo stays: one damaged file may not take away what was approved.
+  const byAccount = grouped([...photos.keys()].filter((id) => !gone.has(id) && !going.has(id)), (id) => photos.get(id).account);
+  const first = new Set(added.map((id) => photos.get(id).account));
+  await each([...first, ...turned([...byAccount.keys()].filter((account) => !first.has(account)))].slice(0, AT_ONCE), async (account) => {
+    const text = await (await routes.get(ROUTES.account(account)))?.text();
+    const own = text === undefined ? {} : storedAccount(text);
+    const listed = own && photosOf(own)?.photos;
+    if (!listed) return unreadable.add(ROUTES.account(account));
+    for (const id of byAccount.get(account) ?? []) if (!Object.hasOwn(listed, id)) gone.add(id);
+  });
+  await drop(env, [...gone].slice(0, 5 * AT_ONCE));
+
+  // What is left over of photos that are gone. What is being taken back is finished elsewhere (gone.js).
+  const strays = new Set([...approved, ...refused, ...kept, ...reports.keys(), ...checks.keys(), ...pictures].filter((id) => !there.has(id) && !marks.has(id)));
+  const over = [...strays].flatMap((id) => [AT.picture(id), ...marksOf(id)]);
+  for (const [id, uploaded] of received) if (there.has(id) ? isForPeople(outcomeOf(id)) : Date.now() - uploaded.getTime() > LATE) over.push(AT.received(id));
+  await remove(storage, over);
+
+  const fresh = new Map();
+  await each(added.filter(isShown), async (id) => {
+    const line = await lineOf(storage, id, unreadable);
+    if (line) fresh.set(id, line);
+  });
+  // The hiker hears that it is there. And what the account has forgotten just now isn't shown.
+  await each(grouped(fresh.keys(), (id) => photos.get(id).account), async ([account, ids]) => {
+    const { isUnreadable, mine } = await editIfReadable(account, ({ photos: own }) => {
+      const news = ids.filter((id) => own[id] === null);
+      return news.length ? { photos: { ...own, ...Object.fromEntries(news.map((id) => [id, PUBLISHED])) } } : undefined;
+    });
+    for (const id of ids) if (!isUnreadable && mine?.photos[id] !== PUBLISHED) fresh.delete(id);
+  });
+  return { next: inOrder([...lines.filter((line) => isShown(idOf(line))), ...fresh.values()]), isAll: missing.length <= AT_ONCE, unreadable };
+}
+
+/** The line of a photo for the list. Undefined when something of it can't be read, or a person has said yes to another picture. */
+async function lineOf(storage, id, unreadable) {
+  const files = [];
+  for (const key of [AT.photo(id), AT.check(id), AT.picture(id), AT.approved(id)]) files.push(await storage.get(key));
+  const [photoFile, checkFile, picture, yes] = files;
+  const bytes = picture && new Uint8Array(await picture.arrayBuffer());
+  const [photo, check, approved] = [photoFile && storedPhoto(await photoFile.text(), id), checkFile && storedCheck(await checkFile.text()), yes && jsonOf(await yes.text())];
+  // It has just gone.
+  if (!photoFile || !checkFile) return undefined;
+  const no = (key) => void unreadable.add(key);
+  if (!photo) return no(AT.photo(id));
+  if (!check || !isForPeople(check.outcome)) return no(AT.check(id));
+  if (check.outcome === "person") {
+    if (!yes) return undefined;
+    if (typeof approved?.sha256 !== "string") return no(AT.approved(id));
+    // Such as from one that had the same ID. It waits again.
+    if (approved.sha256 !== check.sha256) return void (await storage.delete(AT.approved(id)));
+  }
+  if (!bytes || (await nameOf(bytes)) !== check.sha256) return no(AT.picture(id));
+  return entry(photo, check);
+}
+
+/** Has the check look at what waits. Those come first that nobody has looked at for the longest time. */
+async function look(env, pause) {
+  // Nothing is sent to anybody while it is closed, or while a held photo has waited too long for a person. Nor when nobody can tell: then this throws.
+  if (env.PHOTOS !== "on" || (await isOverdue(env.HELD))) return;
+  const begin = Date.now();
+  const storage = env.PHOTOS_STORE;
+  const checks = new Map();
+  for await (const [id, { customMetadata, uploaded }] of inFolder(storage, "checks", { include: ["customMetadata"] })) checks.set(id, { ...customMetadata, uploaded });
+  const waiting = [];
+  // A picture is in there just as long as its photo waits for the check.
+  for await (const [id, { uploaded }] of inFolder(storage, "received", {}, ".jpg")) {
+    const check = checks.get(id);
+    if ((check?.outcome ?? "waits") === "waits" && !isBusy(check?.at)) waiting.push({ id, since: (check?.uploaded ?? uploaded).getTime() });
+  }
+  waiting.sort((a, b) => a.since - b.since);
+  let isEnough = false;
+  await each(waiting.slice(0, CHECKS.most), async ({ id }) => {
+    if (isEnough || Date.now() - begin > CHECKS.latest) return;
+    // One that fails keeps no other from its turn.
+    const why = await checkOne(env, id, pause).catch(() => undefined);
+    isEnough ||= ENOUGH.includes(why);
+  }, CHECKS.atOnce);
+}
+
+/** Only if it is still the version that was seen. What counts for finding it is in the metadata too, as that comes with the names. */
+const putCheck = (storage, id, check, there) =>
+  storage.put(AT.check(id), JSON.stringify({ format: 1, ...check }), { onlyIf: sameAs(there), customMetadata: { outcome: check.outcome, ...(check.at && { at: String(check.at) }) } });
+
+/** Has one photo looked at, if nobody else is at it. Gives why it still waits, if it does. */
+async function checkOne(env, id, pause) {
+  const { ROUTES: routes, PHOTOS_STORE: storage } = env;
+  const file = await storage.get(AT.photo(id));
+  if (!file || (await storage.head(AT.going(id)))) return undefined;
+  const photo = storedPhoto(await file.text(), id) ?? { id, account: file.customMetadata?.account };
+  // Nobody gets to see one that may have been taken back, or that goes anyway. The list takes those away.
+  const own = photo.account && (await routes.get(ROUTES.account(photo.account)));
+  const listed = own && photosOf(storedAccount(await own.text()) ?? { photos: null })?.photos;
+  if (!listed || !Object.hasOwn(listed, id) || (await routes.head(ROUTES.blocked(photo.account)))) return undefined;
+
+  const mark = await storage.get(AT.check(id));
+  const before = mark ? storedCheck(await mark.text()) : { outcome: "waits" };
+  if (before?.outcome !== "waits" || isBusy(before.at)) return undefined;
+  const tries = (Number.isSafeInteger(before.tries) ? before.tries : 0) + 1;
+  // Whoever writes this is the only one who asks. If it breaks off, another turn may after a while.
+  const claim = await putCheck(storage, id, { outcome: "waits", tries, again: before.again, by: random(8), at: Date.now() }, mark);
+  if (!claim) return undefined;
+
+  const [cameFile, drawnFile] = [await storage.get(AT.received(id)), await storage.get(AT.picture(id))];
+  let came = cameFile && new Uint8Array(await cameFile.arrayBuffer());
+  const drawn = drawnFile && new Uint8Array(await drawnFile.arrayBuffer());
+  const drawnName = drawn && (await nameOf(drawn));
+  // Not the one that was sent.
+  if (came && photo.sha256 && (await nameOf(came)) !== photo.sha256) came = null;
+  // It is only drawn anew once. Each time would make it a little worse.
+  const picture = drawn && drawnName === before.again?.name ? drawn : came;
+  const said = picture ? answerIn(await asked(env.CHECK, picture, before.again), before.again) : { check: { outcome: "refused", reason: "other" } };
+
+  const { outcome } = said.check;
+  const next = { tries, ...said.check };
+  let isOurs = true;
+  if (said.photo) {
+    const sha256 = await nameOf(said.photo);
+    if (isForPeople(outcome)) Object.assign(next, { sha256, bytes: said.photo.length, ...sizeOf(said.photo) });
+    if (sha256 !== drawnName) isOurs = Boolean(await storage.put(AT.picture(id), said.photo, { onlyIf: sameAs(drawnFile) }));
+  }
+  const write = () => putCheck(storage, id, next, claim);
+  isOurs &&= Boolean(await write().catch(async () => {
+    await new Promise((done) => setTimeout(done, pause));
+    return write();
+  }));
+  if (!isOurs) {
+    // It was taken back meanwhile, or this took so long that another turn is at it. One that has to be held is, all the same.
+    if (outcome === "held") await hold(env.HELD, { ...photo, arrived: file.uploaded, because: next.because }, { came: came ?? undefined, drawn: said.photo ?? undefined });
+    if (!(await storage.head(AT.photo(id)))) await storage.delete([AT.picture(id), AT.check(id)]);
+    return undefined;
+  }
+  if (isForPeople(outcome)) await storage.delete(AT.received(id));
+  if (outcome === "refused" || outcome === "held") {
+    const reason = outcome === "held" ? "other" : next.reason;
+    await editPhotos(env, photo.account, ({ photos }) => (Object.hasOwn(photos, id) ? { photos: { ...photos, [id]: reason } } : undefined)).catch((error) => {
+      if (!(error instanceof Unreadable)) throw error;
+    });
+    await drop(env, [id]);
+  }
+  return said.why;
+}
+
+/** What the check says, or nothing when it fails or takes too long. */
+async function asked(check, picture, again) {
+  let timer;
+  const late = new Promise((done) => (timer = setTimeout(done, CHECKS.patience)));
+  try {
+    return await Promise.race([check.check(picture, again), late]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What is stored of an answer of the check. Whatever isn't as it has to be is no answer, and the photo waits. */
+function answerIn(said, before) {
+  const { outcome, reasons, because, why } = said ?? {};
+  const photo = said?.photo instanceof Uint8Array && !faultOf(said.photo) ? said.photo : undefined;
+  if (outcome === "refused") return { check: { outcome, reason: REASONS.find((reason) => reasons?.includes?.(reason)) ?? "other" } };
+  if (outcome === "held") return { check: { outcome, because }, photo };
+  if (outcome === "fine" && photo) return { check: { outcome, open: [] }, photo };
+  const isOpen = Array.isArray(reasons) && reasons.every((reason) => Object.hasOwn(QUESTIONS_AND_TRAIL, reason));
+  if (outcome === "person" && photo && isOpen) return { check: { outcome, open: reasons }, photo };
+  const isWaiting = outcome === "waits";
+  const again = (isWaiting && said.again) || before;
+  return { check: { outcome: "waits", ...(again && { again }) }, photo: isWaiting ? photo : undefined, why: isWaiting ? why : "failed" };
+}

@@ -9,14 +9,14 @@ const SOON = 60_000;
 /** So many a turn, as a Worker may only ask the storage so often. The rest comes the next time. */
 const AT_ONCE = 150;
 
-/** The list, brought up to date when it is old. Null while there is none that has all routes. */
-export async function current(storage) {
+/** The list, brought up to date when it is old. Null while there is none that has all routes. `photos` is for `leave` (gone.js). */
+export async function current(storage, photos) {
   const there = await storage.head(AT.list);
   const { swept = 0, unfinished } = there?.customMetadata ?? {};
   // Not since it was written: that is also done whenever a route is taken back.
   if (!(Math.abs(Date.now() - Number(swept)) <= (unfinished ? SOON : OLD))) {
     try {
-      await renew(storage, there);
+      await renew(storage, there, photos);
     } catch {
       // The old one is still right, but for what was decided since.
     }
@@ -28,7 +28,7 @@ export async function current(storage) {
 /** What a list is called that doesn't have all routes yet. */
 const UNFINISHED = { unfinished: "yes" };
 
-async function renew(storage, old) {
+async function renew(storage, old, photos) {
   // Whoever writes this first does the work, and the others take the old list meanwhile. When there is none, such as the first time or when it was
   // lost, they have to wait: this one is empty, and only says that somebody is at it.
   const before = old && (await storage.get(AT.list, { onlyIf: sameAs(old) }));
@@ -37,7 +37,7 @@ async function renew(storage, old) {
   const swept = String(Date.now());
   const isWhole = old && !old.customMetadata?.unfinished;
   if (!(await putList(storage, linesOf(text), numberOf(text), { swept, ...(!isWhole && UNFINISHED) }, old))) return;
-  const damaged = await finish(storage);
+  const damaged = await finish(storage, photos);
   for (let turn = 0; turn < 3; turn += 1) {
     const there = await storage.get(AT.list);
     const text = await there.text();
