@@ -34,7 +34,9 @@ final class SendPhotosUITests: XCTestCase {
         let spot = app.sliders["spot"]
         bringUp(spot, in: app)
         let before = try XCTUnwrap(spot.value as? String)
-        spot.adjust(toNormalizedSliderPosition: 0.95)
+        // From the middle, where its knob is at first. XCTest would look for that by the value, which is a sentence here.
+        spot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.1, thenDragTo: spot.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
         XCTAssertNotEqual(spot.value as? String, before)
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Photo 2 of 3"].waitForExistence(timeout: 5))
