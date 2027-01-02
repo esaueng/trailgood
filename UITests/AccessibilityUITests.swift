@@ -750,6 +750,13 @@ final class AccessibilityUITests: XCTestCase {
             {
                 return true
             }
+            // Further down the page they are out of sight, and the check with other text sizes moves the page to them. That
+            // nothing of these words is cut is looked at on "2 Pick", with the same photos.
+            if screen.hasPrefix("10 Waiting"), issue.auditType == .textClipped,
+                element.label.hasSuffix("mi in") || element.label == "No place"
+            {
+                return true
+            }
             // And for the month under those of other hikers.
             if screen.hasPrefix("Trail photos,"), issue.auditType == .contrast,
                 element.label.wholeMatch(of: /[A-Z][a-z]{2} [0-9]{4}/) != nil
