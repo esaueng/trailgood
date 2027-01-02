@@ -363,18 +363,37 @@ test("each copy is known by its own picture, whatever else was kept beside it", 
   assert.ok(copies.every((key) => stores.held.files.has(key)));
 });
 
-test("a whole copy goes too when the picture itself was damaged after that", async () => {
+test("a whole copy goes too when the picture itself was damaged after that, whenever that is reported", async () => {
+  for (const isLate of [false, true]) {
+    const { stores, name: other, published: id } = await withOthers();
+    const drawn = stores.photos.files.get(AT.picture(id)).saved;
+    await held.reportHeld(stores, other, "9");
+    stores.routes.files.delete(ROUTES.blocked(ACCOUNT));
+    stores.photos.set(AT.picture(id), drawn.slice(0, 50));
+    const name = await held.handOver(stores, id);
+    // Then all that the check said about it is gone before somebody reports it.
+    if (isLate) deletePhoto({ stores, published: id });
+    await held.reportHeld(stores, name, "10");
+    deletePhoto({ stores, published: id });
+    assert.equal(stores.held.files.has(`v1/${name}/others/checks/${id}.json`), !isLate);
+    assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), [`v1/${other}/others/pictures/${id}.jpg`]);
+    await held.destroyHeld(stores, name);
+    assert.deepEqual([picturesOf({ stores, came: drawn, drawn }), picturesOf({ stores, came: drawn.slice(0, 50), drawn: drawn.slice(0, 50) })], [[], []]);
+  }
+});
+
+test("a copy is found by what is in it when nobody could tell which photo it is of", async () => {
   const { stores, name: other, published: id } = await withOthers();
-  const drawn = stores.photos.files.get(AT.picture(id)).saved;
+  const { saved: drawn } = stores.photos.files.get(AT.picture(id));
+  stores.photos.set(AT.photo(id), "{", { customMetadata: { account: ACCOUNT } });
   await held.reportHeld(stores, other, "9");
   stores.routes.files.delete(ROUTES.blocked(ACCOUNT));
-  stores.photos.set(AT.picture(id), drawn.slice(0, 50));
   const name = await held.handOver(stores, id);
   await held.reportHeld(stores, name, "10");
   deletePhoto({ stores, published: id });
-  assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), [`v1/${other}/others/pictures/${id}.jpg`]);
+  assert.ok(picturesOf({ stores, came: drawn, drawn }).includes(`v1/${other}/others/pictures/${id}.jpg`));
   await held.destroyHeld(stores, name);
-  assert.deepEqual([picturesOf({ stores, came: drawn, drawn }), picturesOf({ stores, came: drawn.slice(0, 50), drawn: drawn.slice(0, 50) })], [[], []]);
+  assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), []);
 });
 
 test("one that nobody can read goes too, as the picture can be in it", async () => {

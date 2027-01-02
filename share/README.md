@@ -747,7 +747,7 @@ Each has a folder `v1/<id>-<SHA-256 of the picture as it came>/`:
 | `about.json` | What is known: ID, account, trail, place, month, when it came, why it is here, and the length and SHA-256 of each picture |
 | `looked.json` | When a person first saw the picture clearly |
 | `settled.json` | What a person decided, once and for good: `"cleared":true`, or the number of the report, the time and until when to keep it |
-| `others/…`, `report.json` | Once it is reported: what was there of the account, as it was. Last `report.json`: all of it is there and the account is blocked. Until then the alert still waits, with its number |
+| `others/…`, `report.json` | Once it is reported: what was there of the account, as it was, each file with the SHA-256 of the photo it is of. Last `report.json`: all of it is there and the account is blocked. Until then the alert still waits, with its number |
 
 #### Who is first
 

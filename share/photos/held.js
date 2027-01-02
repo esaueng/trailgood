@@ -17,7 +17,7 @@
 import { Problem } from "../routes/problem.js";
 import { block } from "../routes/review.js";
 import { AT as ROUTES, each, inFolder, isID, jsonOf, storedAccount } from "../routes/route.js";
-import { AT, isForPeople, marksOf, photosOf, storedCheck, witnessed, witnessIn } from "./photo.js";
+import { AT, isForPeople, marksOf, photosOf, storedCheck, storedPhoto, witnessed, witnessIn } from "./photo.js";
 import { nameOf } from "./picture.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
@@ -60,8 +60,8 @@ async function folders(storage, name = "") {
 const filesOf = async (storage, name) => (NAME.test(name) && (await folders(storage, `${name}/`)).get(name)) || null;
 
 /** Writes what isn't there yet. `files` only saves the work. */
-async function once(storage, name, files, file, what) {
-  if (!files.has(file)) await storage.put(at(name, file), what, { onlyIf: NOTHING_YET });
+async function once(storage, name, files, file, what, customMetadata) {
+  if (!files.has(file)) await storage.put(at(name, file), what, { onlyIf: NOTHING_YET, ...(customMetadata && { customMetadata }) });
 }
 
 /** What was decided about one: null when nothing is, `cleared`, or that it was reported. One that can't be read counts as reported, without a number. */
@@ -215,13 +215,13 @@ export async function tidyHeld(storage) {
 /**
  * Deletes its picture, and each copy of it that was kept with another alert. What was written down with the picture in it stays, but for the picture.
  *
- * The ID doesn't say whether a copy is of this picture: once a photo is long gone, somebody can send another one under its ID. So each has to have its SHA-256.
+ * The ID doesn't say whether a copy is of this picture: once a photo is long gone, somebody can send another one under its ID. So each says itself which
+ * photo it is of, by the SHA-256 of that as it came (`copyOthers`), or has the SHA-256 of a picture that was here.
  */
 async function destroy(storage, all, name) {
   const [id, came] = name.split("-");
-  // What the check said has the one of the picture as it was drawn. It can have been damaged after that, and be whole in a copy.
-  const [about, destroyed, check] = await Promise.all(["about.json", "destroyed.json", `others/checks/${id}.json`].map((file) => jsonAt(storage, at(name, file))));
-  const own = new Set([came, check?.sha256, ...Object.values(about?.files ?? {}).map((file) => file?.sha256), ...(destroyed?.sha256 ?? [])].filter(Boolean));
+  const [about, destroyed] = await Promise.all(["about.json", "destroyed.json"].map((file) => jsonAt(storage, at(name, file))));
+  const own = new Set([came, ...Object.values(about?.files ?? {}).map((file) => file?.sha256), ...(destroyed?.sha256 ?? [])].filter(Boolean));
   await remove(storage, name, Object.values(PICTURES).filter((file) => all.get(name)?.has(file)));
   for (const [folder, files] of all) {
     const gone = [];
@@ -229,7 +229,7 @@ async function destroy(storage, all, name) {
       const there = await storage.get(at(folder, file));
       if (!there) return;
       const bytes = new Uint8Array(await there.arrayBuffer());
-      if (file.endsWith(".jpg")) return own.has(await nameOf(bytes)) && gone.push(file);
+      if (file.endsWith(".jpg")) return (own.has(there.customMetadata?.photo) || own.has(await nameOf(bytes))) && gone.push(file);
       const text = new TextDecoder().decode(bytes);
       const said = jsonOf(text);
       // Nobody can read this, or tell whether the picture is still in it.
@@ -332,10 +332,10 @@ export async function reportHeld({ photos, routes, held: storage }, name, number
 
 /** The account, and its other photos with their pictures and with all that was said about them. */
 async function copyOthers({ photos, routes, held: storage }, name, files, account) {
-  const copy = async (from, key, file) => {
+  const copy = async (from, key, file, photo) => {
     if (files.has(file)) return;
     const there = await from.get(key);
-    if (there) await once(storage, name, files, file, new Uint8Array(await there.arrayBuffer()));
+    if (there) await once(storage, name, files, file, new Uint8Array(await there.arrayBuffer()), photo && { photo });
   };
   const ids = new Set();
   for (const [folder, ending] of [["received", ".jpg"], ["photos", ".json"]]) {
@@ -347,9 +347,16 @@ async function copyOthers({ photos, routes, held: storage }, name, files, accoun
   for (const id of Object.keys((own && photosOf(own)?.photos) ?? {})) if (isID(id)) ids.add(id);
   const reports = new Set();
   for await (const [report] of inFolder(photos, "reports")) reports.add(`v1/reports/${report}.json`);
-  const keys = [...ids].flatMap((id) => [AT.photo(id), AT.received(id), AT.picture(id), ...marksOf(id).filter((key) => !key.startsWith("v1/reports/") || reports.has(key))]);
+  const keys = [];
+  await each([...ids], async (id) => {
+    const sent = await photos.get(AT.photo(id));
+    // Each copy says which photo it is of. Later nothing else may tell: the picture can be damaged by then, and what the check said about it gone.
+    const photo = sent && storedPhoto(await sent.text(), id)?.sha256;
+    const marks = marksOf(id).filter((key) => !key.startsWith("v1/reports/") || reports.has(key));
+    keys.push(...[AT.photo(id), AT.received(id), AT.picture(id), ...marks].map((key) => [key, photo]));
+  });
   await copy(routes, ROUTES.account(account), "others/account.json");
-  await each(keys, (key) => copy(photos, key, `others/${key.slice(3)}`));
+  await each(keys, ([key, photo]) => copy(photos, key, `others/${key.slice(3)}`, photo));
 }
 
 /**
