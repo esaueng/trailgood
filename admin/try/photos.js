@@ -36,9 +36,9 @@ export async function put({ photos, routes }, { number, account = 1, trail = "no
 export const damage = ({ photos }, id) => photos.put(AT.check(id), "{", { customMetadata: { outcome: "person" } });
 
 /** Puts one away, as the service does. Gives its name. Its picture is a gray square. */
-export async function alert({ held }, { number, account = 50 + number, trail = "north", at = [44.5, -84.7], month = "2026-12", ...more }) {
+export async function alert({ held }, { number, account = 50 + number, trail = "north", at = [44.5, -84.7], month = "2026-12", hasPicture = true, ...more }) {
   const id = idOf(number);
-  const drawn = await square();
+  const drawn = hasPicture ? await square() : undefined;
   await hold(held, { id, account: accountOf(account), trail, at, month, asked: 1, sha256: createHash("sha256").update(`came ${number}`).digest("hex"), ...more }, { drawn });
   return `${id}-${createHash("sha256").update(`came ${number}`).digest("hex")}`;
 }
@@ -74,6 +74,7 @@ export async function seedPhotos(stores, trails) {
   await alert(stores, { number: 20, trail, arrived: ago(31), because: { child: "unsure", sexual: "unsure" } });
   await alert(stores, { number: 21, trail, arrived: ago(5), because: { refused: true } });
   await reportHeld(stores, await alert(stores, { number: 22, trail, arrived: ago(200), because: { refused: true } }), "100000001");
+  await alert(stores, { number: 24, trail, arrived: ago(3), because: { refused: true }, hasPicture: false });
   // One whose year is over.
   const old = await alert(stores, { number: 23, trail, arrived: ago(9_000), because: { child: "yes", sexual: "unsure" } });
   await reportHeld(stores, old, "100000000");

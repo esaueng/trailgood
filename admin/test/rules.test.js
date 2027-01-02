@@ -185,6 +185,13 @@ test("a picture is blurred for some questions and reports, and never opened when
       assert.deepEqual(can({ ...both, state }), ["handOver"]);
     }
   }
+  // A report that was left counts as well: for what may not be opened, and for what is blurred.
+  const left = (settled, more) => ({ ...photo([], [], "published"), settled, ...more });
+  assert.equal(showing(left(["child"], { reports: ["intimate"], state: "hidden" })), "locked");
+  assert.equal(showing(left(["intimate"], { open: ["child"] })), "locked");
+  assert.equal(showing(left(["violence"])), "blurred");
+  assert.equal(whyBlurred(left(["violence"])), "violence");
+  assert.equal(showing(left(["other"])), "open");
   // What can't be read is no reason to open it.
   for (const broken of [{}, photo("sexual"), photo(null), { open: [] }, { reports: [] }]) assert.equal(showing(broken), "locked");
 });
@@ -223,5 +230,6 @@ test("the facts for a report are whole, with the time zone, and say what isn't k
   }, "America/Detroit");
   for (const words of ["Arrived: December 31, 2026 at 10:22:05", "EST (2027-01-01T03:22:05.000Z)", "c".repeat(64), "44.5, -84.7", "File: came.jpg", `SHA-256: ${"d".repeat(64)}`, "1234 bytes", "Looked at by a person: no", "child: unsure", "sexual: yes", "December 2026"]) assert.ok(all.includes(words), words);
   assert.match(facts({ because: { refused: true } }), /refused to look$/);
-  assert.equal(facts({}).match(/not known/g).length, 8);
+  assert.equal(facts({}).match(/not known/g).length, 9);
+  assert.match(facts({ pictures: [] }), /File: no picture of it is kept/);
 });

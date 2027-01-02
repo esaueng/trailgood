@@ -41,14 +41,12 @@ const about = ({ because, arrived, held }) => [
 // One that waits
 
 function waiting(alert) {
-  /**
-   * Whether it was seen clearly, now or before. For one from the review the service notes that always, also when it was never opened there. So that
-   * doesn't count.
-   */
-  let isSeen = Boolean(alert.looked) && !alert.because?.person;
+  const hasPicture = alert.pictures.length > 0;
+  /** Whether it was seen clearly, now or before. */
+  let isSeen = Boolean(alert.looked);
   const place = element("div", { className: "held" });
-  const nothing = button("Nothing of that kind. Delete it", () =>
-    sure("Delete this photo?", ["Only if it shows no abuse of a child, and no child without clothes.", "It is deleted for good. You can't undo this."], "Delete it", async () => {
+  const nothing = button(hasPicture ? "Nothing of that kind. Delete it" : "Delete what is left of it", () =>
+    sure(hasPicture ? "Delete this photo?" : "Delete this alert?", [hasPicture ? "Only if it shows no abuse of a child, and no child without clothes." : "There is no picture of it any more, so nobody can look at it. Only if nothing else says that it has to be reported.", "It is deleted for good. You can't undo this."], "Delete it", async () => {
       await get("/api/held/clear", { name: alert.name });
       settled("It is deleted", "The alert is settled.");
     }, "Back"), "stop");
@@ -59,10 +57,11 @@ function waiting(alert) {
     hint.hidden = true;
   };
   nothing.disabled = true;
-  if (isSeen) seen();
+  if (isSeen || !hasPicture) seen();
 
   const start = (words = "Look once") => {
     clear();
+    if (!hasPicture) return place.replaceChildren(text("No picture of it is kept here. You can delete this alert, or report it."));
     place.replaceChildren(
       element("div", { className: "alarm" },
         text("This may show abuse of a child. Look only to decide whether it has to be reported."),
@@ -72,7 +71,7 @@ function waiting(alert) {
   async function open() {
     const state = element("p", { role: "status" }, "Getting the picture");
     place.replaceChildren(state);
-    const which = alert.files?.["drawn.jpg"] ? "drawn" : "came";
+    const which = alert.pictures.includes("drawn") ? "drawn" : "came";
     const picture = new Picture({}, { longest: SMALL });
     let isGone = false;
     clear = () => {
@@ -117,7 +116,7 @@ function waiting(alert) {
     back(),
     heading("Alert: a photo that has to be settled"),
     element("div", { className: "alarm" },
-      text("It may be a picture of child abuse, or something harmless. It can't just lie here. Look at it once and delete it, or report it."),
+      text(`It may be a picture of child abuse, or something harmless. It can't just lie here. ${hasPicture ? "Look at it once and delete it" : "Delete it"}, or report it.`),
       text(stopping(alert.held))),
     about(alert),
     element("h2", {}, "Look at it"),
@@ -155,7 +154,7 @@ function report(alert) {
     element("div", { className: "alarm" }, element("p", {}, "Is a child in danger right now? Call ", element("a", { href: "tel:911" }, "911"), " first.")),
     element("ol", { className: "measure" },
       li("Open ", away("https://report.cybertip.org/", "report.cybertip.org"), ". If TrailGood is registered there as a service, take ", away("https://esp.ncmec.org/", "esp.ncmec.org"), " instead. By phone it is ", element("a", { href: "tel:+18008435678" }, "1-800-843-5678"), "."),
-      li("Put the facts below into the form.", alert.because?.person && " They say that a person looked, as the photo comes from the review. If you never opened it, change that line."),
+      li("Put the facts below into the form."),
       li("Don't save or copy the picture for it. If they ask for it, ask them how they want to get it."),
       li("Come back with the number of the report, and type it in below.")),
     element("h2", {}, "The facts"),

@@ -44,7 +44,8 @@ export const unsure = (names) => names.map((name) => QUESTIONS_AND_TRAIL[name]?.
 export const monthOf = (written) => new Date(`${written}-01T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
 /** "a child" and the like: why a picture is blurred. */
-export function whyBlurred({ open, reports }) {
+export function whyBlurred({ open, reports: fresh, settled = [] }) {
+  const reports = [...fresh, ...settled];
   const has = (question, report) => open.includes(question) || reports.includes(report);
   const all = [has("sexual", "intimate") && "something sexual", reports.includes("child") && "a child", has("violence", "violence") && "violence"].filter(Boolean);
   return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} or ${all.at(-1)}`;

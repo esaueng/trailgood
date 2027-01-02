@@ -54,7 +54,7 @@ const doing = (act) => (env, body) =>
     await act(storage, named(body));
     return tell({});
   });
-/** For one that somebody has looked at and that was harmless. */
+/** For one that somebody has looked at and that was harmless, or that has no picture. */
 export const clear = doing(clearHeld);
 /** For one that was reported, after its year. */
 export const forget = doing(forgetHeld);
@@ -73,11 +73,11 @@ export const report = (env, body) =>
     return tell(await known(stores.held, stores.routes, name));
   });
 
-/** Makes an alert of a photo in the review, and says which. */
-export const take = (env, { id }) =>
+/** Makes an alert of a photo in the review, and says which. `looked` is whether the person has seen it clearly, as a report has to be true about that. */
+export const take = (env, { id, looked }) =>
   within(env, true, async (stores) => {
     if (typeof id !== "string" || !ID.test(id)) fail(400, "That isn't a photo.");
-    await handOver(stores, id);
+    await handOver(stores, id, { looked: looked === true });
     const made = (await listHeld(stores.held)).find(({ name }) => name.startsWith(`${id}-`));
     return tell({ name: made?.name ?? null });
   });

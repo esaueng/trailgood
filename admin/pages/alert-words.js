@@ -39,7 +39,7 @@ export function exactly(when, timeZone) {
 
 /** What goes into the form of a report, as text. */
 export function facts(alert, timeZone) {
-  const { id, account, trail, at, month, files, arrived, held, looked, because } = alert;
+  const { id, account, trail, pictures, at, month, files, arrived, held, looked, because } = alert;
   const { refused, person, ...form } = because ?? {};
   const model = [...Object.entries(form).map(([name, answer]) => `  ${name}: ${answer}`), ...(refused ? ["  refused to look"] : [])];
   return [
@@ -53,8 +53,9 @@ export function facts(alert, timeZone) {
     `Spot on the trail, as the sender gave it: ${at ? at.join(", ") : "not known"}`,
     `Month in which it was taken, as the sender gave it: ${month ? monthOf(month) : "not known"}`,
     ...Object.entries(files ?? {}).flatMap(([name, { sha256, bytes }]) => [`File: ${name}${name.startsWith("came") ? " (as it was sent)" : name.startsWith("drawn") ? " (made smaller by us)" : ""}`, `  SHA-256: ${sha256}`, `  Length: ${bytes} bytes`]),
+    ...(Object.keys(files ?? {}).length ? [] : [`File: ${pictures?.length === 0 ? "no picture of it is kept" : "not known"}`]),
     `Looked at by a person: ${looked ? `yes, first on ${exactly(looked, timeZone)}` : "no"}`,
-    ...(person ? ["A person found it while reviewing photos."] : []),
+    ...(person ? ["A person who reviews photos decided that it has to be reported."] : []),
     `What the model that checks photos said:${model.length ? "" : " not known"}`,
     ...model,
   ].join("\n");

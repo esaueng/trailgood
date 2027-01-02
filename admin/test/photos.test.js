@@ -249,10 +249,14 @@ test("a reported alert blocks its account and is kept for its year, also when no
 
 test("a photo of the review becomes an alert, also one that may not be opened there", async () => {
   await Promise.all([add(1, { open: [] }), add(2, { open: ["child", "sexual"] })]);
-  for (const id of [idOf(1), idOf(2)]) {
-    const { name } = await json(held("take", { id }));
+  // Only a clear yes says that somebody looked. Whatever else comes doesn't.
+  await add(3, { open: [] });
+  for (const [id, looked] of [[idOf(1), true], [idOf(2), undefined], [idOf(3), "true"]]) {
+    const { name } = await json(held("take", { id, looked }));
     assert.ok(name.startsWith(id));
-    assert.equal((await json(held("read", { name }))).state, "waiting");
+    const made = await json(held("read", { name }));
+    assert.deepEqual([made.state, Boolean(made.looked), made.pictures], ["waiting", looked === true, ["drawn"]]);
+    assert.equal((await held("clear", { name })).status, looked === true ? 200 : 409);
   }
   assert.deepEqual((await all()).waiting, []);
   assert.deepEqual(await codeOf(await held("take", { id: idOf(9) })), [404, "gone"]);
@@ -265,6 +269,22 @@ test("a report whose last step was cut off says so, and is finished by sending i
   assert.equal((await json(held("read", { name }))).isBlocked, false);
   assert.deepEqual(await codeOf(await held("report", { name, number: "8" })), [409, "reported"]);
   assert.equal((await json(held("report", { name, number: "7" }))).isBlocked, true);
+});
+
+test("an alert without any picture can be deleted, as nobody can look at it", async () => {
+  const name = `${idOf(1)}-unknown`;
+  await stores.held.put(`v1/${name}/about.json`, "{");
+  assert.deepEqual((await json(get("/api/held"))).alerts[0].pictures, []);
+  assert.equal((await held("clear", { name })).status, 200);
+  assert.deepEqual((await json(get("/api/held"))).alerts, []);
+});
+
+test("a damaged photo that may be evidence isn't taken down, and can be handed over", async () => {
+  await add(1, { open: [], reports: ["child", "intimate"] });
+  await damage(stores, idOf(1));
+  assert.deepEqual(await codeOf(await post("/api/photos/take-down", { id: idOf(1), reason: "other" })), [409, "locked"]);
+  const { name } = await json(held("take", { id: idOf(1) }));
+  assert.equal((await json(held("read", { name }))).looked, null);
 });
 
 test("a report is noted also when nobody knows the account, and one without a picture says so", async () => {

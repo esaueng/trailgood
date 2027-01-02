@@ -1,5 +1,6 @@
 // The photos that hikers sent: one at a time, those that were reported first. What may be opened, and what can be done then, is in
 // photo-rules.js. A picture is only on this page while it is its turn (picture.js).
+import { isLocked } from "../../share/photos/review.js";
 import { button, count, element, heading, text } from "../../share/review/page/parts.js";
 import { get } from "./ask.js";
 import { isOver, keptWords, led, waitingWords } from "./alert-words.js";
@@ -22,6 +23,8 @@ const left = new Set();
 const passed = new Set();
 /** By account, what was decided about its photos in this visit. The name of an account is never shown. */
 const accounts = new Map();
+/** Of which a picture was there clearly in this visit, if only for a moment. A report has to say that. */
+const seen = new Set();
 const blocked = new Set();
 /** Goes up with each view, so that what comes late for one that was left does nothing. */
 let turn = 0;
@@ -162,7 +165,7 @@ async function look(id, { note, before } = {}) {
     photo = await get("/api/photos/read", { id });
   } catch (error) {
     if (mine !== turn) return;
-    if (error.code === "unreadable" && (bad.has(id) || decided.has(id))) return damaged(id, top, note);
+    if (error.code === "unreadable" && (bad.has(id) || decided.has(id))) return damaged(id, top, note, isLocked({ reports: bad.get(id) }));
     if (["gone", "blocked", "unreadable"].includes(error.code)) {
       passed.add(id);
       return next(note ?? { words: error.message, care: true });
@@ -197,6 +200,7 @@ async function look(id, { note, before } = {}) {
       element("div", { className: "about" },
         trail,
         isReported && element("div", { className: "care reports" }, element("h2", {}, "Somebody reported it"), element("ul", {}, reported(photo.reports).map((words) => element("li", {}, words)))),
+        photo.settled?.length > 0 && [element("h2", {}, "Reported before, and you left it"), element("ul", {}, reported(photo.settled).map((words) => element("li", {}, words)))],
         asked,
         sameAs(photo.account),
         view.actions),
@@ -253,8 +257,8 @@ function locked(photo) {
   };
 }
 
-/** One that hikers could get, and that can't be read now. There is nothing of it to look at, but it can be taken down. */
-function damaged(id, top, note) {
+/** One that hikers could get, and that can't be read now. There is nothing of it to look at, but it can be taken down, or handed over when it may be evidence. */
+function damaged(id, top, note, mayBeEvidence) {
   const mine = turn;
   const why = reported(bad.get(id) ?? []);
   const go = button("Leave it for now", () => later(id));
@@ -262,6 +266,7 @@ function damaged(id, top, note) {
     send: (reason) => get("/api/photos/take-down", { id, reason }),
     again: (error) => {
       if (mine !== turn) return;
+      if (error.code === "locked") return damaged(id, top, null, true);
       passed.add(id);
       next({ words: error.message, care: true });
     },
@@ -270,18 +275,19 @@ function damaged(id, top, note) {
       if (mine === turn) next({ words: DOWN });
     },
   }), "stop main");
-  keys.set("n", go);
-  keys.set("t", down);
+  const over = hasAlerts && button(mayBeEvidence ? "Make it an alert" : "This has to be reported", () => handOver(id), mayBeEvidence ? "stop main" : "quiet");
+  keys = new Map([["n", go], ...(mayBeEvidence ? [] : [["t", down]])]);
   fill(
     top,
     heading("A photo that can't be read"),
     note && noteOf(note),
-    element("div", { className: "closed measure" },
+    element("div", { className: "closed measure apart" },
       element("h2", {}, "There is nothing to see"),
-      text("A file of this photo is damaged, so it can't be shown or kept. Hikers could get this photo before. To be sure that nobody does, take it down.")),
-    why.length > 0 && element("div", { className: "care reports" }, element("h2", {}, "Somebody reported it"), element("ul", {}, why.map((words) => element("li", {}, words)))),
-    element("div", { className: "actions measure" }, marked(down, "T"), marked(go, "N")),
-    hasAlerts && button("This has to be reported", () => handOver(id), "quiet"),
+      text("A file of this photo is damaged, so it can't be shown or kept. Hikers could get this photo before."),
+      text(mayBeEvidence ? "It may show a child, and something sexual. So it can't just be taken down, as it may be evidence. Make it an alert. No hiker gets it then." : "To be sure that nobody does, take it down.")),
+    why.length > 0 && element("div", { className: "care reports measure apart" }, element("h2", {}, "Somebody reported it"), element("ul", {}, why.map((words) => element("li", {}, words)))),
+    element("div", { className: "actions measure" }, mayBeEvidence ? over : marked(down, "T"), marked(go, "N")),
+    !mayBeEvidence && over,
     aboutKeys(),
   );
   focus();
@@ -293,7 +299,7 @@ function handOver(id) {
     "For a photo that may show abuse of a child. It becomes an alert: no hiker gets it, and it is kept until you have settled it.",
     "The alert opens next. It has the steps for a report.",
   ], "Make it an alert", async () => {
-    const { name } = await get("/api/held/take", { id });
+    const { name } = await get("/api/held/take", { id, looked: seen.has(id) });
     clear();
     location.assign(name ? `/alert#${name}` : "/photos#alerts");
   }, "Back");
@@ -335,6 +341,7 @@ function deciding(photo, how, may, mine) {
   }
   function blur(to, isTapped) {
     isBlurred = to;
+    if (!to) seen.add(id);
     picture.draw(to);
     cover.hidden = !to;
     shut.hidden = to || how !== "blurred";

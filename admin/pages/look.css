@@ -809,8 +809,13 @@ button.quiet {
   border-radius: 1.125rem;
 }
 
-.closed h2 {
+.closed h2,
+.reports h2 {
   margin-top: 0;
+}
+
+.apart {
+  margin: 1rem 0;
 }
 
 .actions {
@@ -866,6 +871,7 @@ kbd {
 
   .keys {
     display: flex;
+    align-items: center;
     margin-top: 1rem;
   }
 }
