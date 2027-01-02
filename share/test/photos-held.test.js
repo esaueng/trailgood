@@ -279,7 +279,7 @@ test("when the police ask, each copy of that picture goes, and nothing else", as
   const before = new Map(stores.held.files);
 
   // Not while there is still one elsewhere, as it wouldn't be true. Whatever it is that is left.
-  for (const key of [...stores.photos.files.keys()].filter((key) => key.includes(id) && !/checks|approved/.test(key))) {
+  for (const key of [...stores.photos.files.keys()].filter((key) => key.includes(id))) {
     const one = await withCopies();
     for (const other of [...one.stores.photos.files.keys()]) if (other.includes(one.published) && other !== key.replace(id, one.published)) one.stores.photos.files.delete(other);
     await fails("later", held.destroyHeld(one.stores, one.name));
@@ -295,7 +295,7 @@ test("when the police ask, each copy of that picture goes, and nothing else", as
   assert.deepEqual([...stores.held.files.keys()].sort(), [...before.keys()].filter((key) => !isPicture(key)).concat(`v1/${name}/destroyed.json`).sort());
   for (const [key, file] of stores.held.files) {
     const was = before.get(key)?.saved;
-    if (!copies.includes(key)) assert.equal(file.saved, was ?? '{"format":1,"at":"2027-02-03T10:00:00.000Z"}', key);
+    if (!copies.includes(key)) assert.equal(file.saved, was ?? JSON.stringify({ format: 1, at: new Date(START), sha256: [came, drawn].map(shaOf) }), key);
     else {
       const { picture, ...rest } = JSON.parse(new TextDecoder().decode(was));
       assert.deepEqual([JSON.parse(file.saved), typeof picture], [rest, "string"]);
@@ -325,6 +325,7 @@ test("when the police ask, each copy of that picture goes, and nothing else", as
 
 test("another photo that once had the same ID is kept when one is destroyed", async () => {
   const { stores, name, published: id } = await withOthers();
+  stores.photos.set(AT.report(id, "child"), (await witnessed(stores.photos, id)).text);
   await held.reportHeld(stores, name, "9");
   const before = new Map(stores.held.files);
   // Long after the first one was deleted, somebody else sends theirs under its ID.
@@ -337,17 +338,69 @@ test("another photo that once had the same ID is kept when one is destroyed", as
   for (const [key, file] of before) assert.equal(stores.held.files.get(key), file, key);
 });
 
-test("a copy is found by its picture too, and one that nobody can read goes with it", async () => {
+test("each copy is known by its own picture, whatever else was kept beside it", async () => {
+  // The report about the first alert broke off after it had copied a picture. Long after, the same account sent another photo under that ID.
+  const { stores, name: other, published: id } = await withOthers();
+  await held.reportHeld(stores, other, "9");
+  for (const file of ["report.json", `others/photos/${id}.json`, `others/reports/${id}/child.json`]) stores.held.files.delete(`v1/${other}/${file}`);
+  const old = stores.held.files.get(`v1/${other}/others/pictures/${id}.jpg`);
+  deletePhoto({ stores, published: id });
+  stores.routes.files.delete(ROUTES.blocked(ACCOUNT));
+  add(stores, { id, approved: true });
+  const drawn = stores.photos.files.get(AT.picture(id)).saved;
+  const name = await held.handOver(stores, id, { looked: true });
+  await held.reportHeld(stores, other, "9");
+  await held.reportHeld(stores, name, "10");
+  const copies = [name, other].map((one) => `v1/${one}/others/handed/${id}.json`);
+  assert.ok(copies.every((key) => picturesOf({ stores, came: drawn, drawn }).includes(key)));
+  deletePhoto({ stores, published: id });
+  await held.destroyHeld(stores, name);
+  assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), []);
+  assert.equal(stores.held.files.get(old.key), old);
+  assert.ok(copies.every((key) => stores.held.files.has(key)));
+});
+
+test("one that nobody can read goes too, as the picture can be in it", async () => {
   const all = await withCopies();
   const { stores, name, other, published: id } = all;
-  for (const one of [name, other]) {
-    for (const file of ["photos", "checks", "approved"]) stores.held.files.delete(`v1/${one}/others/${file}/${id}.json`);
-    stores.held.set(`v1/${one}/others/reports/${id}/child.json`, `{"picture":"${Buffer.from(all.drawn).toString("base64")}`);
-  }
+  for (const one of [name, other]) stores.held.set(`v1/${one}/others/reports/${id}/child.json`, `{"picture":"${Buffer.from(all.drawn).toString("base64")}`);
+  // Then only the pictures themselves say what they are.
+  stores.held.set(`v1/${name}/about.json`, "{");
   deletePhoto(all);
   await held.destroyHeld(stores, name);
   assert.deepEqual(picturesOf(all), []);
   assert.ok([name, other].every((one) => stores.held.files.has(`v1/${one}/others/reports/${id}/private.json`)));
+});
+
+test("a copy that was just being made when its picture was destroyed doesn't stay", async () => {
+  /** Destroys it right before something is written. */
+  const destroyBefore = (all, part) => {
+    let isDone = false;
+    beforeEach(all.stores, async (what, key) => {
+      if (what !== "put" || !key.includes(part)) return;
+      beforeEach(all.stores);
+      deletePhoto(all);
+      await held.destroyHeld(all.stores, all.name);
+      isDone = true;
+    });
+    return () => assert.ok(isDone);
+  };
+  // Another report about the same account has read it already.
+  const all = await withCopies();
+  const { name: third } = await holdOne(all.stores);
+  const isDone = destroyBefore(all, `v1/${third}/others/pictures/${all.published}`);
+  await held.reportHeld(all.stores, third, "11");
+  isDone();
+  assert.deepEqual(picturesOf(all), []);
+  assert.ok(all.stores.held.files.has(`v1/${third}/report.json`));
+
+  // Or it is put away once more.
+  const one = await withCopies();
+  one.stores.held.files.delete(`v1/${one.name}/came.jpg`);
+  const isOver = destroyBefore(one, `v1/${one.name}/came.jpg`);
+  await held.hold(one.stores.held, one.photo, { came: one.came, drawn: one.drawn });
+  isOver();
+  assert.deepEqual(picturesOf(one), []);
 });
 
 test("a reported one is kept for a year, and then a person deletes it", async () => {

@@ -10,14 +10,14 @@
 //   settled.json          What a person decided: that it is nothing to report, or the number of the report, when that was, and until when to keep all of this.
 //   others/               Once it is reported: what was still there of the account and its other photos, each file as it was.
 //   report.json           Written last: all of that is there, and the account is blocked.
-//   destroyed.json        The police have asked to destroy its picture. From then on none is kept here, and none comes back.
+//   destroyed.json        The police have asked to destroy its picture, with the SHA-256 of what was there. From then on none is kept here, and none comes back.
 //
 // settled.json is only written where there is none, so there is one decision and it stays, whoever else decides at the same time. Nothing is deleted
 // before it is there. An alert that was cleared leaves it behind, and nothing else. So whoever still has the photo and puts it away once more finds out.
 import { Problem } from "../routes/problem.js";
 import { block } from "../routes/review.js";
 import { AT as ROUTES, each, inFolder, isID, jsonOf, storedAccount } from "../routes/route.js";
-import { AT, isForPeople, marksOf, photosOf, REPORTS, storedCheck, witnessed } from "./photo.js";
+import { AT, isForPeople, marksOf, photosOf, storedCheck, witnessed, witnessIn } from "./photo.js";
 import { nameOf } from "./picture.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
@@ -106,7 +106,9 @@ export async function hold(storage, { id, account, trail, at: place, month, aske
   }
   // Last, so where this is, all is there.
   await once(storage, name, there, "about.json", JSON.stringify({ format: 1, id, account, trail, at: place, month, asked, arrived, held: new Date(), because, files }));
-  // Somebody can have cleared it meanwhile. Then nobody sees what was written here, and `tidyHeld` deletes it.
+  // Somebody can have had its picture destroyed since this began.
+  if (await storage.head(at(name, "destroyed.json"))) await remove(storage, name, Object.values(PICTURES));
+  // Or cleared it. Then nobody sees what was written here, and `tidyHeld` deletes it.
   return name;
 }
 
@@ -213,34 +215,36 @@ export async function tidyHeld(storage) {
 /**
  * Deletes its picture, and each copy of it that was kept with another alert. What was written down with the picture in it stays, but for the picture.
  *
- * An ID alone doesn't say that it is the same photo: once one is long gone, somebody can send another one under its ID. What was kept under an ID with one
- * alert is from one photo, so one file of it that has a SHA-256 of this picture is enough.
+ * The ID doesn't say whether a copy is of this picture: once a photo is long gone, somebody can send another one under its ID. So each has to have its SHA-256.
  */
 async function destroy(storage, all, name) {
   const [id, came] = name.split("-");
-  const files = (await jsonAt(storage, at(name, "about.json")))?.files ?? {};
-  const own = new Set([came, ...Object.values(files).map((file) => file?.sha256)].filter((sha256) => /^[0-9a-f]{64}$/.test(sha256)));
+  const [about, destroyed] = [await jsonAt(storage, at(name, "about.json")), await jsonAt(storage, at(name, "destroyed.json"))];
+  const own = new Set([came, ...Object.values(about?.files ?? {}).map((file) => file?.sha256), ...(destroyed?.sha256 ?? [])]);
   await remove(storage, name, Object.values(PICTURES).filter((file) => all.get(name)?.has(file)));
-  for (const [folder, there] of all) {
-    const same = [...there.keys()].filter((file) => file.startsWith("others/") && file.split("/")[2]?.startsWith(id));
-    if (!same.some((file) => COPIES.test(file))) continue;
-    const read = [];
-    await each(same, async (file) => {
-      const kept = await storage.get(at(folder, file));
-      if (!kept) return;
-      const bytes = new Uint8Array(await kept.arrayBuffer());
-      if (file.endsWith(".jpg")) return read.push({ file, sha256: await nameOf(bytes), isGone: true });
-      const said = jsonOf(new TextDecoder().decode(bytes));
-      // Nobody can tell what is in one that can't be read.
-      if (typeof said !== "object" || said === null) return read.push({ file, isGone: COPIES.test(file) });
+  for (const [folder, files] of all) {
+    const gone = [];
+    await each([...files.keys()].filter((file) => COPIES.test(file) && file.split("/")[2].startsWith(id)), async (file) => {
+      const there = await storage.get(at(folder, file));
+      if (!there) return;
+      const bytes = new Uint8Array(await there.arrayBuffer());
+      if (file.endsWith(".jpg")) return own.has(await nameOf(bytes)) && gone.push(file);
+      const text = new TextDecoder().decode(bytes);
+      const said = jsonOf(text);
+      // Nobody can read this, or tell whether the picture is still in it.
+      if (typeof said !== "object" || said === null) return gone.push(file);
       const { picture, ...rest } = said;
-      read.push({ file, sha256: said.sha256 ?? said.photo?.sha256, ...(picture !== undefined && { rest }) });
+      if (picture === undefined) return;
+      const drawn = witnessIn(text)?.drawn;
+      if (own.has(said.photo?.sha256) || (drawn && own.has(await nameOf(drawn)))) await storage.put(at(folder, file), JSON.stringify(rest));
     });
-    if (!read.some(({ sha256 }) => own.has(sha256))) continue;
-    await each(read.filter(({ rest }) => rest), ({ file, rest }) => storage.put(at(folder, file), JSON.stringify(rest)));
-    // Last, as it can be a picture that says which photo this is.
-    await remove(storage, folder, read.filter(({ isGone }) => isGone).map(({ file }) => file));
+    await remove(storage, folder, gone);
   }
+}
+/** So that no copy is left of any that had to be destroyed, wherever it was cut off, or if one was just being made. */
+async function destroyAgain(storage) {
+  const all = await folders(storage);
+  for (const [name, files] of all) if (files.has("destroyed.json")) await destroy(storage, all, name);
 }
 
 /**
@@ -248,19 +252,24 @@ async function destroy(storage, all, name) {
  * its year, and so do the other photos of the account, as nobody asked about those. That it has to go is written first. Cut off after that, the Worker
  * finishes it (`tidyHeld`).
  *
- * Only once the Worker has deleted the photo itself, as it does by itself after a report. Until then there would still be a picture, also for the next
- * report about the same account to copy, and it wouldn't be true that it is destroyed.
+ * Only once the Worker has deleted the photo itself, as it does after a report, and has forgotten its ID, which is at least ten minutes later (gone.js).
+ * Until then there is still a picture, or somebody who has read it can still be about to write it down. So it wouldn't be true that it is destroyed.
  */
 export async function destroyHeld({ photos, held: storage }, name) {
   const { files, row } = await one(storage, name);
   if (row.state !== "reported") throw new Problem("state", "This photo wasn't reported, or that isn't finished.");
   const id = name.slice(0, 32);
   let isLeft = false;
-  await each([AT.received(id), AT.picture(id), AT.photo(id), AT.handed(id), ...REPORTS.map((reason) => AT.report(id, reason))], async (key) => {
+  await each([AT.received(id), AT.picture(id), AT.photo(id), ...marksOf(id)], async (key) => {
     if (await photos.head(key)) isLeft = true;
   });
-  if (isLeft) throw new Problem("later", "The photo itself isn't deleted yet, so nothing was destroyed. That happens by itself after a report. Try again in a few minutes.");
-  await once(storage, name, files, "destroyed.json", JSON.stringify({ format: 1, at: new Date() }));
+  if (isLeft) throw new Problem("later", "The service hasn't deleted all of this photo yet, so nothing was destroyed. It does that by itself after a report. Try again in half an hour.");
+  const sha256 = [];
+  for (const which of row.pictures) {
+    const there = await storage.get(at(name, PICTURES[which]));
+    if (there) sha256.push(await nameOf(new Uint8Array(await there.arrayBuffer())));
+  }
+  await once(storage, name, files, "destroyed.json", JSON.stringify({ format: 1, at: new Date(), sha256 }));
   await destroy(storage, await folders(storage), name);
 }
 
@@ -312,6 +321,8 @@ export async function reportHeld({ photos, routes, held: storage }, name, number
   const account = /^[0-9a-f]{64}$/.test(about.account) ? about.account : undefined;
   if (account) {
     await copyOthers({ photos, routes, held: storage }, name, files, account);
+    // One of those pictures can have been destroyed while it was copied.
+    await destroyAgain(storage);
     await block(routes, account);
   }
   await once(storage, name, files, "report.json", '{"format":1}');

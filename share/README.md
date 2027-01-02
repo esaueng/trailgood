@@ -733,8 +733,8 @@ The hiker only sees `refused` with `other`, or nothing when they took it back.
 - **To report:** the person reports it to the CyberTipline of NCMEC and enters its number with `reportHeld`. Nobody has to look for that. It keeps what is still there of the account and its other photos too, blocks the
   account, and keeps all of it for **one year**.
 - **When the police ask to destroy the picture**, `destroyHeld` does that, as the law asks then (18 U.S.C. § 2258B). It deletes each copy of that one picture, also those that were kept with another alert
-  of the same account. What is known about it stays for its year, also that somebody reported it and for what, and so do the other photos of the account, as nobody asked about those. It only works once the
-  service has deleted the photo itself. That happens by itself within minutes after a report, unless `PHOTOS` is `"off"`.
+  of the same account. What is known about it stays for its year, also that somebody reported it and for what, and so do the other photos of the account, as nobody asked about those. It only works once
+  nothing of the photo is left in `trailgood-photos`, also not that its ID is taken. That is so about half an hour after a report, unless `PHOTOS` is `"off"`.
 - **After that year** `held` counts it as `due`, and a person deletes it with `forgetHeld`. Nothing here ever deletes one by itself, also not when the hiker deletes their account.
 - **An alert that waits more than 72 hours stops the service:** `POST /v1/photos` is a 503, and the check gets nothing more. What is published stays, and everything that takes something away goes on. It goes on by itself as soon
   as the alert is settled. The same when the storage can't be read, as then nobody knows.
@@ -796,7 +796,7 @@ The codes of a `Problem` are those [for routes](#the-modules-for-the-review), an
 | `sawHeld(storage, name)` | nothing | Notes that a person has just seen it clearly. The first time counts. A report has to be true about that: a wrong "yes" can spoil what the police do with it. `noPicture` when there is none |
 | `clearHeld(storage, name)` | nothing | `unseen` when nobody has looked, `reported` when it has to be kept, `gone` when somebody has cleared it already |
 | `reportHeld(stores, name, number)` | nothing | `number`: what the CyberTipline gave, 1 to 20 digits as text, or this is `number`. When it was cut off, call it again with the same one. `gone` when somebody has just cleared it, and `unreadable` when the number is noted but not all is there yet |
-| `destroyHeld(stores, name)` | nothing | Only when the police have asked for it. `state` when it wasn't reported, and `later` while the service still has the photo itself: then nothing was done. Cut off, the Worker finishes it |
+| `destroyHeld(stores, name)` | nothing | Only when the police have asked for it. `state` when it wasn't reported, and `later` while the service still has something of the photo: then nothing was done. Cut off, the Worker finishes it |
 | `forgetHeld(storage, name)` | nothing | `early` before its year is over, `state` when it wasn't reported |
 | `handOver(stores, id, { looked, sha256 })` | The name of the alert | For one that waits, is published or is hidden. `sha256` is that of the picture that was shown: if another one is there by now, this is `changed`. `looked: true` only if the person has really seen the picture clearly, as a report has to be true about that. Otherwise nobody has looked at it yet |
 | `hold(storage, photo, pictures)`, `isOverdue(storage)`, `tidyHeld(storage)`, `wasHeld(storage, id)` | | Only for the Worker |
