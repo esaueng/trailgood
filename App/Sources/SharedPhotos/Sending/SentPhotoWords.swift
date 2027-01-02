@@ -7,7 +7,7 @@ enum SentPhotoWords {
 
     /// Who gets a photo to check it, before anybody else sees it. Only here. With another company the question is another one, so
     /// `HikerPhotos.asked` has to get another number then.
-    static let companies = ["OpenRouter", "Cloudflare", "Google"]
+    static let companies = ["Cloudflare"]
 
     static var allCompanies: String {
         companies.count < 2
@@ -21,10 +21,13 @@ enum SentPhotoWords {
             "Only photos you took yourself. You let TrailGood show them to other hikers until you take them back."
         ),
         ("person.slash", "No children, and nobody who hasn’t agreed, not even small in the background."),
-        ("checkmark.shield", "Before others see a photo, computers check it. For that it goes to \(allCompanies)."),
+        (
+            "checkmark.shield",
+            "Before others see a photo, a computer model at \(allCompanies) checks it. Then a person at TrailGood looks at it."
+        ),
         (
             "arrow.uturn.backward",
-            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept, and reported to the authorities."
+            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept even then, and reported to the authorities."
         ),
     ]
 
@@ -36,7 +39,7 @@ enum SentPhotoWords {
         ),
         (
             "Who looks at it",
-            "First a computer model, which can be wrong. OpenRouter also looks for pictures of child abuse, and may report them. Then a person at TrailGood."
+            "First a computer model at \(allCompanies), which can be wrong. Then a person at TrailGood looks at every photo before others see it."
         ),
         (
             "How long it takes",

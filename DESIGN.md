@@ -663,10 +663,11 @@ sheet and the camera. The map itself is never a new one.
     the photo is as large as the screen: a tap adds a blur or takes one away, and two fingers look closer. Each blur has a white
     edge there. What is under it is gone for good in the picture that goes, and still there in the hiker's own.
   - Before the first photo, one screen says what the hiker agrees to, in four short parts: own photos that others may see,
-    no children and nobody who hasn't agreed, which companies check it, and taking it back with the one exception. "How this works"
-    has the rest. Right over the button, and again each time over "Send", stands "By sending you confirm that you're 18 or older and
-    took this photo yourself." With the largest text the buttons are at the end of it all. Changing what it says needs
-    a new number in `HikerPhotos.asked`, and everybody is asked again.
+    no children and nobody who hasn't agreed, who looks at it before others do, and taking it back with the one exception. The
+    company that checks it is named there, as Apple asks for that. "How this works" has the rest. Right over the button, and
+    again each time over "Send", stands "By sending you confirm that you're 18 or older and took this photo yourself." With the
+    largest text the buttons are at the end of it all. Changing what it says needs a new number in `HikerPhotos.asked` once
+    anybody has said yes, and everybody is asked again.
   - "Sign in with Apple" comes only after that yes, with the account that routes have too.
   - Each one says how it stands: "Not sent yet", "Waiting", "Shown to others", "Hidden while we look at it", "Can't be used",
     "Taking it back". "Can't be used" always comes with its reason, in the words of `share/photos/words.js`, and never accuses:

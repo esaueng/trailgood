@@ -49,7 +49,7 @@ final class SendPhotosUITests: XCTestCase {
         // Nothing has gone so far, and nothing goes without the yes and the sign-in.
         send.tap()
         XCTAssertTrue(app.staticTexts["Before your first photo"].waitForExistence(timeout: 5))
-        XCTAssertTrue(said("OpenRouter, Cloudflare and Google", in: app).exists)
+        XCTAssertTrue(said("a computer model at Cloudflare", in: app).exists)
         app.buttons["Not now"].tap()
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(sent.asked, [])

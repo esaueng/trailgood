@@ -352,18 +352,21 @@ struct PhotoSendingTests {
 
     /// What the law, Apple and the service want to have said before the first photo, with the number 1.
     @Test func theQuestionSaysAllThatItHasTo() {
-        #expect(HikerPhotos.asked == 1)
+        #expect(HikerPhotos.asked == 1 && SentPhotoWords.companies == ["Cloudflare"])
         let first = SentPhotoWords.question.map(\.text).joined(separator: " ")
         for company in SentPhotoWords.companies { #expect(first.contains(company)) }
         for words in [
             "you took yourself", "show them to other hikers until you take them back", "No children",
             "nobody who hasn’t agreed", "in the background", "take a photo back at any time", "it’s deleted",
-            "against the law", "reported to the authorities",
+            "against the law can be kept even then", "reported to the authorities", "a person at TrailGood",
         ] { #expect(first.contains(words), "\(words)") }
         #expect(SentPhotoWords.promise(1).contains("18 or older and took this photo yourself"))
         #expect(SentPhotoWords.promise(2).contains("these photos"))
         let all = SentPhotoWords.more.map(\.text).joined(separator: " ")
-        for words in ["a person at TrailGood", "child abuse, and may report", "a few days"] {
+        for words in [
+            "computer model at Cloudflare, which can be wrong", "a person at TrailGood looks at every photo",
+            "a few days",
+        ] {
             #expect(all.contains(words), "\(words)")
         }
     }

@@ -79,7 +79,7 @@ struct DataView: View {
                 if model.sentPhotos.isOffered {
                     FactLine(
                         "Showing photos to other hikers", nil,
-                        "Only when you tap “Send”: the picture with its blurs, the trail, a spot on it and the month. \(SentPhotoWords.allCompanies) get it to check it, and a person at TrailGood looks at it. You sign in with Apple for that, and nobody sees who took it."
+                        "Only when you tap “Send”: the picture with its blurs, the trail, a spot on it and the month. A computer model at \(SentPhotoWords.allCompanies) checks it, and then a person at TrailGood looks at it. You sign in with Apple for that, and nobody sees who took it."
                     )
                 }
                 FactLine(
