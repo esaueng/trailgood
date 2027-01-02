@@ -48,6 +48,7 @@ const POST = {
   "/api/photos/unblock": photos.unstop,
   "/api/held/read": held.read,
   "/api/held/look": held.look,
+  "/api/held/saw": held.saw,
   "/api/held/clear": held.clear,
   "/api/held/report": held.report,
   "/api/held/forget": held.forget,

@@ -51,16 +51,22 @@ export async function count(env) {
 /** What is known about a photo, with how it may be shown. */
 export const read = (env, { id }) => within(env, async (stores) => tell((await readPhoto(stores, known(id))) ?? gone()));
 
-/** The bytes of a picture. They are no picture for whoever opens this by itself: the page checks them, and makes one of them. */
+/**
+ * The bytes of a picture. They are no picture for whoever opens this by itself: the page checks them, and makes one of them. Whether it may be opened is
+ * looked up after they are here, as a report can come meanwhile.
+ */
 export const picture = (env, { id }) =>
   within(env, async (stores) => {
-    const photo = (await readPhoto(stores, known(id))) ?? gone();
-    if (showing(photo) === "locked") fail(409, "This photo may not be opened here.", "locked");
-    return say(200, (await readPicture(stores, id)) ?? gone(), { "Content-Type": "application/octet-stream" });
+    const bytes = (await readPicture(stores, known(id))) ?? gone();
+    if (showing((await readPhoto(stores, id)) ?? gone()) === "locked") fail(409, "This photo may not be opened here.", "locked");
+    return say(200, bytes, { "Content-Type": "application/octet-stream" });
   });
 
-/** Does one thing, if that can be done with the photo as it is now. */
-const doing = (what, id, act) => (env) =>
+/**
+ * Does one thing, if that can be done with the photo as it is now, and if it still is the one that the page showed: a hiker can take one back and send
+ * another one under the same ID. `sha256` is of the picture that was announced. Only one that can't be read has none.
+ */
+const doing = (what, { id, sha256 }, act) => (env) =>
   within(env, async (stores) => {
     let now;
     try {
@@ -69,6 +75,7 @@ const doing = (what, id, act) => (env) =>
       // A damaged file may not keep a photo on the phones of others. `takeDown` still refuses one that no hiker can get.
       if (!(what === "takeDown" && error instanceof Said && error.code === "unreadable")) throw error;
     }
+    if (now && now.sha256 !== sha256) fail(409, "This isn't the photo that was shown.", "changed");
     if (now && !can(now).includes(what)) fail(409, showing(now) === "locked" ? "This photo may not be opened here, and nothing can be decided about it." : "That can't be done with this photo any more.", "state");
     await act(stores);
     return tell({});
@@ -82,14 +89,14 @@ function seen({ photo }) {
 
 export const show = (env, body) => {
   const photo = seen(body);
-  return doing("approve", photo.id, (stores) => approve(stores, photo))(env);
+  return doing("approve", photo, (stores) => approve(stores, photo))(env);
 };
 export const keepIt = (env, body) => {
   const photo = seen(body);
-  return doing("keep", photo.id, (stores) => keep(stores, photo))(env);
+  return doing("keep", photo, (stores) => keep(stores, photo))(env);
 };
-export const refuse = (env, { id, reason }) => doing("decline", id, (stores) => decline(stores, id, reason))(env);
-export const down = (env, { id, reason }) => doing("takeDown", id, (stores) => takeDown(stores, id, reason))(env);
+export const refuse = (env, { id, sha256, reason }) => doing("decline", { id, sha256 }, (stores) => decline(stores, id, reason))(env);
+export const down = (env, { id, sha256, reason }) => doing("takeDown", { id, sha256 }, (stores) => takeDown(stores, id, reason))(env);
 
 const blocking = (act) => (env, { account }) =>
   within(env, async ({ routes }) => {

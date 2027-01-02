@@ -23,8 +23,8 @@ const left = new Set();
 const passed = new Set();
 /** By account, what was decided about its photos in this visit. The name of an account is never shown. */
 const accounts = new Map();
-/** Of which a picture was there clearly in this visit, if only for a moment. A report has to say that. */
-const seen = new Set();
+/** Which pictures were there clearly in this visit, if only for a moment: the SHA-256 by ID. A report has to say that. */
+const seen = new Map();
 const blocked = new Set();
 /** Goes up with each view, so that what comes late for one that was left does nothing. */
 let turn = 0;
@@ -250,7 +250,7 @@ function locked(photo) {
   const { id } = photo;
   const go = button("Leave it for now", () => later(id), hasAlerts ? "" : "main");
   keys.set("n", go);
-  const over = hasAlerts && can(photo).includes("handOver") && button("Make it an alert", () => handOver(id), "stop main");
+  const over = hasAlerts && can(photo).includes("handOver") && button("Make it an alert", () => handOver(photo), "stop main");
   return {
     picture: element("div", { className: "closed" }, element("h2", {}, LOCKED.title), LOCKED.words.map((words) => text(words))),
     actions: element("div", { className: "actions" }, over, marked(go, "N")),
@@ -267,6 +267,8 @@ function damaged(id, top, note, mayBeEvidence) {
     again: (error) => {
       if (mine !== turn) return;
       if (error.code === "locked") return damaged(id, top, null, true);
+      // It can be read again.
+      if (error.code === "changed") return look(id);
       passed.add(id);
       next({ words: error.message, care: true });
     },
@@ -275,7 +277,7 @@ function damaged(id, top, note, mayBeEvidence) {
       if (mine === turn) next({ words: DOWN });
     },
   }), "stop main");
-  const over = hasAlerts && button(mayBeEvidence ? "Make it an alert" : "This has to be reported", () => handOver(id), mayBeEvidence ? "stop main" : "quiet");
+  const over = hasAlerts && button(mayBeEvidence ? "Make it an alert" : "This has to be reported", () => handOver({ id, sha256: seen.get(id) }), mayBeEvidence ? "stop main" : "quiet");
   keys = new Map([["n", go], ...(mayBeEvidence ? [] : [["t", down]])]);
   fill(
     top,
@@ -293,13 +295,20 @@ function damaged(id, top, note, mayBeEvidence) {
   focus();
 }
 
-/** From here on it is an alert, and nothing of the review. */
-function handOver(id) {
+/** From here on it is an alert, and nothing of the review. Without `sha256` it was never seen, and can't be read. */
+function handOver({ id, sha256 }) {
   sure("Does this photo have to be reported?", [
     "For a photo that may show abuse of a child. It becomes an alert: no hiker gets it, and it is kept until you have settled it.",
     "The alert opens next. It has the steps for a report.",
   ], "Make it an alert", async () => {
-    const { name } = await get("/api/held/take", { id, looked: seen.has(id) });
+    let name;
+    try {
+      ({ name } = await get("/api/held/take", { id, sha256, looked: seen.has(id) && seen.get(id) === sha256 }));
+    } catch (error) {
+      if (error.code !== "changed") throw error;
+      // `sure` closes the question first.
+      return setTimeout(() => look(id, { note: { words: "This photo has changed while you looked at it. So what you chose wasn't done. Look again.", care: true } }));
+    }
     clear();
     location.assign(name ? `/alert#${name}` : "/photos#alerts");
   }, "Back");
@@ -326,7 +335,7 @@ function deciding(photo, how, may, mine) {
     : may.includes("takeDown") ? button("Take it down", () => why("Take this photo down?", "Take it down", "/api/photos/take-down"), "stop") : null;
   const wait = button("Leave it for now", () => later(id));
   const stop = may.includes("block") ? button("Block this account", block, "stop") : null;
-  const report = hasAlerts && may.includes("handOver") ? button("This has to be reported", () => handOver(id), "quiet") : null;
+  const report = hasAlerts && may.includes("handOver") ? button("This has to be reported", () => handOver(photo), "quiet") : null;
   const all = [yes, no, wait, stop, report].filter(Boolean);
 
   const open = button("Look at the picture", () => blur(false, true), "main");
@@ -341,7 +350,7 @@ function deciding(photo, how, may, mine) {
   }
   function blur(to, isTapped) {
     isBlurred = to;
-    if (!to) seen.add(id);
+    if (!to) seen.set(id, photo.sha256);
     picture.draw(to);
     cover.hidden = !to;
     shut.hidden = to || how !== "blurred";
@@ -411,7 +420,7 @@ function deciding(photo, how, may, mine) {
 
   /** Why not. What `path` does can't be undone. */
   const why = (title, go, path) => askWhy(title, go, {
-    send: (reason) => send(path, { id, reason }),
+    send: (reason) => send(path, { id, sha256: photo.sha256, reason }),
     again: (error) => mine === turn && again(error),
     done: () => done("refused", path.endsWith("decline") ? "That photo isn't used. It is deleted soon." : DOWN),
   });

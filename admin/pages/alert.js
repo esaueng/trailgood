@@ -15,6 +15,15 @@ const name = () => location.hash.slice(1);
 let clear = () => {};
 /** The same, when the page isn't seen any more. */
 let gone = () => {};
+/** When one was seen clearly in this visit, by name. Also when that couldn't be noted: a report has to be true about it. */
+const sawAt = new Map();
+/** The alert as it is now, as somebody can have looked at it or settled it in another window. */
+async function read(which) {
+  const alert = await get("/api/held/read", { name: which });
+  return { ...alert, looked: alert.looked ?? sawAt.get(which) ?? null };
+}
+const open = (alert) => (alert.state === "reported" ? reported : alert.report ? unfinished : waiting)(alert);
+const isntThere = () => fill(back(), heading("This alert isn't there any more"), text("It was settled, or the address isn't right."));
 const back = () => element("p", {}, element("a", { href: "/photos#alerts" }, "‹ Photos"));
 const begin = () => panel.querySelector("h1").focus();
 
@@ -23,12 +32,12 @@ async function show() {
   await load("Alert", async () => {
     let alert;
     try {
-      alert = await get("/api/held/read", { name: name() });
+      alert = await read(name());
     } catch (error) {
       if (error.code !== "gone" && error.status !== 400) throw error;
-      return fill(back(), heading("This alert isn't there any more"), text("It was settled, or the address isn't right."));
+      return isntThere();
     }
-    (alert.state === "reported" ? reported : alert.report ? unfinished : waiting)(alert);
+    open(alert);
   });
 }
 
@@ -42,8 +51,8 @@ const about = ({ because, arrived, held }) => [
 
 function waiting(alert) {
   const hasPicture = alert.pictures.length > 0;
-  /** Whether it was seen clearly, now or before. */
-  let isSeen = Boolean(alert.looked);
+  /** Whether it was seen clearly, now or before, and that is noted. */
+  let isNoted = Boolean(alert.looked) && !sawAt.has(alert.name);
   const place = element("div", { className: "held" });
   const nothing = button(hasPicture ? "Nothing of that kind. Delete it" : "Delete what is left of it", () =>
     sure(hasPicture ? "Delete this photo?" : "Delete this alert?", [hasPicture ? "Only if it shows no abuse of a child, and no child without clothes." : "There is no picture of it any more, so nobody can look at it. Only if nothing else says that it has to be reported.", "It is deleted for good. You can't undo this."], "Delete it", async () => {
@@ -51,13 +60,28 @@ function waiting(alert) {
       settled("It is deleted", "The alert is settled.");
     }, "Back"), "stop");
   const hint = text("You can delete it once you have looked.", "soft");
-  const seen = () => {
-    isSeen = true;
+  const problem = element("p", { role: "alert" });
+  const mayDelete = () => {
     nothing.disabled = false;
     hint.hidden = true;
+    problem.textContent = "";
   };
   nothing.disabled = true;
-  if (isSeen || !hasPicture) seen();
+  if (isNoted || !hasPicture) mayDelete();
+  /** It was there clearly, if only for a moment. That is noted now and not when the picture was asked for, as a report has to be true about it. */
+  async function seen() {
+    if (!sawAt.has(alert.name)) sawAt.set(alert.name, new Date().toISOString());
+    alert.looked ??= sawAt.get(alert.name);
+    if (isNoted) return;
+    try {
+      await get("/api/held/saw", { name: alert.name });
+      isNoted = true;
+      sawAt.delete(alert.name);
+      mayDelete();
+    } catch (error) {
+      problem.textContent = `It isn't noted yet that you looked, so you can't delete it. Hold the button again. ${error.message ?? ""}`.trim();
+    }
+  }
 
   const start = (words = "Look once") => {
     clear();
@@ -66,9 +90,9 @@ function waiting(alert) {
       element("div", { className: "alarm" },
         text("This may show abuse of a child. Look only to decide whether it has to be reported."),
         text("You may not save it, copy it, take a picture of the screen, or show it to anybody. When you are sure already, don't look, and report it.")),
-      button(words, open, "stop"));
+      button(words, look, "stop"));
   };
-  async function open() {
+  async function look() {
     const state = element("p", { role: "status" }, "Getting the picture");
     place.replaceChildren(state);
     const which = alert.pictures.includes("drawn") ? "drawn" : "came";
@@ -88,7 +112,6 @@ function waiting(alert) {
       return;
     }
     if (isGone) return;
-    alert.looked ??= new Date().toISOString();
     picture.canvas.setAttribute("aria-label", "The picture, blurred");
     picture.draw(true);
     const hold = button("Hold to see it clearly", () => {}, "hold stop");
@@ -122,10 +145,11 @@ function waiting(alert) {
     element("h2", {}, "Look at it"),
     place,
     element("h2", {}, "Settle it"),
-    element("div", { className: "steps measure" }, button("I have to report this", () => report(alert), "stop main"), nothing),
+    element("div", { className: "steps measure" }, button("I have to report this", () => report(alert.name), "stop main"), nothing),
     hint,
+    problem,
   );
-  start(isSeen ? "Look again" : "Look once");
+  start(alert.looked ? "Look again" : "Look once");
   begin();
 }
 
@@ -139,9 +163,25 @@ function settled(title, words) {
 
 // Reporting
 
-function report(alert) {
+/** With the facts as they are now. */
+async function report(which) {
   clear();
   gone = () => {};
+  await load("Alert", async () => {
+    let alert;
+    try {
+      // Once more, if it couldn't be noted before. The facts are true without it too.
+      if (sawAt.has(which)) await get("/api/held/saw", { name: which }).then(() => sawAt.delete(which), () => {});
+      alert = await read(which);
+    } catch (error) {
+      if (error.code !== "gone") throw error;
+      return isntThere();
+    }
+    (alert.state === "waiting" && !alert.report ? form : open)(alert);
+  });
+}
+
+function form(alert) {
   const all = facts(alert);
   const copied = element("p", { role: "status" });
   const problem = element("p", { role: "alert" });

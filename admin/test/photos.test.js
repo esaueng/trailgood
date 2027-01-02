@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { bytesOf } from "../pages/picture.js";
+import { picture as givePicture } from "../photos.js";
+import { AT } from "../../share/photos/photo.js";
 import { accountOf, alert, damage, idOf, put } from "../try/photos.js";
 import { draw, square } from "../try/pictures.js";
 import { newKey, ORIGIN, PHOTO_BUCKETS, SECRETS, start, token } from "../try/world.js";
@@ -39,7 +41,7 @@ const read = (id) => json(post("/api/photos/read", { id }));
 const all = () => json(get("/api/photos"));
 
 const READS = ["/api/photos", "/api/photos/count", "/api/held", "/api/held/count"];
-const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`).concat(["read", "look", "clear", "report", "forget", "take"].map((name) => `/api/held/${name}`));
+const ASKS = ["read", "picture", "approve", "decline", "keep", "take-down", "block", "unblock"].map((name) => `/api/photos/${name}`).concat(["read", "look", "saw", "clear", "report", "forget", "take"].map((name) => `/api/held/${name}`));
 
 test("nobody gets anything about photos without the lock, and no other website can ask", async () => {
   const { id } = await add(1, { open: [] });
@@ -111,7 +113,7 @@ test("one that may show a child and something sexual is never given out, and nob
     const answer = await post("/api/photos/picture", { id });
     assert.deepEqual([answer.status, await answer.json()], [409, { problem: "This photo may not be opened here.", code: "locked" }]);
     // Also when the page says that it was something else.
-    for (const [path, body] of [["approve", { photo: { ...photo, open: [] } }], ["keep", { photo: { ...photo, open: [] } }], ["decline", { id, reason: "other" }], ["take-down", { id, reason: "other" }]]) {
+    for (const [path, body] of [["approve", { photo: { ...photo, open: [] } }], ["keep", { photo: { ...photo, open: [] } }], ["decline", { ...photo, reason: "other" }], ["take-down", { ...photo, reason: "other" }]]) {
       assert.equal((await post(`/api/photos/${path}`, body)).status, 409, path);
     }
     assert.equal((await read(id)).state, photo.state);
@@ -121,14 +123,14 @@ test("one that may show a child and something sexual is never given out, and nob
 test("a photo that waits is shown, or not used for a reason", async () => {
   const [one, two] = await Promise.all([add(1, { open: [] }), add(2, { open: ["plate"] })]);
   assert.equal((await post("/api/photos/approve", { photo: await read(one.id) })).status, 200);
-  for (const reason of [undefined, "", "nonsense", 1]) assert.equal((await post("/api/photos/decline", { id: two.id, reason })).status, 400, String(reason));
-  assert.equal((await post("/api/photos/decline", { id: two.id, reason: "plate" })).status, 200);
+  for (const reason of [undefined, "", "nonsense", 1]) assert.equal((await post("/api/photos/decline", { id: two.id, sha256: two.sha256, reason })).status, 400, String(reason));
+  assert.equal((await post("/api/photos/decline", { id: two.id, sha256: two.sha256, reason: "plate" })).status, 200);
   assert.deepEqual((await all()).waiting, []);
   // A wrong yes can be taken back: it is looked at again, and taken down.
-  await add(3, { open: [] });
-  assert.equal((await post("/api/photos/approve", { photo: await read(idOf(3)) })).status, 200);
+  const three = await add(3, { open: [] });
+  assert.equal((await post("/api/photos/approve", { photo: await read(three.id) })).status, 200);
   assert.equal((await read(idOf(3))).state, "published");
-  assert.equal((await post("/api/photos/take-down", { id: idOf(3), reason: "other" })).status, 200);
+  assert.equal((await post("/api/photos/take-down", { id: three.id, sha256: three.sha256, reason: "other" })).status, 200);
   // What is done is done.
   assert.equal((await post("/api/photos/approve", { photo: { ...(await read(one.id)), id: two.id } })).status, 409);
 });
@@ -138,7 +140,7 @@ test("a reported photo is kept or taken down", async () => {
   // Each only in its own way.
   assert.equal((await post("/api/photos/approve", { photo: await read(one.id) })).status, 409);
   assert.equal((await post("/api/photos/keep", { photo: await read(one.id) })).status, 200);
-  assert.equal((await post("/api/photos/take-down", { id: two.id, reason: "hate" })).status, 200);
+  assert.equal((await post("/api/photos/take-down", { id: two.id, sha256: two.sha256, reason: "hate" })).status, 200);
   assert.deepEqual((await all()).reported, []);
 });
 
@@ -155,11 +157,38 @@ test("a report that came while somebody looked isn't settled with the others", a
   assert.equal((await post("/api/photos/keep", { photo: now })).status, 200);
 });
 
-test("another picture than the one that was shown isn't shown to hikers", async () => {
-  const { id } = await add(1, { open: [] });
-  const answer = await post("/api/photos/approve", { photo: { ...(await read(id)), sha256: "0".repeat(64) } });
-  assert.deepEqual([answer.status, (await answer.json()).code], [409, "changed"]);
-  assert.deepEqual((await all()).waiting, [id]);
+test("nothing is decided about another picture than the one that was shown, also when it came under the same ID", async () => {
+  const shown = await add(1, { open: [] });
+  const { id } = shown;
+  const before = await read(id);
+  // Taken back, and another one was sent.
+  const now = await add(1, { open: [], picture: await draw("hiker") });
+  assert.notEqual(now.sha256, shown.sha256);
+  for (const sha256 of [shown.sha256, undefined, "", "0".repeat(64), [now.sha256]]) {
+    if (typeof sha256 === "string") assert.deepEqual(await codeOf(await post("/api/photos/approve", { photo: { ...before, sha256 } })), [409, "changed"]);
+    assert.deepEqual(await codeOf(await post("/api/photos/decline", { id, sha256, reason: "other" })), [409, "changed"]);
+    assert.equal((await held("take", { id, sha256, looked: true })).status, sha256 === undefined || sha256 === shown.sha256 || sha256 === "0".repeat(64) ? 409 : 400);
+  }
+  assert.deepEqual([(await all()).waiting, (await json(get("/api/held"))).alerts], [[id], []]);
+  assert.equal((await post("/api/photos/approve", { photo: await read(id) })).status, 200);
+  for (const sha256 of [shown.sha256, undefined]) assert.deepEqual(await codeOf(await post("/api/photos/take-down", { id, sha256, reason: "other" })), [409, "changed"]);
+  assert.equal((await read(id)).state, "published");
+  assert.equal((await post("/api/photos/take-down", { id, sha256: now.sha256, reason: "other" })).status, 200);
+});
+
+test("a report that comes while the picture is on its way keeps it from being given out", async () => {
+  const { id } = await add(1, { open: ["child"], isPublished: true });
+  // Right after the bytes were read, as the last moment in which it can come.
+  const PHOTOS_STORE = {
+    get: async (name) => {
+      const there = await stores.photos.get(name);
+      if (name === AT.picture(id)) await stores.photos.put(AT.report(id, "intimate"), '{"format":1}');
+      return there;
+    },
+    head: (name) => stores.photos.head(name),
+    list: (how) => stores.photos.list(how),
+  };
+  await assert.rejects(givePicture({ PHOTOS_STORE, ROUTES: stores.routes }, { id }), { status: 409, code: "locked" });
 });
 
 test("an account is blocked and unblocked, and no photo of it gets a yes", async () => {
@@ -226,6 +255,10 @@ test("an alert is deleted only after somebody has looked, and the picture is kep
   const name = await alert(stores, { number: 1, because });
   assert.deepEqual(await codeOf(await held("clear", { name })), [409, "unseen"]);
   const answer = await held("look", { name, which: "drawn" });
+  // The page has it, but it is still blurred. So nobody has looked.
+  assert.equal((await json(held("read", { name }))).looked, null);
+  assert.deepEqual(await codeOf(await held("clear", { name })), [409, "unseen"]);
+  assert.equal((await held("saw", { name })).status, 200);
   assert.deepEqual([answer.headers.get("Content-Type"), answer.headers.get("Cache-Control"), answer.headers.get("ETag")], ["application/octet-stream", "no-store", null]);
   assert.ok(Buffer.from(await answer.arrayBuffer()).equals(Buffer.from(await square())));
   assert.ok((await json(held("read", { name }))).looked);
@@ -248,11 +281,11 @@ test("a reported alert blocks its account and is kept for its year, also when no
 });
 
 test("a photo of the review becomes an alert, also one that may not be opened there", async () => {
-  await Promise.all([add(1, { open: [] }), add(2, { open: ["child", "sexual"] })]);
+  const photos = await Promise.all([add(1, { open: [] }), add(2, { open: ["child", "sexual"] }), add(3, { open: [] })]);
   // Only a clear yes says that somebody looked. Whatever else comes doesn't.
-  await add(3, { open: [] });
-  for (const [id, looked] of [[idOf(1), true], [idOf(2), undefined], [idOf(3), "true"]]) {
-    const { name } = await json(held("take", { id, looked }));
+  for (const [index, looked] of [true, undefined, "true"].entries()) {
+    const { id, sha256 } = photos[index];
+    const { name } = await json(held("take", { id, sha256, looked }));
     assert.ok(name.startsWith(id));
     const made = await json(held("read", { name }));
     assert.deepEqual([made.state, Boolean(made.looked), made.pictures], ["waiting", looked === true, ["drawn"]]);
@@ -330,7 +363,7 @@ test("what was reported can be deleted once its year is over", async () => {
 
 test("what isn't an alert is refused", async () => {
   const name = await alert(stores, { number: 1 });
-  for (const wrong of [undefined, "", "../v1", `${name}/drawn.jpg`, idOf(1), [name]]) for (const path of ["read", "look", "clear", "report", "forget"]) assert.equal((await held(path, { name: wrong, which: "drawn", number: "1" })).status, 400, path);
+  for (const wrong of [undefined, "", "../v1", `${name}/drawn.jpg`, idOf(1), [name]]) for (const path of ["read", "look", "saw", "clear", "report", "forget"]) assert.equal((await held(path, { name: wrong, which: "drawn", number: "1" })).status, 400, path);
   for (const which of [undefined, "about", "../drawn", ["drawn"]]) assert.equal((await held("look", { name, which })).status, 400);
   assert.equal((await json(held("read", { name }))).looked ?? null, null);
 });

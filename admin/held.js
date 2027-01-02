@@ -2,13 +2,15 @@
 // or by reporting it. What can be done is in ../share/photos/held.js. Here a picture only goes through memory, and only when it is asked for by itself.
 //
 // It needs the storage HELD. Without it there is nothing about alerts. Reporting one blocks its account, so that needs the other two as well.
-import { clearHeld, forgetHeld, handOver, held, listHeld, lookAtHeld, readHeld, reportHeld } from "../share/photos/held.js";
+import { clearHeld, forgetHeld, handOver, held, listHeld, lookAtHeld, readHeld, reportHeld, sawHeld } from "../share/photos/held.js";
+import { readPhoto } from "../share/photos/review.js";
 import { Problem as Said } from "../share/routes/problem.js";
 import { AT } from "../share/routes/route.js";
 import { Problem, say, tell } from "./answers.js";
 
 const NAME = /^[0-9a-f]{32}-(?:[0-9a-f]{64}|unknown)$/;
 const ID = /^[0-9a-f]{32}$/;
+const SHA = /^[0-9a-f]{64}$/;
 const STATUS = { gone: 404, reason: 400, number: 400 };
 
 const fail = (status, words, code) => {
@@ -41,7 +43,7 @@ async function known(storage, routes, name) {
   return { ...alert, isBlocked: routes && alert.account ? Boolean(await routes.head(AT.blocked(alert.account))) : null };
 }
 
-/** The bytes of the picture, and a note that somebody has looked. */
+/** The bytes of the picture. The page blurs it, so nobody has looked at it yet. */
 export const look = (env, body) =>
   within(env, false, async (storage) => {
     const name = named(body);
@@ -54,6 +56,8 @@ const doing = (act) => (env, body) =>
     await act(storage, named(body));
     return tell({});
   });
+/** Notes that a person has seen it clearly just now. */
+export const saw = doing(sawHeld);
 /** For one that somebody has looked at and that was harmless, or that has no picture. */
 export const clear = doing(clearHeld);
 /** For one that was reported, after its year. */
@@ -77,11 +81,19 @@ export const report = (env, body) =>
     return tell(alert);
   });
 
-/** Makes an alert of a photo in the review, and says which. `looked` is whether the person has seen it clearly, as a report has to be true about that. */
-export const take = (env, { id, looked }) =>
+/**
+ * Makes an alert of a photo in the review, and says which. `looked` is whether the person has seen it clearly, as a report has to be true about that.
+ * `sha256` is of the picture that was announced, so that it isn't another one that came under the same ID. Only one that can't be read has none.
+ */
+export const take = (env, { id, sha256, looked }) =>
   within(env, true, async (stores) => {
     if (typeof id !== "string" || !ID.test(id)) fail(400, "That isn't a photo.");
-    await handOver(stores, id, { looked: looked === true });
-    const made = (await listHeld(stores.held)).find(({ name }) => name.startsWith(`${id}-`));
-    return tell({ name: made?.name ?? null });
+    if (sha256 === undefined) {
+      const isReadable = await readPhoto(stores, id).catch((error) => {
+        if (error instanceof Said) return false;
+        throw error;
+      });
+      if (isReadable) fail(409, "This isn't the photo that was shown.", "changed");
+    } else if (typeof sha256 !== "string" || !SHA.test(sha256)) fail(400, "It isn't clear which photo was looked at.");
+    return tell({ name: await handOver(stores, id, { looked: looked === true, sha256 }) });
   });
