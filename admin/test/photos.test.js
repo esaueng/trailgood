@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { bytesOf } from "../pages/picture.js";
-import { accountOf, alert, idOf, put } from "../try/photos.js";
+import { accountOf, alert, damage, idOf, put } from "../try/photos.js";
 import { draw, square } from "../try/pictures.js";
 import { newKey, ORIGIN, PHOTO_BUCKETS, SECRETS, start, token } from "../try/world.js";
 
@@ -187,6 +187,22 @@ test("what isn't there or isn't meant is said without quoting it", async () => {
   for (const photo of [undefined, null, "a", {}, { id: idOf(1) }]) for (const path of ["approve", "keep"]) assert.equal((await post(`/api/photos/${path}`, { photo })).status, 400);
   for (const account of [undefined, "", "../list", idOf(1), [accountOf(1)]]) for (const path of ["block", "unblock"]) assert.equal((await post(`/api/photos/${path}`, { account })).status, 400);
   assert.deepEqual((await stores.routes.list({ prefix: "v1/blocked/" })).objects, []);
+});
+
+test("a damaged photo that hikers could get is taken down without showing it, and one that waits isn't touched", async () => {
+  await Promise.all([add(1, { open: [], reports: ["private"] }), add(2, { open: [], isPublished: true }), add(3, { open: [] })]);
+  for (const number of [1, 2, 3]) await damage(stores, idOf(number));
+  assert.deepEqual((await all()).reported.map(({ id }) => id), [idOf(1)]);
+  for (const number of [1, 2]) {
+    const id = idOf(number);
+    for (const path of ["read", "picture"]) assert.deepEqual(await codeOf(await post(`/api/photos/${path}`, { id })), [409, "unreadable"]);
+    assert.deepEqual(await codeOf(await post("/api/photos/decline", { id, reason: "other" })), [409, "unreadable"]);
+    assert.equal((await post("/api/photos/take-down", { id, reason: "nothing" })).status, 400);
+    assert.equal((await post("/api/photos/take-down", { id, reason: "other" })).status, 200);
+    assert.ok(await stores.photos.head(`v1/refused/${id}.json`));
+  }
+  assert.deepEqual(await codeOf(await post("/api/photos/take-down", { id: idOf(3), reason: "other" })), [409, "unreadable"]);
+  assert.equal(await stores.photos.head(`v1/refused/${idOf(3)}.json`), null);
 });
 
 const held = (path, body) => post(`/api/held/${path}`, body);

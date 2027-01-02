@@ -32,6 +32,9 @@ export async function put({ photos, routes }, { number, account = 1, trail = "no
   return { id, bytes, sha256 };
 }
 
+/** Makes what the check said unreadable. */
+export const damage = ({ photos }, id) => photos.put(AT.check(id), "{", { customMetadata: { outcome: "person" } });
+
 /** Puts one away, as the service does. Gives its name. Its picture is a gray square. */
 export async function alert({ held }, { number, account = 50 + number, trail = "north", at = [44.5, -84.7], month = "2026-12", ...more }) {
   const id = idOf(number);
@@ -63,6 +66,9 @@ export async function seedPhotos(stores, trails) {
     const [lon, lat] = line[Math.floor(line.length * (0.2 + (number % 5) * 0.14))];
     await put(stores, { number, trail, at: [lat, lon].map((degrees) => Number(degrees.toFixed(4))), ...one, picture: await draw(thing, size) });
   }
+  // One whose check is damaged. Hikers had it, and somebody reported it.
+  const { id: broken } = await put(stores, { number: 30, account: 8, trail: good[0].id, open: [], reports: ["private"] });
+  await damage(stores, broken);
   const ago = (hours) => new Date(Date.now() - hours * 3_600_000);
   const [{ id: trail }] = good;
   await alert(stores, { number: 20, trail, arrived: ago(31), because: { child: "unsure", sexual: "unsure" } });

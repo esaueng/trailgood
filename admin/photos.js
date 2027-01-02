@@ -62,8 +62,14 @@ export const picture = (env, { id }) =>
 /** Does one thing, if that can be done with the photo as it is now. */
 const doing = (what, id, act) => (env) =>
   within(env, async (stores) => {
-    const now = (await readPhoto(stores, known(id))) ?? gone();
-    if (!can(now).includes(what)) fail(409, showing(now) === "locked" ? "This photo may not be opened here, and nothing can be decided about it." : "That can't be done with this photo any more.", "state");
+    let now;
+    try {
+      now = (await readPhoto(stores, known(id))) ?? gone();
+    } catch (error) {
+      // A damaged file may not keep a photo on the phones of others. `takeDown` still refuses one that no hiker can get.
+      if (!(what === "takeDown" && error instanceof Said && error.code === "unreadable")) throw error;
+    }
+    if (now && !can(now).includes(what)) fail(409, showing(now) === "locked" ? "This photo may not be opened here, and nothing can be decided about it." : "That can't be done with this photo any more.", "state");
     await act(stores);
     return tell({});
   });

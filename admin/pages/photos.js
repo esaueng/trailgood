@@ -11,6 +11,7 @@ import { moment, number } from "./words.js";
 
 /** ms. So long a picture has to be there before "Show it" and "Keep it" can be tapped: a second tap, meant for the one before, does nothing. */
 const LOOK = 700;
+const DOWN = "You took that photo down. It is deleted soon.";
 
 /** IDs, those to look at next first. */
 let queue = [];
@@ -33,6 +34,8 @@ let keys = new Map();
 let areKeysOn = true;
 /** Whether a photo can be made an alert. */
 let hasAlerts = false;
+/** What was reported, by ID, with why. Hikers could get these, so one can be taken down even when it can't be read. */
+let bad = new Map();
 
 // The first view
 
@@ -47,13 +50,13 @@ async function first(note) {
     const alerts = alertsOf(held);
     if (!all.on) return notYet(alerts);
     line(all);
-    const { waiting, reported: bad, published, checking, unreadable } = all;
-    const some = bad.length + waiting.length;
+    const { waiting, published, checking, unreadable } = all;
+    const some = bad.size + waiting.length;
     fill(
       heading("Photos"),
       note && noteOf(note),
       alerts,
-      bad.length > 0 && text(`${count(bad.length, "photo was", "photos were")} reported. No hiker gets ${bad.length === 1 ? "it" : "them"} until you have looked.`, "care"),
+      bad.size > 0 && text(`${count(bad.size, "photo was", "photos were")} reported. No hiker gets ${bad.size === 1 ? "it" : "them"} until you have looked.`, "care"),
       text(some ? "One comes after the other, those that were reported first. A picture comes only when you tap here." : "No photo waits for you."),
       queue.length > 0 && element("div", { className: "row" }, button("Look at the photos", () => next(), "main")),
       left.size > 0 && [
@@ -64,7 +67,7 @@ async function first(note) {
           next();
         })),
       ],
-      numbers([["Reported", number(bad.length)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)]]),
+      numbers([["Reported", number(bad.size)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)]]),
       unreadable > 0 && text(`${count(unreadable, "file")} of the photos can't be read. ${unreadable === 1 ? "It was" : "They were"} left alone.`, "care"),
       blocked.size > 0 && [
         element("h2", {}, "Blocked just now"),
@@ -76,8 +79,9 @@ async function first(note) {
 }
 
 /** The reported ones first, then the others, each in the order in which the service gives them: the oldest first. */
-function line({ waiting, reported: bad }) {
-  queue = [...bad.map(({ id }) => id), ...waiting.filter((id) => !decided.has(id))].filter((id) => !left.has(id) && !passed.has(id));
+function line({ waiting, reported: all }) {
+  bad = new Map(all.map(({ id, reasons: why }) => [id, why]));
+  queue = [...bad.keys(), ...waiting.filter((id) => !decided.has(id))].filter((id) => !left.has(id) && !passed.has(id));
 }
 
 const notYet = (alerts) =>
@@ -158,6 +162,7 @@ async function look(id, { note, before } = {}) {
     photo = await get("/api/photos/read", { id });
   } catch (error) {
     if (mine !== turn) return;
+    if (error.code === "unreadable" && (bad.has(id) || decided.has(id))) return damaged(id, top, note);
     if (["gone", "blocked", "unreadable"].includes(error.code)) {
       passed.add(id);
       return next(note ?? { words: error.message, care: true });
@@ -246,6 +251,40 @@ function locked(photo) {
     picture: element("div", { className: "closed" }, element("h2", {}, LOCKED.title), LOCKED.words.map((words) => text(words))),
     actions: element("div", { className: "actions" }, over, marked(go, "N")),
   };
+}
+
+/** One that hikers could get, and that can't be read now. There is nothing of it to look at, but it can be taken down. */
+function damaged(id, top, note) {
+  const mine = turn;
+  const why = reported(bad.get(id) ?? []);
+  const go = button("Leave it for now", () => later(id));
+  const down = button("Take it down", () => askWhy("Take this photo down?", "Take it down", {
+    send: (reason) => get("/api/photos/take-down", { id, reason }),
+    again: (error) => {
+      if (mine !== turn) return;
+      passed.add(id);
+      next({ words: error.message, care: true });
+    },
+    done: () => {
+      decided.add(id);
+      if (mine === turn) next({ words: DOWN });
+    },
+  }), "stop main");
+  keys.set("n", go);
+  keys.set("t", down);
+  fill(
+    top,
+    heading("A photo that can't be read"),
+    note && noteOf(note),
+    element("div", { className: "closed measure" },
+      element("h2", {}, "There is nothing to see"),
+      text("A file of this photo is damaged, so it can't be shown or kept. Hikers could get this photo before. To be sure that nobody does, take it down.")),
+    why.length > 0 && element("div", { className: "care reports" }, element("h2", {}, "Somebody reported it"), element("ul", {}, why.map((words) => element("li", {}, words)))),
+    element("div", { className: "actions measure" }, marked(down, "T"), marked(go, "N")),
+    hasAlerts && button("This has to be reported", () => handOver(id), "quiet"),
+    aboutKeys(),
+  );
+  focus();
 }
 
 /** From here on it is an alert, and nothing of the review. */
@@ -363,53 +402,12 @@ function deciding(photo, how, may, mine) {
     await done(what, words);
   }
 
-  /** Why not. It takes three taps, as it can't be undone: this question, a reason, and the button again. */
-  function why(title, go, path) {
-    const said = element("p", { role: "status" });
-    const told = element("p", { className: "soft" }, "The app tells the hiker why.");
-    const back = button("Back", () => dialog.close());
-    const sending = element("button", { type: "submit", className: "stop main small" }, go);
-    const form = element("form", {
-      on: {
-        change: ({ target }) => {
-          const reason = reasons.find((one) => one.id === target.value);
-          told.textContent = reason.told ? `The hiker reads: “${reason.told}”` : "The hiker reads that it can't be used.";
-          said.textContent = said.className = "";
-        },
-        submit: async (event) => {
-          event.preventDefault();
-          const reason = new FormData(form).get("reason");
-          if (!reason) {
-            said.className = "care";
-            said.textContent = "Choose why first.";
-            return;
-          }
-          sending.disabled = back.disabled = true;
-          try {
-            await send(path, { id, reason });
-          } catch (error) {
-            if (mine !== turn) return;
-            if (error.code && error.code !== "reason") {
-              dialog.close();
-              return again(error);
-            }
-            sending.disabled = back.disabled = false;
-            said.className = "care";
-            said.textContent = error.message;
-            return;
-          }
-          dialog.close();
-          await done("refused", path.endsWith("decline") ? "That photo isn't used. It is deleted soon." : "You took that photo down. It is deleted soon.");
-        },
-      },
-    },
-    element("fieldset", {}, element("legend", {}, "Why?"), reasons.map((one) => element("label", { className: "choice" }, element("input", { type: "radio", name: "reason", value: one.id }), one.words))),
-    element("div", { className: "end" }, told, said, element("div", { className: "row" }, back, sending)));
-    dialog.replaceChildren(element("h2", { id: "ask-title" }, title), text("The photo is deleted. You can't undo this."), form);
-    dialog.showModal();
-    dialog.scrollTop = 0;
-    form.querySelector("input").focus();
-  }
+  /** Why not. What `path` does can't be undone. */
+  const why = (title, go, path) => askWhy(title, go, {
+    send: (reason) => send(path, { id, reason }),
+    again: (error) => mine === turn && again(error),
+    done: () => done("refused", path.endsWith("decline") ? "That photo isn't used. It is deleted soon." : DOWN),
+  });
 
   function block() {
     sure("Block the account of this photo?", [
@@ -434,6 +432,53 @@ function deciding(photo, how, may, mine) {
     begin,
     remove: () => picture.remove(),
   };
+}
+
+/** Asks why not. It takes three taps, as it can't be undone: the button before, a reason, and the button here. `again` is for when the service says no. */
+function askWhy(title, go, { send, again, done }) {
+  const said = element("p", { role: "status" });
+  const told = element("p", { className: "soft" }, "The app tells the hiker why.");
+  const back = button("Back", () => dialog.close());
+  const sending = element("button", { type: "submit", className: "stop main small" }, go);
+  const form = element("form", {
+    on: {
+      change: ({ target }) => {
+        const reason = reasons.find((one) => one.id === target.value);
+        told.textContent = reason.told ? `The hiker reads: “${reason.told}”` : "The hiker reads that it can't be used.";
+        said.textContent = said.className = "";
+      },
+      submit: async (event) => {
+        event.preventDefault();
+        const reason = new FormData(form).get("reason");
+        if (!reason) {
+          said.className = "care";
+          said.textContent = "Choose why first.";
+          return;
+        }
+        sending.disabled = back.disabled = true;
+        try {
+          await send(reason);
+        } catch (error) {
+          if (error.code && error.code !== "reason") {
+            dialog.close();
+            return again(error);
+          }
+          sending.disabled = back.disabled = false;
+          said.className = "care";
+          said.textContent = error.message;
+          return;
+        }
+        dialog.close();
+        await done();
+      },
+    },
+  },
+  element("fieldset", {}, element("legend", {}, "Why?"), reasons.map((one) => element("label", { className: "choice" }, element("input", { type: "radio", name: "reason", value: one.id }), one.words))),
+  element("div", { className: "end" }, told, said, element("div", { className: "row" }, back, sending)));
+  dialog.replaceChildren(element("h2", { id: "ask-title" }, title), text("The photo is deleted. You can't undo this."), form);
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  form.querySelector("input").focus();
 }
 
 function unblockButton(account) {
