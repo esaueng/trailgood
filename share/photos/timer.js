@@ -207,13 +207,13 @@ async function sweep(env, lines, isClosed) {
     const line = await lineOf(storage, id, unreadable);
     if (line) fresh.set(id, line);
   });
-  // The hiker hears that it is there. And what the account has forgotten just now isn't shown.
+  // The hiker hears that it is there. What the account has forgotten just now isn't shown, and nothing new from one that can't be read: nobody knows then.
   await each(grouped(fresh.keys(), (id) => photos.get(id).account), async ([account, ids]) => {
     const { isUnreadable, mine } = await editIfReadable(account, ({ photos: own }) => {
       const news = ids.filter((id) => own[id] === null);
       return news.length ? { photos: { ...own, ...Object.fromEntries(news.map((id) => [id, PUBLISHED])) } } : undefined;
     });
-    for (const id of ids) if (!isUnreadable && mine?.photos[id] !== PUBLISHED) fresh.delete(id);
+    for (const id of ids) if (isUnreadable || mine?.photos[id] !== PUBLISHED) fresh.delete(id);
   });
   return { next: inOrder([...lines.filter((line) => isShown(idOf(line))), ...fresh.values()]), isAll: missing.length <= AT_ONCE, unreadable };
 }

@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AT, REASONS } from "../photos/photo.js";
+import { AT, PHOTO, REASONS, REPORTS } from "../photos/photo.js";
+import * as heldModule from "../photos/held.js";
 import * as review from "../photos/review.js";
 import * as words from "../photos/words.js";
 import { block, unblock } from "../routes/review.js";
@@ -265,4 +266,13 @@ test("the modules for the review run anywhere, ask no server and log nothing", (
   assert.deepEqual([...new Set(read("review.js").match(/(?<=\b(?:photos|routes|storage)\.)\w+(?=\()/g))].sort(), ["get", "put"]);
   assert.ok(!/onlyIf|\.head\(/.test(read("review.js")));
   assert.deepEqual(Object.keys(review).sort(), ["approve", "decline", "isLocked", "keep", "overview", "readPhoto", "readPicture", "takeDown"]);
+});
+
+test("README.md says the same as the code", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  for (const name of [...Object.keys(review), ...Object.keys(heldModule)]) assert.ok(readme.includes(`\`${name}(`), name);
+  const source = ["review.js", "held.js"].map((name) => readFileSync(new URL(`../photos/${name}`, import.meta.url), "utf8")).join("");
+  for (const [, code] of source.matchAll(/new Problem\("([a-zA-Z]+)"/g)) assert.ok(readme.includes(`\`${code}\``), code);
+  for (const reason of REPORTS) assert.ok(readme.slice(readme.indexOf("**Reasons for a report:**")).slice(0, 200).includes(`\`${reason}\``), reason);
+  for (const word of [`${PHOTO.photos} for each account`, `${PHOTO.waiting} of them may wait`, `after **${PHOTO.patience / 86_400_000} days**`, "At most 100 new ones", "at most 20 photos in a turn and 3 at once"]) assert.ok(readme.includes(word), word);
 });
