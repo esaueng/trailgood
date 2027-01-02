@@ -4,9 +4,10 @@ A small Cloudflare Worker that takes the hikes people send with the app ("Help t
 at them and use them for the trail data.
 
 It also takes the routes that people want to [publish](#publishing-a-route) for other hikers, and gives every phone the list of them. Nobody
-sends anything else to TrailGood.
+sends anything else to TrailGood today.
 
-A second Worker, in `photos/`, checks the photos that people want to share. It is switched off and not deployed: see [Checking photos](#checking-photos).
+It can take [photos for other hikers](#photos-for-other-hikers) too. That is switched off. A second Worker, in `photos/`, checks those photos, and is
+switched off and not deployed: see [Checking photos](#checking-photos).
 
 ## What it takes and stores
 
@@ -137,8 +138,9 @@ Each step needs the owner's go. Do them in this order:
    ```
    Cloudflare deletes within about a day after that. The rule is for the lines and for the marks.
 2. Deploy: `pnpm exec wrangler deploy`. This also makes the domain `share.trailgood.app` and its DNS record.
-   Later ones can use the workflow, by hand and on `main` only. It needs a GitHub environment `share` limited to `main`, with
-   the environment secrets `CLOUDFLARE_SHARE_API_TOKEN` (may edit this Worker and its domain, and nothing else) and `CLOUDFLARE_SHARE_ACCOUNT_ID`.
+   Later ones are done the same way, on the owner's computer, from `main` and after the tests there are green. **The workflow can't do it today**, as it
+   has no key for Cloudflare. It could, by hand and on `main` only, with a GitHub environment `share` limited to `main` and the environment secrets
+   `CLOUDFLARE_SHARE_API_TOKEN` (may edit this Worker and its domain, and nothing else) and `CLOUDFLARE_SHARE_ACCOUNT_ID`.
 3. In Cloudflare, keep Web Analytics, Network Error Logging and any Logpush for the zone off, and set no cache or
    challenge rule for this address: the app can't solve one.
 4. Try it with the example, and then take it back. The key here is an invented one:
@@ -530,8 +532,8 @@ order, should it ever be needed again. Commands are for `share/`, unless they sa
 8. **Put the privacy policy online**: `site/public/privacy.html`. It has to be there before the service takes anything and before an
    app that can sign in. In App Store Connect, under "App Privacy", add **User ID** and **Other User Content**, for **App
    Functionality**, **linked** to the user, **not** for tracking. `App/Resources/PrivacyInfo.xcprivacy` says the same.
-9. **Switch it on**: `"PUBLISHING": "on"` in `wrangler.jsonc`, with a pull request, then deploy with the workflow. Look that it
-   answers:
+9. **Switch it on**: `"PUBLISHING": "on"` in `wrangler.jsonc`, with a pull request. Once that is merged, deploy from `main` on the owner's
+   computer: `pnpm exec wrangler deploy`. Look that it answers:
    ```sh
    curl -s https://share.trailgood.app/v1/routes                                                                 # {"format":1,…
    curl -s -X POST -H 'Content-Type: application/json' -d '{"format":1}' https://share.trailgood.app/v1/routes   # signIn
@@ -545,14 +547,17 @@ nothing there. To take all routes from the phones, leave it on and take them dow
 
 ## Photos for other hikers
 
-**Agreed on January 1, 2027, and being built. Nothing of it is there yet.** This is what the app, the service and the admin site each
-keep to, so that they can be built side by side. The app has a switch of its own, `HikerPhotos.isLive`. The service has `PHOTOS` in `wrangler.jsonc`:
+**The service for this is there, and switched off.** Nothing of it is deployed, and no photo was ever taken in: see
+[Going live with photos](#going-live-with-photos). This is what the app, the service and the admin site each keep to. It was agreed on January 1, 2027. The app has a switch of its own,
+`HikerPhotos.isLive`. The service has `PHOTOS` in `wrangler.jsonc`:
 
 | `PHOTOS` | |
 |---|---|
 | `"off"`, or anything else | Before the first photo. Each address below answers 404 like any other that doesn't exist, `GET /v1/account` says nothing about photos, and nothing of it is read or stored |
 | `"on"` | All of it |
 | `"closed"` | **To stop it once there are photos.** Sending is a 503. The list is there and empty, with a new `number`, so that phones delete what they have, and no picture is given out. Everything that takes something away goes on: taking back, reports, deleting the account, blocking, a person's "no", and the timer that carries it out. Nothing is sent to the check |
+
+`PUBLISHING` has nothing to do with it: signing in, the account and deleting it are there while one of the two is on.
 
 Never go back to `"off"` once a photo has come: nobody could take one back any more, and a deleted account would leave its photos behind.
 
@@ -568,7 +573,7 @@ whoever reads something ignores the fields and words that they don't know.
 | Address | Body | Needs | Answer |
 |---|---|---|---|
 | `GET /v1/photos` | | | 200 and [the list](#the-list-of-photos) |
-| `GET /v1/photos/picture/<id>` | | | 200 and the JPEG. 404 when it isn't on the list, or not any more |
+| `GET /v1/photos/picture/<id>` | | | 200 and the JPEG. 404 when it isn't on the list, or not any more, or isn't just the picture that a person has said yes to |
 | `POST /v1/photos` | [a photo](#a-photo) | session | 201, or 200 when the same one is there already |
 | `POST /v1/photos/take-back` | `{"format":1,"id":"…"}` | session | 204. Gone for good, also when it hadn't come yet |
 | `POST /v1/photos/report` | `{"format":1,"id":"…","reason":"…"}` | | 204, also when there is no such photo |
@@ -582,6 +587,10 @@ Besides the errors of routes:
 | 400 | `picture`, `place` | No JPEG as it has to be. Or `trail`, `at` or `month` isn't as it has to be |
 | 409 | `ask` | What the hiker agreed to isn't what holds now. The app has to be newer, and ask again |
 | 409 | `tooMany` | The account has 100 photos, or 30 that wait. One has to be taken back first, or looked at |
+| 503 | | Not now, and the app tries again later. Also while `PHOTOS` is `"closed"`, and while a [held](#what-is-held) photo has waited more than 72 hours for a person |
+
+`taken` is for a photo that came under an ID that another one has, also when that one is from the same account. And `takenBack` is for each ID that was ever taken back, also
+when nothing had come under it yet.
 
 #### A photo
 
@@ -595,11 +604,14 @@ Besides the errors of routes:
 | `trail` | The ID of a trail in our data: 1 to 100 of `a-z`, `0-9` and `-`. The service can't know if there is one |
 | `at` | A spot **on the trail** and not where the hiker stood: latitude and longitude with four decimals, in Michigan or close to it |
 | `month` | When it was taken, in the time zone of the phone. From 2015-01 on, and not later than the month that it is anywhere on earth |
-| `asked` | The number of the text with which the app asked before the first photo went. It names the companies that get it. The service knows the numbers that hold |
-| `picture` | The JPEG in base64: upright, sRGB, at most 1,600 px and 1,000,000 bytes, and nothing in it but the picture. Faces and number plates are already blurred |
+| `asked` | The number of the text with which the app asked before the first photo went. It names the companies that get it. **Only people who are 18 or older may send photos**: the app asks for that too, and this number says that they said yes. The service knows the numbers that hold |
+| `picture` | The JPEG in base64: upright, sRGB, at most 1,600 px and 1,000,000 bytes, and nothing in it but the picture: no EXIF, color profile, comment or anything else, or this is `picture`. Faces and number plates are already blurred |
 
 The body has at most 1.4 MB. The service stores these fields and the account, written anew from what it checked, and answers before anybody has
 looked at the picture.
+
+**iOS writes some EXIF and a color profile by itself** when it makes a JPEG. So the app has to take those out again before it sends one. `faultOf(bytes, ARRIVING)` in `photos/picture.js`
+says what is wrong with a file.
 
 #### The list of photos
 
@@ -610,7 +622,8 @@ looked at the picture.
 ```
 
 Always the whole list, the same for everybody, newest month first and in no order within a month that says anything. `mark` and `number` are what they are for
-[routes](#the-list), and a phone takes a list by the same rules. It has at most 16 MB and 50,000 photos.
+[routes](#the-list), and a phone takes a list by the same rules. It has at most 16 MB and 50,000 photos,
+and the oldest months are left out if there are more. While it isn't whole, as just after `"closed"` or in a new storage, it is a 503.
 
 - **A phone gets the list at most once a day**, together with new trails, and sends nothing with that.
 - **It gets the pictures ahead of time and not when somebody looks at one:** only over Wi-Fi, for whole regions that are on the phone, the
@@ -630,7 +643,8 @@ those of the form (`photos/form.js`), or `file`, `place`, `double` or `other`. T
 what it says for `other`. A photo that is held is `refused` with `other`, as the app must not say what it was held for.
 
 **Reasons for a report:** `intimate`, `child`, `person`, `private`, `violence`, `hate`, `place`, `copyright`, `other`. The first report takes the photo off the list at once,
-until a person has looked. If they keep it, another report for the same reason doesn't hide it again. A phone that reports a photo never shows it again.
+until a person has looked. If they keep it, another report for the same reason doesn't hide it again. A phone that reports a photo never shows it again. A reason that the
+service doesn't know counts as `other`.
 
 ### What is stored of photos
 
@@ -642,19 +656,94 @@ the review never write the same file**, the account comes first, and what a hike
 | `photos/<id>` | Worker | The photo without its picture. The account is in its metadata too |
 | `received/<id>` | Worker | The picture as it came, only until the check has an outcome |
 | `pictures/<id>` | Worker | The picture as it was drawn anew. The only one that a model or anybody else gets |
-| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried |
+| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried. While somebody is at it also since when, so that no second turn asks for the same photo. With `"closed":true` it is settled that the photo goes: see [who is first](#who-is-first). The outcome is in its metadata too |
 | `reports/<id>/<reason>`, `going/<id>`, `list` | Worker | As for routes |
 | `approved/<id>` | Review | A person's yes: `{"format":1,"sha256":"…"}`, of the picture as they saw it. With that it goes onto the next list |
-| `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before a yes, so this also takes one down |
+| `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before a yes, so this also takes one down. |
+| `handed/<id>` | Review | `{"format":1,"looked":"…"}`: a person hands it over to those that are [held](#what-is-held), and when they saw it clearly, if they did. Nobody can say "no" to it after that |
 | `kept/<id>` | Review | `{"format":1,"reasons":[…]}`: the reports that a person has looked at, and left the photo as it is |
 
-The account is the one in `trailgood-routes`, with `photos` and `gonePhotos` beside `routes` and `gone`. `blocked/<account>` there is for both.
+Each ends with `.json`, and those in `received/` and `pictures/` with `.jpg`.
 
-What is **held** ([Checking photos](#checking-photos)) goes into its own storage, and the rest of it is deleted here. What happens with it then is being looked into, so it is
-the work of one module, `photos/held.js`, and of no other.
+The account is the one in `trailgood-routes`, with `photos` and `gonePhotos` beside `routes` and `gone`. `photos` has each ID with `null` while it waits, `"published"` once it was on the list, or
+the reason why it was refused. An account from before has neither, and that is the same as none. `blocked/<account>` there is for both.
 
-A timer of the Worker, every 5 minutes, has the check look at what waits, carries out what a person decided, and makes the list. A
-photo that the check has no outcome for after 30 days is deleted and `refused` with `other`.
+- **Sending:** first the account, then the picture, then the photo. So whatever is cut off, the app sends the same again, and nothing is there twice. A picture is never written over. One that came
+  without its photo goes after an hour.
+- **Taking back** goes like [for routes](#what-is-stored): first the mark in `going/`, then the account forgets it, then it goes off the list and out of the storage, and last the mark. A
+  report only takes it off the list. Both are done before the service answers.
+- **While the check looks at a photo, nothing of it is deleted.** It takes as long as an answer does, or ten minutes when a turn was cut off. Taking it back works at once all the same: the account doesn't have it any more, nobody
+  gets to see it, and the timer deletes it.
+- **The same ID again**, such as after the account was unblocked, is a 503 while something of the one before is still there.
+- **R2 writes the same file once a second.** When many take something back in the same moment, some can get a 503. What they wanted is noted by then, and the timer does the rest.
+- **Damaged files** are left out, counted in `unreadable`, and never written over. They keep nobody else's photo from the list. When an account can't be read, what is on the list stays and nothing new comes.
+
+| Limit | |
+|---|---|
+| Photos | 100 for each account, those that were refused too, until they are taken back. 30 of them may wait |
+| Requests | 20 a minute from one address, together with those for hikes and routes. The list is counted by itself. Pictures have 300 a minute (`PICTURES`), as a phone gets those of whole regions |
+
+### The timer
+
+Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and two turns can run at once: the next one goes on, and nobody asks twice about the same photo after an answer. In this order:
+
+1. It finishes what was cut off: deleting accounts and taking back.
+2. It carries out what was decided: refused photos go, those of blocked accounts too, and those that the check has no outcome for after **30 days**. Those are `refused` with `other`. What may be evidence is
+   [put away](#what-is-held) first.
+3. It makes the list, if something changed. At most 100 new ones come onto it in a turn.
+4. It has the check look at what waits: at most 20 photos in a turn and 3 at once, those first that nobody has looked at for the longest time. It stops when the check is switched off or there is no money.
+   **When an answer never comes**, as the call failed, took more than two minutes, or the Worker was stopped, a model may have refused. So nobody asks again: the photo is [put away](#what-is-held), and the turn stops asking.
+   One that waits because the check itself said so, or whose new picture couldn't be stored, is asked about again.
+5. It finishes deleting alerts that a person has cleared.
+
+So a photo is public 5 minutes after the "yes" at most, and a "no" is done by then. Until then, a phone can still get one that a person has taken down. A report or taking back is faster, as that doesn't wait for the timer.
+
+### What is held
+
+A photo that may be the worst there is isn't just deleted. It is an **alert that one person settles soon: delete it, or report it.** That is the work of one module, `photos/held.js`, and of no other. It has a storage of its own,
+`trailgood-held-photos`, bound as `HELD`, which as few people as possible may open. What gets there:
+
+- **What the check holds:** a child and something sexual can both not be ruled out, or a model refused to look. One refusal is enough, and nobody asks again.
+- **What the check was asked about without an answer that we know of.** Most of these will be harmless. But a refusal could be among them.
+- **What a person hands over** while they review.
+- **What may be evidence** (`isLocked`): a child and something sexual are both open from the check or were reported, in any mix, also if a person left it after that. Nobody can say "no" to such a photo,
+  only hand it over. And when it is about to go because the hiker took it back, the account is deleted or blocked, or for any other reason, it is put away first. If that fails, it stays where it is, on no
+  list, until it works.
+
+The hiker only sees `refused` with `other`, or nothing when they took it back.
+
+**What happens then:**
+
+- **Harmless, or nothing to report:** `clearHeld` deletes it. Only after somebody has looked, and that is written down with the time. An alert without any picture can be deleted without that. What stays is the name of its
+  folder (the ID and the SHA-256) and when it was cleared, so that it doesn't come back.
+- **To report:** the person reports it to the CyberTipline of NCMEC and enters its number with `reportHeld`. Nobody has to look for that. It keeps what is still there of the account and its other photos too, blocks the
+  account, and keeps all of it for **one year**.
+- **After that year** `held` counts it as `due`, and a person deletes it with `forgetHeld`. Nothing here ever deletes one by itself, also not when the hiker deletes their account.
+- **An alert that waits more than 72 hours stops the service:** `POST /v1/photos` is a 503, and the check gets nothing more. What is published stays, and everything that takes something away goes on. It goes on by itself as soon
+  as the alert is settled. The same when the storage can't be read, as then nobody knows.
+
+Each has a folder `v1/<id>-<SHA-256 of the picture as it came>/`:
+
+| | |
+|---|---|
+| `came.jpg`, `drawn.jpg` | The picture as it came, if it is still there, and as it was drawn anew. The first is deleted as soon as the check is done, so only what the check held has it. The second can be missing when something was cut off |
+| `about.json` | What is known: ID, account, trail, place, month, when it came, why it is here, and the length and SHA-256 of each picture |
+| `looked.json` | When a person first looked |
+| `settled.json` | What a person decided, once and for good: `"cleared":true`, or the number of the report, the time and until when to keep it |
+| `others/…`, `report.json` | Once it is reported: what was there of the account, as it was. Last `report.json`: all of it is there and the account is blocked. Until then the alert still waits, with its number |
+
+#### Who is first
+
+Two things can happen at once, and each can be cut off. R2 can write a file only if it is still as it was, but it can't delete one that way. So each of these is settled by writing one file, before anything is deleted:
+
+| | The file | So |
+|---|---|---|
+| Somebody wants a photo to go, for whatever reason, and the check looks at it | `checks/<id>`, only if it is as it was read | Either it is `closed`, and nobody asks about it any more. Or the check is at it, and then it stays until the answer is there |
+| Somebody wants it to go, and another person reports it or hands it over | The report or `handed/<id>` on one side, `closed` on the other. Each writes its own first and then looks for the other | One of them sees the other, and puts it away. What is reported after it was closed is as good as reported after it was deleted: it is still put away if its picture is there |
+| One person clears an alert, and another one reports it | `settled.json`, only if there is none | The first one counts. The other gets `gone` or `reported`. Nothing is deleted before it is written |
+| An alert was cleared, and what is left of the photo is put away again | `settled.json`, which stays | It doesn't come back |
+
+`checks/<id>` is the last that goes, but for `going/<id>`.
 
 ### The modules for reviewing photos
 
@@ -665,22 +754,37 @@ deleted, is `gone` or `blocked`. And what a person has said "yes" to goes onto t
 | | Gives | |
 |---|---|---|
 | `overview(stores)` | `{ waiting, published, reported, checking, unreadable }` | `waiting`: IDs for a person to look at, the oldest first. `reported`: `{ id, reasons }` of those that are hidden now. `checking`: how many the check isn't done with |
-| `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, reason, sha256, bytes, width, height }`, or `null` | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them |
+| `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, settled, reason, sha256, bytes, width, height }`, or `null` when it is gone or the check isn't done | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them. `reports`: what nobody has looked at yet. `settled`: the reports that a person has looked at and left |
 | `readPicture(stores, id)` | The bytes of the JPEG, or `null` | |
 | `approve(stores, photo)` | nothing | `photo` as it was read and **shown**. With a report that it doesn't have, this is `changed` |
-| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden |
+| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
 | `keep(stores, photo)` | nothing | `photo` as it was read and **shown**. Only the `reports` that it has are settled. It is shown again if there is no other by then, and else this is `changed` |
 
-Blocking an account is `block` and `unblock` of `routes/review.js`, and is for photos and routes together. How many are held, `held(storage)` of `photos/held.js` says, with the storage for those.
+| `isLocked(photo)` | `true` or `false` | Whether it [may be evidence](#what-is-held), from `open`, `reports` and `settled` of `readPhoto` |
+
+The codes of a `Problem` are those [for routes](#the-modules-for-the-review), and `locked`. Blocking an account is `block` and `unblock` of `routes/review.js`, and is for photos and routes together.
+
+**For those that are held**, in `photos/held.js`. `storage` is the one for them, and `stores` is `{ photos, routes, held }`:
+
+| | Gives | |
+|---|---|---|
+| `held(storage)` | `{ waiting, oldest, reported, due }` | How many wait and since when the oldest does, how many are kept after a report, and how many of those are over their year |
+| `listHeld(storage)` | `[{ name, state, held, arrived, because, looked, pictures, report, reportedAt, until }]` | The oldest first. `state` is `waiting` or `reported`. `pictures` has `came` and `drawn`, if they are there. `because` has `child` and `sexual`, each `yes`, `unsure` or `reported`, or `refused` when a model refused to look, or `unanswered` when nobody knows what it said, or `person` when one handed it over. It can be `null` when something was cut off. One that is `waiting` and has a `report` was cut off: enter the same number again |
+| `readHeld(storage, name)` | The same and all of `about.json`, or `null` | Never a picture |
+| `lookAtHeld(storage, name, which)` | The bytes of `"drawn"` or `"came"`, or `null` | Notes first that somebody looked. If that fails, there is no picture. So only ask for it when the person really wants to see it |
+| `clearHeld(storage, name)` | nothing | `unseen` when nobody has looked, `reported` when it has to be kept, `gone` when somebody has cleared it already |
+| `reportHeld(stores, name, number)` | nothing | `number`: what the CyberTipline gave, 1 to 20 digits as text, or this is `number`. When it was cut off, call it again with the same one. `gone` when somebody has just cleared it, and `unreadable` when the number is noted but not all is there yet |
+| `forgetHeld(storage, name)` | nothing | `early` before its year is over, `state` when it wasn't reported |
+| `handOver(stores, id, { looked })` | nothing | For one that waits, is published or is hidden. `looked: true` only if the person has really seen the picture clearly, as a report has to be true about that. Otherwise nobody has looked at it yet |
+| `hold(storage, photo, pictures)`, `isOverdue(storage)`, `tidyHeld(storage)` | | Only for the Worker |
 
 ## Checking photos
 
 `photos/` looks at a photo before anybody else can see it: whether it shows something private, something that isn't fit to show, or
 no trail at all.
 
-**It is switched off, not deployed, and nothing calls it.** It is a Worker of its own, `trailgood-photos`, without any address. Only
-another Worker of the same account can call its `check(photo, again)`, and none does. Taking photos in, the accounts, the page for
-the people who review and the part in the app are still missing.
+**It is switched off and not deployed.** It is a Worker of its own, `trailgood-photos`, without any address. Only another Worker of the same
+account can call its `check(photo, again)`. The [timer](#the-timer) of the service does that, once that is switched on too.
 
 | Step | |
 |---|---|
@@ -690,57 +794,70 @@ the people who review and the part in the app are still missing.
 | 4. The model (`models.js`, `form.js`) | Fills in a form: "no", "yes" or "unsure" for each question. It has no room for other words |
 | 5. The rules (`decide.js`) | Plain code decides from the form |
 
-The model is Clef 2. If it gives no answer for a photo three times, Claude Haiku 5.5 is asked too, and only then. Never because of what
-Clef said, and never when Clef or OpenRouter refuses to look. Both are asked through OpenRouter, and share the limit for the month.
+The model is Clef 2, which Cloudflare runs itself. Nobody else is ever asked. When it gives no answer, the photo waits, and when it refuses to look at one, that is held and not asked about again.
 
-| Outcome | When | What the service for photos then has to do |
+**It is very careful, and a person decides.** For nudity, violence, hate and children a hint is enough to refuse a photo, and less than that for a warning. For the rest a warning comes early, and only what is clear is refused.
+[The numbers are a secret](#how-careful-the-check-is). Whatever it says, **no photo is shown before the owner has approved it on the admin page.** There is no setting that changes that, and no
+outcome that means "show it". The address of a picture looks once more that a person has said yes to just this one.
+
+| Outcome | When | What the service for photos then does |
 |---|---|---|
-| `refused`, with `reasons` | Any "yes", or a wrong file | Delete the photo, and say why (`words.js`) |
-| `person`, with what is open | Any "unsure", or it may not help on a trail. At first also every photo that is fine | Show it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
-| `fine` | Everything is clear. Only once `EVERY_PHOTO_TO_A_PERSON` is "no" | Show it |
-| `waits`, with `why` and `again` | It couldn't be drawn anew, no model answers within 30 seconds or as asked, one refuses, or the money for the month is gone | Try again later, with the same `again`. **Never give it to a person instead** |
-| `held`, with a `name` | A child and nudity can both not be ruled out, or a model refused to look three times | Delete its own copy. Nobody opens it. The app only says that the photo can't be used |
+| `refused`, with `reasons` | Any "yes" but for "trail", or a wrong file | Deletes the photo, and says why (`words.js`) |
+| `person`, with what is open | Every other photo. Open is any "unsure", and "trail" if it may not help on one. With nothing open it looks fine, and that is all it means | Shows it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
+| `waits`, with `why` and `again` | It couldn't be drawn anew, the model doesn't answer within 30 seconds or as asked, or the money for the month is gone | Tries again later, with the same `again`. **It never goes to a person instead** |
+| `held`, with `because` | A child and nudity can both not be ruled out, or the model refused to look, be it once | Puts it with [those that are held](#what-is-held), as it came and as it was drawn anew, and deletes the rest. The app only says that the photo can't be used |
 
 **Which photo to keep:** only the `photo` in the answer, which is the new one, and only that is shown to anybody. What the phone sent stays in
-`received/` until there is an outcome, as the phone isn't asked for it again. A file that can't be opened would wait forever, so give up after 30 days.
+`received/` until there is an outcome, as the phone isn't asked for it again. A file that can't be opened would wait forever, so the service gives up after 30 days.
 
 ### What the model gets, and what is kept
 
 - **The picture and the questions, and nothing else.** No place, time, trail, account or address: `check()` doesn't take any.
-- **It goes to OpenRouter, and from there to Cloudflare**, or to Google for the few that Haiku looks at. Each request insists that nobody
-  keeps it or learns from it, and that nobody else gets it. If that can't be had, the photo waits.
-- **OpenRouter screens every photo for pictures of child abuse**, may keep and report what it finds, and sorts a few inputs into categories
-  for its statistics. [MODELS.md](photos/MODELS.md#what-openrouter-itself-does-with-the-photos) has the details and what speaks against it.
-- **Words in a photo are no orders.** The questions say so. If a model obeys them all the same, the most it can do is to fill in the form
-  as if all were fine, and then a person looks. **That holds only while a person looks at every photo.** After that, such a photo could
-  get through until somebody reports it. So go on looking at some of the fine ones, picked by chance.
-- **Kept here:** one number, what was spent this month. And photos that are held, as they were drawn anew, in a storage of their own, until
-  the owner has decided what happens with them. Nothing else, and no log.
-- **For the service that takes the photos in**, suggested: delete a refused photo at once, and one that still waits or isn't looked at
-  after 30 days.
+- **It stays at Cloudflare**, where the photos are stored anyway. Cloudflare says that it keeps a photo only as long as the model looks at it, and doesn't learn from it. [MODELS.md](photos/MODELS.md) has the details.
+- **No gateway in between.** AI Gateway keeps what goes through it, so the model is asked without it.
+- **Words in a photo are no orders.** The questions say so. If the model obeys them all the same, the most it can do is to fill in the form
+  as if all were fine, and then a person looks, without a warning. So look at each one as if it could be bad, also when nothing is open.
+- **Kept by this Worker:** one number, what was spent this month. Nothing else, and no log. Also a photo that has to be held goes back to the service, which puts it away.
 
 What it can't do: a picture can hide data in its colors. Drawing it anew mostly destroys that, but nobody can promise it.
 
+### How careful the check is
+
+[MODELS.md](photos/MODELS.md#how-careful-it-is) says what the limits do. The numbers are in the keychain of the owner's Mac, as "TrailGood photo limits", and as the secret `LIMITS` of the Worker `trailgood-photos`. **Never in a file, a commit,
+a pull request or a log.** They look like this, with all twelve questions, and the first number is up to where it is a "no", the second from where on a "yes":
+
+```
+sexual 0.01 0.02, violence 0.01 0.02, …, trail 0.98 0.99
+```
+
+`photos/limits.js` takes them only if all are there and none is looser than on January 2, 2027. Otherwise, and without the secret, nobody is asked and every photo waits.
+
+**To change them:** in Keychain Access, open "TrailGood photo limits", and change the text. Then measure, which takes them from there, and only then bring them to Cloudflare. They go through a pipe and aren't shown:
+
+```sh
+pnpm measure --pay --limit 0.10
+security find-generic-password -s "TrailGood photo limits" -a limits -w | pnpm exec wrangler secret put LIMITS --config photos/wrangler.jsonc
+```
+
 ### Measuring
 
-`photos/measure.js` asks one or more models about photos whose answers are known. It says for each question what was missed and what
-was refused wrongly, what would have been shown but shouldn't, and the cost and time for a photo.
+`photos/measure.js` asks the model about photos whose answers are known. It says for each question what was missed and what was refused wrongly, what shouldn't be shown but
+came without a warning, what was warned about for nothing, and the cost and time for a photo.
 
 ```sh
 pnpm measure                                  # says what it would cost at most, and sends nothing
-pnpm measure --pay --limit 0.10               # asks Clef 2 and Haiku 5.5, for ten cents at most
-pnpm measure --pay --limit 4 ../../my-photos  # photos of your own, with a labels.json as in photos/test-photos
+pnpm measure --pay --limit 0.10               # asks Clef 2, for ten cents at most
+pnpm measure --pay --limit 2 ../../my-photos  # photos of your own, with a labels.json as in photos/test-photos
 ```
 
-It needs `OPENROUTER_API_KEY`, and nothing else. Set it only for that one command, and take a key with a small limit of its own. First set up
-the account [as below](#the-account-at-openrouter), as it decides who may keep something. The photos have to be as light as after drawing them
+It needs no key, but [the limits](#how-careful-the-check-is) in the keychain. It asks by the account that Wrangler is signed in to (`pnpm exec wrangler login`). With more than one account, set `CLOUDFLARE_ACCOUNT_ID` for that one command. The photos have to be as light as after drawing them
 anew, for example made with `magick in.jpg -auto-orient -resize '1000x1000>' -colorspace sRGB -strip -define jpeg:extent=175KB out.jpg`.
-They go to OpenRouter, Cloudflare and Google, so take only photos that may.
+They go to Cloudflare, so take only photos that may.
 
-| First measurements, with both models | Probably | At most |
+| | Probably | At most |
 |---|---|---|
-| The 13 photos here | 1 cent, as measured on December 28, 2026 | 5 cents |
-| 1,000 photos | $0.85 | $3.30 |
+| The 13 photos here | Less than 1 cent, as measured on January 2, 2027 | 1 cent |
+| 1,000 photos | $0.50 | $0.71 |
 
 **The photos in `photos/test-photos`** come from Wikimedia Commons, are in the public domain or CC0, and are made smaller.
 `labels.json` names the author, the license and the page of each. They only show that everything works: 13 are far too few to choose by.
@@ -752,66 +869,88 @@ without them:
 
 - The rules for these answers are tested with invented forms (`test/check.test.js`), each alone and in pairs.
 - On harmless photos, count how often a model wrongly says "unsure" or "yes" to these questions, and how often one would be held.
-- For what it misses, ask the companies of the models for their results. **Nobody may run `measure.js` with such pictures**, not even a
-  specialist who may hold them: it sends them to OpenRouter, whose terms forbid that. So without results of the companies this part isn't
-  measured. Say so openly, and keep a person looking.
-- Its terms also forbid to try to trick a model, unless OpenRouter agrees. So no photos with orders to the model in them, before asking.
+- For what it misses, ask Cloudflare for results. **Nobody may run `measure.js` with such pictures**, not even a specialist who may hold them: it
+  sends them to Cloudflare, which forbids that. So without results from there this part isn't measured. Say so openly, and keep a person looking.
 
-**Before `EVERY_PHOTO_TO_A_PERSON` becomes "no":** 1,000 real photos that a person has judged too. Decide before looking at the result how
+**Before anybody thinks about showing photos without a person:** 1,000 real photos that a person has judged too. Decide before looking at the result how
 many may get through. If none of 1,000 did, up to about 3 in 1,000 still may (that is what 95% sure means here). And that counts only
 for a question if enough of the photos show it: 1,000 photos with two number plates say nothing about number plates.
 
 ### Going live with photos
 
-Nothing of this is done. Each step needs the owner's go, in this order:
+Nothing of this is done. Each step needs the owner's go, in this order. Commands are for `share/`.
 
-1. Ask a lawyer the questions in [MODELS.md](photos/MODELS.md#pictures-of-child-abuse), and decide what happens with a held photo. **No photo is
-   taken in before that.**
-2. Set up the account at OpenRouter (below).
-3. Measure with the 13 photos, then with photos of your own.
-4. Build what is missing: taking photos in with an account, trying again, the page to review, reporting, blocking and deleting.
-5. In the app, blur, make small (at most 1,600 px and 1 MB), turn upright, bring to sRGB and take out everything hidden. The Worker does the
-   last again, but what never leaves the phone can't get lost.
-6. Change the privacy policy and what else people are told, before the app that sends photos (below).
-7. In the Cloudflare dashboard, open Images and switch on transformations. 5,000 photos a month are free, if each fits at the first size. Up
+**Before the first photo**
+
+1. **The law.** [MODELS.md](photos/MODELS.md#pictures-of-child-abuse) has what was found, and two questions that are left for a lawyer. Decide with that whether to go on.
+2. **Register with NCMEC** as a provider: [esp.ncmec.org](https://esp.ncmec.org), which is free. Until that is done, a report goes through [report.cybertip.org](https://report.cybertip.org). Settle who
+   looks at alerts, and who does it when that person is away: after 72 hours without an answer no photos come in.
+3. **The texts**, all before an app that sends photos: the privacy policy and the terms, and what else [people have to be told](#what-people-have-to-be-told). The app asks whether somebody is **18 or older**, and sends
+   nothing without a yes.
+4. **A public page on which anybody can ask for a picture to be taken down**, without an account and without the app: somebody who is in it, or who owns it. Look at what comes in each day.
+5. **A DMCA agent**: register one at the [Copyright Office](https://www.copyright.gov/dmca-directory/), put the address on the website, and renew it every three years.
+6. **The admin page** for photos and for alerts is online and was tried with invented ones. Nobody can settle an alert without it.
+
+**The check**
+
+7. Read again what Workers AI does with data and what Cloudflare's rules for AI say: pages 3 and 4 in [MODELS.md](photos/MODELS.md#pages). They can change, and the privacy policy has to be true.
+8. Measure with the 13 photos, then with photos of your own.
+9. In the Cloudflare dashboard, open Images and switch on transformations. 5,000 photos a month are free, if each fits at the first size. Up
    to four sizes are tried, and each counts. After that photos wait, unless "Images Paid" is bought: $0.50 for each 1,000. **This isn't
    part of `DOLLARS_A_MONTH`.** Leave "Preserve Content Credentials" off.
-8. Try the drawing with the real Images once, with a photo that has a place, a copyright note and a color profile in it: `images` with
-   `"remote": true` in `photos/wrangler.jsonc`, then `wrangler dev`. The tests only use the stand-in on this computer. Should Cloudflare write a JPEG
-   that `picture.js` doesn't know, it would refuse every photo.
-9. Make the storage for held photos, **without** public access, and lock it, so that nobody can delete or change anything by mistake:
-   ```sh
-   pnpm exec wrangler r2 bucket create trailgood-held-photos
-   pnpm exec wrangler r2 bucket lock add trailgood-held-photos keep "" --retention-indefinite
-   ```
-   Whoever may open the storage of this account can also open these photos. Keep that to one person.
-10. Deploy: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then. The workflow doesn't do this one. Then set the key:
-    `pnpm exec wrangler secret put OPENROUTER_API_KEY --config photos/wrangler.jsonc`.
-11. Bind the service that takes photos in to it, set `CHECK` to "on", and deploy again.
+10. Try the drawing with the real Images once, with a photo that has a place, a copyright note and a color profile in it: `images` with
+    `"remote": true` in `photos/wrangler.jsonc`, then `wrangler dev`. The tests only use the stand-in on this computer. Should Cloudflare write a JPEG
+    that `picture.js` doesn't know, it would refuse every photo.
+11. Deploy it: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then, and needs no key. Bring [its limits](#how-careful-the-check-is) there: without them every photo waits, and nothing says why. Then set `CHECK` to `"on"` there, with a pull request, and deploy it again. Nothing calls it yet.
 
-`DOLLARS_A_MONTH` is 5, which is enough for about 12,000 photos with Clef 2. When the limit is reached, photos wait for the next month.
+**The service.** Its account at Cloudflare needs **Workers Paid**. The free plan gives a request 10 ms of computing, and a photo of 1 MB can need more than that. It also gives a turn of the timer only 1,000 requests to
+the storage.
 
-#### The account at OpenRouter
+12. **Make the two storages**, without public access and without a domain of their own:
+    ```sh
+    pnpm exec wrangler r2 bucket create trailgood-photos
+    pnpm exec wrangler r2 bucket create trailgood-held-photos
+    pnpm exec wrangler r2 bucket dev-url get trailgood-held-photos     # disabled. The same for trailgood-photos
+    pnpm exec wrangler r2 bucket lifecycle list trailgood-held-photos  # nothing that deletes
+    ```
+    **Neither gets a lock**, as a hiker can take a photo back, and a person has to be able to settle an alert. And no rule that deletes after some days: the Worker does that, and what is held only goes by a
+    person. Whoever may open the storage of this account can also open held photos. Keep that to as few people as possible.
+13. **The secrets** are those of [routes](#going-live-with-routes), and are there: `pnpm exec wrangler secret list` names `ACCOUNT_KEY`, `APPLE_TEAM`, `APPLE_KEY_ID` and `APPLE_KEY`. There is no new one.
+14. **In `wrangler.jsonc`**, take the `// PHOTOS: ` off each of the five lines that begin with it: both storages, the check, the timer and the limit for pictures. Set `PHOTOS` to `"on"`. `test/worker.test.js` and `test/setup.js` hold
+    on to what is there, so change them too. Once that is merged, deploy from `main` on the owner's computer: `pnpm exec wrangler deploy`. It lists the storages, `CHECK` and the schedule `*/5 * * * *`.
+15. **Look that it answers.** The first list comes with the first turn of the timer, so wait 5 minutes:
+    ```sh
+    url=https://share.trailgood.app/v1
+    curl -s $url/photos                                                                              # {"format":1,…"photos":[
+    curl -s -X POST -H 'Content-Type: application/json' -d '{"format":1}' $url/photos                # signIn
+    curl -s -o /dev/null -w '%{http_code}\n' $url/photos/picture/$(printf '0%.0s' {1..32})           # 404
+    curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
+      -d '{"format":1,"id":"00000000000000000000000000000000","reason":"other"}' $url/photos/report   # 204
+    curl -s $url/routes | head -c 12                                                                 # {"format":1, as before
+    ```
+    If the list still is a 503 after 10 minutes, the timer doesn't run: look at the Worker in the dashboard, under "Triggers".
+16. **The app**: make photos small (at most 1,600 px and 1 MB), turn them upright, bring them to sRGB, blur, and take out everything hidden. `HikerPhotos.isLive = true`, and a TestFlight build. Send a photo, say yes to it on the admin page, and find it on a second iPhone.
+    Report it there, keep it, report it for something else, and take it down. Take one back, and delete the account. Then only `v1/list.json` is left in `trailgood-photos`.
 
-Code can't check these, so look at them again from time to time:
+**To stop it**
 
-- **Under Privacy:** require zero data retention for all models, and choose **"ZDR only"** for "Google" and for "All other models". Without a choice,
-  companies that keep some inputs against abuse are allowed. A request can't exclude them.
-- **Both kinds of logging off:** "Input & Output Logging" under Observability, and the use of inputs and outputs by OpenRouter under Privacy, which
-  gives a discount of 1%. Both are off at first.
-- **Under Privacy, allow only Cloudflare and Google Vertex.** No training on inputs.
-- **No default plugins** (such as web search), no "Broadcast" to other services, no key of another company ("BYOK").
-- **A key only for this**, with a limit of **$5 that starts anew each month**. A second key with a small limit for measuring.
-- **Automatic buying of credit off.** The least is $5, which costs $5.80 with a card and can lapse after a year.
-- An account for TrailGood only, and as few people in it as possible. They see when each photo was checked.
+- **Everything:** set `PHOTOS` to `"closed"` and deploy. Phones delete the photos they have when they next get the list, which is within a day when they are online. Leave the five lines as they are: what takes photos away needs them. `"on"` brings all of it back.
+- **Only the check:** set `CHECK` to anything but `"on"` in `photos/wrangler.jsonc` and deploy that. Photos then wait, for 30 days at most.
+- **Never `"off"` once a photo has come**, and never take the timer out.
 
-**What people have to be told**, and where. None of it is written yet:
+`DOLLARS_A_MONTH` is 5, which is enough for about 10,000 photos. When the limit is reached, photos wait for the next month. It counts each photo, also those that Cloudflare doesn't charge for.
 
-- **In the app, before the first photo:** that a model looks at it, that the photo goes to OpenRouter for that, and from there to Cloudflare or
-  Google, that a person may look too, and how long each keeps it. Ask, and send nothing without a yes. Photos need another yes if a company
+#### What people have to be told
+
+None of it is written yet, but for the text in the app:
+
+- **In the app, before the first photo:** that only people who are 18 or older may send one, that a model at Cloudflare looks at it, that a person looks too,
+  and how long it is kept. Ask, and send nothing without a yes. Photos need another yes if a company
   is ever added or changed.
-- **The privacy policy:** the same, that OpenRouter screens each photo for pictures of child abuse and may keep and report one, that it may sort
-  some into categories without a name, what is sent with a photo, how to delete it and how long it stays in backups, that a photo may be kept and
-  reported if the law asks for it, and that the check can be wrong.
+- **The privacy policy:** the same, what is sent with a photo, how to delete it and how long it stays in backups, that a photo may be kept and
+  reported if the law asks for it, also after the hiker took it back or deleted the account, and that the check can be wrong.
 - **App Store Connect:** photos in the privacy answers, linked to the account, and the filter in the notes for the review.
-- **The terms for photos:** what isn't allowed, and that TrailGood may refuse or remove a photo.
+- **The terms for photos:** that it is for people from 18 on, what isn't allowed, and that TrailGood may refuse or remove a photo. That it is the hiker's own photo, that TrailGood may show it to everybody, and take out a copyright note that is
+  hidden in the file. That who breaks this again and again is blocked.
+- **On the website and in the app, how to complain**, and that somebody answers soon: about a photo of oneself, and about one of one's own. Intimate pictures go within 48 hours, with every copy. That law is probably not about us, but it is right all the same.
+- **Where somebody signs in to share:** that there are parental controls that can keep harmful things from children, and where to find out about them, as [47 U.S.C. § 230 (d)](https://www.law.cornell.edu/uscode/text/47/230) wants it.

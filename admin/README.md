@@ -125,6 +125,7 @@ Alerts come first on Today and on Photos. **Once one has waited for 72 hours, th
   without any picture can be deleted too, after that question.
 - **"I have to report this"** works without looking too. It has the steps, the facts to copy, and a field for the number of the report. With that number, everything is kept for a
   year, with the account and its other photos, and the account is blocked. Only after that year "Delete now" is there.
+- **A report that broke off** after its number was noted still waits, and says so. It can only be finished then, with that number, and not be deleted.
 - **"This has to be reported"** is under each photo in the review, and makes it an alert. It passes on whether the picture was ever there clearly, as a report has to be true about that.
 - **Only the name of an alert is in an address**, behind the `#`, which the browser sends to nobody. It is made of the ID and the SHA-256 of the photo. It does stay in the history of the
   browser. The account, the trail and the spot are only in the answer for that one alert.

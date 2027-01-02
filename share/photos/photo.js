@@ -34,12 +34,13 @@ export const AT = {
   check: (id) => `v1/checks/${id}.json`,
   approved: (id) => `v1/approved/${id}.json`,
   refused: (id) => `v1/refused/${id}.json`,
+  handed: (id) => `v1/handed/${id}.json`,
   kept: (id) => `v1/kept/${id}.json`,
   going: (id) => `v1/going/${id}.json`,
   report: (id, reason) => `v1/reports/${id}/${reason}.json`,
 };
 /** All that is about a photo, but for the photo, its pictures, and that it is being taken back. */
-export const marksOf = (id) => [AT.check(id), AT.approved(id), AT.refused(id), AT.kept(id), ...REPORTS.map((reason) => AT.report(id, reason))];
+export const marksOf = (id) => [AT.check(id), AT.approved(id), AT.refused(id), AT.handed(id), AT.kept(id), ...REPORTS.map((reason) => AT.report(id, reason))];
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -109,11 +110,12 @@ export function photosOf(own) {
 /**
  * What the check said about a photo. `outcome` is
  *
- *   waits     Not done. With `tries`, and `again` for the next one. `by` and `at` only while somebody is at it.
- *   person    Somebody has to look, with the questions that are `open`.
- *   fine      It can be shown.
+ *   waits     Not done. With `tries`, and `again` for the next one. `by` and `at` only while somebody is at it (`isAsked`).
+ *   person    Somebody has to look, with the questions that are `open`. None of them: as somebody looks at every photo.
  *   refused   With the `reason`. The timer deletes it.
  *   held      With `because`. The timer takes it to where those are (held.js).
+ *
+ * `closed` is there from when it is settled that the photo goes, and never goes away again (`close` in gone.js).
  *
  * Undefined when the service can't have written it.
  */
@@ -126,8 +128,14 @@ export function storedCheck(text) {
   if (!isForPeople(outcome) || !Array.isArray(open) || !isHash(sha256) || ![bytes, width, height].every((number) => Number.isSafeInteger(number) && number > 0)) return undefined;
   return check;
 }
-/** Nobody gets to see a photo, here or elsewhere, before the check has said one of these. */
-export const isForPeople = (outcome) => outcome === "person" || outcome === "fine";
+/** Somebody has the check look at it, or was cut off while they did. */
+export const isAsked = (check) => check?.outcome === "waits" && check.at !== undefined;
+/** ms. For so long a photo belongs to the turn that looks at it. Longer than a turn can take. */
+const OWN = 600_000;
+export const isBusy = (at) => Math.abs(Date.now() - Number(at ?? NaN)) < OWN;
+
+/** Nobody gets to see a photo before the check has said this, and nobody but the person who reviews before that one has approved it. */
+export const isForPeople = (outcome) => outcome === "person";
 
 /** The reason in a mark of the review. */
 export function reasonIn(text) {

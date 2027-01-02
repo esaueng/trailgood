@@ -28,7 +28,7 @@ async function show() {
       if (error.code !== "gone" && error.status !== 400) throw error;
       return fill(back(), heading("This alert isn't there any more"), text("It was settled, or the address isn't right."));
     }
-    (alert.state === "reported" ? reported : waiting)(alert);
+    (alert.state === "reported" ? reported : alert.report ? unfinished : waiting)(alert);
   });
 }
 
@@ -187,6 +187,36 @@ function report(alert) {
   begin();
 }
 
+/** Its number is noted, and then something broke off. It can only be finished, and not be looked at or deleted any more. */
+function unfinished(alert) {
+  clear();
+  gone = () => {};
+  const problem = element("p", { role: "alert" });
+  const go = button("Finish it", async () => {
+    go.disabled = true;
+    problem.textContent = "";
+    try {
+      reported(await get("/api/held/report", { name: alert.name, number: alert.report }));
+    } catch (error) {
+      go.disabled = false;
+      problem.textContent = error.message;
+    }
+  }, "stop main");
+  fill(
+    back(),
+    heading("This report isn't finished"),
+    element("div", { className: "alarm" },
+      text(`Report ${alert.report} is noted, but then something broke off. Maybe not everything is kept yet, and the account may still be able to send.`),
+      text(stopping(alert.held))),
+    element("div", { className: "row" }, go),
+    problem,
+    about(alert),
+    element("h2", {}, "The facts"),
+    element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, facts(alert)),
+  );
+  begin();
+}
+
 /** One that was reported. There is no way to its picture any more. */
 function reported(alert) {
   clear();
@@ -199,11 +229,12 @@ function reported(alert) {
     text(isDone ? keptWords(alert) : `Kept until ${alert.until ? day(new Date(alert.until)) : "a year from now"}. Don't delete anything of it.`, isDone ? "" : "care"),
     text(`The number of the report is ${alert.report}. It was noted here ${exactly(alert.reportedAt)}. ${alert.isBlocked ? "The account is blocked." : alert.account ? "" : "It isn't known which account sent it, so none is blocked."}`.trim()),
     alert.isBlocked === false && [
-      text("The account isn't blocked. That is the last step of noting a report, and it may have been cut off.", "care"),
+      text("The account isn't blocked any more. It was when the report was noted, so somebody has unblocked it since.", "care"),
       element("div", { className: "row" }, button("Block the account", async (event) => {
         event.target.disabled = true;
         try {
-          reported(await get("/api/held/report", { name: alert.name, number: alert.report }));
+          await get("/api/photos/block", { account: alert.account });
+          reported({ ...alert, isBlocked: true });
         } catch (error) {
           event.target.disabled = false;
           problem.textContent = error.message;

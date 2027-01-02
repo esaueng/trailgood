@@ -34,7 +34,7 @@ export const list = async (env) => (env.HELD ? within(env, false, async (storage
 
 export const read = (env, body) => within(env, false, async (storage) => tell(await known(storage, env.ROUTES, named(body))));
 
-/** With `isBlocked` for one that was reported, as that is the last step, and it can have been cut off. Null when that can't be told. */
+/** With `isBlocked` for one that was reported, as somebody can have unblocked its account since. Null when that can't be told. */
 async function known(storage, routes, name) {
   const alert = (await readHeld(storage, name)) ?? gone();
   if (alert.state !== "reported") return alert;
@@ -64,13 +64,17 @@ export const report = (env, body) =>
     const name = named(body);
     const number = typeof body.number === "string" ? body.number.trim() : "";
     if (!number) fail(400, "Type the number that the report got.");
+    let problem;
     try {
       await reportHeld(stores, name, number);
     } catch (error) {
-      // Then it is noted, but nobody knows whose photo it is. The page says so.
       if (!(error instanceof Said && error.code === "unreadable")) throw error;
+      problem = error;
     }
-    return tell(await known(stores.held, stores.routes, name));
+    const alert = await known(stores.held, stores.routes, name);
+    // Reported all the same: nobody knows whose photo it is, and the page says so. Otherwise it isn't done, and has to come once more.
+    if (problem && alert.state !== "reported") throw problem;
+    return tell(alert);
   });
 
 /** Makes an alert of a photo in the review, and says which. `looked` is whether the person has seen it clearly, as a report has to be true about that. */

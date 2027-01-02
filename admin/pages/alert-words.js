@@ -1,6 +1,6 @@
 // What is said about an alert. Only words and rules, and nothing of the page, so that the tests can go through them.
 import { QUESTIONS_AND_TRAIL } from "../../share/photos/form.js";
-import { monthOf } from "./photo-words.js";
+import { monthOf, reported } from "./photo-words.js";
 import { day, moment } from "./words.js";
 
 const HOUR = 3_600_000;
@@ -17,15 +17,19 @@ export const stopping = (oldest, now = new Date()) =>
 export const waitingWords = ({ waiting, oldest }, now = new Date()) =>
   waiting > 0 ? { title: `${waiting} ${waiting === 1 ? "alert waits" : "alerts wait"} for you`, words: `${oldest ? `Since ${moment(new Date(oldest), now)}. ${stopping(oldest, now)}` : "Settle it soon."}` } : null;
 
+/** What the model answered. "reported" stands where the model had nothing to say about it, and a hiker did. */
+const said = (because) => Object.entries(because ?? {}).filter(([name, answer]) => Object.hasOwn(QUESTIONS_AND_TRAIL, name) && ["yes", "unsure"].includes(answer) && name !== "trail");
+
 /** What led to an alert, in sentences. */
 export function led(because) {
   if (!because || typeof because !== "object") return ["It isn't known any more what led to this."];
-  const { refused, person, ...form } = because;
-  const open = Object.entries(form).filter(([name, answer]) => Object.hasOwn(QUESTIONS_AND_TRAIL, name) && ["yes", "unsure"].includes(answer) && name !== "trail");
+  const { refused, unanswered, person, reports } = because;
   const all = [
     person && "You said in the review that it has to be reported.",
     refused && "The model that checks photos refused to look at it. That happens with harmless photos too.",
-    ...open.map(([name, answer]) => `${QUESTIONS_AND_TRAIL[name].ask} The model said “${answer}”.`),
+    unanswered && "The check broke off, so nobody knows what the model said. Most of these are harmless.",
+    ...(Array.isArray(reports) ? reported(reports).map((words) => `Hikers reported: ${words}.`) : []),
+    ...said(because).map(([name, answer]) => `${QUESTIONS_AND_TRAIL[name].ask} The model said “${answer}”.`),
   ].filter(Boolean);
   return all.length ? all : ["It isn't known any more what led to this."];
 }
@@ -40,8 +44,8 @@ export function exactly(when, timeZone) {
 /** What goes into the form of a report, as text. */
 export function facts(alert, timeZone) {
   const { id, account, trail, pictures, at, month, files, arrived, held, looked, because } = alert;
-  const { refused, person, ...form } = because ?? {};
-  const model = [...Object.entries(form).map(([name, answer]) => `  ${name}: ${answer}`), ...(refused ? ["  refused to look"] : [])];
+  const { refused, unanswered, person, reports } = because ?? {};
+  const model = [...said(because).map(([name, answer]) => `  ${name}: ${answer}`), ...(refused ? ["  refused to look"] : []), ...(unanswered ? ["  not known, as the check broke off"] : [])];
   return [
     "Service: TrailGood, a hiking app. Hikers send photos of trails.",
     `Photo: ${id ?? "not known"}`,
@@ -56,7 +60,8 @@ export function facts(alert, timeZone) {
     ...(Object.keys(files ?? {}).length ? [] : [`File: ${pictures?.length === 0 ? "no picture of it is kept" : "not known"}`]),
     `Looked at by a person: ${looked ? `yes, first on ${exactly(looked, timeZone)}` : "no"}`,
     ...(person ? ["A person who reviews photos decided that it has to be reported."] : []),
-    `What the model that checks photos said:${model.length ? "" : " not known"}`,
+    ...(Array.isArray(reports) && reports.length ? ["Reported in the app, by hikers we don't know:", ...reported(reports).map((words) => `  ${words}`)] : []),
+    `What the model that checks photos said:${model.length ? "" : reports?.length ? " nothing about this" : " not known"}`,
     ...model,
   ].join("\n");
 }

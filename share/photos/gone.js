@@ -1,9 +1,20 @@
 // How photos leave the storage for good, by the same rules as routes (../routes/gone.js): first a mark that it is being taken back, then the account
 // forgets it, then it goes, and last the mark. So whatever is cut off in between is finished by the timer (timer.js).
-import { begun, edit, mark as note, takeOff, turned, Unreadable } from "../routes/gone.js";
+//
+// Nothing that may be evidence is lost on the way. R2 can't delete only if nothing has changed, so that is settled before, in one file: checks/<id>. It
+// is only changed if it is still the version that was read, and whoever wants a photo to go first writes there that it is `closed`. That decides each race:
+//
+//   The check looks at it    It has written that there too. So either the photo is closed, and the check never begins, or the check is at it, and then
+//                            nothing goes before its answer is there. When that never comes, nobody knows if it was the worst, and it is put away.
+//   Somebody reports it, or  They write their file first and then look here. Whoever closes a photo looks for those files after that. So one of them sees
+//   hands it over            the other: the photo is put away before it is deleted, or by whoever came too late, as long as there is a picture.
+//
+// What is closed stays so, and is put away again before each try to delete it. held.js knows what a person has settled meanwhile. checks/<id> goes after
+// everything else. While it is there, no other photo can come under that ID (`send` in service.js).
+import { begun, edit, mark as note, sameAs, takeOff, turned, Unreadable } from "../routes/gone.js";
 import { AT as ROUTES, each, inFolder, jsonOf } from "../routes/route.js";
 import { hold } from "./held.js";
-import { AT, isLocked, keptIn, marksOf, photosOf, reportsOf, storedCheck, storedPhoto } from "./photo.js";
+import { AT, isAsked, isBusy, isForPeople, isLocked, keptIn, marksOf, photosOf, reportsOf, storedCheck, storedPhoto } from "./photo.js";
 
 /** "closed" takes nothing in and shows nothing, but all that takes something away goes on. Anything else is as if there were no photos. */
 export const isThere = (env) => env.PHOTOS === "on" || env.PHOTOS === "closed";
@@ -51,44 +62,79 @@ const bytesAt = async (storage, key) => {
   return there ? new Uint8Array(await there.arrayBuffer()) : undefined;
 };
 
-/** Why a photo may not go before it was put away, as `hold` wants it, or undefined: the check has said so, or it is locked (photo.js). */
-async function becauseOf(storage, id) {
-  const said = await storage.get(AT.check(id));
-  const check = said && storedCheck(await said.text());
-  if ((check?.outcome ?? said?.customMetadata?.outcome) === "held") return check?.because ?? {};
-  const open = check?.open ?? [];
-  const { reports, settled } = await reportsOf(storage, id);
-  if (!isLocked({ open, reports, settled })) return undefined;
-  // A person has just put it away, and maybe settled that too.
-  const mark = await storage.get(AT.refused(id));
-  if (mark && jsonOf(await mark.text())?.held === true) return undefined;
-  const from = (question) => (open.includes(question) ? "unsure" : "reported");
-  return { child: from("child"), sexual: from("sexual"), reports: [...new Set([...reports, ...settled])] };
+/** Only if it is still the version that was seen. What counts for finding it is in the metadata too, as that comes with the names. */
+export const putCheck = (storage, id, check, there) =>
+  storage.put(AT.check(id), JSON.stringify({ format: 1, ...check }), {
+    onlyIf: sameAs(there), customMetadata: { outcome: check.outcome, ...(check.at !== undefined && { at: String(check.at) }), ...(check.closed && { closed: "yes" }) },
+  });
+
+/** What is known of a check that can't be read, from its metadata. What isn't counts as the worst. */
+function guessed({ outcome, at } = {}) {
+  if (outcome === "refused" || outcome === "waits") return { outcome, ...(at !== undefined && { at }) };
+  if (isForPeople(outcome)) return { outcome, open: ["child", "sexual"] };
+  return { outcome: "held", because: outcome === "held" ? {} : { unanswered: true } };
 }
 
-/** What may be evidence is put away before anything of it goes, whoever wants it to go. */
-async function putAway({ PHOTOS_STORE: storage, HELD }, id) {
-  const because = await becauseOf(storage, id);
-  if (!because) return;
+/**
+ * Settles that a photo goes, before anything else is looked at. Gives what the check said about it, or null when there is no photo any more. Throws while
+ * the check looks at it: then it has to wait.
+ */
+async function close(storage, id) {
+  for (let turn = 0; turn < 8; turn += 1) {
+    const there = await storage.get(AT.check(id));
+    if (!there && !(await storage.head(AT.photo(id)))) return null;
+    const check = there ? (storedCheck(await there.text()) ?? guessed(there.customMetadata)) : { outcome: "waits" };
+    if (check.closed) return check;
+    if (isAsked(check) && isBusy(check.at)) throw new Error("The check looks at it");
+    const { at, by, ...rest } = check;
+    const after = { ...rest, ...(isAsked(check) && { outcome: "held", because: { unanswered: true } }), closed: true };
+    if (await putCheck(storage, id, after, there)) return after;
+  }
+  throw new Error("Too many at once");
+}
+
+/** Why a closed photo may not go before it was put away, as `hold` wants it, or undefined: the check has said so, a person has, or it is locked (photo.js). */
+async function becauseOf(storage, id, { outcome, because = {}, open = [] }) {
+  if (outcome === "held") return { because };
+  const handed = await storage.get(AT.handed(id));
+  if (handed) return { because: { person: true }, looked: jsonOf(await handed.text())?.looked };
+  const { reports, settled } = await reportsOf(storage, id);
+  if (!isLocked({ open, reports, settled })) return undefined;
+  const from = (question) => (open.includes(question) ? "unsure" : "reported");
+  return { because: { child: from("child"), sexual: from("sexual"), reports: [...new Set([...reports, ...settled])] } };
+}
+
+/** What may be evidence is put away before anything of it goes, whoever wants it to go. `isLate` when somebody else may be deleting it already. */
+async function putAway({ PHOTOS_STORE: storage, HELD }, id, check, isLate) {
+  const why = await becauseOf(storage, id, check);
+  if (!why) return;
   const there = await storage.get(AT.photo(id));
   const pictures = { came: await bytesAt(storage, AT.received(id)), drawn: await bytesAt(storage, AT.picture(id)) };
   // It was put away, and the rest was cut off.
-  if (!there && !pictures.came && !pictures.drawn) return;
+  if ((!there || isLate) && !pictures.came && !pictures.drawn) return;
   // A photo that can't be read has its account in the metadata all the same.
   const photo = (there && storedPhoto(await there.text(), id)) ?? { account: there?.customMetadata?.account };
-  await hold(HELD, { ...photo, id, arrived: there?.uploaded, because }, pictures);
+  await hold(HELD, { ...photo, id, arrived: there?.uploaded, ...why }, pictures);
+}
+
+/** For whoever has just written something about a photo that can be a reason to put it away. Whether it was closed before that is what this asks. */
+export async function putAwayIfClosed(env, id) {
+  const there = await env.PHOTOS_STORE.get(AT.check(id));
+  const check = there && storedCheck(await there.text());
+  if (check?.closed) await putAway(env, id, check, true);
 }
 
 /**
  * Deletes photos and all that is about them. Whatever says that they have to go is still there until the end. The `open` ones keep the mark that they
- * are being taken back. One that has to be held and can't be put away now stays until that works. Nobody sees it meanwhile.
+ * are being taken back. One that the check looks at, or that has to be put away and can't be now, stays until that works. Nobody sees it meanwhile.
  */
 export async function drop(env, ids, open = []) {
   const storage = env.PHOTOS_STORE;
   const all = [];
   await each(ids, async (id) => {
     try {
-      await putAway(env, id);
+      const check = await close(storage, id);
+      if (check) await putAway(env, id, check);
       all.push(id);
     } catch {
       // The timer tries again.
@@ -96,8 +142,14 @@ export async function drop(env, ids, open = []) {
   });
   await remove(storage, all.flatMap((id) => [AT.received(id), AT.picture(id)]));
   await remove(storage, all.map(AT.photo));
-  await remove(storage, all.flatMap(marksOf));
+  await removeMarks(storage, all);
   await remove(storage, all.filter((id) => !open.includes(id)).map(AT.going));
+}
+
+/** All that is about photos that are gone, and last what says that they were closed. */
+export async function removeMarks(storage, ids) {
+  await remove(storage, ids.flatMap((id) => marksOf(id).filter((key) => key !== AT.check(id))));
+  await remove(storage, ids.map(AT.check));
 }
 
 /** The same, and off the list at once. That is written anew even when they aren't on it: the timer may be about to add them, and sees by that that it has to look again. */

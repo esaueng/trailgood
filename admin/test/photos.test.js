@@ -262,13 +262,37 @@ test("a photo of the review becomes an alert, also one that may not be opened th
   assert.deepEqual(await codeOf(await held("take", { id: idOf(9) })), [404, "gone"]);
 });
 
-test("a report whose last step was cut off says so, and is finished by sending it again", async () => {
+test("a report that was cut off still waits with its number, and is finished by sending it again", async () => {
   const name = await alert(stores, { number: 1, because });
   await held("report", { name, number: "7" });
-  await stores.routes.delete(`v1/blocked/${accountOf(51)}.json`);
-  assert.equal((await json(held("read", { name }))).isBlocked, false);
+  await Promise.all([stores.held.delete(`v1/${name}/report.json`), stores.routes.delete(`v1/blocked/${accountOf(51)}.json`)]);
+  const cut = await json(held("read", { name }));
+  assert.deepEqual([cut.state, cut.report], ["waiting", "7"]);
+  assert.deepEqual((await json(get("/api/held"))).alerts.map((one) => [one.state, one.report]), [["waiting", "7"]]);
   assert.deepEqual(await codeOf(await held("report", { name, number: "8" })), [409, "reported"]);
-  assert.equal((await json(held("report", { name, number: "7" }))).isBlocked, true);
+  assert.deepEqual(await codeOf(await held("clear", { name })), [409, "reported"]);
+  const made = await json(held("report", { name, number: "7" }));
+  assert.deepEqual([made.state, made.isBlocked], ["reported", true]);
+});
+
+test("a report of a photo that is only just being put away isn't done yet, and says so", async () => {
+  const name = await alert(stores, { number: 1, because });
+  const about = await (await stores.held.get(`v1/${name}/about.json`)).text();
+  await stores.held.delete(`v1/${name}/about.json`);
+  assert.deepEqual(await codeOf(await held("report", { name, number: "7" })), [409, "unreadable"]);
+  assert.deepEqual(await json(held("read", { name })).then(({ state, report }) => [state, report]), ["waiting", "7"]);
+  await stores.held.put(`v1/${name}/about.json`, about);
+  assert.equal((await json(held("report", { name, number: "7" }))).state, "reported");
+});
+
+test("an account that was unblocked after its report is shown as that, and can be blocked again", async () => {
+  const name = await alert(stores, { number: 1, because });
+  await held("report", { name, number: "7" });
+  assert.equal((await post("/api/photos/unblock", { account: accountOf(51) })).status, 200);
+  const { isBlocked, account } = await json(held("read", { name }));
+  assert.equal(isBlocked, false);
+  assert.equal((await post("/api/photos/block", { account })).status, 200);
+  assert.equal((await json(held("read", { name }))).isBlocked, true);
 });
 
 test("an alert without any picture can be deleted, as nobody can look at it", async () => {
@@ -298,7 +322,7 @@ test("a report is noted also when nobody knows the account, and one without a pi
 test("what was reported can be deleted once its year is over", async () => {
   const name = await alert(stores, { number: 1, because });
   await held("report", { name, number: "7" });
-  await stores.held.put(`v1/${name}/report.json`, JSON.stringify({ format: 1, number: "7", at: "2025-06-01T00:00:00.000Z", until: "2026-06-01T00:00:00.000Z" }));
+  await stores.held.put(`v1/${name}/settled.json`, JSON.stringify({ format: 1, number: "7", at: "2025-06-01T00:00:00.000Z", until: "2026-06-01T00:00:00.000Z" }));
   assert.equal((await json(get("/api/held/count"))).due, 1);
   assert.equal((await held("forget", { name })).status, 200);
   assert.deepEqual((await json(get("/api/held"))).alerts, []);

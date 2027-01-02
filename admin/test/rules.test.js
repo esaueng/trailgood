@@ -219,6 +219,10 @@ test("an alert says until when it can wait, and what led to it", () => {
   assert.match(stopping(new Date(NOW - PATIENCE), NOW), /takes no photos until/);
   assert.deepEqual(led({ refused: true }), ["The model that checks photos refused to look at it. That happens with harmless photos too."]);
   assert.equal(led({ child: "unsure", sexual: "yes" }).length, 2);
+  assert.deepEqual(led({ unanswered: true }), ["The check broke off, so nobody knows what the model said. Most of these are harmless."]);
+  // A hiker said it, and not the model.
+  assert.deepEqual(led({ child: "reported", sexual: "reported", reports: ["child", "intimate"] }), ["Hikers reported: It shows somebody naked, or something sexual.", "Hikers reported: It shows a child."]);
+  assert.deepEqual(led({ child: "unsure", sexual: "reported", reports: ["intimate"] }).map((words) => words.startsWith("Hikers reported")), [true, false]);
   for (const nothing of [undefined, null, "a", {}]) assert.equal(led(nothing).length, 1);
   assert.deepEqual([isOver({ until: "2026-12-31T00:00:00Z" }, NOW), isOver({ until: "2027-12-31T00:00:00Z" }, NOW), isOver({ until: null }, NOW)], [true, false, false]);
 });
@@ -230,6 +234,9 @@ test("the facts for a report are whole, with the time zone, and say what isn't k
   }, "America/Detroit");
   for (const words of ["Arrived: December 31, 2026 at 10:22:05", "EST (2027-01-01T03:22:05.000Z)", "c".repeat(64), "44.5, -84.7", "File: came.jpg", `SHA-256: ${"d".repeat(64)}`, "1234 bytes", "Looked at by a person: no", "child: unsure", "sexual: yes", "December 2026"]) assert.ok(all.includes(words), words);
   assert.match(facts({ because: { refused: true } }), /refused to look$/);
+  assert.match(facts({ because: { unanswered: true } }), /said:\n {2}not known, as the check broke off$/);
+  assert.match(facts({ because: { child: "reported", sexual: "reported", reports: ["child"] } }), /by hikers we don't know:\n {2}It shows a child\nWhat the model that checks photos said: nothing about this$/);
+  assert.match(facts({ because: { child: "unsure", sexual: "reported", reports: ["intimate"] } }), /something sexual\nWhat the model that checks photos said:\n {2}child: unsure$/);
   assert.equal(facts({}).match(/not known/g).length, 9);
   assert.match(facts({ pictures: [] }), /File: no picture of it is kept/);
 });

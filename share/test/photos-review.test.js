@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { AT, REASONS } from "../photos/photo.js";
+import { AT, PHOTO, REASONS, REPORTS } from "../photos/photo.js";
+import * as heldModule from "../photos/held.js";
 import * as review from "../photos/review.js";
 import * as words from "../photos/words.js";
 import { block, unblock } from "../routes/review.js";
@@ -51,14 +52,14 @@ test("nobody sees a photo before the check is done with it, or one that is held 
 
 test("says no to one that waits, and takes down one that is published or hidden", async () => {
   const stores = newStores();
-  const [waiting, published, fine, hidden] = [add(stores), add(stores, { approved: true }), add(stores, { outcome: "fine" }), add(stores, { approved: true })];
+  const [waiting, published, hidden] = [add(stores), add(stores, { approved: true }), add(stores, { approved: true })];
   report(stores, hidden, "person");
   await fails("reason", review.decline(stores, waiting, "because"));
   await fails("state", review.takeDown(stores, waiting, "other"));
-  for (const id of [published, fine, hidden]) await fails("state", review.decline(stores, id, "other"));
+  for (const id of [published, hidden]) await fails("state", review.decline(stores, id, "other"));
   await review.decline(stores, waiting, "place");
-  for (const id of [published, fine, hidden]) await review.takeDown(stores, id, "home");
-  for (const [id, reason] of [[waiting, "place"], [published, "home"], [fine, "home"], [hidden, "home"]]) {
+  for (const id of [published, hidden]) await review.takeDown(stores, id, "home");
+  for (const [id, reason] of [[waiting, "place"], [published, "home"], [hidden, "home"]]) {
     const photo = await review.readPhoto(stores, id);
     assert.deepEqual([photo.state, photo.reason], ["refused", reason]);
     await fails("state", review.approve(stores, photo));
@@ -244,7 +245,7 @@ test("a damaged file shows nothing, and keeps nobody from taking a photo down", 
 
 test("the metadata isn't needed, so that Cloudflare's REST API will do too", async () => {
   const stores = newStores();
-  const ids = [add(stores), add(stores, { approved: true }), add(stores, { outcome: null }), add(stores, { outcome: "fine" })];
+  const ids = [add(stores), add(stores, { approved: true }), add(stores, { outcome: null }), add(stores, { approved: true })];
   report(stores, ids[3], "person");
   const before = await review.overview(stores);
   const bare = Object.fromEntries(Object.entries(stores).map(([name, storage]) => [name, {
@@ -265,4 +266,13 @@ test("the modules for the review run anywhere, ask no server and log nothing", (
   assert.deepEqual([...new Set(read("review.js").match(/(?<=\b(?:photos|routes|storage)\.)\w+(?=\()/g))].sort(), ["get", "put"]);
   assert.ok(!/onlyIf|\.head\(/.test(read("review.js")));
   assert.deepEqual(Object.keys(review).sort(), ["approve", "decline", "isLocked", "keep", "overview", "readPhoto", "readPicture", "takeDown"]);
+});
+
+test("README.md says the same as the code", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  for (const name of [...Object.keys(review), ...Object.keys(heldModule)]) assert.ok(readme.includes(`\`${name}(`), name);
+  const source = ["review.js", "held.js"].map((name) => readFileSync(new URL(`../photos/${name}`, import.meta.url), "utf8")).join("");
+  for (const [, code] of source.matchAll(/new Problem\("([a-zA-Z]+)"/g)) assert.ok(readme.includes(`\`${code}\``), code);
+  for (const reason of REPORTS) assert.ok(readme.slice(readme.indexOf("**Reasons for a report:**")).slice(0, 200).includes(`\`${reason}\``), reason);
+  for (const word of [`${PHOTO.photos} for each account`, `${PHOTO.waiting} of them may wait`, `after **${PHOTO.patience / 86_400_000} days**`, "At most 100 new ones", "at most 20 photos in a turn and 3 at once"]) assert.ok(readme.includes(word), word);
 });

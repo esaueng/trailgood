@@ -94,7 +94,7 @@ const notYet = (alerts) =>
     text("Photos aren't switched on yet, so there is nothing to look at."),
     element("h2", {}, "What comes before that"),
     element("ul", {}, [
-      "A check of every photo before anyone sees it. A person looks too, until a test with 1,000 photos shows how much the check misses.",
+      "A check of every photo before anyone sees it. Then you look at each one that is left. No hiker gets a photo without your yes.",
       "The part in the app. It blurs faces and number plates, and sends only the spot on the trail and the month.",
       "Terms and a privacy policy that say who checks the photos.",
       "The storages for photos and routes, and this site's way to them. The lines for that are in admin/wrangler.jsonc.",
@@ -112,7 +112,7 @@ function alertsOf({ value, problem }) {
   return element("section", { id: "alerts" },
     said && element("div", { className: "alarm" }, element("h2", {}, said.title), text(said.words)),
     waits.length > 0 && element("ul", { className: "waits" }, waits.map((one) => element("li", { className: "alarm" }, element("a", { href: `/alert#${one.name}` }, sign(true, "!", true),
-      element("span", {}, element("strong", {}, `Alert from ${moment(new Date(one.held))}`), element("small", {}, led(one.because)[0])))))),
+      element("span", {}, element("strong", {}, `Alert from ${moment(new Date(one.held))}`), element("small", {}, one.report ? `Report ${one.report} isn't finished. Open it to finish it.` : led(one.because)[0])))))),
     kept.length > 0 && [
       element("h2", {}, "Reports that are kept"),
       element("ul", { className: "states" }, kept.map((one) => element("li", {}, sign(isOver(one), isOver(one) ? "!" : "–"),

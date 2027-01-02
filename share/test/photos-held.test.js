@@ -146,7 +146,10 @@ test("deletes one only after somebody looked, and only if it isn't reported", as
   assert.equal(filesOf(stores, name).length, 3);
   await held.lookAtHeld(stores.held, name, "drawn");
   await held.clearHeld(stores.held, name);
-  assert.deepEqual([filesOf(stores, name), await held.readHeld(stores.held, name), filesOf(stores, other.name).length], [[], null, 3]);
+  // Only the decision is left, so that it doesn't come back.
+  assert.deepEqual([filesOf(stores, name), await held.readHeld(stores.held, name), filesOf(stores, other.name).length], [["settled.json"], null, 3]);
+  assert.deepEqual(saved(stores.held, `v1/${name}/settled.json`), { format: 1, cleared: true, at: new Date(START).toISOString() });
+  assert.deepEqual((await held.listHeld(stores.held)).map((row) => row.name), [other.name]);
   await fails("gone", held.clearHeld(stores.held, name));
   await held.reportHeld(stores, other.name, "123");
   await held.lookAtHeld(stores.held, other.name, "drawn");
@@ -159,8 +162,13 @@ test("deletes one only after somebody looked, and only if it isn't reported", as
     return { stores, ...one };
   };
   await cutEverywhere(begin, ({ stores, name }) => held.clearHeld(stores.held, name), async ({ stores, name }, _, isOver) => {
-    if (!isOver) await held.clearHeld(stores.held, name);
-    assert.equal(stores.held.files.size, 0);
+    const isSettled = stores.held.files.has(`v1/${name}/settled.json`);
+    // From then on nobody sees it, and the Worker finishes the rest.
+    assert.equal((await held.listHeld(stores.held)).length, isSettled ? 0 : 1);
+    if (!isSettled) await held.clearHeld(stores.held, name);
+    await held.tidyHeld(stores.held);
+    assert.deepEqual([...stores.held.files.keys()], [`v1/${name}/settled.json`]);
+    assert.ok(!isOver || isSettled);
   });
 });
 
@@ -182,7 +190,7 @@ test("a report keeps what is there of the account, and blocks it, also when nobo
   assert.equal(filesOf(stores, name).length, 3);
 
   await held.reportHeld(stores, name, "00123456789012345678");
-  assert.deepEqual(filesOf(stores, name), ["about.json", "came.jpg", "drawn.jpg", "report.json", ...OTHERS(all)].sort());
+  assert.deepEqual(filesOf(stores, name), ["about.json", "came.jpg", "drawn.jpg", "report.json", "settled.json", ...OTHERS(all)].sort());
   const { files } = stores.held;
   assert.equal(files.get(`v1/${name}/others/pictures/${published}.jpg`).etag, stores.photos.files.get(AT.picture(published)).etag);
   assert.equal(files.get(`v1/${name}/others/account.json`).etag, stores.routes.files.get(ROUTES.account(ACCOUNT)).etag);
@@ -205,8 +213,13 @@ test("a report that is cut off is finished by doing it again, and is never noted
     const { stores, name } = all;
     const has = (file) => stores.held.files.has(`v1/${name}/${file}`);
     const isKept = OTHERS(all).every(has);
-    if (has("report.json")) assert.ok(isKept, `step ${at}`);
-    if (stores.routes.files.has(ROUTES.blocked(ACCOUNT))) assert.ok(has("report.json"), `step ${at}`);
+    const isBlocked = stores.routes.files.has(ROUTES.blocked(ACCOUNT));
+    if (isBlocked) assert.ok(isKept, `step ${at}`);
+    if (has("report.json")) assert.ok(isBlocked, `step ${at}`);
+    // It waits until all is done. With its number, and nobody can clear it any more.
+    const row = await held.readHeld(stores.held, name);
+    assert.deepEqual([row.state, row.report], [has("report.json") ? "reported" : "waiting", has("settled.json") ? "77" : null], `step ${at}`);
+    if (row.report) await fails("reported", held.clearHeld(stores.held, name));
     if (!isOver) await held.reportHeld(stores, name, "77");
     assert.ok(OTHERS(all).every(has) && has("report.json") && stores.routes.files.has(ROUTES.blocked(ACCOUNT)), `step ${at}`);
   });
@@ -252,14 +265,15 @@ test("a reported one is kept for a year, and then a person deletes it", async ()
     mock.timers.setTime(Date.parse("2028-03-01"));
     return all;
   }, ({ stores, name }) => held.forgetHeld(stores.held, name), async ({ stores, name }, _, isOver) => {
-    if (!isOver) await held.forgetHeld(stores.held, name);
+    if (!isOver) await held.forgetHeld(stores.held, name).catch((error) => assert.equal(error.code, "gone"));
+    if (stores.held.files.size === 1) return assert.ok(stores.held.files.has(`v1/${name}/settled.json`));
     assert.equal(stores.held.files.size, 0);
   });
   // A damaged note of the report still keeps it, for a year after it was written.
   mock.timers.setTime(START);
   const other = await holdOne(stores);
   for (const text of ["{", "null", "", '{"until":"soon"}']) {
-    stores.held.set(`v1/${other.name}/report.json`, text);
+    stores.held.set(`v1/${other.name}/settled.json`, text);
     await fails("early", held.forgetHeld(stores.held, other.name));
     await fails("reported", held.clearHeld(stores.held, other.name));
   }
@@ -287,11 +301,11 @@ test("an alert is overdue after 72 hours, until it is settled", async () => {
 });
 
 test("a person hands over a photo that waits, is published or is hidden", async () => {
-  for (const [which, how] of [["waiting", { looked: true }], ["published", undefined], ["fine", { looked: false }], ["hidden", { looked: true }], ["hidden", { looked: "yes" }]]) {
+  for (const [which, how] of [["waiting", { looked: true }], ["published", undefined], ["published", { looked: false }], ["hidden", { looked: true }], ["hidden", { looked: "yes" }]]) {
     const looked = how?.looked === true;
     const begin = async () => {
       const stores = newStores();
-      const id = add(stores, { approved: ["published", "hidden"].includes(which), outcome: which === "fine" ? "fine" : "person" });
+      const id = add(stores, { approved: ["published", "hidden"].includes(which) });
       if (which === "hidden") report(stores, id, "child");
       return { stores, id, name: `${id}-${saved(stores.photos, AT.photo(id)).sha256}`, picture: stores.photos.files.get(AT.picture(id)).saved };
     };
@@ -299,7 +313,7 @@ test("a person hands over a photo that waits, is published or is hidden", async 
       const row = await held.readHeld(stores.held, name);
       assert.deepEqual([row.state, row.because, row.account, row.looked, row.pictures, row.files], ["waiting", { person: true }, ACCOUNT, looked ? new Date(START).toISOString() : null, ["drawn"], { "drawn.jpg": { sha256: shaOf(picture), bytes: picture.length } }]);
       assert.deepEqual(stores.held.files.get(`v1/${name}/drawn.jpg`).saved, picture);
-      assert.deepEqual(saved(stores.photos, AT.refused(id)), { format: 1, reason: "other", held: true });
+      assert.deepEqual(saved(stores.photos, AT.refused(id)), { format: 1, reason: "other" });
       assert.equal((await readPhoto(stores, id)).state, "refused");
     };
     await cutEverywhere(begin, ({ stores, id }) => held.handOver(stores, id, how), async (world, at, isOver) => {

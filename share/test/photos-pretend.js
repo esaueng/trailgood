@@ -1,7 +1,9 @@
 // The service and its timer with storages in memory, a made-up Apple and a stand-in for the check, for tests that go between two steps of something.
 // Nothing reaches the internet, and every picture is invented and shows nothing (jpeg.js).
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { AT, PUBLISHED } from "../photos/photo.js";
+import { approve, overview, readPhoto } from "../photos/review.js";
 import { turn } from "../photos/timer.js";
 import { AT as ROUTES, idOf, linesOf } from "../routes/route.js";
 import service from "../worker.js";
@@ -24,10 +26,9 @@ Uint8Array.fromBase64 ??= (text) => {
 /** Answers of the check. */
 export const SAYS = {
   person: () => ({ outcome: "person", reasons: ["trail"], photo: drawing() }),
-  fine: () => ({ outcome: "fine", photo: drawing() }),
   refused: () => ({ outcome: "refused", reasons: ["person", "intimate"] }),
   held: () => ({ outcome: "held", because: { child: "unsure", sexual: "yes" }, photo: drawing() }),
-  waits: () => ({ outcome: "waits", why: "model", again: { misses: 1 } }),
+  waits: () => ({ outcome: "waits", why: "model" }),
 };
 
 let nonces = 0;
@@ -36,7 +37,7 @@ export const proof = (person = "somebody") => {
   return { token: apple.token(person, nonce), nonce };
 };
 
-export function pretend({ word = "on", says = SAYS.person } = {}) {
+export function pretend({ word = "on", says = SAYS.person, approves = false } = {}) {
   const stores = newStores();
   const asked = [];
   const env = {
@@ -62,7 +63,7 @@ export function pretend({ word = "on", says = SAYS.person } = {}) {
   };
   const photosIn = (folder) => [...stores.photos.files.keys()].filter((key) => key.startsWith(`v1/${folder}/`)).map((key) => key.split("/")[2].slice(0, 32));
   const it = {
-    stores, env, asked, says, ask,
+    stores, env, asked, says, approves, ask,
     signIn: async (person) => (await ask("POST", "account/sign-in", proof(person))).body.session,
     photo: (more = {}) => {
       const picture = more.bytes ?? drawing();
@@ -74,7 +75,17 @@ export function pretend({ word = "on", says = SAYS.person } = {}) {
     report: (id, reason = "child") => ask("POST", "photos/report", { id, reason }),
     standing: async (session) => (await ask("GET", "account", undefined, session)).body,
     remove: (person) => ask("POST", "account/delete", proof(person)),
-    turn: () => turn(env, { pause: 0 }),
+    /** A turn, and if `approves` is on, the person says yes to everything that waits after it. */
+    turn: async () => {
+      await turn(env, { pause: 0 });
+      if (!it.approves) return;
+      await it.approve().catch((error) => {
+        if (error.message !== "Cut off") throw error;
+      });
+    },
+    approve: async () => {
+      for (const id of (await overview(stores)).waiting) await approve(stores, await readPhoto(stores, id));
+    },
     list: async () => (await ask("GET", "photos")).body,
     /** What is on the list, also while nobody gets it. */
     listed: () => linesOf(stores.photos.files.get(AT.list)?.saved ?? "").map(idOf),
@@ -108,6 +119,55 @@ export async function cutOff({ stores }, at, work) {
   beforeEach(stores);
   return { result, isOver: count <= at };
 }
+const who = new AsyncLocalStorage();
+/**
+ * Does all of `works` at the same time, one step of a storage after the other. `choose` gets the steps that wait, `{ me, what, key }` with the number of the
+ * work, and says which is next. `breaks` says for a step, with how many that work had before, whether it fails. Gives what each gave, and all steps.
+ */
+export async function together({ stores }, works, choose, breaks = () => false) {
+  const waiting = [];
+  const steps = [];
+  const counts = works.map(() => 0);
+  const isDone = works.map(() => false);
+  beforeEach(stores, (what, key) => new Promise((go, stop) => waiting.push({ me: who.getStore(), what, key: String(key), go, stop })));
+  const results = works.map((work, me) => who.run(me, async () => {
+    try {
+      return { value: await work() };
+    } catch (error) {
+      return { error };
+    } finally {
+      isDone[me] = true;
+    }
+  }));
+  while (waiting.length || isDone.includes(false)) {
+    // Until each of them waits for a step, but for one that is busy with something else for long.
+    for (let round = 0; round < 50 && isDone.some((done, me) => !done && !waiting.some((step) => step.me === me)); round += 1) await new Promise((done) => setImmediate(done));
+    if (!waiting.length) continue;
+    const [step] = waiting.splice(waiting.indexOf(choose(waiting)), 1);
+    const isBroken = breaks(step, counts[step.me]++);
+    steps.push({ me: step.me, what: step.what, key: step.key, isBroken });
+    if (isBroken) step.stop(new Error("Cut off"));
+    else step.go();
+  }
+  beforeEach(stores);
+  return { results: await Promise.all(results), steps };
+}
+/** The one with the number `a` does `i` steps, then `b` does `j`, then `a` the rest. */
+export const first = (i, j, [a, b] = [0, 1]) => {
+  let count = 0;
+  return (waiting) => {
+    count += 1;
+    return waiting.find(({ me }) => me === (count <= i || count > i + j ? a : b)) ?? waiting[0];
+  };
+};
+/** Numbers by chance, the same ones for the same seed (mulberry32). */
+export const chance = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
 /** Everything again with one step more each time, until there is none left. Gives how many there were. */
 export async function everywhere(begin, go) {
   for (let at = 0; ; at += 1) {
@@ -139,10 +199,10 @@ export function isTidy({ stores, photosIn, listed }) {
     }
   }
   assert.deepEqual(photos.toSorted(), owned.toSorted());
-  for (const id of photosIn("received")) assert.ok(!["person", "fine"].includes(files.get(AT.check(id))?.customMetadata.outcome), "received");
+  for (const id of photosIn("received")) assert.notEqual(files.get(AT.check(id))?.customMetadata.outcome, "person", "received");
   for (const id of listed()) {
     assert.ok(files.has(AT.picture(id)), "picture");
-    assert.ok(files.has(AT.approved(id)) || files.get(AT.check(id)).customMetadata.outcome === "fine", "approved");
+    assert.ok(files.has(AT.approved(id)), "approved");
   }
 }
 export { ROUTES };

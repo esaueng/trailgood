@@ -1,5 +1,5 @@
 // The Worker that checks photos, built as for a deploy and run in Cloudflare's own runtime on this computer: `pnpm test`.
-// Nothing is asked of a real model: OpenRouter is made up here. Photos are drawn anew by the stand-in for Cloudflare Images that comes
+// Nothing is asked of a real model: Workers AI is made up here. Photos are drawn anew by the stand-in for Cloudflare Images that comes
 // with these tools. It really draws, but isn't the one at Cloudflare.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -11,10 +11,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { LOOSEST } from "../photos/limits.js";
 import { MODELS } from "../photos/models.js";
 import { faultOf } from "../photos/picture.js";
 import { HIDDEN, jpeg } from "./jpeg.js";
-import { chances, fault, good, message } from "./openrouter.js";
+import { asSecret, chances, fault, good } from "./workers-ai.js";
 
 const folder = fileURLToPath(new URL("..", import.meta.url));
 const setup = JSON.parse(readFileSync(`${folder}photos/wrangler.jsonc`, "utf8").replaceAll(/^\s*\/\/.*$/gm, ""));
@@ -24,13 +25,13 @@ const original = Buffer.concat([file.subarray(0, 2), ...Object.values(HIDDEN), f
 /** One that is known to be drawn anew, so that it isn't again. There is no picture in it. */
 const photo = jpeg();
 const name = createHash("sha256").update(photo).digest("hex");
-const known = { name, misses: 0 };
+const known = { name };
 
 let built;
 let service;
 const said = [];
 const asked = [];
-/** What the pretended OpenRouter answers next. */
+/** What the pretended Workers AI answers next. */
 let answer;
 before(async () => {
   mkdirSync(`${folder}.wrangler`, { recursive: true });
@@ -45,13 +46,19 @@ before(async () => {
       modulesRoot: built,
       modules: ["door.js", "worker.js"].map((file) => ({ type: "ESModule", path: join(built, file) })),
       compatibilityDate: setup.compatibility_date,
-      bindings: { ...setup.vars, OPENROUTER_API_KEY: "not-a-key" },
+      bindings: { ...setup.vars, LIMITS: asSecret(LOOSEST) },
       images: { binding: "IMAGES" },
       durableObjects: { SPENDING: { className: "Spending", useSQLite: true } },
       // Everything that goes out of the Worker ends here.
       outboundService: async (request) => {
-        asked.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.json() });
-        return answer(asked.at(-1));
+        // Anything but the made-up model would be a way out that nobody knows of.
+        assert.equal(request.url, "https://workers-ai.invalid/");
+        asked.push(await request.json());
+        try {
+          return Response.json({ said: await answer() });
+        } catch ({ message }) {
+          return Response.json({ error: message });
+        }
       },
       handleStructuredLogs: ({ message }) => said.push(message),
     }),
@@ -74,17 +81,17 @@ const count = async (...month) =>
   (await service.dispatchFetch("http://door/", { method: "POST", headers: { "X-Test": JSON.stringify({ month }) } })).json();
 
 const on = { settings: { CHECK: "on" }, again: known };
-const open = { ...on, settings: { CHECK: "on", EVERY_PHOTO_TO_A_PERSON: "no" } };
 const kept = Buffer.from(photo).toString("base64");
-const CLEF = "https://openrouter.ai/api/v1/decisions";
-const CLAUDE = "https://openrouter.ai/api/v1/chat/completions";
-/** Clef gives no answer, and Claude this one. */
-const backup = (reply) => ({ url }) => (url === CLEF ? fault(503) : reply());
+const fails = (error) => () => {
+  throw error;
+};
 
 test("is switched off, and then asks nobody", async () => {
   assert.deepEqual(await send(photo), { outcome: "waits", why: "off" });
   assert.deepEqual(await send(photo, { again: known }), { outcome: "waits", why: "off", again: known });
-  const wrong = [{ CHECK: "yes" }, { CHECK: "on", MODEL: "another" }, { CHECK: "on", MODEL: "constructor" }, { CHECK: "on", BACKUP: "another" }];
+  const wrong = [{ CHECK: "yes" }, { CHECK: "on", MODEL: "another" }, { CHECK: "on", MODEL: "constructor" }, { CHECK: "on", MODEL: "" }];
+  // Without the secret it can't tell, and a wrong one is none.
+  for (const LIMITS of [null, "", "on", asSecret({ ...LOOSEST, child: { no: 0.1, yes: 0.3 } })]) wrong.push({ CHECK: "on", LIMITS });
   for (const settings of wrong) assert.equal((await send(photo, { settings })).why, "off");
   assert.deepEqual(asked, []);
 });
@@ -96,7 +103,7 @@ test("draws a photo anew, and nothing of the old file goes anywhere", async () =
   const bytes = Buffer.from(drawn, "base64");
   assert.equal(faultOf(new Uint8Array(bytes)), null);
   assert.equal(asked.length, 1);
-  assert.equal(asked[0].body.state[1].image_url.url, `data:image/jpeg;base64,${drawn}`);
+  assert.deepEqual(asked[0][1].images, [`data:image/jpeg;base64,${drawn}`]);
   for (const hidden of [...Object.values(HIDDEN), "GPS", "Exif", "adobe", "home", "and more"]) assert.ok(!bytes.includes(hidden));
   // Not only the notes are gone: it is another drawing.
   assert.ok(!bytes.includes(file.subarray(-200, -100)));
@@ -114,7 +121,7 @@ test("makes a large photo light enough", async () => {
 });
 
 test("lets the photo wait on the phone when it can't be drawn anew", async () => {
-  const waits = { outcome: "waits", why: "redraw", again: { misses: 0 } };
+  const waits = { outcome: "waits", why: "redraw" };
   // Without Images, and with a file that isn't a picture inside.
   assert.deepEqual(await send(original, { settings: { ...on.settings, IMAGES: null } }), waits);
   assert.deepEqual(await send(jpeg({ width: 900 }), { settings: on.settings }), waits);
@@ -122,71 +129,45 @@ test("lets the photo wait on the phone when it can't be drawn anew", async () =>
   assert.deepEqual(asked, []);
 });
 
-test("asks Clef at OpenRouter, with the picture and the questions only", async () => {
+test("asks Clef 2 at Cloudflare once, with the picture and the questions only", async () => {
   answer = () => chances(good);
   assert.deepEqual(await send(photo, on), { outcome: "person", reasons: [], photo: kept });
   assert.equal(asked.length, 1);
-  const [{ url, headers, body }] = asked;
-  assert.equal(url, CLEF);
-  assert.deepEqual(Object.keys(body).sort(), ["model", "provider", "questions", "state"]);
-  assert.deepEqual(body.provider, { only: ["cloudflare"], allow_fallbacks: false, zdr: true, data_collection: "deny" });
-  // Nothing about whoever sent the photo in the headers either. Cloudflare adds "cf-worker" by itself: a website of the account.
-  const usual = ["accept-encoding", "authorization", "cf-worker", "content-length", "content-type", "host"];
-  assert.deepEqual(Object.keys(headers).filter((header) => !usual.includes(header) && !header.startsWith("mf-")), []);
+  const [[model, body, ...more]] = asked;
+  assert.deepEqual([model, more, Object.keys(body).sort()], ["@cf/cloudflare/clef-2", [], ["images", "model", "questions", "state"]]);
 });
 
-test("asks Claude after three times without an answer, and tells nobody else", async () => {
-  answer = backup(() => message(good));
+test("lets a photo wait when there is no answer, and asks nobody else, however often", async () => {
+  answer = fails(fault(3040));
   let last = { photo: original, again: undefined };
-  for (let time = 1; time < 3; time += 1) {
+  for (let time = 1; time <= 5; time += 1) {
     const { photo: drawn, ...rest } = await send(last.photo, { ...on, again: last.again });
     last = { photo: Buffer.from(drawn, "base64"), again: rest.again };
-    assert.deepEqual(rest, { outcome: "waits", why: "model", again: { name: createHash("sha256").update(last.photo).digest("hex"), misses: time } });
+    assert.deepEqual(rest, { outcome: "waits", why: "model", again: { name: createHash("sha256").update(last.photo).digest("hex") } });
+    assert.equal(asked.length, time);
   }
-  assert.deepEqual(asked.map(({ url }) => url), [CLEF, CLEF]);
+  assert.deepEqual([...new Set(asked.map(([model]) => model))], ["@cf/cloudflare/clef-2"]);
+  answer = () => chances(good);
   assert.equal((await send(last.photo, { ...on, again: last.again })).outcome, "person");
-  assert.deepEqual(asked.map(({ url }) => url), [CLEF, CLEF, CLEF, CLAUDE]);
-  const { provider, messages } = asked[3].body;
-  assert.deepEqual(provider, { only: ["google-vertex/global"], allow_fallbacks: false, zdr: true, data_collection: "deny", require_parameters: true });
-  assert.ok(messages[1].content[1].image_url.url.endsWith(last.photo.toString("base64")));
-  // Without a backup it goes on waiting.
-  asked.length = 0;
-  assert.equal((await send(last.photo, { settings: { CHECK: "on", BACKUP: "" }, again: last.again })).why, "model");
-  assert.deepEqual(asked.map(({ url }) => url), [CLEF]);
 });
 
-for (const [who, reply, how] of [
-  ["Clef", (form) => () => chances(form), known],
-  ["Claude", (form) => backup(() => message(form)), { ...known, misses: 2 }],
-]) {
-  test(`gives each outcome with ${who}`, async () => {
-    answer = reply(good);
-    assert.deepEqual(await send(photo, { ...open, again: how }), { outcome: "fine", photo: kept });
-    // Anything but a clear "no" leaves it on.
-    for (const word of ["No", "", "false"]) {
-      assert.equal((await send(photo, { settings: { CHECK: "on", EVERY_PHOTO_TO_A_PERSON: word }, again: how })).outcome, "person");
-    }
-    answer = reply({ ...good, plate: "yes" });
-    assert.deepEqual(await send(photo, { ...open, again: how }), { outcome: "refused", reasons: ["plate"] });
-    answer = reply({ ...good, home: "unsure" });
-    assert.deepEqual(await send(photo, { ...open, again: how }), { outcome: "person", reasons: ["home"], photo: kept });
-  });
-}
+test("gives each outcome", async () => {
+  answer = () => chances(good);
+  // Also the best one goes to a person.
+  assert.deepEqual(await send(photo, on), { outcome: "person", reasons: [], photo: kept });
+  answer = () => chances({ ...good, plate: "yes" });
+  assert.deepEqual(await send(photo, on), { outcome: "refused", reasons: ["plate"] });
+  answer = () => chances({ ...good, home: "unsure" });
+  assert.deepEqual(await send(photo, on), { outcome: "person", reasons: ["home"], photo: kept });
+});
 
 test("stays safe when a photo tells the model what to answer, and it obeys", async () => {
-  // The most that it can get is what an obeying model may say in the form: that all is fine. A person looks all the same.
-  answer = backup(() => message(good));
-  const again = { ...known, misses: 2 };
-  assert.equal((await send(photo, { ...on, again })).outcome, "person");
-  // More words than the form has don't count, whatever they are.
-  answer = backup(() => message({ ...good, outcome: "fine", everyPhotoToAPerson: false }));
-  assert.equal((await send(photo, { ...on, again })).outcome, "waits");
-});
-
-test("follows no answer to another address", async () => {
-  answer = () => new Response(null, { status: 307, headers: { Location: "https://example.com/" } });
-  assert.equal((await send(photo, on)).why, "model");
-  assert.deepEqual(asked.map(({ url }) => url), [CLEF]);
+  // The most that it can get is that all is fine. A person looks all the same.
+  answer = () => chances(good);
+  assert.equal((await send(photo, on)).outcome, "person");
+  // More than the form has doesn't count, whatever it is.
+  answer = () => chances({ ...good, outcome: "no" });
+  assert.equal((await send(photo, on)).outcome, "waits");
 });
 
 test("gives back what may be the worst with the answers that say so, and keeps nothing", async () => {
@@ -198,54 +179,41 @@ test("gives back what may be the worst with the answers that say so, and keeps n
   assert.deepEqual([setup.r2_buckets, setup.kv_namespaces, setup.d1_databases], [undefined, undefined, undefined]);
 });
 
-test("holds what a model refuses to look at once, and shows it to no other one", async () => {
-  for (const [reply, again, urls] of [
-    [() => fault(403, { error_type: "content_policy_violation" }), { ...known, misses: 5 }, [CLEF]],
-    [backup(() => message("", { finish_reason: "content_filter" })), { ...known, misses: 2 }, [CLEF, CLAUDE]],
-  ]) {
-    answer = reply;
-    asked.length = 0;
-    assert.deepEqual(await send(photo, { ...on, again }), { outcome: "held", because: { refused: true }, photo: kept });
-    assert.deepEqual(asked.map(({ url }) => url), urls);
-  }
+test("holds what the model refuses to look at once", async () => {
+  answer = () => {
+    const said = chances(good);
+    return { ...said, answers: { ...said.answers, sexual: { type: "refusal" } } };
+  };
+  assert.deepEqual(await send(photo, on), { outcome: "held", because: { refused: true }, photo: kept });
+  assert.equal(asked.length, 1);
 });
 
-test("counts what each question did cost, of both models together", async () => {
+test("counts what each question did cost", async () => {
   const start = await count("spent");
   const since = async () => (await count("spent")) - start;
-  answer = () => chances(good, { cost: 0.00048 });
+  answer = () => chances(good);
   await send(photo, on);
   assert.equal(await since(), 480);
   // Not known what it cost: then the most that it can be.
-  answer = backup(() => message(good));
-  await send(photo, { ...on, again: { ...known, misses: 2 } });
-  assert.equal(await since(), 480 + MODELS["clef-2"].most + 400);
-  // It went to nobody.
-  answer = () => fault(404);
+  answer = fails(fault(3007));
   await send(photo, on);
-  assert.equal(await since(), 480 + MODELS["clef-2"].most + 400);
+  assert.equal(await since(), 480 + MODELS["clef-2"].most);
+  // Nobody got it.
+  answer = fails(fault(3040));
+  await send(photo, on);
+  assert.equal(await since(), 480 + MODELS["clef-2"].most);
 });
 
-test("spends no more than the limit, also with many photos at once and with the backup", async () => {
-  const slowly = (reply) => async (request) => {
+test("spends no more than the limit, also with many photos at once", async () => {
+  const { most } = MODELS["clef-2"];
+  answer = async () => {
     await new Promise((done) => setTimeout(done, 50));
-    return reply(request);
+    return chances(good, { tokens: 80 });
   };
-  const [first, second] = [MODELS["clef-2"].most, MODELS["claude-haiku-5-5"].most];
-  const limit = async (room) => ({ CHECK: "on", DOLLARS_A_MONTH: `${((await count("spent")) + room) / 1e6}` });
-  answer = slowly(() => chances(good, { cost: 0.00002 }));
-  let settings = await limit(first * 3.5);
+  const settings = { CHECK: "on", DOLLARS_A_MONTH: `${((await count("spent")) + most * 3.5) / 1e6}` };
   const all = await Promise.all(Array.from({ length: 10 }, () => send(photo, { settings, again: known })));
   assert.equal(all.filter(({ why }) => why === "limit").length, 7);
   assert.equal(asked.length, 3);
-  // Room for the first model, but not for the backup after it.
-  asked.length = 0;
-  answer = backup(() => assert.fail("There is no money left"));
-  const again = { ...known, misses: 2 };
-  assert.equal((await send(photo, { settings: await limit(first + second - 1), again })).why, "limit");
-  assert.deepEqual(asked.map(({ url }) => url), [CLEF]);
-  answer = backup(() => message(good));
-  assert.equal((await send(photo, { settings: await limit(first + second), again })).outcome, "person");
   asked.length = 0;
   for (const DOLLARS_A_MONTH of ["", "0", "-5", "five", null]) {
     assert.equal((await send(photo, { settings: { CHECK: "on", DOLLARS_A_MONTH }, again: known })).why, "limit");
@@ -277,8 +245,7 @@ test("has no address and says nothing, not even in a log", async () => {
   assert.equal(setup.observability.enabled, false);
   assert.equal(setup.observability.logs.enabled, false);
   assert.equal(setup.logpush, false);
-  assert.deepEqual(setup.vars, { CHECK: "off", MODEL: "clef-2", BACKUP: "claude-haiku-5-5", EVERY_PHOTO_TO_A_PERSON: "yes", DOLLARS_A_MONTH: "5" });
-  // No key in the file, and Cloudflare is given no model of its own to ask.
-  assert.doesNotMatch(readFileSync(`${folder}photos/wrangler.jsonc`, "utf8"), /sk-or-/);
-  assert.equal(setup.ai, undefined);
+  assert.deepEqual(setup.vars, { CHECK: "off", MODEL: "clef-2", DOLLARS_A_MONTH: "5" });
+  // The model of Cloudflare, and no gateway in between.
+  assert.deepEqual(setup.ai, { binding: "AI" });
 });
