@@ -1,0 +1,389 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import TrailKit
+
+/// The service in memory, for one account, which does wrong whatever a test wants.
+final class FakeSentPhotoBox: SentPhotoBox {
+    struct State {
+        var photos: [PhotoForOthers] = []
+        var agreed: [Int] = []
+        var standing: [PhotoStanding.One]? = []
+        var gone: [PhotoForOthers.ID] = []
+        /// What happens to the next requests, in order. Nil when one goes well.
+        var problems: [SentPhotoProblem?] = []
+        var losesAnswers = false
+        var isBlocked = false
+        var session = "session"
+        var asked: [String] = []
+    }
+    let state = Mutex(State())
+    let onSend = Mutex<(@Sendable () async -> Void)?>(nil)
+    var asked: [String] { state.withLock(\.asked) }
+    var ids: [PhotoForOthers.ID] { state.withLock { $0.photos.map(\.id) } }
+
+    private func ask<Answer>(
+        _ what: String, _ session: String, _ answer: (inout State) -> Result<Answer, SentPhotoProblem>
+    ) throws(SentPhotoProblem) -> Answer {
+        try state.withLock { state -> Result<Answer, SentPhotoProblem> in
+            state.asked.append(what)
+            if !state.problems.isEmpty, let problem = state.problems.removeFirst() { return .failure(problem) }
+            return session == state.session ? answer(&state) : .failure(.signIn)
+        }.get()
+    }
+
+    func send(_ photo: PhotoForOthers, asked: Int, as session: String) async throws(SentPhotoProblem) {
+        await onSend.withLock { $0 }?()
+        if Task.isCancelled { throw .notNow }
+        try ask("send", session) { state -> Result<Void, SentPhotoProblem> in
+            if state.gone.contains(photo.id) { return .failure(.refused) }
+            if !state.photos.contains(where: { $0.id == photo.id }) {
+                state.photos.append(photo)
+                state.agreed.append(asked)
+                state.standing?.append(.init(id: photo.id, state: "waiting"))
+            }
+            return state.losesAnswers ? .failure(.notNow) : .success(())
+        }
+    }
+    func takeBack(_ id: PhotoForOthers.ID, as session: String) async throws(SentPhotoProblem) {
+        try ask("take-back", session) { state -> Result<Void, SentPhotoProblem> in
+            state.photos.removeAll { $0.id == id }
+            state.standing?.removeAll { $0.id == id }
+            state.gone.append(id)
+            return .success(())
+        }
+    }
+    func standing(as session: String) async throws(SentPhotoProblem) -> PhotoStanding {
+        try ask("standing", session) { .success(PhotoStanding(blocked: $0.isBlocked, photos: $0.standing)) }
+    }
+    func say(_ state: String, _ reason: String? = nil, of id: PhotoForOthers.ID) {
+        self.state.withLock {
+            for index in $0.standing?.indices ?? 0..<0 where $0.standing?[index].id == id {
+                $0.standing?[index] = .init(id: id, state: state, reason: reason)
+            }
+        }
+    }
+}
+
+struct PhotoSenderTests {
+    private let folder: URL
+    private let sent: SentPhotos
+    private let box = FakeSentPhotoBox()
+    private let safe = FakeSafe()
+    private let sender: PhotoSender
+
+    init() throws {
+        folder = try temporaryFolder().appending(path: "SentPhotos", directoryHint: .isDirectory)
+        sent = SentPhotos(folder: folder, asked: 1)
+        sender = PhotoSender(sent: sent, box: box, safe: safe)
+        try sent.agree()
+    }
+
+    private func offer(of photo: UUID = UUID(), hike: UUID = UUID(), _ byte: UInt8 = 1) -> SentPhotos.Offer {
+        SentPhotos.Offer(
+            PhotoForOthers(trail: "aspen-trail", at: at(0, 0), month: "2026-12", picture: Data([byte, 2, 3])),
+            small: Data([byte]), of: photo, hike: hike)
+    }
+    @discardableResult
+    private func run(_ asks: Bool = false, _ mayConnect: Bool = true) async -> SentPhotoProblem? {
+        await sender.run(asksHowTheyStand: asks) { mayConnect }
+    }
+    private var states: [SentPhotos.State] { get throws { try sent.entries.map(\.state) } }
+    private var files: Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+    }
+
+    @Test func nothingGoesWithoutAYes() async throws {
+        let folder = try temporaryFolder().appending(path: "New")
+        let new = SentPhotos(folder: folder, asked: 1)
+        #expect(try !new.isAgreed)
+        #expect(throws: SentPhotos.Problem.notAgreed) { try new.send([offer()]) }
+        try new.agree()
+        #expect(try new.isAgreed && new.send([offer()]) == 1)
+        // Another text: it asks again, and what still waits doesn't go by the old yes.
+        let later = SentPhotos(folder: folder, asked: 2)
+        #expect(try !later.isAgreed)
+        #expect(throws: SentPhotos.Problem.notAgreed) { try later.send([offer()]) }
+        let sender = PhotoSender(sent: later, box: box, safe: safe)
+        #expect(await sender.run { true } == nil)
+        #expect(try later.entries.map(\.state) == [.notTaken(.ask)] && box.asked.isEmpty)
+        // Not even when they say yes to the new one: each goes by the yes that it was sent with.
+        try later.agree()
+        await sender.run { true }
+        #expect(box.asked.isEmpty)
+    }
+
+    @Test func sendsEachOnceAndInOrder() async throws {
+        let (offers, hike) = ((1...3).map { offer(UInt8($0)) }, UUID())
+        #expect(await run() == nil && box.asked.isEmpty)
+        #expect(try sent.send(offers) == 3 && states == [.sending, .sending, .sending])
+        #expect(files.count == 7)
+        #expect(await run() == nil)
+        #expect(box.ids == offers.map(\.photo.id) && box.state.withLock(\.agreed) == [1, 1, 1])
+        #expect(box.state.withLock(\.photos) == offers.map(\.photo))
+        #expect(try states == [.waiting, .waiting, .waiting] && !sent.isWaiting)
+        // The large ones aren't kept.
+        #expect(files == Set(["sent.json"] + offers.map { "\($0.photo.id)-small.jpg" }))
+        // The same photo isn't taken twice, whatever new ID it has.
+        #expect(try sent.send([offer(of: offers[0].of, hike: hike)]) == 0)
+        await run()
+        #expect(box.asked == ["send", "send", "send"])
+        let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+    }
+
+    @Test(arguments: [SentPhotoProblem.noConnection, .notNow])
+    func waitsForAConnectionAndTheEndOfAHike(problem: SentPhotoProblem) async throws {
+        try sent.send([offer(), offer()])
+        #expect(await run(true, false) == nil && box.asked.isEmpty)
+        box.state.withLock { $0.problems = [nil, problem] }
+        #expect(await run() == problem)
+        #expect(try states == [.waiting, .sending])
+        // The app was closed.
+        let again = PhotoSender(sent: SentPhotos(folder: folder, asked: 1), box: box, safe: safe)
+        #expect(await again.run { true } == nil)
+        #expect(try states == [.waiting, .waiting] && box.ids.count == 2)
+    }
+
+    @Test func aLostAnswerDoesNoHarm() async throws {
+        try sent.send([offer()])
+        box.state.withLock { $0.losesAnswers = true }
+        #expect(await run() == .notNow)
+        box.state.withLock { $0.losesAnswers = false }
+        #expect(await run() == nil)
+        #expect(try states == [.waiting] && box.ids.count == 1)
+    }
+
+    @Test func saysWhatBecameOfThem() async throws {
+        let offers = (1...4).map { offer(UInt8($0)) }
+        try sent.send(offers)
+        await run()
+        box.say("published", of: offers[0].photo.id)
+        box.say("refused", "person", of: offers[1].photo.id)
+        box.say("hidden", of: offers[2].photo.id)
+        box.state.withLock { $0.standing?[3] = .init(id: "other", state: "later") }
+        #expect(await run(true) == nil)
+        let entries = try sent.entries
+        #expect(entries.map(\.state) == [.published, .refused("person"), .hidden, .waiting])
+        #expect(entries[3].id == "other" && entries[3].photo == nil)
+        // Nothing stays of the one that the service doesn't have.
+        #expect(!files.contains("\(offers[3].photo.id)-small.jpg"))
+        // One from another iPhone can be taken back here too.
+        try sent.takeBack("other")
+        await run()
+        #expect(try sent.entries.count == 3 && box.state.withLock(\.gone) == ["other"])
+    }
+
+    /// While photos are switched off there, it says nothing about them.
+    @Test func noWordAboutPhotosIsNotThatTheyAreGone() async throws {
+        try sent.send([offer()])
+        await run()
+        box.state.withLock { $0.standing = nil }
+        #expect(await run(true) == nil)
+        #expect(try states == [.waiting])
+        box.state.withLock { $0.standing = [] }
+        await run(true)
+        #expect(try sent.entries.isEmpty)
+    }
+
+    @Test func oneThatTheServiceDoesNotTakeStopsNoOther() async throws {
+        let photo = UUID()
+        try sent.send([offer(of: photo), offer()])
+        box.state.withLock { $0.problems = [.refused] }
+        #expect(await run() == nil)
+        #expect(try states == [.notTaken(.other), .waiting])
+        #expect(try sent.send([offer(of: photo)]) == 1)
+        await run()
+        #expect(try states == [.waiting, .waiting] && box.state.withLock(\.gone).isEmpty)
+    }
+
+    /// Each of them is a megabyte, and it would say the same to all.
+    @Test(arguments: [(SentPhotoProblem.tooMany, SentPhotos.Trouble.tooMany), (.blocked, .blocked), (.ask, .ask)])
+    func theOthersStayHereToo(problem: SentPhotoProblem, trouble: SentPhotos.Trouble) async throws {
+        try sent.send([offer(), offer(), offer()])
+        box.state.withLock { $0.problems = [nil, problem] }
+        #expect(await run() == nil)
+        #expect(try states == [.waiting, .notTaken(trouble), .notTaken(trouble)])
+        #expect(box.asked.count == 2)
+        // It asks again when the yes wasn't for what holds now.
+        #expect(try sent.isAgreed == (problem != .ask))
+    }
+
+    @Test func takesBackWhatIsThere() async throws {
+        let (offer, photo) = (offer(), UUID())
+        try sent.send([offer, self.offer(of: photo)])
+        await run()
+        try sent.takeBack(offer.photo.id)
+        box.state.withLock { $0.problems = [.noConnection] }
+        #expect(await run() == .noConnection)
+        #expect(try states == [.takingBack, .waiting] && sent.isWaiting)
+        #expect(await run() == nil)
+        #expect(try states == [.waiting] && box.state.withLock(\.gone) == [offer.photo.id])
+        #expect(!files.contains("\(offer.photo.id)-small.jpg"))
+    }
+
+    @Test func whatNeverLeftIsJustForgotten() async throws {
+        let offer = offer()
+        try sent.send([offer])
+        box.state.withLock { $0.problems = [.noConnection] }
+        await run()
+        try sent.takeBack(offer.photo.id)
+        #expect(try sent.entries.isEmpty)
+        #expect(files == ["sent.json"])
+        await run()
+        #expect(box.asked == ["send"])
+    }
+
+    /// Whatever became of it, nothing stays there that the hiker took back.
+    @Test(arguments: [nil, SentPhotoProblem.notNow, .tooMany, .noConnection])
+    func takesBackWhatIsJustOnItsWay(problem: SentPhotoProblem?) async throws {
+        let offer = offer()
+        try sent.send([offer])
+        box.state.withLock { $0.problems = [problem] }
+        box.onSend.withLock { onSend in onSend = { [sent] in try? sent.takeBack(offer.photo.id) } }
+        await run()
+        await run()
+        #expect(try sent.entries.isEmpty)
+        #expect(box.state.withLock { $0.photos.isEmpty && $0.gone == [offer.photo.id] })
+    }
+
+    @Test func aRefusedOneMakesRoomForABetterOne() async throws {
+        let (offer, photo) = (offer(), UUID())
+        try sent.send([SentPhotos.Offer(offer.photo, small: nil, of: photo, hike: UUID())])
+        await run()
+        box.say("refused", "person", of: offer.photo.id)
+        await run(true)
+        let better = self.offer(of: photo)
+        #expect(try sent.send([better]) == 1)
+        await run()
+        #expect(box.ids == [better.photo.id] && box.state.withLock(\.gone) == [offer.photo.id])
+        // First what goes: that makes room.
+        #expect(box.asked.suffix(2) == ["take-back", "send"])
+    }
+
+    @Test func aDeletedHikeOrPhotoTakesThemBack() async throws {
+        let (hike, photo) = (UUID(), UUID())
+        try sent.send([offer(hike: hike), offer(hike: hike), offer(of: photo), offer()])
+        await run()
+        try sent.forget(photo: photo)
+        try sent.forget { $0 == hike }
+        #expect(try states == [.takingBack, .takingBack, .takingBack, .waiting])
+        // Not even which hike and photo it was stays.
+        #expect(try sent.entries.prefix(3).allSatisfy { $0.hike == nil && $0.photo == nil })
+        await run()
+        #expect(try sent.entries.count == 1 && box.ids.count == 1)
+    }
+
+    @Test func waitsForANewSignIn() async throws {
+        try sent.send([offer(), offer()])
+        await run()
+        try sent.takeBack(try sent.entries[0].id)
+        box.state.withLock { $0.session = "another" }
+        #expect(await run() == .signIn && safe.session == nil)
+        let count = box.asked.count
+        #expect(await run(true) == .signIn && box.asked.count == count)
+        try safe.keep("another")
+        #expect(await run() == nil)
+        #expect(try states == [.waiting] && box.ids.count == 1)
+    }
+
+    @Test func aBlockedAccountIsToldSo() async throws {
+        try sent.send([offer()])
+        box.state.withLock { ($0.isBlocked, $0.problems) = (true, [.blocked]) }
+        await run(true)
+        #expect(try states == [.notTaken(.blocked)])
+    }
+
+    /// A hike begins in the middle of it.
+    @Test(.timeLimit(.minutes(1))) func aHikeThatBeginsStopsIt() async throws {
+        try sent.send([offer(), offer()])
+        let (began, hasBegun) = AsyncStream.makeStream(of: Void.self)
+        box.onSend.withLock {
+            $0 = {
+                hasBegun.yield()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+        async let problem = sender.run { true }
+        for await _ in began { break }
+        sender.stop()
+        #expect(await problem == nil)
+        #expect(try states == [.sending, .sending] && box.asked.isEmpty)
+        box.onSend.withLock { $0 = nil }
+        await run()
+        #expect(try states == [.waiting, .waiting])
+    }
+
+    @Test func theAccountTakesThemAlong() async throws {
+        try sent.send([offer(), offer()])
+        #expect(try await sender.deleting { 7 } == 7)
+        #expect(try sent.entries.isEmpty && !sent.isAgreed && files == ["sent.json"])
+        await run(true)
+        #expect(box.asked == ["standing"])
+    }
+
+    /// It may be deleted or not. What waits isn't sent, and what may be there is taken back.
+    @Test func whatStillWaitsIsNotSentAfterADeletion() async throws {
+        let offers = (1...3).map { offer(UInt8($0)) }
+        try sent.send(offers)
+        // One is there, one may be, one never left.
+        box.state.withLock { $0.problems = [nil, .notNow] }
+        await run()
+        await #expect(throws: SentPhotoProblem.notNow) {
+            try await sender.deleting { throw SentPhotoProblem.notNow }
+        }
+        #expect(try states == [.waiting, .takingBack, .notTaken(.leaving)])
+        await run()
+        #expect(box.ids == [offers[0].photo.id] && box.state.withLock(\.gone) == [offers[1].photo.id])
+        #expect(try sent.isAgreed)
+    }
+
+    // MARK: The files
+
+    @Test func aFullDiskSendsNothingAndKeepsNothing() throws {
+        struct Full: Error {}
+        let count = Mutex(0)
+        var full = sent
+        full.disk.willWrite = {
+            try count.withLock {
+                $0 += 1
+                if $0 > 2 { throw Full() }
+            }
+        }
+        #expect(throws: Full.self) { try full.send([offer(), offer()]) }
+        #expect(try sent.entries.isEmpty && files == ["sent.json"])
+    }
+
+    @Test func tidiesWhatIsLeftOver() throws {
+        try sent.send([offer()])
+        let before = files
+        for name in ["abc.jpg", "abc-small.jpg", "sent.json.new"] {
+            try Data([1]).write(to: folder.appending(path: name))
+        }
+        sent.tidy()
+        #expect(files == before)
+    }
+
+    @Test func leavesTheFileAloneWhenItCannotBeReadNow() async throws {
+        try sent.send([offer()])
+        let file = folder.appending(path: "sent.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        #expect(throws: (any Error).self) { try sent.entries }
+        #expect(throws: (any Error).self) { try sent.agree() }
+        #expect(await run() == .notNow)
+        sent.tidy()
+        #expect(files.count == 3)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(await run() == nil)
+        #expect(try states == [.waiting])
+    }
+
+    @Test(arguments: [
+        SentPhotos.State.sending, .waiting, .published, .hidden, .refused("new word"), .notTaken(.tooMany), .takingBack,
+    ])
+    func eachStateIsReadAsItWasWritten(state: SentPhotos.State) throws {
+        let entry = SentPhotos.Entry(id: "a", hike: UUID(), photo: UUID(), trail: "t", at: at(0, 0), state: state)
+        #expect(try JSONDecoder().decode(SentPhotos.Entry.self, from: JSONEncoder().encode(entry)) == entry)
+    }
+}

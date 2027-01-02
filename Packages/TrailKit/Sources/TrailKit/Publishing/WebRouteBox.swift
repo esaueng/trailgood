@@ -76,7 +76,7 @@
             }
             if let account { request.setValue("Bearer \(account)", forHTTPHeaderField: "Authorization") }
             let (data, status): (Data, Int)
-            do { (data, status) = try await Answer(atMost: limit).of(session.dataTask(with: request)) } catch {
+            do { (data, status) = try await WebAnswer(atMost: limit).of(session.dataTask(with: request)) } catch {
                 throw Self.neverLeft.contains((error as? URLError)?.code ?? .unknown) ? .noConnection : .notNow
             }
             struct Refusal: Decodable { var error: String }
@@ -91,14 +91,14 @@
             }
         }
 
-        private static let neverLeft: Set<URLError.Code> = [
+        static let neverLeft: Set<URLError.Code> = [
             .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive, .cannotFindHost,
             .dnsLookupFailed, .cannotConnectToHost,
         ]
     }
 
     /// Takes one answer as it comes, and stops as soon as it is longer than it may be: with gzip, a small one can become any size here.
-    private final class Answer: NSObject, URLSessionDataDelegate {
+    final class WebAnswer: NSObject, URLSessionDataDelegate {
         private struct State {
             var data = Data()
             var status = 0
