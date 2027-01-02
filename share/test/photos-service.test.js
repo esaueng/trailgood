@@ -129,9 +129,12 @@ test("the largest photo fits, also when a phone writes each slash as two letters
   assert.equal((await world.stores.photos.head(AT.received(photo.id))).size, 1_000_000);
   // What is longer is refused before it is read, also when it doesn't say how long it is.
   const { service } = world;
+  let left = 20;
+  // It ends, so that nothing goes on for ever when the service is gone before the rest was sent.
   const long = new ReadableStream({
     pull(controller) {
-      controller.enqueue(new Uint8Array(200_000).fill(32));
+      if (left-- > 0) controller.enqueue(new Uint8Array(200_000).fill(32));
+      else controller.close();
     },
   });
   const answer = await service.dispatchFetch("https://share.trailgood.app/v1/photos", { method: "POST", body: long, duplex: "half", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session}`, "CF-Connecting-IP": "2001:db8:ffff::1" } });
