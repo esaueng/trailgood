@@ -27,7 +27,7 @@ async function mapOf(regions) {
   container.replaceChildren();
   container.hidden = false;
   try {
-    map = await ReviewMap.open(container, regions, { tiles: "ours:/" });
+    map = await ReviewMap.open(container, regions, { tiles: "ours:/", isDark: true });
   } catch {
     throw new Problem(400, "This browser can't show the map.");
   }

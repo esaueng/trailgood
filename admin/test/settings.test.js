@@ -75,3 +75,8 @@ test("the pages keep nothing in the browser and take nothing as HTML", () => {
 test("a picture gets no address in the browser, and isn't written to a file", () => {
   for (const file of ["photos", "picture", "photo-rules", "photo-words", "alert", "alert-words"]) assert.doesNotMatch(text(`../pages/${file}.js`), /createObjectURL|toDataURL|toBlob|FileReader|download|console\.|\.src\b/, file);
 });
+
+test("the site is always dark, whatever the device is set to", () => {
+  for (const name of readdirSync(here("../pages")).filter((one) => /\.(js|css|html)$/.test(one))) assert.doesNotMatch(text(`../pages/${name}`), /prefers-color-scheme|style-light/, name);
+  assert.match(text("../pages/page.html"), /name="color-scheme" content="dark"/);
+});

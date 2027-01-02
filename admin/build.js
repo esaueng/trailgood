@@ -62,11 +62,9 @@ export async function make() {
     copy("pages/robots.txt", "robots.txt"),
     copy("../share/review/page/views.css", "views.css"),
     copy("../App/Resources/MapAssets/style-dark.json", "style-dark.json"),
-    copy("../App/Resources/MapAssets/style-light.json", "style-light.json"),
     copy("../App/Resources/MapAssets/fonts", "fonts"),
     copy("../site/public/fonts", "fonts/national-park"),
-    copy("../Design/logo/logo.svg", "logo.svg"),
-    copy("../Design/logo/logo-on-dark.svg", "logo-on-dark.svg"),
+    copy("../Design/logo/logo-on-dark.svg", "logo.svg"),
     copy("../site/public/favicon.svg", "favicon.svg"),
     licenses(),
     mkdir(`${SITE}/maplibre`, { recursive: true }).then(async () => {

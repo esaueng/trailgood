@@ -4,7 +4,6 @@ import { Map as MapLibre, Marker, NavigationControl } from "/maplibre/maplibre-g
 // It also tells MapLibre where its worker is.
 import { serveTiles } from "../../share/review/page/map.js";
 
-const light = matchMedia("(prefers-color-scheme: light)");
 const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const lines = (trails) => ({
   type: "FeatureCollection",
@@ -13,7 +12,7 @@ const lines = (trails) => ({
 
 /** The style of the app for this one region, without heights, and our trails on top. */
 async function styleOf({ id, bbox, zooms }, trail, others) {
-  const style = await (await fetch(`/style-${light.matches ? "light" : "dark"}.json`)).json();
+  const style = await (await fetch("/style-dark.json")).json();
   const source = { type: "vector", tiles: [`ours://${id}/{z}/{x}/{y}`], bounds: bbox, minzoom: zooms[0], maxzoom: zooms[1] };
   const line = (name, from, paint) => ({ id: name, type: "line", source: from, layout: { "line-cap": "round", "line-join": "round" }, paint });
   return {
@@ -57,10 +56,5 @@ export async function showSpot(container, { region, trail, others, at: [lat, lon
   for (const name of ["role", "tabindex"]) spot.removeAttribute(name);
   spot.setAttribute("role", "img");
   spot.setAttribute("aria-label", "The spot of the photo");
-  const turn = async () => map.setStyle(await styleOf(region, trail, others), { diff: false });
-  light.addEventListener("change", turn);
-  return () => {
-    light.removeEventListener("change", turn);
-    map.remove();
-  };
+  return () => map.remove();
 }

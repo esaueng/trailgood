@@ -1,4 +1,4 @@
-/* The look of the admin site, dark or light as the device is, with the colors of DESIGN.md. What is said about the lines looks as in views.css of
+/* The look of the admin site: always dark, with the dark colors of DESIGN.md. What is said about the lines looks as in views.css of
    ../share/review, which comes before this. */
 
 @font-face {
@@ -14,40 +14,22 @@
 }
 
 :root {
-  color-scheme: light dark;
-  --lake: #0a4f57;
-  --on-lake: #ffffff;
-  --stop: #941210;
-  --on-stop: #ffffff;
-  --stop-ground: #fbe6e2;
-  --care: #6b4300;
-  --care-ground: #fdeecb;
-  --you: #0a47a9;
-  --ink: #0f2226;
-  --soft: #3c5155;
-  --paper: #ffffff;
-  --mist: #e9f2f1;
-  --line: #cbd9d8;
+  color-scheme: dark;
+  --lake: #97dddb;
+  --on-lake: #08262b;
+  --stop: #ff9a90;
+  --on-stop: #431512;
+  --stop-ground: #431512;
+  --care: #ffd27a;
+  --care-ground: #3a2a08;
+  --you: #7db4ff;
+  --ink: #f1f6f4;
+  --soft: #bacacc;
+  --paper: #0b1b1f;
+  --mist: #172b30;
+  --line: #33494f;
   --display: "National Park", -apple-system, sans-serif;
   --bar: calc(4.25rem + env(safe-area-inset-bottom));
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --lake: #97dddb;
-    --on-lake: #08262b;
-    --stop: #ff9a90;
-    --on-stop: #431512;
-    --stop-ground: #431512;
-    --care: #ffd27a;
-    --care-ground: #3a2a08;
-    --you: #7db4ff;
-    --ink: #f1f6f4;
-    --soft: #bacacc;
-    --paper: #0b1b1f;
-    --mist: #172b30;
-    --line: #33494f;
-  }
 }
 
 *,
@@ -569,10 +551,9 @@ body.mapping .steps button {
   width: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
-  .maplibregl-ctrl-icon {
-    filter: invert(1);
-  }
+#map .maplibregl-ctrl-icon,
+.spot-map .maplibregl-ctrl-icon {
+  filter: invert(1);
 }
 
 @media (max-width: 860px) {
