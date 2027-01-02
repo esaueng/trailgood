@@ -1,7 +1,9 @@
 // Invented photos in the storages, as the service keeps them, for the tests and for `pnpm try`.
 import { createHash } from "node:crypto";
 import { hold, reportHeld } from "../../share/photos/held.js";
-import { AT, toStore } from "../../share/photos/photo.js";
+import { PHOTOS } from "../../share/photos/gone.js";
+import { AT, entry, inOrder, toStore } from "../../share/photos/photo.js";
+import { putList } from "../../share/routes/gone.js";
 import { AT as ROUTES } from "../../share/routes/route.js";
 import { draw, square } from "./pictures.js";
 
@@ -29,8 +31,11 @@ export async function put({ photos, routes }, { number, account = 1, trail = "no
   await write(AT.check(id), { outcome: "person", open, sha256, bytes: bytes.length, width, height }, { outcome: "person" });
   if (isPublished) await write(AT.approved(id), { sha256 });
   for (const reason of reports) await write(AT.report(id, reason), {});
-  return { id, bytes, sha256 };
+  return { id, bytes, sha256, line: entry({ id, trail, at, month }, { sha256, bytes: bytes.length, width, height }) };
 }
+
+/** The list that hikers get, of what `put` gave. */
+export const list = ({ photos }, all) => putList(photos, inOrder(all.map(({ line }) => line)), 0, {}, null, PHOTOS);
 
 /** Makes what the check said unreadable. */
 export const damage = ({ photos }, id) => photos.put(AT.check(id), "{", { customMetadata: { outcome: "person" } });
@@ -55,17 +60,20 @@ const INVENTED = [
   { thing: "path", account: 6, open: ["sexual", "child"], month: "2026-08" },
   { thing: "tree", account: 2, open: ["elsewhere"], month: "2025-05" },
   { thing: "path", account: 7 },
-  { thing: "bridge", account: 1, open: [], isPublished: true },
+  ...["2026-12", "2026-10", "2026-10", "2026-07", "2026-11", "2026-12"].map((month, number) => ({ thing: ["bridge", "tree", "sign", "path", "car", "hiker"][number], account: 1 + number, open: [], month, isPublished: true })),
 ];
 
 export async function seedPhotos(stores, trails) {
   const good = trails.filter(({ lines }) => lines[0].length > 20);
-  for (const [number, { thing, size, ...one }] of INVENTED.entries()) {
+  const published = [];
+  for (const [number, { thing, size, ...about }] of INVENTED.entries()) {
     // A few trails, each with more than one photo.
     const { id: trail, lines: [line] } = good[((number % 4) * 97) % good.length];
     const [lon, lat] = line[Math.floor(line.length * (0.2 + (number % 5) * 0.14))];
-    await put(stores, { number, trail, at: [lat, lon].map((degrees) => Number(degrees.toFixed(4))), ...one, picture: await draw(thing, size) });
+    const one = await put(stores, { number, trail, at: [lat, lon].map((degrees) => Number(degrees.toFixed(4))), ...about, picture: await draw(thing, size) });
+    if (about.isPublished) published.push(one);
   }
+  await list(stores, published);
   // One whose check is damaged. Hikers had it, and somebody reported it.
   const { id: broken } = await put(stores, { number: 30, account: 8, trail: good[0].id, open: [], reports: ["private"] });
   await damage(stores, broken);

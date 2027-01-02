@@ -12,6 +12,7 @@ const REASONS = {
   elsewhere: "Not about a trail",
   place: "Not from this spot",
   double: "We have one like it",
+  copyright: "Somebody else says it is theirs",
   advertising: "Advertising",
   weapons: "About a weapon, drugs, alcohol or tobacco",
   hate: "Hate against people",

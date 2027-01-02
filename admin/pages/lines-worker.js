@@ -64,6 +64,20 @@ const can = {
       others: all.filter((one) => !isOwn(one) && one.lines.some((line) => line.some((place) => isIn(place, area)))),
     };
   },
+  /** The names of trails, by ID, for `[trail, [lat, lon]]` each. One that our data doesn't have there is missing. */
+  async names(all) {
+    await maps.open();
+    const regions = new Map();
+    for (const [trail, [lat, lon]] of all) {
+      const [region] = maps.regionsFor([[lon, lat]]);
+      if (region) regions.set(region, (regions.get(region) ?? new Set()).add(trail));
+    }
+    const names = new Map();
+    await Promise.all([...regions].map(async ([region, wanted]) => {
+      for (const { id, name } of await trailsOf(region)) if (wanted.has(id)) names.set(id, name);
+    }));
+    return names;
+  },
   async openMap(id) {
     const region = maps.index.regions.find((one) => one.id === id);
     await maps.openMap(region);

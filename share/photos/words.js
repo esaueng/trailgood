@@ -22,4 +22,8 @@ export const REASONS = {
   weapons: "This photo seems to be about a weapon, alcohol, tobacco or drugs. Pick one of the trail.",
   advertising: "This photo looks like advertising. Pick one of the trail.",
   elsewhere: "This photo doesn't seem to be about a trail. Pick one that helps others on the way.",
+  // Only a person says these.
+  place: "This photo doesn't seem to be from that spot on the trail. Move the spot or pick another one.",
+  double: "There is a photo like this one already. Pick another one.",
+  copyright: "Somebody told us that this photo is theirs. Pick one you took yourself.",
 };

@@ -4,8 +4,10 @@
 // It needs two storages: PHOTOS_STORE, and ROUTES for the accounts and for blocking them. Without both, photos aren't switched on.
 // None of this asks the service whether it is on. So it goes on working when that is "closed". Held photos are in held.js.
 import { approve, decline, keep, overview, readPhoto, readPicture, takeDown } from "../share/photos/review.js";
+import { AT } from "../share/photos/photo.js";
 import { Problem as Said } from "../share/routes/problem.js";
 import { block, unblock } from "../share/routes/review.js";
+import { jsonOf, linesOf } from "../share/routes/route.js";
 import { Problem, say, tell } from "./answers.js";
 import { can, showing } from "./pages/photo-rules.js";
 
@@ -46,6 +48,19 @@ export async function count(env) {
   const { waiting, reported } = await within(env, overview);
   // One that was reported is never also among those that wait.
   return tell({ on: true, waiting: waiting.length, reported: reported.length });
+}
+
+/**
+ * All that hikers get now, as on their list: where each was taken, and in which month. No picture and no account. Somebody who wants a photo taken down
+ * can only say what they saw, so the page has to find it by that. One that was just approved or reported comes onto the list or goes from it within minutes.
+ */
+export async function published(env) {
+  if (!isOn(env)) return tell({ on: false });
+  return within(env, async ({ photos }) => {
+    const there = await photos.get(AT.list);
+    const all = there ? linesOf(await there.text()).map(jsonOf).filter(Boolean) : [];
+    return tell({ on: true, photos: all.map(({ id, trail, at, month }) => ({ id, trail, at, month })) });
+  });
 }
 
 /** What is known about a photo, with how it may be shown. */
