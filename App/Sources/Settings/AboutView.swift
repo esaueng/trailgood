@@ -87,12 +87,12 @@ struct LicensesView: View {
                 }
             }
             GroupName("Names of others")
-            Text(
-                "Apple, Apple Watch and iPhone are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Apple Health is a trademark and App Store a service mark of Apple Inc. OpenStreetMap is a trademark of the OpenStreetMap Foundation."
+            SmallPrint(
+                "Apple, Apple Watch and iPhone are trademarks of Apple Inc., registered in the U.S. and other countries and regions."
             )
-            .foregroundStyle(.ink)
-            Text("TrailGood is independent: neither they nor the agencies whose data it uses run or endorse it.")
-                .foregroundStyle(.ink).padding(.top, 8)
+            SmallPrint("Apple Health is a trademark and App Store a service mark of Apple Inc.")
+            SmallPrint("OpenStreetMap is a trademark of the OpenStreetMap Foundation.")
+            SmallPrint("TrailGood is independent: neither they nor the agencies whose data it uses run or endorse it.")
         }
         .onMap(MapScene())
     }
