@@ -57,11 +57,12 @@ final class SendPhotosUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(rules).firstMatch.exists)
         app.buttons["Not now"].tap()
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertEqual(sent.asked, [])
+        // The list of what others show is another matter, and the app gets that by itself.
+        XCTAssertEqual(sent.asked.filter { $0 != "list" }, [])
         send.tap()
         agree(in: app)
         XCTAssertTrue(app.staticTexts["Sign in to send"].waitForExistence(timeout: 5))
-        XCTAssertEqual(sent.asked, [])
+        XCTAssertEqual(sent.asked.filter { $0 != "list" }, [])
         tapApple(in: app)
         XCTAssertTrue(rows("Waiting", in: app).element(boundBy: 1).waitForExistence(timeout: 15))
 

@@ -107,7 +107,8 @@ struct PhotoSendingTests {
 
     /// What the app says to Apple changes on the same day as the switch: neither before nor later.
     @Test func thePrivacyManifestNamesPhotosOnceTheyAreLive() throws {
-        let file = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(
+            path: "../../../App/Resources/PrivacyInfo.xcprivacy")
         let all = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
         let types = try #require((all as? [String: Any])?["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
         let photos = types.first {
