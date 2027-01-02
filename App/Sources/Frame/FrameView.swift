@@ -285,6 +285,8 @@ struct PageView: View {
             if let edition, let plan = model.routes.first(where: { $0.id == id }) {
                 PublishView(plan: plan, edition: edition)
             }
+        case .sendPhotos(let recording): if let edition { SendPhotosView(recording: recording, edition: edition) }
+        case .checkPhotos(let photos): if let edition { CheckPhotosView(photos: photos, edition: edition) }
         case .hikerRoute(let id): if let edition { HikerRouteView(id: id, edition: edition) }
         case .hikerRoutes(let word): HikerRoutesView(word: word)
         case .draw(let drawing): if let edition { DrawView(drawing: drawing, edition: edition) }
@@ -298,6 +300,7 @@ struct PageView: View {
         case .watch: if let edition { WatchView(edition: edition) }
         case .data: DataView()
         case .published: PublishedView()
+        case .sentPhotos: SentPhotosView(edition: edition)
         case .help: HelpView()
         case .about: if let edition { AboutView(edition: edition) }
         case .licenses: LicensesView()

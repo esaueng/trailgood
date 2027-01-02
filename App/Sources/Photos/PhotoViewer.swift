@@ -55,7 +55,12 @@ struct PhotoViewer: View {
         }
         .background(.paper)
         .sheet(isPresented: $asksToRemove) {
-            AskSheet(title: "Remove this photo?", texts: ["TrailGood deletes its copy. Nothing changes in Photos."]) {
+            AskSheet(
+                title: "Remove this photo?",
+                texts: ["TrailGood deletes its copy. Nothing changes in Photos."]
+                    + [model.sentPhotos.entry(of: shown).flatMap { SentPhotoWords.beforeDeleting([$0]) }]
+                    .compactMap(\.self)
+            ) {
                 Button("Remove") {
                     asksToRemove = false
                     remove(all, index)
@@ -86,6 +91,7 @@ struct PhotoViewer: View {
     private func remove(_ all: [HikePhoto], _ index: Int) {
         guard all.indices.contains(index) else { return }
         do {
+            try model.sentPhotos.forget(photo: all[index].id)
             try model.photos.remove(all[index].id, of: hike)
             let left = model.photos.of(hike) ?? []
             if let next = left.indices.contains(index) ? left[index] : left.last { shown = next.id }

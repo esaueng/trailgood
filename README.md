@@ -125,6 +125,10 @@ and your email address. Every iPhone gets the whole list of these routes from th
 `share.trailgood.app` at most once a day, and over Wi-Fi the newest 200 pictures of each region whose map it has, always in the order of the
 list. So the service can tell the regions, and not which trail or photo somebody looks at.
 
+**Showing photos to other hikers** is built and switched off (`HikerPhotos.isLive`), so for now your photos go nowhere. Once it is on,
+only the photos go that you pick, after you have seen each as others get it: a smaller picture with nothing hidden in it
+(`ReadyPhoto.swift`), a spot on the trail and the month. Faces and number plates are blurred on the phone before that.
+
 Apart from these, the iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends
 nothing about you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
 not GitHub's, not OpenStreetMap's and not an agency's. The map
@@ -243,6 +247,8 @@ warn once) are the model for the off-trail warning.
   camera that is set to another one, or whose clock is off, the photo can be at the wrong place of the hike, unless it has a
   location of its own that is more than 500 m from there. Photos have only been tried with drawn pictures in the simulator. They can't
   be zoomed yet.
+- The blurs on a photo for others come from Apple's Vision, which has no search for number plates: the app looks for text that
+  could be one, and for some of it only on a vehicle. Both can miss some. That has only been tried with drawn faces and plates.
 - A file that is opened during a hike shows once the hike has ended.
 - The height lines come from a model of the ground with a point about every 15 yards, made smoother to keep the files
   small. A small cliff or a sharp dune can be missing or lie a little off.

@@ -665,6 +665,30 @@ sheet and the camera. The map itself is never a new one.
     others are there all the same: "Couldn't load 2 photos. They may only be in iCloud. Try again with a connection."
   - When the watch brings more of the hike, its photos get their places anew on that line, by the same rules, also on an open page.
   - Say "changes nothing in Photos", never that the original is still there: the hiker can have deleted it.
+- **Showing photos to other hikers** is one quiet line, "Show photos to other hikers", under the photos of a finished hike. Nothing
+  else ever asks, and without a photo it isn't there. The line says how many were sent. It is switched off so far.
+  - First the hiker picks. Each photo has a round mark in its corner, and a picked one an edge of Lake. One that can't go is pale,
+    has no mark, and says why under it: "No place", "Not on a trail". A sentence under the pictures says what that means.
+  - Then each one stands by itself, exactly as others would get it: the very picture that goes, with its blurs, the spot on a small
+    map, the trail and the month. Only the last one has "Send", so nobody sends one that they haven't come by.
+  - The spot is the one of the walk, put on the nearest trail within 160 ft (50 m). A slider moves it along the way
+    walked, half a mile to both sides. The dot moves at once and the map stays.
+  - Faces and number plates are blurred before the hiker sees the photo. Always say that we can miss some. In "Blur more, or less"
+    the photo is as large as the screen: a tap adds a blur or takes one away, and two fingers look closer. Each blur has a white
+    edge there. What is under it is gone for good in the picture that goes, and still there in the hiker's own.
+  - Before the first photo, one screen says what the hiker agrees to, in four short parts: own photos that others may see,
+    no children and nobody who hasn't agreed, who looks at it before others do, and taking it back with the one exception. The
+    company that checks it is named there, as Apple asks for that. "How this works" has the rest. Right over the button, and
+    again each time over "Send", stands "By sending you confirm that you're 18 or older and took this photo yourself." With the
+    largest text the buttons are at the end of it all. Changing what it says needs a new number in `HikerPhotos.asked` once
+    anybody has said yes, and everybody is asked again.
+  - "Sign in with Apple" comes only after that yes, with the account that routes have too.
+  - Each one says how it stands: "Not sent yet", "Waiting", "Shown to others", "Hidden while we look at it", "Can't be used",
+    "Taking it back". "Can't be used" always comes with its reason, in the words of `share/photos/words.js`, and never accuses:
+    the check can be wrong. Without a reason that the app knows it says only "We can't use this photo. Pick another one."
+  - "Photos you sent" under "Your data" has all of them, also from another iPhone, and the same account as "Published routes".
+  - Removing a photo and deleting a hike take the sent copy back first, and the question says so. When that can't be written
+    down, the photo stays.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also
   right after the hike. Nothing else ever asks: no question, no badge, and nothing during a hike. The line says how it
   stands: "Waiting", "Sent", "Taken back".

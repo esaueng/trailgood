@@ -105,7 +105,11 @@ struct SavedHikeView: View {
                                     ? "Your Apple Watch also saved it to Apple Health. Remove it there too? If that doesn’t work from your iPhone, TrailGood tells you."
                                     : "Your Apple Watch also saved it to Apple Health, where it stays. You can delete it in the Health app."
                         ])
-                    + [PhotoWords.beforeDeleting(photos.count), model.sending.textBeforeDeleting([recording])]
+                    + [
+                        PhotoWords.beforeDeleting(photos.count),
+                        SentPhotoWords.beforeDeleting(model.sentPhotos.entries(of: recording.id)),
+                        model.sending.textBeforeDeleting([recording]),
+                    ]
                     .compactMap(\.self)
             ) {
                 if canTry {

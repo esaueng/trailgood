@@ -54,7 +54,7 @@ public protocol PhotoListBox: Sendable {
 
         private func ask(_ request: URLRequest, atMost limit: Int) async throws(RouteBoxProblem) -> Data {
             let (data, status): (Data, Int)
-            do { (data, status) = try await Answer(atMost: limit).of(session.dataTask(with: request)) } catch {
+            do { (data, status) = try await WebAnswer(atMost: limit).of(session.dataTask(with: request)) } catch {
                 throw WebRouteBox.neverLeft.contains((error as? URLError)?.code ?? .unknown) ? .noConnection : .notNow
             }
             switch status {
