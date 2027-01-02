@@ -61,17 +61,22 @@ export async function unreadableIn(storage) {
   return Number.isSafeInteger(number) && number > 0 ? number : 0;
 }
 
-/** A few at a time: a Worker may have six requests under way. Stops at the first that throws. */
+/**
+ * A few at a time: a Worker may have six requests under way. Once one throws, none is begun any more, and this throws the same when those under way are
+ * over. Until then nobody may take it for done: what comes after it, or another turn, would have them beside it.
+ */
 export async function each(items, work, atOnce = 5) {
   const left = [...items];
+  const failed = [];
   await Promise.all(Array.from({ length: atOnce }, async () => {
     try {
       while (left.length) await work(left.shift());
     } catch (error) {
       left.length = 0;
-      throw error;
+      failed.push(error);
     }
   }));
+  if (failed.length) throw failed[0];
 }
 
 export const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
