@@ -282,4 +282,9 @@ What comes next is in the [roadmap](ROADMAP.md).
 
 ## License
 
-Code: [Apache 2.0](LICENSE). Hike data: ODbL 1.0. Others: [NOTICE](NOTICE).
+Code: [Apache 2.0](LICENSE). Hike data: ODbL 1.0. Others: [NOTICE](NOTICE). The name TrailGood and its logo are not part of
+the license: [how you can use them](TRADEMARK.md).
+
+Apple, Apple Watch, iPhone and watchOS are trademarks of Apple Inc., registered in the U.S. and other countries and regions.
+Apple Health is a trademark and App Store a service mark of Apple Inc. OpenStreetMap is a trademark of the OpenStreetMap
+Foundation. TrailGood is independent: neither they nor the agencies whose data it uses run or endorse it.

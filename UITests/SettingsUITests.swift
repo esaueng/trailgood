@@ -249,6 +249,11 @@ final class SettingsUITests: XCTestCase {
             XCTAssertTrue(show.waitForNonExistence(timeout: 5), name)
             XCTAssertEqual(license.count, before + 1, name)
         }
+        let marks = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'are trademarks of Apple Inc.'"))
+            .firstMatch
+        scroll(to: marks, in: app)
+        XCTAssertTrue(marks.isHittable)
+        keepPicture(of: app, "Names of others")
         // Back the way it came.
         closePages(in: app)
         XCTAssertTrue(app.staticTexts["Hikes"].exists)

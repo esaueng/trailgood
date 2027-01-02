@@ -86,6 +86,13 @@ struct LicensesView: View {
                         .accessibilityLabel("Show the license of \(name)").padding(.top, 8)
                 }
             }
+            GroupName("Names of others")
+            Text(
+                "Apple, Apple Watch and iPhone are trademarks of Apple Inc., registered in the U.S. and other countries and regions. Apple Health is a trademark and App Store a service mark of Apple Inc. OpenStreetMap is a trademark of the OpenStreetMap Foundation."
+            )
+            .foregroundStyle(.ink)
+            Text("TrailGood is independent: neither they nor the agencies whose data it uses run or endorse it.")
+                .foregroundStyle(.ink).padding(.top, 8)
         }
         .onMap(MapScene())
     }

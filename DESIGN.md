@@ -139,6 +139,15 @@ letter: "Start hike". No exclamation marks.
 - Direction: "to your left" only while the phone knows which way you are facing. Otherwise "northwest".
 - Date: "December 26", the day it was where the hiker is. Add the year when it isn't this one.
 
+**Names of others**
+
+- "iPhone" and "Apple Watch" have no plural and are never part of our name. Those of other hikers are "other phones".
+- TrailGood is "on the App Store". "Sign in with Apple" is a name: "Sign in with Apple didn't work", not "the sign-in with
+  Apple".
+- Agencies, parks and trails are named as sources and places, without their logos, and never as if they stood behind us.
+- Whose marks they are stands once in each place: at the foot of the website's first page, in the app under "Licenses and
+  thanks", and in the README.
+
 ### Closures
 
 Never stronger than the data, and always with who said it and when. It is the first thing under the hike's name.

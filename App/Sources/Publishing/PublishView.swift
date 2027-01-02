@@ -199,7 +199,7 @@ struct PublishView: View {
                     "Nobody else gets it before that. We may not use it, and then you see why here.")
                 FactLine(
                     "You can take it back", nil,
-                    "At any time. It’s gone from other iPhones with their next look for new trails. Whoever has saved a copy keeps it."
+                    "At any time. It’s gone from other phones with their next look for new trails. Whoever has saved a copy keeps it."
                 )
                 FactLine(
                     "You sign in with Apple", nil,
