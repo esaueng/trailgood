@@ -5,7 +5,7 @@ import { answer, JSON_TYPE, NOTHING_YET, sent, session, tell } from "../routes/a
 import { putList, takeOff } from "../routes/gone.js";
 import { AT as ROUTES, idOf, isID, jsonOf, linesOf, numberOf, Refused } from "../routes/route.js";
 import { ACCOUNT } from "../routes/service.js";
-import { editPhotos, forget, mark, openReports, PHOTOS, takenBack, without } from "./gone.js";
+import { drop, editPhotos, forget, mark, openReports, PHOTOS, putAwayIfClosed, takenBack, without } from "./gone.js";
 import { isOverdue } from "./held.js";
 import { AT, PHOTO, photoIn, REPORTS, toStore } from "./photo.js";
 import { nameOf } from "./picture.js";
@@ -99,6 +99,9 @@ async function send(request, env) {
   };
   const wasThere = await isSame();
   if (wasThere === false) throw new Refused(409, "taken");
+  // It is just being deleted, as when the account was blocked a moment ago. What is left of it would count for this one, or take it along.
+  const check = await storage.head(AT.check(id));
+  const isGoing = check && (!wasThere || check.customMetadata?.closed === "yes");
   // First the account, as what it doesn't know of couldn't be taken back.
   let isDecided = false;
   const signedOut = () => {
@@ -107,10 +110,10 @@ async function send(request, env) {
   await editPhotos(env, account, ({ photos, gonePhotos }, { sessions }) => {
     if (!sessions.includes(name)) signedOut();
     if (gonePhotos.includes(id)) throw new Refused(410, "takenBack");
-    if (Object.hasOwn(photos, id)) {
-      isDecided = photos[id] !== null;
-      return undefined;
-    }
+    isDecided = Object.hasOwn(photos, id) && photos[id] !== null;
+    if (isDecided) return undefined;
+    if (isGoing) throw new Refused(503);
+    if (Object.hasOwn(photos, id)) return undefined;
     const waiting = Object.values(photos).filter((so) => so === null).length;
     if (Object.keys(photos).length >= PHOTO.photos || waiting >= PHOTO.waiting) throw new Refused(409, "tooMany");
     return { photos: { ...photos, [id]: null } };
@@ -133,7 +136,8 @@ async function send(request, env) {
   const now = await routes.get(ROUTES.account(account));
   const own = now && JSON.parse(await now.text());
   if (!own || own.deleting || !Object.hasOwn(own.photos ?? {}, id)) {
-    await storage.delete([AT.received(id), AT.photo(id)]);
+    // Like any other, as the check may look at it already.
+    await drop(env, [id]);
     throw own && !own.deleting ? new Refused(410, "takenBack") : new Refused(401, "signIn");
   }
   return tell(201);
@@ -172,13 +176,16 @@ async function takeBack(request, env) {
 /** Whether others could have got it: a person has said yes. */
 const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id)));
 
-async function report(request, { PHOTOS_STORE: storage }) {
+async function report(request, env) {
+  const storage = env.PHOTOS_STORE;
   const { id, reason: word } = await sent(request);
   if (!isID(id) || typeof word !== "string") throw new Refused(400, "unreadable");
   const reason = REPORTS.includes(word) ? word : "other";
   // Nothing for what nobody else has, or anybody could fill the storage. And nothing when a person has looked at just that and left the photo.
   if (!(await wasShown(storage, id)) || !(await openReports(storage, id, [reason])).length) return say(204);
   const isNew = await storage.put(AT.report(id, reason), '{"format":1}', { onlyIf: NOTHING_YET });
+  // Somebody may be about to delete it, and have looked for reports already.
+  await putAwayIfClosed(env, id);
   // Once more when an earlier try was cut off, but not for each that comes after it.
   if (isNew || (await isOnList(storage, id))) await takeOff(storage, new Set([id]), PHOTOS);
   return say(204);

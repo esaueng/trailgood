@@ -39,7 +39,7 @@ const shaIn = (text) => {
 export async function overview({ photos, routes }) {
   const withMore = { include: ["customMetadata"] };
   // A mark comes after its photo. So the photos are last, and what is missing then is gone.
-  const [refused, approved, reports] = [await namesIn(photos, "refused"), await namesIn(photos, "approved"), reportsIn(await namesIn(photos, "reports"))];
+  const [refused, approved, reports] = [new Set([...(await namesIn(photos, "refused")), ...(await namesIn(photos, "handed"))]), await namesIn(photos, "approved"), reportsIn(await namesIn(photos, "reports"))];
   const checks = new Map();
   for await (const [id, { customMetadata }] of inFolder(photos, "checks", withMore)) checks.set(id, customMetadata?.outcome);
   // Not every storage gives the metadata with the names.
@@ -97,11 +97,13 @@ export async function readPhoto(stores, id) {
   const said = await textAt(photos, AT.check(id));
   const check = said === undefined ? { outcome: "waits" } : storedCheck(said);
   if (!check) throw unreadable("What the check said about this photo");
-  if (!isForPeople(check.outcome)) return null;
+  // Closed: it is settled that it goes.
+  if (!isForPeople(check.outcome) || check.closed) return null;
 
   const { open, sha256, bytes, width, height } = check;
   const read = { id, trail, at, month, account, state: "waiting", open, ...(await reportsOf(photos, id)), sha256, bytes, width, height };
   const refused = await textAt(photos, AT.refused(id));
+  if (await photos.get(AT.handed(id))) return { ...read, state: "refused", reason: "other" };
   if (refused !== undefined) return { ...read, state: "refused", reason: reasonIn(refused) };
   const approved = await textAt(photos, AT.approved(id));
   if (approved !== undefined && shaIn(approved) === sha256) {
@@ -161,6 +163,7 @@ const refuse = (states) => async (stores, id, reason) => {
     const check = storedCheck((await textAt(stores.photos, AT.check(id))) ?? "");
     photo = { open: check?.open, ...(await reportsOf(stores.photos, id)) };
   }
+  if (await stores.photos.get(AT.handed(id))) throw new Problem("locked", "Somebody has handed this photo over to those that are held.");
   if (isLocked(photo)) throw new Problem("locked", "This photo may be evidence, as it may show a child and something sexual. It can only be handed over to those that are held.");
   await write(stores.photos, AT.refused(id), { reason });
 };

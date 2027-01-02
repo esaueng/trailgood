@@ -656,10 +656,11 @@ the review never write the same file**, the account comes first, and what a hike
 | `photos/<id>` | Worker | The photo without its picture. The account is in its metadata too |
 | `received/<id>` | Worker | The picture as it came, only until the check has an outcome |
 | `pictures/<id>` | Worker | The picture as it was drawn anew. The only one that a model or anybody else gets |
-| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried. While somebody is at it also since when, so that no second turn asks for the same photo. The outcome is in its metadata too |
+| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried. While somebody is at it also since when, so that no second turn asks for the same photo. With `"closed":true` it is settled that the photo goes: see [who is first](#who-is-first). The outcome is in its metadata too |
 | `reports/<id>/<reason>`, `going/<id>`, `list` | Worker | As for routes |
 | `approved/<id>` | Review | A person's yes: `{"format":1,"sha256":"…"}`, of the picture as they saw it. With that it goes onto the next list |
-| `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before a yes, so this also takes one down. With `"held":true` a person has already put it away |
+| `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before a yes, so this also takes one down. |
+| `handed/<id>` | Review | `{"format":1,"looked":"…"}`: a person hands it over to those that are [held](#what-is-held), and when they saw it clearly, if they did. Nobody can say "no" to it after that |
 | `kept/<id>` | Review | `{"format":1,"reasons":[…]}`: the reports that a person has looked at, and left the photo as it is |
 
 Each ends with `.json`, and those in `received/` and `pictures/` with `.jpg`.
@@ -671,6 +672,9 @@ the reason why it was refused. An account from before has neither, and that is t
   without its photo goes after an hour.
 - **Taking back** goes like [for routes](#what-is-stored): first the mark in `going/`, then the account forgets it, then it goes off the list and out of the storage, and last the mark. A
   report only takes it off the list. Both are done before the service answers.
+- **While the check looks at a photo, nothing of it is deleted.** It takes as long as an answer does, or ten minutes when a turn was cut off. Taking it back works at once all the same: the account doesn't have it any more, nobody
+  gets to see it, and the timer deletes it.
+- **The same ID again**, such as after the account was unblocked, is a 503 while something of the one before is still there.
 - **R2 writes the same file once a second.** When many take something back in the same moment, some can get a 503. What they wanted is noted by then, and the timer does the rest.
 - **Damaged files** are left out, counted in `unreadable`, and never written over. They keep nobody else's photo from the list. When an account can't be read, what is on the list stays and nothing new comes.
 
@@ -681,13 +685,16 @@ the reason why it was refused. An account from before has neither, and that is t
 
 ### The timer
 
-Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and two turns can run at once: the next one goes on, and no photo is looked at twice. In this order:
+Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and two turns can run at once: the next one goes on, and nobody asks twice about the same photo after an answer. In this order:
 
 1. It finishes what was cut off: deleting accounts and taking back.
 2. It carries out what was decided: refused photos go, those of blocked accounts too, and those that the check has no outcome for after **30 days**. Those are `refused` with `other`. What may be evidence is
    [put away](#what-is-held) first.
 3. It makes the list, if something changed. At most 100 new ones come onto it in a turn.
 4. It has the check look at what waits: at most 20 photos in a turn and 3 at once, those first that nobody has looked at for the longest time. It stops when the check is switched off or there is no money.
+   **When an answer never comes**, as the call failed, took more than two minutes, or the Worker was stopped, a model may have refused. So nobody asks again: the photo is [put away](#what-is-held), and the turn stops asking.
+   One that waits because the check itself said so, or whose new picture couldn't be stored, is asked about again.
+5. It finishes deleting alerts that a person has cleared.
 
 So a photo is public 5 minutes after the "yes" at most, and a "no" is done by then. Until then, a phone can still get one that a person has taken down. A report or taking back is faster, as that doesn't wait for the timer.
 
@@ -696,7 +703,8 @@ So a photo is public 5 minutes after the "yes" at most, and a "no" is done by th
 A photo that may be the worst there is isn't just deleted. It is an **alert that one person settles soon: delete it, or report it.** That is the work of one module, `photos/held.js`, and of no other. It has a storage of its own,
 `trailgood-held-photos`, bound as `HELD`, which as few people as possible may open. What gets there:
 
-- **What the check holds:** a child and something sexual can both not be ruled out, or a model refused to look.
+- **What the check holds:** a child and something sexual can both not be ruled out, or a model refused to look. One refusal is enough, and nobody asks again.
+- **What the check was asked about without an answer that we know of.** Most of these will be harmless. But a refusal could be among them.
 - **What a person hands over** while they review.
 - **What may be evidence** (`isLocked`): a child and something sexual are both open from the check or were reported, in any mix, also if a person left it after that. Nobody can say "no" to such a photo,
   only hand it over. And when it is about to go because the hiker took it back, the account is deleted or blocked, or for any other reason, it is put away first. If that fails, it stays where it is, on no
@@ -706,7 +714,8 @@ The hiker only sees `refused` with `other`, or nothing when they took it back.
 
 **What happens then:**
 
-- **Harmless, or nothing to report:** `clearHeld` deletes it. Only after somebody has looked, and that is written down with the time. An alert without any picture can be deleted without that.
+- **Harmless, or nothing to report:** `clearHeld` deletes it. Only after somebody has looked, and that is written down with the time. An alert without any picture can be deleted without that. What stays is the name of its
+  folder (the ID and the SHA-256) and when it was cleared, so that it doesn't come back.
 - **To report:** the person reports it to the CyberTipline of NCMEC and enters its number with `reportHeld`. Nobody has to look for that. It keeps what is still there of the account and its other photos too, blocks the
   account, and keeps all of it for **one year**.
 - **After that year** `held` counts it as `due`, and a person deletes it with `forgetHeld`. Nothing here ever deletes one by itself, also not when the hiker deletes their account.
@@ -717,10 +726,24 @@ Each has a folder `v1/<id>-<SHA-256 of the picture as it came>/`:
 
 | | |
 |---|---|
-| `came.jpg`, `drawn.jpg` | The picture as it came, if it is still there, and as it was drawn anew. The first is deleted as soon as the check is done, so only what the check held has it |
+| `came.jpg`, `drawn.jpg` | The picture as it came, if it is still there, and as it was drawn anew. The first is deleted as soon as the check is done, so only what the check held has it. The second can be missing when something was cut off |
 | `about.json` | What is known: ID, account, trail, place, month, when it came, why it is here, and the length and SHA-256 of each picture |
 | `looked.json` | When a person first looked |
-| `others/…`, `report.json` | Once it is reported: what was there of the account, as it was, and the number, the time and until when to keep it |
+| `settled.json` | What a person decided, once and for good: `"cleared":true`, or the number of the report, the time and until when to keep it |
+| `others/…`, `report.json` | Once it is reported: what was there of the account, as it was. Last `report.json`: all of it is there and the account is blocked. Until then the alert still waits, with its number |
+
+#### Who is first
+
+Two things can happen at once, and each can be cut off. R2 can write a file only if it is still as it was, but it can't delete one that way. So each of these is settled by writing one file, before anything is deleted:
+
+| | The file | So |
+|---|---|---|
+| Somebody wants a photo to go, for whatever reason, and the check looks at it | `checks/<id>`, only if it is as it was read | Either it is `closed`, and nobody asks about it any more. Or the check is at it, and then it stays until the answer is there |
+| Somebody wants it to go, and another person reports it or hands it over | The report or `handed/<id>` on one side, `closed` on the other. Each writes its own first and then looks for the other | One of them sees the other, and puts it away. What is reported after it was closed is as good as reported after it was deleted: it is still put away if its picture is there |
+| One person clears an alert, and another one reports it | `settled.json`, only if there is none | The first one counts. The other gets `gone` or `reported`. Nothing is deleted before it is written |
+| An alert was cleared, and what is left of the photo is put away again | `settled.json`, which stays | It doesn't come back |
+
+`checks/<id>` is the last that goes, but for `going/<id>`.
 
 ### The modules for reviewing photos
 
@@ -734,7 +757,7 @@ deleted, is `gone` or `blocked`. And what a person has said "yes" to goes onto t
 | `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, settled, reason, sha256, bytes, width, height }`, or `null` when it is gone or the check isn't done | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them. `reports`: what nobody has looked at yet. `settled`: the reports that a person has looked at and left |
 | `readPicture(stores, id)` | The bytes of the JPEG, or `null` | |
 | `approve(stores, photo)` | nothing | `photo` as it was read and **shown**. With a report that it doesn't have, this is `changed` |
-| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden. `locked` when it may be evidence: then `handOver` is the way |
+| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
 | `keep(stores, photo)` | nothing | `photo` as it was read and **shown**. Only the `reports` that it has are settled. It is shown again if there is no other by then, and else this is `changed` |
 
 | `isLocked(photo)` | `true` or `false` | Whether it [may be evidence](#what-is-held), from `open`, `reports` and `settled` of `readPhoto` |
@@ -746,14 +769,14 @@ The codes of a `Problem` are those [for routes](#the-modules-for-the-review), an
 | | Gives | |
 |---|---|---|
 | `held(storage)` | `{ waiting, oldest, reported, due }` | How many wait and since when the oldest does, how many are kept after a report, and how many of those are over their year |
-| `listHeld(storage)` | `[{ name, state, held, arrived, because, looked, pictures, report, reportedAt, until }]` | The oldest first. `state` is `waiting` or `reported`. `pictures` has `came` and `drawn`, if they are there. `because` has `child` and `sexual`, each `yes`, `unsure` or `reported`, or `refused` when a model refused to look, or `person` when one handed it over |
+| `listHeld(storage)` | `[{ name, state, held, arrived, because, looked, pictures, report, reportedAt, until }]` | The oldest first. `state` is `waiting` or `reported`. `pictures` has `came` and `drawn`, if they are there. `because` has `child` and `sexual`, each `yes`, `unsure` or `reported`, or `refused` when a model refused to look, or `unanswered` when nobody knows what it said, or `person` when one handed it over. It can be `null` when something was cut off. One that is `waiting` and has a `report` was cut off: enter the same number again |
 | `readHeld(storage, name)` | The same and all of `about.json`, or `null` | Never a picture |
 | `lookAtHeld(storage, name, which)` | The bytes of `"drawn"` or `"came"`, or `null` | Notes first that somebody looked. If that fails, there is no picture. So only ask for it when the person really wants to see it |
-| `clearHeld(storage, name)` | nothing | `unseen` when nobody has looked, `reported` when it has to be kept |
-| `reportHeld(stores, name, number)` | nothing | `number`: what the CyberTipline gave, 1 to 20 digits as text, or this is `number`. When it was cut off, call it again with the same one |
+| `clearHeld(storage, name)` | nothing | `unseen` when nobody has looked, `reported` when it has to be kept, `gone` when somebody has cleared it already |
+| `reportHeld(stores, name, number)` | nothing | `number`: what the CyberTipline gave, 1 to 20 digits as text, or this is `number`. When it was cut off, call it again with the same one. `gone` when somebody has just cleared it, and `unreadable` when the number is noted but not all is there yet |
 | `forgetHeld(storage, name)` | nothing | `early` before its year is over, `state` when it wasn't reported |
 | `handOver(stores, id, { looked })` | nothing | For one that waits, is published or is hidden. `looked: true` only if the person has really seen the picture clearly, as a report has to be true about that. Otherwise nobody has looked at it yet |
-| `hold(storage, photo, pictures)`, `isOverdue(storage)` | | Only for the Worker |
+| `hold(storage, photo, pictures)`, `isOverdue(storage)`, `tidyHeld(storage)` | | Only for the Worker |
 
 ## Checking photos
 

@@ -7,14 +7,19 @@
 //   came.jpg, drawn.jpg   The picture as it came, and as it was drawn anew.
 //   about.json            What is known of it, written last. Whoever reads it ignores the fields that they don't know, so others can be added.
 //   looked.json           When a person first looked at it.
+//   settled.json          What a person decided: that it is nothing to report, or the number of the report, when that was, and until when to keep all of this.
 //   others/               Once it is reported: what was still there of the account and its other photos, each file as it was.
-//   report.json           The number of the report, when that was, and until when all of this has to be kept.
+//   report.json           Written last: all of that is there, and the account is blocked.
+//
+// settled.json is only written where there is none, so there is one decision and it stays, whoever else decides at the same time. Nothing is deleted
+// before it is there. An alert that was cleared leaves it behind, and nothing else. So whoever still has the photo and puts it away once more finds out.
 import { Problem } from "../routes/problem.js";
 import { block } from "../routes/review.js";
 import { AT as ROUTES, each, inFolder, isID, jsonOf, storedAccount } from "../routes/route.js";
 import { AT, isForPeople, marksOf, photosOf, storedCheck, storedPhoto } from "./photo.js";
 import { nameOf } from "./picture.js";
 
+const NOTHING_YET = new Headers({ "If-None-Match": "*" });
 /** ms. An alert that has waited longer than this stops the service, until somebody settles it. */
 const PATIENCE = 72 * 3_600_000;
 const NAME = /^[0-9a-f]{32}-(?:[0-9a-f]{64}|unknown)$/;
@@ -51,25 +56,41 @@ async function folders(storage, name = "") {
 }
 const filesOf = async (storage, name) => (NAME.test(name) && (await folders(storage, `${name}/`)).get(name)) || null;
 
-/** Writes what isn't there yet. The storage may be locked, and then it takes nothing where something is, whatever the condition. So `files` come first. */
+/** Writes what isn't there yet. `files` only saves the work. */
 async function once(storage, name, files, file, what) {
-  if (!files.has(file)) await storage.put(at(name, file), what, { onlyIf: new Headers({ "If-None-Match": "*" }) });
+  if (!files.has(file)) await storage.put(at(name, file), what, { onlyIf: NOTHING_YET });
+}
+
+/** What was decided about one: null when nothing is, `cleared`, or that it was reported. One that can't be read counts as reported, without a number. */
+const decisionOn = (storage, name) => jsonAt(storage, at(name, "settled.json"));
+const isCleared = (decision) => decision?.cleared === true;
+/** Deletes everything of one but the decision. */
+async function empty(storage, name) {
+  const files = (await folders(storage, `${name}/`)).get(name) ?? new Map();
+  await remove(storage, name, [...files.keys()].filter((file) => file !== "settled.json"));
+}
+async function remove(storage, name, files) {
+  for (let index = 0; index < files.length; index += 1000) await storage.delete(files.slice(index, index + 1000).map((file) => at(name, file)));
 }
 
 /**
  * Puts a photo away, with everything that a report would need. Done twice, it is there once, also when the rest was deleted in between. What isn't
- * known any more is left out: better that than not at all.
+ * known any more is left out: better that than not at all. One that a person has cleared isn't put away again.
  *
  * @param storage The one for held photos.
  * @param {{ id: string, account?: string, trail?: string, at?: number[], month?: string, asked?: number, sha256?: string, arrived?: Date, because?: object }} photo
- * `because` has the answers of the form that led to this (`child`, `sexual`), or `refused` when a model refused to look, or `person`.
+ * `because` has the answers of the form that led to this (`child`, `sexual`), or `refused` when a model refused to look, or `unanswered` when nobody knows
+ * what the check said, or `person`. `looked` is when a person saw it clearly before that.
  * @param {{ came?: Uint8Array, drawn?: Uint8Array }} pictures As it came, and as it was drawn anew.
  */
-export async function hold(storage, { id, account, trail, at: place, month, asked, sha256, arrived, because }, pictures) {
-  const name = `${id}-${sha256 ?? (pictures.came ? await nameOf(pictures.came) : "unknown")}`;
+export async function hold(storage, { id, account, trail, at: place, month, asked, sha256, arrived, because, looked }, pictures) {
   const same = await folders(storage, `${id}-`);
-  if (same.size && !sha256 && !pictures.came && !pictures.drawn) return;
+  // Without the photo and the picture as it came, what is left belongs to what was put away before: that always comes before those are deleted.
+  const sha = sha256 ?? (pictures.came && (await nameOf(pictures.came)));
+  const name = sha ? `${id}-${sha}` : ([...same.keys()][0] ?? `${id}-unknown`);
   const there = same.get(name) ?? new Map();
+  if (isCleared(there.has("settled.json") && (await decisionOn(storage, name)))) return empty(storage, name);
+  if (looked) await once(storage, name, there, "looked.json", JSON.stringify({ format: 1, at: looked }));
   const files = {};
   for (const [which, file] of Object.entries(PICTURES)) {
     const bytes = pictures[which];
@@ -79,6 +100,7 @@ export async function hold(storage, { id, account, trail, at: place, month, aske
   }
   // Last, so where this is, all is there.
   await once(storage, name, there, "about.json", JSON.stringify({ format: 1, id, account, trail, at: place, month, asked, arrived, held: new Date(), because, files }));
+  // Somebody can have cleared it meanwhile. Then nobody sees what was written here, and `tidyHeld` deletes it.
 }
 
 /** A year, by the calendar. */
@@ -88,26 +110,41 @@ function yearAfter(time) {
   return until.toISOString();
 }
 
-/** What is known of one without its pictures, and all that `about.json` says. */
+/** What is known of one without its pictures, and all that `about.json` says. Null for one that was cleared, also when its files aren't all gone yet. */
 async function read(storage, name, files) {
-  const [about, looked, report] = [await jsonAt(storage, at(name, "about.json")), files.has("looked.json") && (await jsonAt(storage, at(name, "looked.json"))), files.has("report.json") && (await jsonAt(storage, at(name, "report.json")))];
+  // Nothing else was left of it.
+  if (files.size === 1 && files.has("settled.json")) return null;
+  const decision = files.has("settled.json") && (await decisionOn(storage, name));
+  if (isCleared(decision)) return null;
+  const [about, looked] = [await jsonAt(storage, at(name, "about.json")), files.has("looked.json") && (await jsonAt(storage, at(name, "looked.json")))];
   // A time that can't be read is when the file was written.
   const time = (said, file) => (isTime(said) ? said : (files.get(file) ?? new Date()).toISOString());
   const written = [...files.values()].filter(Boolean).sort((a, b) => a - b)[0];
-  const reportedAt = report ? time(report.at, "report.json") : null;
+  const reportedAt = decision ? time(decision.at, "settled.json") : null;
   const row = {
-    name, state: report ? "reported" : "waiting",
+    // With a number but waiting: the report was cut off, and has to be entered once more.
+    name, state: files.has("report.json") ? "reported" : "waiting",
     // Without about.json, as when it was cut off: since the first of its files.
     held: isTime(about?.held) ? about.held : (written ?? new Date()).toISOString(),
     arrived: about?.arrived ?? null, because: about?.because ?? null, looked: looked ? time(looked.at, "looked.json") : null,
-    pictures: picturesIn(files), report: report?.number ?? null, reportedAt, until: report ? (isTime(report.until) ? report.until : yearAfter(reportedAt)) : null,
+    pictures: picturesIn(files), report: decision?.number ?? null, reportedAt, until: decision ? (isTime(decision.until) ? decision.until : yearAfter(reportedAt)) : null,
   };
-  return { row, about: about ?? {} };
+  return { row, about: about ?? {}, decision };
+}
+/** The same by name, with its files. Throws when there is none any more. */
+async function one(storage, name) {
+  const files = await filesOf(storage, name);
+  const known = files && (await read(storage, name, files));
+  if (!known) throw gone();
+  return { files, ...known };
 }
 
 async function rows(storage, isIt = () => true) {
   const found = [];
-  await each([...(await folders(storage))].filter(([, files]) => isIt(files)), async ([name, files]) => found.push((await read(storage, name, files)).row));
+  await each([...(await folders(storage))].filter(([, files]) => isIt(files)), async ([name, files]) => {
+    const known = await read(storage, name, files);
+    if (known) found.push(known.row);
+  });
   return found.sort((a, b) => Date.parse(a.held) - Date.parse(b.held) || (a.name < b.name ? -1 : 1));
 }
 
@@ -131,19 +168,19 @@ export const listHeld = (storage) => rows(storage);
 /** One of them with everything that is written down about it, or null. */
 export async function readHeld(storage, name) {
   const files = await filesOf(storage, name);
-  if (!files) return null;
-  const { row, about } = await read(storage, name, files);
-  const { format, ...known } = about;
-  return { ...known, ...row };
+  const one = files && (await read(storage, name, files));
+  if (!one) return null;
+  const { format, ...known } = one.about;
+  return { ...known, ...one.row };
 }
 
 /** Notes when a person first looked. A report has to say truthfully whether somebody did. */
-const noteLook = (storage, name, files) => once(storage, name, files, "looked.json", JSON.stringify({ format: 1, at: new Date() }));
+const noteLook = (storage, name, files) =>
+  once(storage, name, files, "looked.json", JSON.stringify({ format: 1, at: new Date() }));
 
 /** The bytes of a picture, `"drawn"` or `"came"`, or null when there is no such one. It is written down first that somebody looked. If that fails, so does this. */
 export async function lookAtHeld(storage, name, which) {
-  const files = await filesOf(storage, name);
-  if (!files) throw gone();
+  const { files } = await one(storage, name);
   const file = Object.hasOwn(PICTURES, which) ? PICTURES[which] : undefined;
   const there = file && (await storage.get(at(name, file)));
   if (!there) return null;
@@ -152,49 +189,63 @@ export async function lookAtHeld(storage, name, which) {
   return bytes;
 }
 
-/** What says that it may go is the last to go. So where this is cut off, doing it again finishes it. */
-async function deleteAll(storage, name, files, last) {
-  const keys = [...files.keys()].filter((file) => file !== last).map((file) => at(name, file));
-  for (let index = 0; index < keys.length; index += 1000) await storage.delete(keys.slice(index, index + 1000));
-  await storage.delete(at(name, last));
-}
-
-/** It was harmless, or at least nothing to report. Only after somebody looked, unless there is no picture to look at. */
-export async function clearHeld(storage, name) {
-  const files = await filesOf(storage, name);
-  if (!files) throw gone();
-  if (files.has("report.json")) throw new Problem("reported", "This photo was reported. It has to be kept for a year.");
-  if (!files.has("looked.json") && picturesIn(files).length) throw new Problem("unseen", "Nobody has looked at this photo yet.");
-  await deleteAll(storage, name, files, "looked.json");
-}
-
-/** A reported one, once its year is over. */
-export async function forgetHeld(storage, name) {
-  const files = await filesOf(storage, name);
-  if (!files) throw gone();
-  if (!files.has("report.json")) throw new Problem("state", "This photo wasn't reported.");
-  const { until } = (await read(storage, name, files)).row;
-  if (!(Date.parse(until) <= Date.now())) throw new Problem("early", `This photo has to be kept until ${until.slice(0, 10)}.`);
-  await deleteAll(storage, name, files, "report.json");
+/** Finishes what was cut off after somebody cleared one. That never changes again, so nothing that anybody needs can be there. */
+export async function tidyHeld(storage) {
+  for (const [name, files] of await folders(storage)) if (files.size > 1 && files.has("settled.json") && isCleared(await decisionOn(storage, name))) await empty(storage, name);
 }
 
 /**
- * Notes that a photo was reported to the CyberTipline, under this number, and that it is kept for a year from then. The law asks to keep too what helps
- * to understand it, so first all that is still there of the account is copied here. Last the account is blocked, and with that the Worker deletes its
- * photos elsewhere. Cut off anywhere, doing it again finishes it.
+ * It was harmless, or at least nothing to report. Only after somebody looked, unless there is no picture to look at. That it is cleared is written first,
+ * and only if nobody has reported it. So either this is written, and a report finds that the alert is gone, or the report is, and nothing is deleted.
+ * Cut off after that, the Worker finishes it (`tidyHeld`). Nobody sees it meanwhile.
+ */
+export async function clearHeld(storage, name) {
+  const { files } = await one(storage, name);
+  if (!files.has("settled.json") && !files.has("looked.json") && picturesIn(files).length) throw new Problem("unseen", "Nobody has looked at this photo yet.");
+  await storage.put(at(name, "settled.json"), JSON.stringify({ format: 1, cleared: true, at: new Date() }), { onlyIf: NOTHING_YET });
+  if (!isCleared(await decisionOn(storage, name))) throw new Problem("reported", "This photo was reported. It has to be kept for a year.");
+  await empty(storage, name);
+}
+
+/** A reported one, once its year is over. The decision is the last to go, and never changes. So where this is cut off, there is nothing else left, or doing it again finishes it. */
+export async function forgetHeld(storage, name) {
+  const { files, row, decision } = await one(storage, name);
+  if (!decision) throw new Problem("state", "This photo wasn't reported.");
+  if (!(Date.parse(row.until) <= Date.now())) throw new Problem("early", `This photo has to be kept until ${row.until.slice(0, 10)}.`);
+  await remove(storage, name, [...files.keys()].filter((file) => file !== "settled.json"));
+  await storage.delete(at(name, "settled.json"));
+}
+
+/**
+ * Notes that a photo was reported to the CyberTipline, under this number, and that it is kept for a year from then. That is written first, and only if
+ * nobody has cleared it, so from then on nobody can. The law asks to keep too what helps to understand it: all that is still there of the account is
+ * copied here. Then the account is blocked, and with that the Worker deletes its photos elsewhere. Only after all that it counts as reported. Cut off
+ * anywhere, it still waits, with its number, and doing it again finishes it.
  */
 export async function reportHeld({ photos, routes, held: storage }, name, number) {
   if (typeof number !== "string" || !/^[0-9]{1,20}$/.test(number)) throw new Problem("number", "The number of a report has only digits, and at most 20.");
-  const files = await filesOf(storage, name);
-  if (!files) throw gone();
-  const { row, about } = await read(storage, name, files);
-  if (row.state === "reported" && row.report !== number) throw new Problem("reported", "This photo was reported already, under another number.");
-  const account = /^[0-9a-f]{64}$/.test(about.account) ? about.account : undefined;
-  if (account) await copyOthers({ photos, routes, held: storage }, name, files, account);
+  const { files, about } = await one(storage, name);
   const now = new Date();
-  await once(storage, name, files, "report.json", JSON.stringify({ format: 1, number, at: now, until: yearAfter(now) }));
+  const mine = JSON.stringify({ format: 1, number, at: now, until: yearAfter(now) });
+  const key = at(name, "settled.json");
+  if (!(await storage.put(key, mine, { onlyIf: NOTHING_YET }))) {
+    const there = await storage.get(key);
+    const decision = there && jsonOf(await there.text());
+    if (!there || isCleared(decision)) throw new Problem("gone", "Somebody else has just settled this photo as nothing to report, and it is deleted.");
+    // One that can't be read says nothing, and would be in the way for ever.
+    if (typeof decision?.number !== "string") await storage.put(key, mine, { onlyIf: { etagMatches: there.etag } });
+    else if (decision.number !== number) throw new Problem("reported", "This photo was reported already, under another number.");
+  }
+  if (files.has("report.json")) return;
+  // It is just being put away, or that was cut off and comes again.
+  if (!files.has("about.json")) throw new Problem("unreadable", "The report is noted. But this photo isn't all here yet. Enter the number once more in a few minutes.");
+  const account = /^[0-9a-f]{64}$/.test(about.account) ? about.account : undefined;
+  if (account) {
+    await copyOthers({ photos, routes, held: storage }, name, files, account);
+    await block(routes, account);
+  }
+  await once(storage, name, files, "report.json", '{"format":1}');
   if (!account) throw new Problem("unreadable", "The report is noted. But nobody can tell whose photo this is, so nothing else was kept and nobody is blocked.");
-  await block(routes, account);
 }
 
 /** The account, and its other photos with their pictures and with all that was said about them. */
@@ -223,6 +274,9 @@ async function copyOthers({ photos, routes, held: storage }, name, files, accoun
  * A person who reviews says that a photo has to be reported. It is put away like one that the check holds, and then refused, so that the Worker takes
  * the rest away. Also when its account is blocked or has just taken it back: as long as it is there, it can be kept.
  *
+ * That it is handed over is written first. The Worker looks for that after it has closed a photo and before it deletes it (gone.js). So either it sees
+ * this, and puts it away itself if this is cut off, or it had closed it before, and this still takes what is there.
+ *
  * @param {{ looked?: boolean }} how Only `true` when the person has really seen the picture clearly. A report has to be true about that.
  */
 export async function handOver({ photos, held: storage }, id, { looked } = {}) {
@@ -231,10 +285,16 @@ export async function handOver({ photos, held: storage }, id, { looked } = {}) {
   const outcome = said && (storedCheck(await said.text())?.outcome ?? said.customMetadata?.outcome);
   // Nobody has seen one that the check isn't done with.
   if (!isForPeople(outcome)) throw gone();
+  const seen = looked === true ? new Date().toISOString() : undefined;
+  // That somebody has seen it is never written over by somebody who hasn't.
+  await photos.put(AT.handed(id), JSON.stringify({ format: 1, looked: seen }), seen ? {} : { onlyIf: NOTHING_YET });
   const photo = storedPhoto(await there.text(), id) ?? { account: there.customMetadata?.account };
   const picture = await photos.get(AT.picture(id));
-  const name = `${id}-${photo.sha256 ?? "unknown"}`;
-  if (looked === true) await noteLook(storage, name, (await folders(storage, `${name}/`)).get(name) ?? new Map());
-  await hold(storage, { ...photo, id, arrived: there.uploaded, because: { person: true } }, { drawn: picture ? new Uint8Array(await picture.arrayBuffer()) : undefined });
-  await photos.put(AT.refused(id), JSON.stringify({ format: 1, reason: "other", held: true }));
+  if (!picture && !(await photos.get(AT.photo(id)))) {
+    // The Worker has just deleted it. If it saw this first, it has put it away.
+    if ((await folders(storage, `${id}-`)).size) return;
+    throw gone();
+  }
+  await hold(storage, { ...photo, id, arrived: there.uploaded, because: { person: true }, looked: seen }, { drawn: picture ? new Uint8Array(await picture.arrayBuffer()) : undefined });
+  await photos.put(AT.refused(id), JSON.stringify({ format: 1, reason: "other" }));
 }
