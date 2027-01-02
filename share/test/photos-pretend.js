@@ -27,7 +27,7 @@ export const SAYS = {
   fine: () => ({ outcome: "fine", photo: drawing() }),
   refused: () => ({ outcome: "refused", reasons: ["person", "intimate"] }),
   held: () => ({ outcome: "held", because: { child: "unsure", sexual: "yes" }, photo: drawing() }),
-  waits: () => ({ outcome: "waits", why: "model", again: { misses: 1 } }),
+  waits: () => ({ outcome: "waits", why: "model" }),
 };
 
 let nonces = 0;
@@ -36,11 +36,11 @@ export const proof = (person = "somebody") => {
   return { token: apple.token(person, nonce), nonce };
 };
 
-export function pretend({ word = "on", says = SAYS.person } = {}) {
+export function pretend({ word = "on", says = SAYS.person, everyPhotoToAPerson = "yes" } = {}) {
   const stores = newStores();
   const asked = [];
   const env = {
-    PUBLISHING: "on", PHOTOS: word, ROUTES: stores.routes, PHOTOS_STORE: stores.photos, HELD: stores.held, HIKES: null, ACCOUNT_KEY: "5".repeat(64),
+    PUBLISHING: "on", PHOTOS: word, EVERY_PHOTO_TO_A_PERSON: everyPhotoToAPerson, ROUTES: stores.routes, PHOTOS_STORE: stores.photos, HELD: stores.held, HIKES: null, ACCOUNT_KEY: "5".repeat(64),
     LIMIT: { limit: async () => ({ success: true }) },
     CHECK: {
       check: async (picture, again) => {

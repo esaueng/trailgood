@@ -324,7 +324,7 @@ test("is set up to keep nothing about requests, with photos and without", () => 
 
 test("publishing routes is switched on, photos are not, and each kind of thing has its own storage", () => {
   const setup = setupOf(WRITTEN);
-  assert.deepEqual(setup.vars, { PUBLISHING: "on", PHOTOS: "off" });
+  assert.deepEqual(setup.vars, { PUBLISHING: "on", PHOTOS: "off", EVERY_PHOTO_TO_A_PERSON: "yes" });
   assert.deepEqual(setup.r2_buckets, [
     { binding: "HIKES", bucket_name: "trailgood-shared-hikes" },
     { binding: "ROUTES", bucket_name: "trailgood-routes" },

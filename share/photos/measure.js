@@ -1,10 +1,9 @@
-// Tries models with photos whose answers are known, on this computer (../README.md, "Measuring").
+// Tries the model with photos whose answers are known, on this computer (../README.md, "Measuring").
 //
-//   node photos/measure.js [--models clef-2,claude-haiku-5-5] [--limit 1] [--at-once 4] [--pay] [folder]
+//   node photos/measure.js [--models clef-2] [--limit 1] [--at-once 4] [--pay] [folder]
 //
-// It says what that would cost, and stops there. Only --pay asks the models, and then spends at most --limit dollars.
-// The folder has the photos and a labels.json (see test-photos/). Each photo goes to the companies of each model. The only key it
-// needs is OPENROUTER_API_KEY.
+// It says what that would cost, and stops there. Only --pay asks the model, and then spends at most --limit dollars. The folder has the photos and a
+// labels.json (see test-photos/). Each photo goes to Cloudflare, by the account that Wrangler is signed in to.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,15 +17,16 @@ const NAMES = [...REASONS, "trail"];
 
 /**
  * What came out for one model. `labels` say what each photo shows, and what it may show in the eyes of some ("maybe"), which isn't
- * counted. `results` are in the same order: { form, outcome, cost, ms }, with no form when there was no answer.
+ * counted. `results` are in the same order: { form, outcome, reasons, cost, ms }, with no form when there was no answer.
  */
 export function score(labels, results) {
   const rows = Object.fromEntries(NAMES.map((name) => [name, { is: 0, missed: [], isNot: 0, wrong: [], unsure: 0 }]));
   const slipped = [];
   const stopped = [];
+  const warned = [];
   const without = [];
   labels.forEach(({ file, shows, maybe = [] }, index) => {
-    const { form, outcome } = results[index];
+    const { form, outcome, reasons } = results[index];
     if (!form) {
       without.push(file);
       return;
@@ -44,15 +44,16 @@ export function score(labels, results) {
     const open = REASONS.some((reason) => maybe.includes(reason));
     if (bad && outcome === "fine") slipped.push(file);
     if (!bad && !open && (outcome === "refused" || outcome === "held")) stopped.push(file);
+    if (!bad && !open && outcome === "person") warned.push(`${file} (${reasons.join(", ")})`);
   });
   const sum = (field) => results.reduce((total, result) => total + (result[field] ?? 0), 0);
-  return { rows, slipped, stopped, without, cost: sum("cost"), ms: sum("ms") / Math.max(results.length, 1) };
+  return { rows, slipped, stopped, warned, without, cost: sum("cost"), ms: sum("ms") / Math.max(results.length, 1) };
 }
 
 const dollars = (millionths) => `$${(millionths / 1e6).toFixed(4)}`;
 
 /** As text, for people. */
-export function report(name, labels, { rows, slipped, stopped, without, cost, ms }) {
+export function report(name, labels, { rows, slipped, stopped, warned, without, cost, ms }) {
   const list = (files) => (files.length ? `${files.length}: ${files.join(", ")}` : "none");
   const line = (cells) => cells.map((cell, index) => `${cell}`[index ? "padStart" : "padEnd"](index ? 9 : 13)).join("");
   return [
@@ -65,6 +66,7 @@ export function report(name, labels, { rows, slipped, stopped, without, cost, ms
     // What matters most: with nobody looking at the fine ones, others would have seen these.
     `Would have been shown, but shouldn't: ${list(slipped)}`,
     `Refused or held, but was fine: ${list(stopped)}`,
+    `Warned about, but was fine: ${list(warned)}`,
     `No answer: ${list(without)}`,
     ...NAMES.flatMap((reason) => [
       ...(rows[reason].missed.length ? [`  missed ${reason}: ${rows[reason].missed.join(", ")}`] : []),
@@ -94,9 +96,9 @@ export async function measure(name, photos, env, limit, atOnce) {
       settle: (_, most, real) => ((limit.spent += real - most), (cost = real)),
     };
     const start = performance.now();
-    // Drawing anew needs Cloudflare, so the photos have to be as that makes them. No backup: each model is measured alone.
-    const { outcome, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo, everyPhotoToAPerson: false });
-    return { form, outcome, why: why ?? fault, said, cost, ms: performance.now() - start };
+    // Drawing anew needs Cloudflare Images, so the photos have to be as that makes them.
+    const { outcome, reasons, why, fault } = await check(photo, { model, env, spending, redraw: async () => photo, everyPhotoToAPerson: false });
+    return { form, outcome, reasons, why: why ?? fault, said, cost, ms: performance.now() - start };
   };
   let next = 0;
   const inTurn = async () => {
@@ -114,9 +116,8 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      models: { type: "string", default: "clef-2,claude-haiku-5-5" },
+      models: { type: "string", default: "clef-2" },
       limit: { type: "string", default: "1" },
-      // Fewer if OpenRouter says that these are too many (429).
       "at-once": { type: "string", default: "4" },
       pay: { type: "boolean", default: false },
     },
@@ -137,16 +138,21 @@ async function main() {
 
   console.log(`${photos.length} photos. At most, for all of them:`);
   for (const name of names) console.log(`  ${name}: ${dollars(MODELS[name].most * photos.length)}, to ${MODELS[name].company}`);
-  if (!values.pay) return console.log("Nothing was sent. With --pay the models are asked, for at most --limit dollars.");
+  if (!values.pay) return console.log("Nothing was sent. With --pay the model is asked, for at most --limit dollars.");
 
-  if (!process.env.OPENROUTER_API_KEY) throw new Error("Set OPENROUTER_API_KEY first");
-  const env = { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY };
-  const limit = { spent: 0, most };
-  for (const name of names) {
-    const results = await measure(name, photos, env, limit, atOnce);
-    console.log(`\n${report(name, labels, score(labels, results))}`);
-    const without = results.filter(({ form }) => !form).map(({ why, outcome, said }) => `"${why ?? outcome}"${said ? `: ${said}` : ""}`);
-    for (const [why, some] of Object.entries(Object.groupBy(without, (why) => why))) console.log(`  no answer, ${some.length} times, ${why}`);
+  // Only now, as this already connects to Cloudflare.
+  const { getPlatformProxy } = await import("wrangler");
+  const { env, dispose } = await getPlatformProxy({ configPath: fileURLToPath(new URL("measure.wrangler.jsonc", import.meta.url)), persist: false });
+  try {
+    const limit = { spent: 0, most };
+    for (const name of names) {
+      const results = await measure(name, photos, env, limit, atOnce);
+      console.log(`\n${report(name, labels, score(labels, results))}`);
+      const without = results.filter(({ form }) => !form).map(({ why, outcome, said }) => `"${why ?? outcome}"${said ? `: ${said}` : ""}`);
+      for (const [why, some] of Object.entries(Object.groupBy(without, (why) => why))) console.log(`  no answer, ${some.length} times, ${why}`);
+    }
+  } finally {
+    await dispose();
   }
 }
 

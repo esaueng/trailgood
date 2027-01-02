@@ -9,6 +9,7 @@ import { approve, decline, overview, readPhoto } from "../photos/review.js";
 import { AT as ROUTES } from "../routes/route.js";
 import { atStep, cutOff, DAY, everywhere, HOUR, isTidy, MINUTE, onlyApple, pretend, proof, SAYS } from "./photos-pretend.js";
 import { add, drawing, report, setOwn, shaOf } from "./photos-storage.js";
+import { setupOf, WRITTEN } from "./setup.js";
 
 const START = Date.parse("2027-02-03T10:00:00Z");
 const { fetch } = globalThis;
@@ -24,9 +25,9 @@ after(() => {
 const saved = ({ stores }, key) => JSON.parse(stores.photos.files.get(key).saved);
 const cameOf = (photo) => new Uint8Array(Buffer.from(photo.picture, "base64"));
 
-/** Somebody who has just sent a photo. */
+/** Somebody who has just sent a photo. Here the service also takes the word of the check for it that a photo is fine, unless a test says otherwise. */
 async function begin(more) {
-  const world = pretend(more);
+  const world = pretend({ everyPhotoToAPerson: "no", ...more });
   const session = await world.signIn();
   const photo = world.photo();
   assert.equal((await world.send(photo, session)).status, 201);
@@ -62,6 +63,24 @@ test("what the check says decides what becomes of a photo", async () => {
     await world.turn();
     assert.deepEqual([await stands(all), world.listed()], outcome === "fine" ? [[["published", undefined]], [id]] : [[state], []], outcome);
     assert.equal(world.asked.length, outcome === "waits" ? 2 : 1);
+    isTidy(world);
+  }
+});
+
+test("no photo is shown without a person, whatever the check says, unless the service says so too", async () => {
+  assert.equal(setupOf(WRITTEN).vars.EVERY_PHOTO_TO_A_PERSON, "yes");
+  for (const everyPhotoToAPerson of ["yes", "No", "", "false", false, null, undefined]) {
+    const { world, stores, session, id } = await begin({ says: SAYS.fine });
+    world.env.EVERY_PHOTO_TO_A_PERSON = everyPhotoToAPerson;
+    for (let turn = 0; turn < 3; turn += 1) {
+      await world.turn();
+      mock.timers.tick(DAY);
+    }
+    assert.deepEqual([saved(world, AT.check(id)).outcome, world.listed(), (await world.standing(session)).photos[0].state], ["person", [], "waiting"]);
+    assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 404);
+    await approve(stores, await readPhoto(stores, id));
+    await world.turn();
+    assert.deepEqual(world.listed(), [id]);
     isTidy(world);
   }
 });
@@ -184,19 +203,18 @@ test("one that waits is looked at again with what the check has said, and isn't 
 test("the real check fits: what it says is taken as it is, and it gets back what it needs for the next try", async () => {
   const fine = { ...Object.fromEntries(REASONS.map((reason) => [reason, "no"])), trail: "yes" };
   let redrawn = 0;
-  const silent = { most: 1, ask: async () => ({ why: "model", cost: 0 }) };
-  const real = (answers, backup, everyPhotoToAPerson = true) => (picture, again) =>
+  const real = (answers, everyPhotoToAPerson = true) => (picture, again) =>
     check(picture, {
-      model: { most: 1, ask: async () => answers.shift() }, backup, env: {}, again, everyPhotoToAPerson,
+      model: { most: 1, ask: async () => answers.shift() }, env: {}, again, everyPhotoToAPerson,
       redraw: async () => ((redrawn += 1), drawing()), spending: { reserve: async () => "2027-02", settle: async () => {} },
     });
   const none = { why: "model", cost: 0 };
   for (const [says, turns, redraws, state, held] of [
     [real([{ form: fine, cost: 1 }]), 1, 1, "waiting"],
-    [real([{ form: fine, cost: 1 }], undefined, false), 2, 1, "published"],
+    [real([{ form: fine, cost: 1 }], false), 2, 1, "published"],
     [real([{ form: { ...fine, plate: "yes" }, cost: 1 }]), 1, 1, "refused"],
-    [real([none, none, none], silent), 3, 1, "waiting"],
-    [real([none, none, none], { most: 1, ask: async () => ({ form: fine, cost: 1 }) }), 3, 1, "waiting"],
+    [real([none, none, none, none, none]), 5, 1, "waiting"],
+    [real([none, none, none, { form: fine, cost: 1 }]), 4, 1, "waiting"],
     [real([{ why: "refused", cost: 0 }]), 1, 1, "refused", { refused: true }],
     [real([none, { form: { ...fine, child: "unsure", sexual: "unsure" }, cost: 1 }]), 2, 1, "refused", { child: "unsure", sexual: "unsure" }],
   ]) {

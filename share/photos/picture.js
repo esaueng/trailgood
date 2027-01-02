@@ -10,8 +10,7 @@ export const ARRIVING = { heaviest: HEAVIEST, longest: 1600, shortest: 1, scans:
 
 /** For a photo that was drawn anew. Only such a one is sent to a model, kept and shown. */
 export const PICTURE = {
-  // Bytes. Cloudflare takes no picture for Clef that is longer than 65,536 tokens, and counts one for 4 letters of base64. So
-  // 196,000 bytes are the end, and the questions need some of that (MODELS.md).
+  // Bytes. The model would take far more (MODELS.md), but a phone gets up to 200 of these for each region ahead of time.
   heaviest: 180_000,
   // px, on the long side.
   longest: 1280,

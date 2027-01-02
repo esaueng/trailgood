@@ -1,5 +1,5 @@
-// Checks the photos that people want to share (../README.md). A Worker of its own, so that the one that takes hikes gets no key and
-// no model. It has no address: only another Worker of the same account can call check(), once one is bound to it.
+// Checks the photos that people want to share (../README.md). A Worker of its own, so that the one that takes hikes gets no
+// model. It has no address: only another Worker of the same account can call check(), once one is bound to it.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { check } from "./check.js";
 import { MODELS } from "./models.js";
@@ -18,9 +18,7 @@ export default class Photos extends WorkerEntrypoint {
     const { env } = this;
     const waits = { outcome: "waits", why: "off", ...(again && { again }) };
     const model = modelOf(env.MODEL);
-    const backup = modelOf(env.BACKUP);
-    // A backup that nobody knows is a mistake. Better to notice it at once than on the day it is needed.
-    if (env.CHECK !== "on" || !model || (env.BACKUP && !backup)) return waits;
+    if (env.CHECK !== "on" || !model) return waits;
     const bytes = photo instanceof ArrayBuffer ? new Uint8Array(photo) : photo;
     const counter = env.SPENDING.get(env.SPENDING.idFromName("all"));
     // Millionths of a dollar. Without a limit that is a number nothing is spent.
@@ -28,7 +26,6 @@ export default class Photos extends WorkerEntrypoint {
     try {
       return await check(bytes, {
         model,
-        backup,
         env,
         again,
         redraw: (original) => redraw(original, env.IMAGES),

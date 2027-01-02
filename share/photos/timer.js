@@ -295,7 +295,7 @@ async function checkOne(env, id, pause) {
   if (came && photo.sha256 && (await nameOf(came)) !== photo.sha256) came = null;
   // It is only drawn anew once. Each time would make it a little worse.
   const picture = drawn && drawnName === before.again?.name ? drawn : came;
-  const said = picture ? answerIn(await asked(env.CHECK, picture, before.again), before.again) : { check: { outcome: "refused", reason: "other" } };
+  const said = picture ? answerIn(await asked(env.CHECK, picture, before.again), before.again, env.EVERY_PHOTO_TO_A_PERSON === "no") : { check: { outcome: "refused", reason: "other" } };
 
   const { outcome } = said.check;
   const next = { tries, ...said.check };
@@ -340,13 +340,16 @@ async function asked(check, picture, again) {
   }
 }
 
-/** What is stored of an answer of the check. Whatever isn't as it has to be is no answer, and the photo waits. */
-function answerIn(said, before) {
+/**
+ * What is stored of an answer of the check. Whatever isn't as it has to be is no answer, and the photo waits. One that the check finds fine still goes to
+ * a person, unless the service says too that this isn't needed: a setting of the check alone never puts a photo online.
+ */
+function answerIn(said, before, isFineEnough) {
   const { outcome, reasons, because, why } = said ?? {};
   const photo = said?.photo instanceof Uint8Array && !faultOf(said.photo) ? said.photo : undefined;
   if (outcome === "refused") return { check: { outcome, reason: REASONS.find((reason) => reasons?.includes?.(reason)) ?? "other" } };
   if (outcome === "held") return { check: { outcome, because }, photo };
-  if (outcome === "fine" && photo) return { check: { outcome, open: [] }, photo };
+  if (outcome === "fine" && photo) return { check: { outcome: isFineEnough ? "fine" : "person", open: [] }, photo };
   const isOpen = Array.isArray(reasons) && reasons.every((reason) => Object.hasOwn(QUESTIONS_AND_TRAIL, reason));
   if (outcome === "person" && photo && isOpen) return { check: { outcome, open: reasons }, photo };
   const isWaiting = outcome === "waits";

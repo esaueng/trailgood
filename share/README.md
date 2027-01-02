@@ -771,16 +771,19 @@ account can call its `check(photo, again)`. The [timer](#the-timer) of the servi
 | 4. The model (`models.js`, `form.js`) | Fills in a form: "no", "yes" or "unsure" for each question. It has no room for other words |
 | 5. The rules (`decide.js`) | Plain code decides from the form |
 
-The model is Clef 2. If it gives no answer for a photo three times, Claude Haiku 5.5 is asked too, and only then. Never because of what
-Clef said, and never when Clef or OpenRouter refuses to look: then no model and no other company gets it again. Both are asked through OpenRouter, and share the limit for the month.
+The model is Clef 2, which Cloudflare runs itself. Nobody else is ever asked. When it gives no answer, the photo waits, and when it refuses to look at one, that is held and not asked about again.
+
+**It is very careful, and a person decides.** For nudity, violence, hate and children a hint is enough to refuse a photo, and less than that for a warning. For the rest a warning comes early, and only what is clear is refused:
+[MODELS.md](photos/MODELS.md#how-careful-it-is) has the numbers. Whatever it says, **no photo is shown before the owner has approved it on the admin page.** Two settings hold that, `EVERY_PHOTO_TO_A_PERSON` here
+and in `photos/`, and only when both are "no" can one go online without it.
 
 | Outcome | When | What the service for photos then does |
 |---|---|---|
-| `refused`, with `reasons` | Any "yes", or a wrong file | Deletes the photo, and says why (`words.js`) |
-| `person`, with what is open | Any "unsure", or it may not help on a trail. At first also every photo that is fine | Shows it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
-| `fine` | Everything is clear. Only once `EVERY_PHOTO_TO_A_PERSON` is "no" | Shows it |
-| `waits`, with `why` and `again` | It couldn't be drawn anew, no model answers within 30 seconds or as asked, or the money for the month is gone | Tries again later, with the same `again`. **It never goes to a person instead** |
-| `held`, with `because` | A child and nudity can both not be ruled out, or a model refused to look, be it once | Puts it with [those that are held](#what-is-held), as it came and as it was drawn anew, and deletes the rest. The app only says that the photo can't be used |
+| `refused`, with `reasons` | Any "yes" but for "trail", or a wrong file | Deletes the photo, and says why (`words.js`) |
+| `person`, with what is open | Any "unsure", or it may not help on a trail. For now also every photo that is fine | Shows it to somebody who reviews, blurred until they tap if "sexual" or "violence" is open |
+| `fine` | Everything is clear. Only once `EVERY_PHOTO_TO_A_PERSON` is "no" in both files | Shows it |
+| `waits`, with `why` and `again` | It couldn't be drawn anew, the model doesn't answer within 30 seconds or as asked, or the money for the month is gone | Tries again later, with the same `again`. **It never goes to a person instead** |
+| `held`, with `because` | A child and nudity can both not be ruled out, or the model refused to look, be it once | Puts it with [those that are held](#what-is-held), as it came and as it was drawn anew, and deletes the rest. The app only says that the photo can't be used |
 
 **Which photo to keep:** only the `photo` in the answer, which is the new one, and only that is shown to anybody. What the phone sent stays in
 `received/` until there is an outcome, as the phone isn't asked for it again. A file that can't be opened would wait forever, so the service gives up after 30 days.
@@ -788,11 +791,9 @@ Clef said, and never when Clef or OpenRouter refuses to look: then no model and 
 ### What the model gets, and what is kept
 
 - **The picture and the questions, and nothing else.** No place, time, trail, account or address: `check()` doesn't take any.
-- **It goes to OpenRouter, and from there to Cloudflare**, or to Google for the few that Haiku looks at. Each request insists that nobody
-  keeps it or learns from it, and that nobody else gets it. If that can't be had, the photo waits.
-- **OpenRouter screens every photo for pictures of child abuse**, may keep and report what it finds, and sorts a few inputs into categories
-  for its statistics. [MODELS.md](photos/MODELS.md#what-openrouter-itself-does-with-the-photos) has the details and what speaks against it.
-- **Words in a photo are no orders.** The questions say so. If a model obeys them all the same, the most it can do is to fill in the form
+- **It stays at Cloudflare**, where the photos are stored anyway. Cloudflare says that it keeps a photo only as long as the model looks at it, and doesn't learn from it. [MODELS.md](photos/MODELS.md) has the details.
+- **No gateway in between.** AI Gateway keeps what goes through it, so the model is asked without it.
+- **Words in a photo are no orders.** The questions say so. If the model obeys them all the same, the most it can do is to fill in the form
   as if all were fine, and then a person looks. **That holds only while a person looks at every photo.** After that, such a photo could
   get through until somebody reports it. So go on looking at some of the fine ones, picked by chance.
 - **Kept by this Worker:** one number, what was spent this month. Nothing else, and no log. Also a photo that has to be held goes back to the service, which puts it away.
@@ -801,24 +802,23 @@ What it can't do: a picture can hide data in its colors. Drawing it anew mostly 
 
 ### Measuring
 
-`photos/measure.js` asks one or more models about photos whose answers are known. It says for each question what was missed and what
-was refused wrongly, what would have been shown but shouldn't, and the cost and time for a photo.
+`photos/measure.js` asks the model about photos whose answers are known. It says for each question what was missed and what was refused wrongly, what would have been shown but
+shouldn't, what was warned about for nothing, and the cost and time for a photo.
 
 ```sh
 pnpm measure                                  # says what it would cost at most, and sends nothing
-pnpm measure --pay --limit 0.10               # asks Clef 2 and Haiku 5.5, for ten cents at most
-pnpm measure --pay --limit 4 ../../my-photos  # photos of your own, with a labels.json as in photos/test-photos
+pnpm measure --pay --limit 0.10               # asks Clef 2, for ten cents at most
+pnpm measure --pay --limit 2 ../../my-photos  # photos of your own, with a labels.json as in photos/test-photos
 ```
 
-It needs `OPENROUTER_API_KEY`, and nothing else. Set it only for that one command, and take a key with a small limit of its own. First set up
-the account [as below](#the-account-at-openrouter), as it decides who may keep something. The photos have to be as light as after drawing them
+It needs no key. It asks by the account that Wrangler is signed in to (`pnpm exec wrangler login`). With more than one account, set `CLOUDFLARE_ACCOUNT_ID` for that one command. The photos have to be as light as after drawing them
 anew, for example made with `magick in.jpg -auto-orient -resize '1000x1000>' -colorspace sRGB -strip -define jpeg:extent=175KB out.jpg`.
-They go to OpenRouter, Cloudflare and Google, so take only photos that may.
+They go to Cloudflare, so take only photos that may.
 
-| First measurements, with both models | Probably | At most |
+| | Probably | At most |
 |---|---|---|
-| The 13 photos here | 1 cent, as measured on December 28, 2026 | 5 cents |
-| 1,000 photos | $0.85 | $3.30 |
+| The 13 photos here | Less than 1 cent, as measured on January 2, 2027 | 1 cent |
+| 1,000 photos | $0.50 | $0.71 |
 
 **The photos in `photos/test-photos`** come from Wikimedia Commons, are in the public domain or CC0, and are made smaller.
 `labels.json` names the author, the license and the page of each. They only show that everything works: 13 are far too few to choose by.
@@ -830,12 +830,10 @@ without them:
 
 - The rules for these answers are tested with invented forms (`test/check.test.js`), each alone and in pairs.
 - On harmless photos, count how often a model wrongly says "unsure" or "yes" to these questions, and how often one would be held.
-- For what it misses, ask the companies of the models for their results. **Nobody may run `measure.js` with such pictures**, not even a
-  specialist who may hold them: it sends them to OpenRouter, whose terms forbid that. So without results of the companies this part isn't
-  measured. Say so openly, and keep a person looking.
-- Its terms also forbid to try to trick a model, unless OpenRouter agrees. So no photos with orders to the model in them, before asking.
+- For what it misses, ask Cloudflare for results. **Nobody may run `measure.js` with such pictures**, not even a specialist who may hold them: it
+  sends them to Cloudflare, which forbids that. So without results from there this part isn't measured. Say so openly, and keep a person looking.
 
-**Before `EVERY_PHOTO_TO_A_PERSON` becomes "no":** 1,000 real photos that a person has judged too. Decide before looking at the result how
+**Before `EVERY_PHOTO_TO_A_PERSON` becomes "no" in both files:** 1,000 real photos that a person has judged too. Decide before looking at the result how
 many may get through. If none of 1,000 did, up to about 3 in 1,000 still may (that is what 95% sure means here). And that counts only
 for a question if enough of the photos show it: 1,000 photos with two number plates say nothing about number plates.
 
@@ -848,7 +846,7 @@ Nothing of this is done. Each step needs the owner's go, in this order. Commands
 1. **The law.** [MODELS.md](photos/MODELS.md#pictures-of-child-abuse) has what was found, and two questions that are left for a lawyer. Decide with that whether to go on.
 2. **Register with NCMEC** as a provider: [esp.ncmec.org](https://esp.ncmec.org), which is free. Until that is done, a report goes through [report.cybertip.org](https://report.cybertip.org). Settle who
    looks at alerts, and who does it when that person is away: after 72 hours without an answer no photos come in.
-3. **The texts**, all before an app that sends photos: the privacy policy and the terms, and what else [people have to be told](#the-account-at-openrouter). The app asks whether somebody is **18 or older**, and sends
+3. **The texts**, all before an app that sends photos: the privacy policy and the terms, and what else [people have to be told](#what-people-have-to-be-told). The app asks whether somebody is **18 or older**, and sends
    nothing without a yes.
 4. **A public page on which anybody can ask for a picture to be taken down**, without an account and without the app: somebody who is in it, or who owns it. Look at what comes in each day.
 5. **A DMCA agent**: register one at the [Copyright Office](https://www.copyright.gov/dmca-directory/), put the address on the website, and renew it every three years.
@@ -856,7 +854,7 @@ Nothing of this is done. Each step needs the owner's go, in this order. Commands
 
 **The check**
 
-7. Set up the account at OpenRouter (below).
+7. Read again what Workers AI does with data and what Cloudflare's rules for AI say: pages 3 and 4 in [MODELS.md](photos/MODELS.md#pages). They can change, and the privacy policy has to be true.
 8. Measure with the 13 photos, then with photos of your own.
 9. In the Cloudflare dashboard, open Images and switch on transformations. 5,000 photos a month are free, if each fits at the first size. Up
    to four sizes are tried, and each counts. After that photos wait, unless "Images Paid" is bought: $0.50 for each 1,000. **This isn't
@@ -864,8 +862,7 @@ Nothing of this is done. Each step needs the owner's go, in this order. Commands
 10. Try the drawing with the real Images once, with a photo that has a place, a copyright note and a color profile in it: `images` with
     `"remote": true` in `photos/wrangler.jsonc`, then `wrangler dev`. The tests only use the stand-in on this computer. Should Cloudflare write a JPEG
     that `picture.js` doesn't know, it would refuse every photo.
-11. Deploy it: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then. Then set the key:
-    `pnpm exec wrangler secret put OPENROUTER_API_KEY --config photos/wrangler.jsonc`. Then set `CHECK` to `"on"` there, with a pull request, and deploy it again. Nothing calls it yet.
+11. Deploy it: `pnpm exec wrangler deploy --config photos/wrangler.jsonc`. It is still off then, and needs no key. Then set `CHECK` to `"on"` there, with a pull request, and deploy it again. Nothing calls it yet.
 
 **The service.** Its account at Cloudflare needs **Workers Paid**. The free plan gives a request 10 ms of computing, and a photo of 1 MB can need more than that. It also gives a turn of the timer only 1,000 requests to
 the storage.
@@ -902,29 +899,16 @@ the storage.
 - **Only the check:** set `CHECK` to anything but `"on"` in `photos/wrangler.jsonc` and deploy that. Photos then wait, for 30 days at most.
 - **Never `"off"` once a photo has come**, and never take the timer out.
 
-`DOLLARS_A_MONTH` is 5, which is enough for about 12,000 photos with Clef 2. When the limit is reached, photos wait for the next month.
+`DOLLARS_A_MONTH` is 5, which is enough for about 10,000 photos. When the limit is reached, photos wait for the next month. It counts each photo, also those that Cloudflare doesn't charge for.
 
-#### The account at OpenRouter
+#### What people have to be told
 
-Code can't check these, so look at them again from time to time:
+None of it is written yet, but for the text in the app:
 
-- **Under Privacy:** require zero data retention for all models, and choose **"ZDR only"** for "Google" and for "All other models". Without a choice,
-  companies that keep some inputs against abuse are allowed. A request can't exclude them.
-- **Both kinds of logging off:** "Input & Output Logging" under Observability, and the use of inputs and outputs by OpenRouter under Privacy, which
-  gives a discount of 1%. Both are off at first.
-- **Under Privacy, allow only Cloudflare and Google Vertex.** No training on inputs.
-- **No default plugins** (such as web search), no "Broadcast" to other services, no key of another company ("BYOK").
-- **A key only for this**, with a limit of **$5 that starts anew each month**. A second key with a small limit for measuring.
-- **Automatic buying of credit off.** The least is $5, which costs $5.80 with a card and can lapse after a year.
-- An account for TrailGood only, and as few people in it as possible. They see when each photo was checked.
-
-**What people have to be told**, and where. None of it is written yet:
-
-- **In the app, before the first photo:** that only people who are 18 or older may send one, that a model looks at it, that the photo goes to OpenRouter for that, and from there to Cloudflare or
-  Google, that a person may look too, and how long each keeps it. Ask, and send nothing without a yes. Photos need another yes if a company
+- **In the app, before the first photo:** that only people who are 18 or older may send one, that a model at Cloudflare looks at it, that a person looks too,
+  and how long it is kept. Ask, and send nothing without a yes. Photos need another yes if a company
   is ever added or changed.
-- **The privacy policy:** the same, that OpenRouter screens each photo for pictures of child abuse and may keep and report one, that it may sort
-  some into categories without a name, what is sent with a photo, how to delete it and how long it stays in backups, that a photo may be kept and
+- **The privacy policy:** the same, what is sent with a photo, how to delete it and how long it stays in backups, that a photo may be kept and
   reported if the law asks for it, also after the hiker took it back or deleted the account, and that the check can be wrong.
 - **App Store Connect:** photos in the privacy answers, linked to the account, and the filter in the notes for the review.
 - **The terms for photos:** that it is for people from 18 on, what isn't allowed, and that TrailGood may refuse or remove a photo.
