@@ -5,9 +5,9 @@ import { answer, JSON_TYPE, NOTHING_YET, sent, session, tell } from "../routes/a
 import { putList, takeOff } from "../routes/gone.js";
 import { AT as ROUTES, idOf, isID, jsonOf, linesOf, numberOf, Refused } from "../routes/route.js";
 import { ACCOUNT } from "../routes/service.js";
-import { drop, editPhotos, forget, mark, openReports, PHOTOS, putAwayIfClosed, takenBack, without } from "./gone.js";
-import { isOverdue } from "./held.js";
-import { AT, PHOTO, photoIn, REPORTS, toStore } from "./photo.js";
+import { drop, editPhotos, forget, mark, openReports, PHOTOS, takenBack, wasSentAgain, without } from "./gone.js";
+import { isOverdue, wasHeld } from "./held.js";
+import { AT, GRAVE, PHOTO, photoIn, PUBLISHED, REPORTS, toStore, witnessed } from "./photo.js";
 import { nameOf } from "./picture.js";
 
 const ADDRESSES = {
@@ -102,24 +102,34 @@ async function send(request, env) {
   // It is just being deleted, as when the account was blocked a moment ago. What is left of it would count for this one, or take it along.
   const check = await storage.head(AT.check(id));
   const isGoing = check && (!wasThere || check.customMetadata?.closed === "yes");
+  // One that had this ID was held. Nothing says whose it was, and what was settled about that one may not count for another.
+  const isTaken = !wasThere && (await wasHeld(env.HELD, id));
   // First the account, as what it doesn't know of couldn't be taken back.
   let isDecided = false;
+  let isListed = false;
   const signedOut = () => {
     throw new Refused(401, "signIn");
   };
   await editPhotos(env, account, ({ photos, gonePhotos }, { sessions }) => {
     if (!sessions.includes(name)) signedOut();
     if (gonePhotos.includes(id)) throw new Refused(410, "takenBack");
-    isDecided = Object.hasOwn(photos, id) && photos[id] !== null;
-    if (isDecided) return undefined;
-    if (isGoing) throw new Refused(503);
-    if (Object.hasOwn(photos, id)) return undefined;
+    const isKnown = Object.hasOwn(photos, id);
+    isDecided = isKnown && photos[id] !== null;
+    isListed = isKnown && (!isDecided || photos[id] === PUBLISHED);
+    if (isKnown && !isListed) return undefined;
+    if (isTaken) return isKnown ? { photos: without(photos, [id]) } : undefined;
+    // A photo comes after its account. So one that is there and isn't listed was forgotten, and goes, whoever is at that now.
+    if (isGoing || (wasThere && !isKnown)) throw new Refused(503);
+    if (isKnown) return undefined;
     const waiting = Object.values(photos).filter((so) => so === null).length;
     if (Object.keys(photos).length >= PHOTO.photos || waiting >= PHOTO.waiting) throw new Refused(409, "tooMany");
     return { photos: { ...photos, [id]: null } };
   }, signedOut);
+  // It stays, unless it was settled meanwhile that it goes. Whoever is about to settle that finds out that it was sent again, and looks once more.
+  if (wasThere && isListed && !(await wasSentAgain(storage, id))) throw new Refused(503);
   // Somebody has looked at it since. The app hears about that from the account.
   if (wasThere || isDecided) return tell(200);
+  if (isTaken) throw new Refused(409, "taken");
 
   const isStored = (await bring(storage, id, account, picture, photo.sha256)) && (await storage.put(AT.photo(id), text, { onlyIf: NOTHING_YET, customMetadata: { account } }));
   if (!isStored) {
@@ -138,7 +148,9 @@ async function send(request, env) {
   if (!own || own.deleting || !Object.hasOwn(own.photos ?? {}, id)) {
     // Like any other, as the check may look at it already.
     await drop(env, [id]);
-    throw own && !own.deleting ? new Refused(410, "takenBack") : new Refused(401, "signIn");
+    if (!own || own.deleting) throw new Refused(401, "signIn");
+    // Else it was blocked meanwhile.
+    throw own.gonePhotos?.includes(id) ? new Refused(410, "takenBack") : new Refused(503);
   }
   return tell(201);
 }
@@ -176,16 +188,21 @@ async function takeBack(request, env) {
 /** Whether others could have got it: a person has said yes. */
 const wasShown = async (storage, id) => Boolean(await storage.head(AT.approved(id)));
 
-async function report(request, env) {
-  const storage = env.PHOTOS_STORE;
+async function report(request, { PHOTOS_STORE: storage }) {
   const { id, reason: word } = await sent(request);
   if (!isID(id) || typeof word !== "string") throw new Refused(400, "unreadable");
   const reason = REPORTS.includes(word) ? word : "other";
   // Nothing for what nobody else has, or anybody could fill the storage. And nothing when a person has looked at just that and left the photo.
   if (!(await wasShown(storage, id)) || !(await openReports(storage, id, [reason])).length) return say(204);
-  const isNew = await storage.put(AT.report(id, reason), '{"format":1}', { onlyIf: NOTHING_YET });
-  // Somebody may be about to delete it, and have looked for reports already.
-  await putAwayIfClosed(env, id);
+  let what = '{"format":1}';
+  // Somebody may be about to delete it, and have looked for reports already. So this has the picture with it, if it can be evidence.
+  if (GRAVE.includes(reason) && !(await storage.head(AT.report(id, reason)))) {
+    const witness = await witnessed(storage, id);
+    // It is gone, and with it all that could be reported.
+    if (!witness) return say(204);
+    what = witness.text;
+  }
+  const isNew = await storage.put(AT.report(id, reason), what, { onlyIf: NOTHING_YET });
   // Once more when an earlier try was cut off, but not for each that comes after it.
   if (isNew || (await isOnList(storage, id))) await takeOff(storage, new Set([id]), PHOTOS);
   return say(204);

@@ -16,7 +16,7 @@
 import { Problem } from "../routes/problem.js";
 import { block } from "../routes/review.js";
 import { AT as ROUTES, each, inFolder, isID, jsonOf, storedAccount } from "../routes/route.js";
-import { AT, isForPeople, marksOf, photosOf, storedCheck, storedPhoto } from "./photo.js";
+import { AT, isForPeople, marksOf, photosOf, storedCheck, witnessed } from "./photo.js";
 import { nameOf } from "./picture.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
@@ -162,6 +162,9 @@ export async function isOverdue(storage) {
   return Boolean(oldest) && Date.now() - Date.parse(oldest.held) > PATIENCE;
 }
 
+/** Whether a photo with this ID is or was here, also one that was cleared. Then nobody can send another one under it. */
+export const wasHeld = async (storage, id) => (await folders(storage, `${id}-`)).size > 0;
+
 /** All of them without a picture, the oldest first. */
 export const listHeld = (storage) => rows(storage);
 
@@ -274,8 +277,8 @@ async function copyOthers({ photos, routes, held: storage }, name, files, accoun
  * A person who reviews says that a photo has to be reported. It is put away like one that the check holds, and then refused, so that the Worker takes
  * the rest away. Also when its account is blocked or has just taken it back: as long as it is there, it can be kept.
  *
- * That it is handed over is written first. The Worker looks for that after it has closed a photo and before it deletes it (gone.js). So either it sees
- * this, and puts it away itself if this is cut off, or it had closed it before, and this still takes what is there.
+ * That it is handed over is written first, with the picture in it (`witnessed` in photo.js). So whatever becomes of the photo at the same time, and
+ * also when it can't be put away now, the Worker does that later from there (gone.js).
  *
  * @param {{ looked?: boolean }} how Only `true` when the person has really seen the picture clearly. A report has to be true about that.
  */
@@ -286,15 +289,14 @@ export async function handOver({ photos, held: storage }, id, { looked } = {}) {
   // Nobody has seen one that the check isn't done with.
   if (!isForPeople(outcome)) throw gone();
   const seen = looked === true ? new Date().toISOString() : undefined;
-  // That somebody has seen it is never written over by somebody who hasn't.
-  await photos.put(AT.handed(id), JSON.stringify({ format: 1, looked: seen }), seen ? {} : { onlyIf: NOTHING_YET });
-  const photo = storedPhoto(await there.text(), id) ?? { account: there.customMetadata?.account };
-  const picture = await photos.get(AT.picture(id));
-  if (!picture && !(await photos.get(AT.photo(id)))) {
-    // The Worker has just deleted it. If it saw this first, it has put it away.
+  const witness = await witnessed(photos, id, { looked: seen });
+  if (!witness) {
+    // The Worker is just deleting it. If somebody handed it over before, it was put away.
     if ((await folders(storage, `${id}-`)).size) return;
     throw gone();
   }
-  await hold(storage, { ...photo, id, arrived: there.uploaded, because: { person: true }, looked: seen }, { drawn: picture ? new Uint8Array(await picture.arrayBuffer()) : undefined });
+  // That somebody has seen it is never written over by somebody who hasn't, nor the picture by nothing.
+  await photos.put(AT.handed(id), witness.text, seen && witness.bytes ? {} : { onlyIf: NOTHING_YET });
+  await hold(storage, { ...witness.photo, id, arrived: witness.arrived, because: { person: true }, looked: seen }, { drawn: witness.bytes });
   await photos.put(AT.refused(id), JSON.stringify({ format: 1, reason: "other" }));
 }

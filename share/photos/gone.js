@@ -6,15 +6,17 @@
 //
 //   The check looks at it    It has written that there too. So either the photo is closed, and the check never begins, or the check is at it, and then
 //                            nothing goes before its answer is there. When that never comes, nobody knows if it was the worst, and it is put away.
-//   Somebody reports it, or  They write their file first and then look here. Whoever closes a photo looks for those files after that. So one of them sees
-//   hands it over            the other: the photo is put away before it is deleted, or by whoever came too late, as long as there is a picture.
+//   Somebody reports it, or  They write the picture down with it, in the same file (`witnessed` in photo.js), and only who has looked at that file
+//   hands it over            deletes it. So whoever closes a photo sees it in time, or it is left over, and the timer puts it away from there. It doesn't
+//                            matter if the photo is gone by then, nor for how long nothing can be put away.
+//   The same ID comes again  checks/<id> stays for ten minutes after all else is gone, and while it is there nobody can send a photo under that ID
+//                            (`send` in service.js). So whoever still deletes, and is slower, is done by then, and never takes another photo along.
 //
-// What is closed stays so, and is put away again before each try to delete it. held.js knows what a person has settled meanwhile. checks/<id> goes after
-// everything else. While it is there, no other photo can come under that ID (`send` in service.js).
+// What is closed stays so, and is put away again before each try to delete it. held.js knows what a person has settled meanwhile.
 import { begun, edit, mark as note, sameAs, takeOff, turned, Unreadable } from "../routes/gone.js";
-import { AT as ROUTES, each, inFolder, jsonOf } from "../routes/route.js";
+import { AT as ROUTES, each, inFolder, namesIn, random } from "../routes/route.js";
 import { hold } from "./held.js";
-import { AT, isAsked, isBusy, isForPeople, isLocked, keptIn, marksOf, photosOf, reportsOf, storedCheck, storedPhoto } from "./photo.js";
+import { AT, GRAVE, isAsked, isBusy, isForPeople, isLocked, keptIn, OWN, photosOf, REPORTS, storedCheck, storedPhoto, witnessIn } from "./photo.js";
 
 /** "closed" takes nothing in and shows nothing, but all that takes something away goes on. Anything else is as if there were no photos. */
 export const isThere = (env) => env.PHOTOS === "on" || env.PHOTOS === "closed";
@@ -76,65 +78,98 @@ function guessed({ outcome, at } = {}) {
 }
 
 /**
- * Settles that a photo goes, before anything else is looked at. Gives what the check said about it, or null when there is no photo any more. Throws while
- * the check looks at it: then it has to wait.
+ * Settles that a photo goes, before anything else is looked at. Gives what the check said about it, or null when there is nothing of that any more. Throws
+ * while the check looks at it: then it has to wait. It says too which reports it `saw`, as all others came too late for whoever deletes it.
+ *
+ * @param isSo Whether the reason still holds, for one that can end. It is asked after the file was read. So if it ends after that and the photo is sent
+ * again, that changes the file (`wasSentAgain`), and all is looked at once more. Gives undefined when it has ended.
  */
-async function close(storage, id) {
+export async function close(storage, id, isSo) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(AT.check(id));
     if (!there && !(await storage.head(AT.photo(id)))) return null;
     const check = there ? (storedCheck(await there.text()) ?? guessed(there.customMetadata)) : { outcome: "waits" };
-    if (check.closed) return check;
-    if (isAsked(check) && isBusy(check.at)) throw new Error("The check looks at it");
-    const { at, by, ...rest } = check;
-    const after = { ...rest, ...(isAsked(check) && { outcome: "held", because: { unanswered: true } }), closed: true };
+    // Written anew when that is a while ago, as the ID is only kept for so long from then on.
+    if (check.closed && Date.now() - there.uploaded.getTime() < OWN / 2) return check;
+    if (!check.closed && isAsked(check) && isBusy(check.at)) throw new Error("The check looks at it");
+    if (isSo && !check.closed && !(await isSo())) return undefined;
+    const { at, by, sent, ...rest } = check;
+    const saw = check.closed ? check.saw : [...(await namesIn(storage, `reports/${id}`))];
+    const after = { ...rest, ...(isAsked(check) && { outcome: "held", because: { unanswered: true } }), closed: true, saw };
     if (await putCheck(storage, id, after, there)) return after;
   }
   throw new Error("Too many at once");
 }
 
-/** Why a closed photo may not go before it was put away, as `hold` wants it, or undefined: the check has said so, a person has, or it is locked (photo.js). */
-async function becauseOf(storage, id, { outcome, because = {}, open = [] }) {
-  if (outcome === "held") return { because };
-  const handed = await storage.get(AT.handed(id));
-  if (handed) return { because: { person: true }, looked: jsonOf(await handed.text())?.looked };
-  const { reports, settled } = await reportsOf(storage, id);
-  if (!isLocked({ open, reports, settled })) return undefined;
-  const from = (question) => (open.includes(question) ? "unsure" : "reported");
-  return { because: { child: from("child"), sexual: from("sexual"), reports: [...new Set([...reports, ...settled])] } };
-}
-
-/** What may be evidence is put away before anything of it goes, whoever wants it to go. `isLate` when somebody else may be deleting it already. */
-async function putAway({ PHOTOS_STORE: storage, HELD }, id, check, isLate) {
-  const why = await becauseOf(storage, id, check);
-  if (!why) return;
-  const there = await storage.get(AT.photo(id));
-  const pictures = { came: await bytesAt(storage, AT.received(id)), drawn: await bytesAt(storage, AT.picture(id)) };
-  // It was put away, and the rest was cut off.
-  if ((!there || isLate) && !pictures.came && !pictures.drawn) return;
-  // A photo that can't be read has its account in the metadata all the same.
-  const photo = (there && storedPhoto(await there.text(), id)) ?? { account: there?.customMetadata?.account };
-  await hold(HELD, { ...photo, id, arrived: there?.uploaded, ...why }, pictures);
-}
-
-/** For whoever has just written something about a photo that can be a reason to put it away. Whether it was closed before that is what this asks. */
-export async function putAwayIfClosed(env, id) {
-  const there = await env.PHOTOS_STORE.get(AT.check(id));
-  const check = there && storedCheck(await there.text());
-  if (check?.closed) await putAway(env, id, check, true);
+/**
+ * A photo that is there was sent once more, and its app will hear that it is there. Gives whether that is so: not when it was settled before that it goes.
+ * While the check is at it nothing is written, as the answer wouldn't count any more. Nobody can close it then either.
+ */
+export async function wasSentAgain(storage, id) {
+  for (let turn = 0; turn < 8; turn += 1) {
+    const there = await storage.get(AT.check(id));
+    const check = there ? storedCheck(await there.text()) : { outcome: "waits" };
+    if (check?.closed) return false;
+    if (!check || isAsked(check) || (await putCheck(storage, id, { ...check, sent: random(8) }, there))) return true;
+  }
+  throw new Error("Too many at once");
 }
 
 /**
- * Deletes photos and all that is about them. Whatever says that they have to go is still there until the end. The `open` ones keep the mark that they
- * are being taken back. One that the check looks at, or that has to be put away and can't be now, stays until that works. Nobody sees it meanwhile.
+ * Looks at all that can be a reason to put a closed photo away: the check has said so, a person has, it is locked (photo.js), or somebody has reported the
+ * worst since it was closed. Nobody knows then what others had reported, as that can be deleted already.
+ *
+ * @returns {{ why?: object, seen: string[], witness?: object }} `why` as `hold` wants it, if there is one. `seen`: what was looked at, and may go after that.
+ */
+async function lookAt(storage, id, check) {
+  const { outcome, because = {}, saw = [] } = check ?? {};
+  const handed = await storage.get(AT.handed(id));
+  const reports = await namesIn(storage, `reports/${id}`);
+  const kept = await storage.get(AT.kept(id));
+  const settled = (kept && keptIn(await kept.text())) || [];
+  const there = REPORTS.filter((reason) => reports.has(reason) || settled.includes(reason));
+  const grave = GRAVE.filter((reason) => reports.has(reason));
+  const seen = [...(handed ? [AT.handed(id)] : []), ...[...reports].map((reason) => AT.report(id, reason))];
+  let witness = handed && witnessIn(await handed.text());
+  const looked = witness?.looked;
+  for (const reason of grave) witness ||= witnessIn((await (await storage.get(AT.report(id, reason)))?.text()) ?? "");
+  const open = check?.open ?? witness?.open ?? [];
+  const from = (question, reason) => (open.includes(question) ? "unsure" : there.includes(reason) ? "reported" : undefined);
+  let why;
+  if (outcome === "held") why = { because };
+  else if (handed) why = { because: { person: true }, looked };
+  else if (isLocked({ open, reports: there }) || grave.some((reason) => !saw.includes(reason))) {
+    why = { because: { child: from("child", "child"), sexual: from("sexual", "intimate"), reports: there } };
+  }
+  return { why, seen, witness };
+}
+
+/** What may be evidence is put away before anything of it goes, whoever wants it to go. Gives what was looked at for that, and may go too. */
+async function putAway({ PHOTOS_STORE: storage, HELD }, id, check) {
+  const { why, seen, witness } = await lookAt(storage, id, check);
+  if (!why) return seen;
+  const there = await storage.get(AT.photo(id));
+  const pictures = { came: await bytesAt(storage, AT.received(id)), drawn: (await bytesAt(storage, AT.picture(id))) ?? witness?.drawn };
+  // It was put away, and the rest was cut off.
+  if (!there && !pictures.came && !pictures.drawn) return seen;
+  // A photo that can't be read has its account in the metadata all the same.
+  const photo = (there && storedPhoto(await there.text(), id)) ?? witness?.photo ?? { account: there?.customMetadata?.account };
+  await hold(HELD, { ...photo, id, arrived: there?.uploaded ?? witness?.arrived, ...why }, pictures);
+  return seen;
+}
+
+/**
+ * Deletes photos and all that is about them, but for what says that they were closed. Whatever says that they have to go is still there until the end.
+ * The `open` ones keep the mark that they are being taken back. One that the check looks at, or that has to be put away and can't be now, stays until
+ * that works. Nobody sees it meanwhile. What somebody reports after this has looked stays too, and the timer does the same with that.
  */
 export async function drop(env, ids, open = []) {
   const storage = env.PHOTOS_STORE;
   const all = [];
+  const seen = [];
   await each(ids, async (id) => {
     try {
-      const check = await close(storage, id);
-      if (check) await putAway(env, id, check);
+      seen.push(...(await putAway(env, id, await close(storage, id))));
       all.push(id);
     } catch {
       // The timer tries again.
@@ -142,14 +177,8 @@ export async function drop(env, ids, open = []) {
   });
   await remove(storage, all.flatMap((id) => [AT.received(id), AT.picture(id)]));
   await remove(storage, all.map(AT.photo));
-  await removeMarks(storage, all);
+  await remove(storage, [...all.flatMap((id) => [AT.approved(id), AT.refused(id), AT.kept(id)]), ...seen]);
   await remove(storage, all.filter((id) => !open.includes(id)).map(AT.going));
-}
-
-/** All that is about photos that are gone, and last what says that they were closed. */
-export async function removeMarks(storage, ids) {
-  await remove(storage, ids.flatMap((id) => marksOf(id).filter((key) => key !== AT.check(id))));
-  await remove(storage, ids.map(AT.check));
 }
 
 /** The same, and off the list at once. That is written anew even when they aren't on it: the timer may be about to add them, and sees by that that it has to look again. */

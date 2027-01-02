@@ -7,7 +7,7 @@ import { clearHeld, listHeld, lookAtHeld, readHeld, reportHeld } from "../photos
 import { AT, PUBLISHED } from "../photos/photo.js";
 import { approve, decline, overview, readPhoto } from "../photos/review.js";
 import { AT as ROUTES } from "../routes/route.js";
-import { atStep, cutOff, DAY, everywhere, HOUR, isTidy, MINUTE, onlyApple, pretend, proof, SAYS } from "./photos-pretend.js";
+import { atStep, cutOff, DAY, everywhere, HOUR, isTidy, MINUTE, onlyApple, pretend, proof, SAYS, until } from "./photos-pretend.js";
 import { add, drawing, report, setOwn, shaOf } from "./photos-storage.js";
 
 const START = Date.parse("2027-02-03T10:00:00Z");
@@ -292,6 +292,7 @@ test("a check that never answers is given up, and isn't asked again", async () =
   try {
     let isDone = false;
     const turn = world.turn().then(() => (isDone = true));
+    await until(() => world.asked.length);
     for (let rounds = 0; rounds < 50; rounds += 1) await new Promise((done) => setImmediate(done));
     assert.deepEqual([world.asked.length, isDone], [1, false]);
     mock.timers.tick(120_000);
@@ -318,8 +319,15 @@ test("a turn asks for 20 at most, those that wait the longest first, and stops w
   assert.deepEqual(new Set(world.asked.map(({ sha256 }) => sha256)), new Set(ids.slice(0, 20).map(shaAt)));
   mock.timers.tick(5 * MINUTE);
   world.asked.length = 0;
+  // In which order they are begun: three at once can get to the check in any.
+  const begun = new Set();
+  world.stores.photos.before = async (what, key) => {
+    if (what === "get" && String(key).startsWith("v1/photos/")) begun.add(key);
+  };
   await world.turn();
-  assert.deepEqual(new Set(world.asked.slice(0, 5).map(({ sha256 }) => sha256)), new Set(ids.slice(20).map(shaAt)));
+  world.stores.photos.before = async () => {};
+  assert.deepEqual(new Set([...begun].slice(0, 5)), new Set(ids.slice(20).map(AT.photo)));
+  assert.ok(ids.slice(20).every((id) => world.asked.some(({ sha256 }) => sha256 === shaAt(id))));
   for (const [why, most] of [["off", 3], ["limit", 3], ["closed", 3], ["redraw", 20], ["form", 20]]) {
     world.asked.length = 0;
     world.says = () => ({ outcome: "waits", why });
