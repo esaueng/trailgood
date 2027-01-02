@@ -52,7 +52,8 @@ final class SmoothUITests: XCTestCase {
         open("Norway Ridge Pathway", in: app)
         sheet(in: app).swipeDown()
         sleep(3)
-        let part = CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width * 0.75, height: app.frame.height * 0.4)
+        let part = CGRect(
+            x: 0, y: app.frame.height * 0.2, width: app.frame.width * 0.75, height: app.frame.height * 0.4)
         let plain = app.screenshot().image
         for kind in ["Mountain", "Map"] {
             openTheKindsOfMap(in: app).buttons[kind].tap()
@@ -147,9 +148,11 @@ final class SmoothUITests: XCTestCase {
         }
         return Double(others) / Double(max(a.count, 1))
     }
+}
 
+extension XCTestCase {
     /// One pixel for each point.
-    private func pixels(of image: UIImage, in part: CGRect) throws -> [UInt32] {
+    func pixels(of image: UIImage, in part: CGRect) throws -> [UInt32] {
         let (width, height) = (Int(part.width), Int(part.height))
         var pixels = [UInt32](repeating: 0, count: width * height)
         try pixels.withUnsafeMutableBytes { bytes in

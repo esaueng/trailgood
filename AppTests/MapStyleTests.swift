@@ -82,7 +82,8 @@ struct MapStyleTests {
             MapStyle.url(of: ground, dark: false, detail: detail, isMetric: isMetric, isMountain: isMountain))
         let all = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Object)
         return Style(
-            sources: try #require(all["sources"] as? [String: Object]), layers: try #require(all["layers"] as? [Object]))
+            sources: try #require(all["sources"] as? [String: Object]), layers: try #require(all["layers"] as? [Object])
+        )
     }
 
     @Test func eachLookShowsItsOwnHills() throws {
@@ -153,5 +154,33 @@ struct MapStyleTests {
         let height = try #require(style.ids.lastIndex(where: MapStyle.isHeight))
         let name = try #require(style.ids.firstIndex { $0.hasPrefix("name-") })
         #expect(height < name)
+    }
+
+    /// The coarse map goes on around the state, as one file, which is made once.
+    @Test func theCoarseMapHasItsSurroundings() throws {
+        MapStyle.assets = Self.root.appending(path: "App/Resources/MapAssets", directoryHint: .isDirectory)
+        let folder = URL.temporaryDirectory.appending(path: "Overview-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let trails = Self.root.appending(path: "Pack/Trails", directoryHint: .isDirectory)
+        let overview = try #require(
+            try FileManager.default.contentsOfDirectory(at: trails, includingPropertiesForKeys: nil)
+                .first { $0.lastPathComponent.hasPrefix("overview-") })
+        let all = MapStyle.withSurroundings(overview, in: folder)
+        #expect(all != overview && MapStyle.withSurroundings(overview, in: folder) == all)
+        let (state, joined) = (try TileArchive.tiles(of: overview), try TileArchive.tiles(of: all))
+        let more = try TileArchive.tiles(
+            of: #require(MapStyle.assets).appending(path: "surroundings.pmtiles"))
+        #expect(!more.isEmpty && Set(more.map(\.id)).isDisjoint(with: state.map(\.id)))
+        #expect(joined.count == state.count + more.count)
+        #expect(Set(joined.map(\.id)) == Set((state + more).map(\.id)))
+        // Another edition has another one, and the old one goes.
+        let newer = folder.appending(path: "../overview-\(UUID()).pmtiles").standardizedFileURL
+        try FileManager.default.copyItem(at: overview, to: newer)
+        defer { try? FileManager.default.removeItem(at: newer) }
+        let next = MapStyle.withSurroundings(newer, in: folder)
+        #expect(next != all && !FileManager.default.fileExists(atPath: all.path))
+        // Without them the state alone is better than nothing.
+        let none = URL(filePath: "/nowhere/overview.pmtiles")
+        #expect(MapStyle.withSurroundings(none, in: folder) == none)
     }
 }

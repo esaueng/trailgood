@@ -170,6 +170,30 @@ final class RegionsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.isSelected)
     }
 
+    /// Also a long one, on the narrow strip beside the button, up to the largest text that the strip takes.
+    func testTheNameOfARegionIsNeverCut() throws {
+        let lakeshore: Place = (44.8106, -86.0601)
+        place(lakeshore)
+        for size in ["L", "XL"] {
+            let app = try edition { $0.maps = [] }.app()
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            allowWhatIsAsked()
+            XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 20))
+            go(to: "find", in: app)
+            lookCloser(at: lakeshore, in: app)
+            let offer = app.descendants(matching: .any)["map-offer"].firstMatch
+            XCTAssertTrue(button("Rough map only, Grand Traverse and Sleeping Bear", in: offer).exists)
+            let picture = XCTAttachment(screenshot: app.screenshot())
+            (picture.name, picture.lifetime) = ("offer-\(size)", .keepAlways)
+            add(picture)
+            try app.performAccessibilityAudit(for: .textClipped) { issue in
+                issue.element.map { !offer.frame.contains($0.frame) } ?? true
+            }
+            app.terminate()
+        }
+    }
+
     func testStartsAHikeWithoutItsMap() throws {
         place(Self.onTrail)
         let app = try launched { $0.maps = [] }

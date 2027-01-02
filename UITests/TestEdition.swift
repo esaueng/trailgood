@@ -46,20 +46,26 @@ struct TestEdition {
     ///   - replacedMap: The region whose map the app knows by a name that isn't published any more.
     ///   - hilly: Trails of Northeast Michigan that get heights, made up. The published ones can still be without any.
     ///   - doubted: Trails of Northeast Michigan on land that may be private, and why.
+    ///   - closedSince: Trails that are closed in what is published, and not yet in the app.
+    ///   - closedSomewhereSince: The same for trails with a closed part that nobody can place.
     ///   - lines: Whether there are height lines for Northeast Michigan. No other region has any.
+    ///   - watchMaps: The files that are published as the watch's maps of regions from close up. No other region has any.
     init(
         daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
-        doubted: [String: String] = [:], lines: Bool = true
+        doubted: [String: String] = [:], lines: Bool = true, closedSince: Set<String> = [],
+        closedSomewhereSince: Set<String> = [], watchMaps: [String: URL] = [:]
     ) throws {
         let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
         try write(
-            to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines)
+            to: folder, daysOld: daysOld, number: 1, withMaps: true, hilly: hilly, doubted: doubted, lines: lines,
+            closed: closedSince, somewhere: closedSomewhereSince, watchMaps: watchMaps)
         if let daysOldInApp {
             try write(
-                to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines)
+                to: inApp, daysOld: daysOldInApp, number: 0, withMaps: false, replacedMap: replacedMap, lines: lines,
+                watchMaps: watchMaps)
         }
     }
 
@@ -108,11 +114,17 @@ struct TestEdition {
         if offline { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
     }
 
-    /// Whether there is no connection for sending hikes, `offline`, or the service takes none now, `full`.
+    /// Whether there is no connection for sending hikes, `offline`, the service takes none now, `full`, or none arrives as long
+    /// as this lasts, `slow`.
     func setSending(_ mark: String, _ isOn: Bool) throws {
         try FileManager.default.createDirectory(at: hikesArrive, withIntermediateDirectories: true)
         let mark = hikesArrive.appending(path: mark)
         if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
+    }
+
+    /// Whether the app has come this far with one that is `slow`: `under-way`, or `stopped`.
+    func isSending(_ mark: String) -> Bool {
+        FileManager.default.fileExists(atPath: hikesArrive.appending(path: mark).path)
     }
 
     /// The hikes that have arrived.
@@ -133,7 +145,8 @@ struct TestEdition {
 
     private func write(
         to folder: URL, daysOld: Double, number: Int, withMaps: Bool, replacedMap: String? = nil,
-        hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool
+        hilly: Set<String> = [], doubted: [String: String] = [:], lines: Bool, closed: Set<String> = [],
+        somewhere: Set<String> = [], watchMaps: [String: URL]
     ) throws {
         let files = FileManager.default
         let trails = Self.pack.appending(path: "Trails")
@@ -156,7 +169,8 @@ struct TestEdition {
         var payload = try Self.object(old)
         let name = try XCTUnwrap((payload["closures"] as? [String: Any])?["name"] as? String)
         let closures = try Self.closures(
-            from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld)
+            from: Self.unzipped(Data(contentsOf: folder.appending(path: name))), daysOld: daysOld, closed: closed,
+            somewhere: somewhere)
         payload["closures"] = try Self.add(closures, named: "closures", to: folder)
         payload["edition"] = try XCTUnwrap(payload["edition"] as? Int) + number
         payload["published"] = Self.time(daysOld: daysOld)
@@ -170,9 +184,14 @@ struct TestEdition {
         let contours =
             lines
             ? try Self.add(Data(contentsOf: Self.heightLines), named: "contours", as: "pmtiles", to: folder) : nil
-        payload["regions"] = (payload["regions"] as? [[String: Any]])?.map { region in
+        payload["regions"] = try (payload["regions"] as? [[String: Any]])?.map { region in
             var region = region
             region["contours"] = region["id"] as? String == Self.northeast ? contours : nil
+            region["watch"] = try (region["id"] as? String).flatMap { id in
+                try watchMaps[id].map {
+                    try Self.add(Data(contentsOf: $0), named: "watch-\(id)", as: "pmtiles", to: folder)
+                }
+            }
             return region
         }
         if !doubted.isEmpty {
@@ -198,6 +217,13 @@ struct TestEdition {
             "signatures": [["key": "test", "ed25519": try key.signature(for: data).base64EncodedString()]],
         ]
         try JSONSerialization.data(withJSONObject: signed).write(to: index)
+    }
+
+    /// The regions in the published trails.
+    static func regions() throws -> [String] {
+        let envelope = try object(Data(contentsOf: pack.appending(path: "Trails/index-1.json")))
+        let payload = try XCTUnwrap((envelope["payload"] as? String).flatMap { Data(base64Encoded: $0) })
+        return try XCTUnwrap(object(payload)["regions"] as? [[String: Any]]).compactMap { $0["id"] as? String }
     }
 
     /// Puts a file with what is new among the published ones, and says what the index has to.
@@ -272,15 +298,21 @@ struct TestEdition {
     }
 
     /// One trail is closed and one partly, whatever the state says today.
-    private static func closures(from data: Data, daysOld: Double) throws -> Data {
+    private static func closures(from data: Data, daysOld: Double, closed: Set<String>, somewhere: Set<String>) throws
+        -> Data
+    {
         var all = try object(data)
         let time = time(daysOld: daysOld)
         all["read"] = (all["read"] as? [String: Any])?.mapValues { _ in time }
         var hikes = try XCTUnwrap(all["hikes"] as? [String: [String: Any]])
-        func set(_ id: String, _ status: String, miles: Double, reason: String, sections: [[String: Any]]) {
+        func set(
+            _ id: String, _ status: String, miles: Double, reason: String, sections: [[String: Any]],
+            isPlaced: Bool = true
+        ) {
             hikes[id] = [
                 "access": [
-                    "status": status, "closed_miles": miles, "sections_placed": true, "reasons": [reason], "notes": [],
+                    "status": status, "closed_miles": miles, "sections_placed": isPlaced, "reasons": [reason],
+                    "notes": [],
                     "season": NSNull(), "as_of": time, "barred": false,
                 ], "sections": sections,
             ]
@@ -299,6 +331,10 @@ struct TestEdition {
                     "notes": [], "season": NSNull(), "as_of": time, "barred": false,
                 ], "sections": [],
             ]
+        }
+        for id in closed { set(id, "closed", miles: 1, reason: "Flooded", sections: []) }
+        for id in somewhere {
+            set(id, "partly_closed", miles: 1, reason: "Flooded", sections: [], isPlaced: false)
         }
         for (id, var hike) in hikes {
             guard var access = hike["access"] as? [String: Any], access["as_of"] is String else { continue }

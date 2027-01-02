@@ -40,28 +40,29 @@ final class WatchHikeUITests: XCTestCase {
         stand(at: Self.offTrail, untilFaceSays: "Off the trail", in: app)
         stand(at: Self.trail[7], untilFaceSays: "On the trail", in: app)
 
-        turnPage(app, down: false)
+        openButtons(app)
         XCTAssertTrue(app.buttons["Way back"].exists)
         picture("buttons")
-        app.buttons["Way back"].tap()
+        tap("Way back", in: app)
         stand(at: Self.trail[7], untilFaceSays: "to the start", in: app)
         picture("way-back")
         face(app).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["map"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(map(app).waitForExistence(timeout: 5))
         sleep(2)
         picture("map")
-        tap("Whole map", in: app)
-        sleep(1)
-        picture("whole-map")
-        turnPage(app, down: true)
-        turnPage(app, down: false)
+        XCTAssertTrue(sight(app).hasPrefix("Around you, "), sight(app))
+        XCUIDevice.shared.rotateDigitalCrown(delta: -0.3)
+        sleep(2)
+        picture("map-farther")
+        seeAll(app)
+        app.buttons["Close the map"].tap()
         XCTAssertTrue(face(app).waitForExistence(timeout: 5))
-        turnPage(app, down: false)
+        openButtons(app)
         tap("Keep hiking", in: app)
 
         // A break lasts until the hiker goes on, also when the app is killed.
-        turnPage(app, down: false)
-        tap("Pause or end", in: app)
+        openButtons(app)
+        tap("Pause", in: app)
         stand(at: Self.trail[7], untilFaceSays: "Paused", in: app)
         picture("paused")
         app = launch()
@@ -69,11 +70,14 @@ final class WatchHikeUITests: XCTestCase {
         tap("Keep hiking", in: app)
         stand(at: Self.trail[7], untilFaceSays: "On the trail", in: app)
 
-        turnPage(app, down: false)
-        tap("Pause or end", in: app)
-        tap("End hike", in: app)
+        // Ending takes two taps, without a break.
+        openButtons(app)
+        tap("End", in: app)
+        XCTAssertTrue(app.staticTexts["End hike?"].waitForExistence(timeout: 5))
+        picture("end")
+        tap("End and save", in: app)
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))
-        sleep(1)
+        sleep(2)
         picture("saved")
         tap("Done", in: app)
         // Until the list is there in place of the hike.
@@ -88,9 +92,9 @@ final class WatchHikeUITests: XCTestCase {
         place(Self.onTrail)
         var app = launch()
         endAnyHike(app)
-        let start = app.buttons["start-anywhere"].firstMatch
-        XCTAssertTrue(start.waitForExistence(timeout: 20))
-        start.tap()
+        // It is below the trails, and a fast swipe goes past it: from the end of the list back up.
+        reach(app.buttons.matching(identifier: "hike-screen"), in: app, isFar: true)
+        reach(app.buttons.matching(identifier: "start-anywhere"), in: app, up: true).tap()
         if app.buttons["Allow and start"].waitForExistence(timeout: 8) {
             picture("allow-without-a-trail")
             tap("Allow and start", in: app)
@@ -105,28 +109,29 @@ final class WatchHikeUITests: XCTestCase {
         sleep(21)
         app = launch()
         stand(at: Self.trail[7], untilFaceSays: "Hiking", in: app)
-        turnPage(app, down: false)
+        openButtons(app)
         tap("Way back", in: app)
         stand(at: Self.trail[7], untilFaceSays: "to the start", in: app)
         picture("way-back-without-a-trail")
-        turnPage(app, down: true)
-        XCTAssertTrue(app.descendants(matching: .any)["map"].firstMatch.waitForExistence(timeout: 5))
+        face(app).tap()
+        XCTAssertTrue(map(app).waitForExistence(timeout: 5))
         sleep(2)
         picture("map-without-a-trail")
-        tap("Whole map", in: app)
-        sleep(1)
-        picture("whole-map-without-a-trail")
-        turnPage(app, down: false)
-        turnPage(app, down: false)
+        XCUIDevice.shared.rotateDigitalCrown(delta: -0.3)
+        sleep(2)
+        picture("map-farther-without-a-trail")
+        app.buttons["Close the map"].tap()
         // Far enough to be worth saving.
         walk(Self.trail[3...7].reversed())
-        tap("Pause or end", in: app)
+        openButtons(app)
+        tap("Pause", in: app)
         tap("End hike", in: app)
         XCTAssertTrue(app.staticTexts["saved"].waitForExistence(timeout: 10))
-        let name = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '"))
-        XCTAssertTrue(name.firstMatch.exists)
         picture("saved-without-a-trail")
-        tap("Done", in: app)
+        // Under the first screen.
+        reach(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Hike near '")), in: app)
+        picture("saved-name")
+        reach(app.buttons.matching(identifier: "Done"), in: app, up: true).tap()
     }
 
     /// Again and again, also while it is still busy going on after the last time.
@@ -155,7 +160,7 @@ final class WatchHikeUITests: XCTestCase {
         endAnyHike(launch())
         let app = launch(largeText: true)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
-        allow(in: app, standingAt: Self.onTrail) { app.staticTexts["Trails"].exists == false }
+        allow(in: app, standingAt: Self.onTrail) { isSorted(app) }
         sleep(1)
         picture("at-the-trailhead-large")
         let button = reach(app.buttons.matching(identifier: "Start hike"), in: app)
@@ -173,9 +178,15 @@ final class WatchHikeUITests: XCTestCase {
         picture("on-the-trail-large")
         stand(at: Self.offTrail, untilFaceSays: "Off the trail", in: app)
         picture("off-the-trail-large")
+        turnPage(app, down: true)
+        picture("climb-large")
+        turnPage(app, down: true)
+        picture("numbers-large")
         turnPage(app, down: false)
+        turnPage(app, down: false)
+        openButtons(app)
         picture("buttons-large")
-        tap("Pause or end", in: app)
+        tap("Pause", in: app)
         stand(at: Self.offTrail, untilFaceSays: "Paused", in: app)
         picture("paused-large")
 
@@ -191,8 +202,17 @@ final class WatchHikeUITests: XCTestCase {
 
     /// Without a workout the hike is recorded and guided too, and the watch says what is missing.
     func testAHikeWithoutHealthThatHardlyBegan() {
+        hardlyBegin("-withoutHealth", saying: "won’t save this hike in Apple Health", picture: "without-health")
+    }
+
+    /// It answers no question for minutes. The hike begins all the same, and everything can be tapped.
+    func testAHikeWhileHealthHangs() {
+        hardlyBegin("-healthHangs", saying: "Apple Health isn’t answering", picture: "health-hangs")
+    }
+
+    private func hardlyBegin(_ argument: String, saying words: String, picture name: String) {
         place(Self.onTrail)
-        let app = launch(["-withoutHealth", "YES"])
+        let app = launch([argument, "YES"])
         endAnyHike(app)
         if app.buttons["Show the nearest first"].exists { app.buttons["Show the nearest first"].tap() }
         let start = app.buttons["Start hike"].firstMatch
@@ -202,15 +222,15 @@ final class WatchHikeUITests: XCTestCase {
         allow(in: app, standingAt: Self.onTrail) { face(app).exists }
         stand(at: Self.onTrail, untilFaceSays: "On the trail", in: app)
         walk(Array(Self.trail.prefix(3)))
-        turnPage(app, down: false)
+        openButtons(app)
         let missing = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'won’t save this hike in Apple Health'"))
-        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        picture("without-health")
+            NSPredicate(format: "label CONTAINS %@", words))
+        XCTAssertTrue(missing.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        picture(name)
 
-        tap("Pause or end", in: app)
+        reach(app.buttons.matching(identifier: "Pause"), in: app, up: true).tap()
         tap("End hike", in: app)
-        XCTAssertTrue(app.buttons["Stop without saving"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Too short to save"].waitForExistence(timeout: 5))
         picture("hardly-left")
         tap("Keep hiking", in: app)
         stand(at: Self.trail[2], untilFaceSays: "On the trail", in: app)

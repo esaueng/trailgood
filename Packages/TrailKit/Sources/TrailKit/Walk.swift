@@ -135,6 +135,9 @@ extension Hike {
         return parking.min { place.distance(to: $0.coordinate) < place.distance(to: $1.coordinate) }
     }
 
+    /// How near someone has to be to stand where a hike begins, m: 330 ft. As on the iPhone, over the bar of Find.
+    public static let atStart = 100.0
+
     /// Whether someone at `place` stands where it begins: no farther than `reach`, m, from its parking, its mark, or an end
     /// of its trail when it has only one. A trail system can be begun anywhere, but only these are places to begin.
     public func begins(near place: Coordinate, within reach: Double) -> Bool {
@@ -152,7 +155,7 @@ extension Hike {
 
 extension Coordinate {
     /// To the nearest place on `line`, m. Straight pieces are treated as flat, which is exact enough for these.
-    func distance(to line: [Coordinate]) -> Double {
+    public func distance(to line: [Coordinate]) -> Double {
         let metre = 180 / (.pi * Geo.earthRadius)
         let narrow = cos(latitude * .pi / 180)
         func flat(_ c: Coordinate) -> (x: Double, y: Double) {

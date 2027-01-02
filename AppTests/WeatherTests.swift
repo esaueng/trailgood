@@ -294,7 +294,27 @@ struct WeatherTests {
             heavy.corners.map(\.latitude) == [49, 49, 41, 41] && heavy.corners.map(\.longitude) == [-92, -81, -81, -92])
         let bytes = try #require(heavy.image.dataProvider?.data) as Data
         #expect(heavy.image.width == 88 && heavy.image.height == 96 && bytes[3] == 0)
-        #expect(bytes[87 * 4 + 3] == 225 && bytes[87 * 4] == 195)
+        // All of its color over all of Michigan, in each of the points there, and less and less to the edge of the picture.
+        let (nw, se) = (MapPose.flat(heavy.corners[0]), MapPose.flat(heavy.corners[2]))
+        func point(_ place: Coordinate) -> (x: Double, y: Double) {
+            let flat = MapPose.flat(place)
+            return ((flat.x - nw.x) / (se.x - nw.x) * 88, (flat.y - nw.y) / (se.y - nw.y) * 96)
+        }
+        let (low, high) = (point(Michigan.sw), point(Michigan.ne))
+        func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[(y * 88 + x) * 4 + 3]) }
+        let columns = Int(low.x.rounded(.up))..<Int(high.x)
+        let rows = Int(high.y.rounded(.up))..<Int(low.y)
+        #expect(columns.count > 60 && rows.count > 75)
+        let wet = columns.filter { alpha($0, 48) > 0 }
+        #expect(wet.count > 30 && wet.last == columns.last)
+        for y in rows {
+            #expect(wet.allSatisfy { alpha($0, y) == 225 && bytes[(y * 88 + $0) * 4] == 195 }, "row \(y)")
+        }
+        let east = (columns.upperBound..<88).map { alpha($0, 48) }
+        #expect(east.count > 5 && east.last == 0 && zip(east, east.dropFirst()).allSatisfy { $0 >= $1 })
+        let north = (0..<rows.lowerBound).map { alpha(80, $0) }
+        #expect(north.first == 0 && zip(north, north.dropFirst()).allSatisfy { $0 <= $1 })
+        #expect(alpha(80, 95) == 0)
         // Hours that are over aren't shown.
         #expect(forecasts.rainSteps(at: Self.hour(3)).first?.title == clock(3))
     }

@@ -17,11 +17,17 @@ struct MadeUpEdition {
     var hikes = ["east": ["a", "b"], "west": ["c"]]
     /// The hikes that are closed. Of the others none is listed, but for "c", which the list leaves out.
     var closed: Set<String> = []
+    /// By hike, the parts of it that are closed.
+    var closedParts: [String: [[Coordinate]]] = [:]
     /// Changes the maps of a region.
     var maps = ["east": 1, "west": 1]
     var mapSize = 3000
     /// Changes the height lines of a region. Those that aren't in it have none, as all had at first.
     var contours: [String: Int] = [:]
+    /// Changes the watch's map of a region. Those that aren't in it have none, as all had at first.
+    var watch: [String: Int] = [:]
+    /// What is in it, by region. Else it is only some text.
+    var watchFiles: [String: Data] = [:]
     /// How long each hike is, m. At 2,000 each begins where the one before ends.
     var length = 1000.0
     /// Hikes with other trails than that, and those whose outline isn't quite their trail.
@@ -94,6 +100,19 @@ struct MadeUpEdition {
                     "geometry": ["type": "MultiLineString", "coordinates": [line]],
                 ])
                 let isClosed = closed.contains(id)
+                if let parts = closedParts[id] {
+                    let lines = parts.map { $0.map { [$0.longitude, $0.latitude] } }
+                    closures[id] = [
+                        "access": [
+                            "status": "partly_closed", "closed_miles": 0.1, "notes": [],
+                            "as_of": "2026-12-27T16:39:31+00:00", "sections_placed": true, "reasons": ["Flooded"],
+                        ],
+                        "sections": [
+                            ["kind": "closed", "status": "Closed", "note": "", "on_route": true, "lines": lines]
+                        ],
+                    ]
+                    continue
+                }
                 if id != "c" || isClosed {
                     closures[id] = [
                         "access": [
@@ -124,6 +143,10 @@ struct MadeUpEdition {
             if let number = contours[region] {
                 about["contours"] = add("contours-\(region)", "pmtiles", Data("contours \(region) \(number)".utf8))
             }
+            if let number = watch[region] {
+                let map = watchFiles[region] ?? Data("watch \(region) \(number)".utf8)
+                about["watch"] = add("watch-\(region)", "pmtiles", map)
+            }
             regions.append(about)
         }
         payload["catalog"] = add("catalog", "json.gz", try zipped(["hikes": catalog]))
@@ -153,7 +176,7 @@ struct MadeUpEdition {
     func write(to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try index.write(to: folder.appending(path: AppIndex.name))
-        for (name, data) in files where !["basemap", "terrain", "contours"].contains(where: name.hasPrefix) {
+        for (name, data) in files where !["basemap", "terrain", "contours", "watch"].contains(where: name.hasPrefix) {
             try data.write(to: folder.appending(path: name))
         }
     }

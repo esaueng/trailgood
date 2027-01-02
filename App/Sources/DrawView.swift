@@ -46,7 +46,7 @@ struct DrawView: View {
         }
         .onMap(
             MapScene(
-                trails: .init(areDotsOnlyFar: true), drawing: drawing.scene,
+                drawing: drawing.scene,
                 label: "Map to draw a route on. The list does the same without the map."),
             camera
         )
@@ -388,12 +388,14 @@ struct RouteNumbers: View {
 /// Asks what to call a route.
 struct NameSheet: View {
     let title: String
+    /// What to know before saving.
+    var texts: [String] = []
     @Binding var name: String
     let save: () -> Void
     @FocusState private var isTyping: Bool
 
     var body: some View {
-        AskSheet(title: title, texts: []) {
+        AskSheet(title: title, texts: texts) {
             HStack(spacing: 0) {
                 TextField("Name", text: $name)
                     .font(.button).foregroundStyle(.ink).focused($isTyping).submitLabel(.done)

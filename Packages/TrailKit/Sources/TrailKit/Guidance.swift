@@ -75,8 +75,14 @@ public struct Guidance: Sendable, Hashable {
     public let hasClosedPart: Bool
     /// The hiker follows a route of their own, and not a hike's walk.
     public let isOwnRoute: Bool
+    /// The nearest place to follow is on no trail we know, but where their route goes the way they once walked.
+    public let isOwnWay: Bool
     /// Something that comes later, for as long as it is to be read. It takes the band only while all is well on the trail.
     public var caution: Caution?
+    /// The next turn. Only along the walk, so there is none whenever something about the trail matters more.
+    public var turn: NextTurn? {
+        didSet { if case .onRoute = now {} else { turn = nil } }
+    }
     /// How long it still takes: to the end of the walk, or else back to the start. An estimate, and nil whenever it would
     /// be wrong or says no more than the distance does.
     public private(set) var forecast: TimeForecast?
@@ -112,6 +118,10 @@ public struct Guidance: Sendable, Hashable {
         isAllClosed = tracker.isAllClosed || tracker.nearest != nil && !tracker.hasOpenTrail
         hasClosedPart = tracker.hasClosedPart || hike.hasUnplacedClosure
         isOwnRoute = hike.route != nil
+        isOwnWay =
+            tracker.nearest.map { near in
+                hike.ownStretches.contains { near.coordinate.distance(to: $0) <= 1 }
+            } ?? false
         // It could lead through a closed part that nobody can place.
         let way = hike.hasUnplacedClosure ? nil : tracker.wayBack
         wayBack = way

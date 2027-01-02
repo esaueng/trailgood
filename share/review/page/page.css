@@ -1,0 +1,93 @@
+/* The frame of the page for looking at hikes that wait, and its colors. What is in it is in views.css. All follows DESIGN.md. */
+
+@font-face {
+  font-family: "National Park";
+  src: url("/national-park-bold.woff2") format("woff2");
+  font-weight: 700;
+}
+
+@font-face {
+  font-family: "National Park";
+  src: url("/national-park-extrabold.woff2") format("woff2");
+  font-weight: 800;
+}
+
+:root {
+  color-scheme: light dark;
+  --lake: #0a4f57;
+  --on-lake: #ffffff;
+  --stop: #941210;
+  --on-stop: #ffffff;
+  --care: #6b4300;
+  --care-ground: #fdeecb;
+  --you: #0a47a9;
+  --ink: #0f2226;
+  --soft: #3c5155;
+  --paper: #ffffff;
+  --mist: #e9f2f1;
+  --line: #cbd9d8;
+  --display: "National Park", -apple-system, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lake: #97dddb;
+    --on-lake: #08262b;
+    --stop: #ff9a90;
+    --on-stop: #431512;
+    --care: #ffd27a;
+    --care-ground: #3a2a08;
+    --you: #7db4ff;
+    --ink: #f1f6f4;
+    --soft: #bacacc;
+    --paper: #0b1b1f;
+    --mist: #172b30;
+    --line: #33494f;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 23.5rem 1fr;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+#panel {
+  overflow-y: auto;
+  padding: 1.5rem;
+  border-right: 1px solid var(--line);
+}
+
+@media (max-width: 760px) {
+  body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 52fr 48fr;
+  }
+
+  #map {
+    grid-row: 1;
+  }
+
+  #panel {
+    padding: 1.125rem 1rem;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  #map .maplibregl-ctrl-icon {
+    filter: invert(1);
+  }
+}

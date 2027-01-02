@@ -51,7 +51,7 @@ final class DrawPart: MapPart {
         style.add(MapLook.symbols("draw-closed-signs", source("middles"), image: "closed-sign"))
         style.style.setImage(MapLook.parkingSign, forName: "parking-sign")
         let parking = MapLook.symbols("draw-parking-signs", source("parking"), image: "parking-sign")
-        // Before that they would cover the dots of the trails.
+        // Before that they would cover the trails.
         parking.minimumZoomLevel = 11.5
         style.add(parking)
         style.add(MapLook.mark("draw-tapped", source("tapped"), radius: 4, dark: isDark))
@@ -87,7 +87,8 @@ final class DrawPart: MapPart {
     }
 
     private func drawLine(from old: [Coordinate], to new: [Coordinate], dots: [[Coordinate]]) {
-        let drawDots: () -> Void = { [source = sources["dots"]] in source?.shape = MapLook.shape(dots) }
+        // Not with the source as it is now: once the pen is done, the map can have a new style with another one.
+        let drawDots: () -> Void = { [weak self] in self?.sources["dots"]?.shape = MapLook.shape(dots) }
         pen?.stop()
         pen = nil
         // The last point of the old one can lie in the middle of a line now.

@@ -1,0 +1,315 @@
+import Foundation
+import Synchronization
+
+/// The routes that the hiker has offered to others, and what became of them: one small file, in a folder that isn't in backups. The routes
+/// themselves know nothing of it.
+public struct OfferedRoutes: Sendable {
+    public enum State: Sendable, Hashable {
+        /// It hasn't left yet, or no answer came.
+        case sending
+        /// It is there, and nobody has looked at it yet.
+        case waiting
+        case published
+        /// A person at TrailGood doesn't use it, for a reason of README.md, "How it stands". A newer service can have others.
+        case refused(String)
+        /// The service can't take it. Trying the same again would not help.
+        case notTaken(Trouble)
+        /// The service hasn't heard of that yet.
+        case takingBack
+    }
+    public enum Trouble: String, Sendable, Codable {
+        case tooMany, blocked, other
+        /// It never left: the hiker has asked for the account to be deleted first.
+        case leaving
+    }
+
+    public struct Entry: Sendable, Hashable, Identifiable {
+        /// Of a route that was published from another iPhone, or before TrailGood was deleted here, only the name is known, if that.
+        public var id: PublishedRoute.ID
+        public var name: String
+        /// Which of the hiker's own routes it was made of. Nil when that isn't here any more.
+        public var route: Route.ID?
+        public var state: State
+        /// What was sent, or is to be.
+        public var published: PublishedRoute?
+        /// The service may have it, as it was asked to take it and didn't say no.
+        var mayBeThere = false
+    }
+
+    fileprivate struct File: Codable, Equatable {
+        var entries: [Entry] = []
+        /// What was reported and hasn't left yet.
+        var reports: [Report] = []
+        /// The hiker has asked for the account to be deleted, and nobody knows whether that went through.
+        var isLeaving: Bool?
+    }
+    struct Report: Codable, Hashable {
+        var id: PublishedRoute.ID
+        var reason: String
+    }
+
+    /// Looking at the file and changing it is one step.
+    private static let changes = Mutex(())
+    private let folder: URL
+    private var file: URL { folder.appending(path: "mine.json") }
+    var disk = Disk()
+
+    public init(folder: URL) { self.folder = folder }
+
+    /// Throws when it can't be read now, such as on a locked iPhone.
+    public var entries: [Entry] { get throws { try Self.changes.withLock { _ in try read().entries } } }
+    var reports: [Report] { get throws { try Self.changes.withLock { _ in try read().reports } } }
+
+    public var isWaiting: Bool {
+        get throws {
+            try Self.changes.withLock { _ in
+                let file = try read()
+                return !file.reports.isEmpty
+                    || file.entries.contains {
+                        [.sending, .takingBack].contains($0.state)
+                    }
+            }
+        }
+    }
+
+    /// Whether the account was to be deleted, and that didn't finish.
+    public var isLeaving: Bool { get throws { try Self.changes.withLock { _ in try read().isLeaving == true } } }
+
+    // MARK: What the hiker does
+
+    /// The hiker has tapped "Publish". False when that route is offered already.
+    @discardableResult
+    public func offer(_ offer: RouteOffer, of route: Route.ID) throws -> Bool {
+        guard offer.problem == nil else { return false }
+        return try change { file in
+            let old = file.entries.filter { $0.route == route }
+            // One that wasn't used is still there, and is taken back for the new one.
+            guard old.allSatisfy(\.state.isOver) else { return false }
+            for entry in old { file.letGo(entry.id) }
+            // Whoever publishes again wants the account.
+            file.isLeaving = nil
+            file.entries.append(
+                Entry(
+                    id: offer.route.id, name: offer.route.name, route: route, state: .sending, published: offer.route))
+            return true
+        }
+    }
+
+    public func takeBack(_ id: PublishedRoute.ID) throws { try change { $0.letGo(id) } }
+
+    /// The hiker's own route is deleted here. What others have of it goes too.
+    public func forget(_ route: Route.ID) throws {
+        try change { file in
+            for entry in file.entries where entry.route == route { file.letGo(entry.id) }
+            for index in file.entries.indices where file.entries[index].route == route {
+                file.entries[index].route = nil
+            }
+        }
+    }
+
+    public func report(_ id: PublishedRoute.ID, for reason: String) throws {
+        try change { file in
+            let report = Report(id: id, reason: reason)
+            if !file.reports.contains(report) { file.reports.append(report) }
+        }
+    }
+
+    // MARK: What the service says
+
+    /// The one to send now, as it was before. That it may be there is written down first, as no answer may ever come. Nil when the hiker has
+    /// changed their mind.
+    func sendNow(_ id: PublishedRoute.ID) throws -> Entry? {
+        try change { file in
+            guard let index = file.entries.firstIndex(where: { $0.id == id && $0.state == .sending }) else {
+                return nil
+            }
+            defer { file.entries[index].mayBeThere = true }
+            return file.entries[index]
+        }
+    }
+
+    /// It didn't leave, or the service has said no.
+    func isNotThere(_ id: PublishedRoute.ID) throws {
+        try change { file in
+            for index in file.entries.indices where file.entries[index].id == id {
+                file.entries[index].mayBeThere = false
+            }
+        }
+    }
+
+    func became(_ id: PublishedRoute.ID, _ state: State) throws {
+        try change { file in
+            // Taken back meanwhile, it still has to be taken back there.
+            for index in file.entries.indices
+            where file.entries[index].id == id && file.entries[index].state == .sending {
+                file.entries[index].state = state
+            }
+        }
+    }
+
+    func isGone(_ id: PublishedRoute.ID) throws { try change { $0.entries.removeAll { $0.id == id } } }
+    func hasLeft(_ report: Report) throws { try change { $0.reports.removeAll { $0 == report } } }
+
+    /// Those that the service doesn't have any more.
+    func missing(in standing: Standing) throws -> [PublishedRoute.ID] {
+        let there = Set(standing.routes.map(\.id))
+        return try entries.filter { $0.state.isKnownThere && !there.contains($0.id) }.map(\.id)
+    }
+
+    /// How each of them stands. What the service doesn't have isn't published any more, whatever was known here.
+    func take(_ standing: Standing) throws {
+        try change { file in
+            for now in standing.routes {
+                if let index = file.entries.firstIndex(where: { $0.id == now.id }) {
+                    if file.entries[index].state != .takingBack { file.entries[index].state = now.known }
+                } else {
+                    file.entries.append(Entry(id: now.id, name: now.name ?? "", state: now.known))
+                }
+            }
+            let there = Set(standing.routes.map(\.id))
+            file.entries.removeAll { $0.state.isKnownThere && !there.contains($0.id) }
+            if standing.blocked {
+                for index in file.entries.indices where file.entries[index].state == .sending {
+                    file.entries[index].state = .notTaken(.blocked)
+                }
+            }
+        }
+    }
+
+    /// Whoever wants the account deleted doesn't want to publish what still waits, whatever comes of the deletion. What never left only goes when
+    /// the hiker taps "Publish" again. What may be there is taken back: sending it again would publish it after all, if the account was deleted
+    /// and nobody heard of it.
+    func stopSending() throws {
+        try change { file in
+            for entry in file.entries where entry.state == .sending {
+                if entry.mayBeThere {
+                    file.letGo(entry.id)
+                } else if let index = file.entries.firstIndex(of: entry) {
+                    file.entries[index].state = .notTaken(.leaving)
+                }
+            }
+        }
+    }
+
+    /// Before the service is asked to delete the account, as its answer may never come.
+    func isToLeave(_ isLeaving: Bool) throws { try change { $0.isLeaving = isLeaving ? true : nil } }
+
+    /// The account is deleted. What was reported goes all the same: nobody needs an account for that.
+    func forgetAll() throws { try change { ($0.entries, $0.isLeaving) = ([], nil) } }
+
+    // MARK: The file
+
+    private func read() throws -> File {
+        let data: Data
+        do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return File() }
+        // A damaged one can't be mended. The service still knows which routes there are.
+        return (try? JSONDecoder().decode(File.self, from: data)) ?? File()
+    }
+
+    private func change<Result>(_ change: (inout File) throws -> Result) throws -> Result {
+        try Self.changes.withLock { _ in
+            var file = try read()
+            let before = file
+            let result = try change(&file)
+            if file != before {
+                try disk.makeFolder(folder)
+                try disk.excludeFromBackups(folder)
+                try disk.write(JSONEncoder().encode(file), to: self.file)
+            }
+            return result
+        }
+    }
+}
+
+extension OfferedRoutes.File {
+    /// One that may be there has to be taken back. Anything else is simply forgotten.
+    fileprivate mutating func letGo(_ id: PublishedRoute.ID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        if case .notTaken = entries[index].state {
+            entries.remove(at: index)
+        } else {
+            entries[index].state = .takingBack
+        }
+    }
+}
+
+extension OfferedRoutes.State {
+    /// The service has it, as far as is known here.
+    fileprivate var isKnownThere: Bool {
+        switch self {
+        case .waiting, .published, .refused: true
+        case .sending, .takingBack, .notTaken: false
+        }
+    }
+
+    /// Nobody will get it, so the same route can be offered again.
+    public var isOver: Bool {
+        switch self {
+        case .refused, .notTaken, .takingBack: true
+        case .sending, .waiting, .published: false
+        }
+    }
+}
+
+extension OfferedRoutes.Entry: Codable {
+    private enum Key: CodingKey { case id, name, route, state, reason, published, mayBeThere }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Key.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        route = try values.decodeIfPresent(UUID.self, forKey: .route)
+        published = try values.decodeIfPresent(PublishedRoute.self, forKey: .published)
+        mayBeThere = try values.decodeIfPresent(Bool.self, forKey: .mayBeThere) ?? false
+        let reason = try values.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        state =
+            switch try values.decode(String.self, forKey: .state) {
+            case "sending": .sending
+            case "published": .published
+            case "refused": .refused(reason)
+            case "notTaken": .notTaken(.init(rawValue: reason) ?? .other)
+            case "takingBack": .takingBack
+            default: .waiting
+            }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encodeIfPresent(route, forKey: .route)
+        try values.encodeIfPresent(published, forKey: .published)
+        if mayBeThere { try values.encode(true, forKey: .mayBeThere) }
+        let (word, reason): (String, String?) =
+            switch state {
+            case .sending: ("sending", nil)
+            case .waiting: ("waiting", nil)
+            case .published: ("published", nil)
+            case .refused(let reason): ("refused", reason)
+            case .notTaken(let trouble): ("notTaken", trouble.rawValue)
+            case .takingBack: ("takingBack", nil)
+            }
+        try values.encode(word, forKey: .state)
+        try values.encodeIfPresent(reason, forKey: .reason)
+    }
+}
+
+/// How the routes of an account stand, as the service says it. Words that this app doesn't know are left aside.
+public struct Standing: Sendable, Decodable {
+    struct One: Sendable, Decodable {
+        var id: PublishedRoute.ID
+        var name: String?
+        var state: String
+        var reason: String?
+
+        var known: OfferedRoutes.State {
+            switch state {
+            case "published": .published
+            case "refused": .refused(reason ?? "other")
+            default: .waiting
+            }
+        }
+    }
+    var blocked: Bool
+    var routes: [One]
+}

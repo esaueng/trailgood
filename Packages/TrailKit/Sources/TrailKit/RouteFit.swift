@@ -18,6 +18,17 @@ extension TrailNetwork {
         var unknown: [[Coordinate]] = []
         /// Unknown too, but only a short bit before the first trail or after the last.
         var ends: [[Coordinate]] = []
+        /// All of these in the order in which the line goes over them.
+        var order: [Part] = []
+
+        /// With the number of a piece, of an unknown part or of an end.
+        enum Part { case piece(Int), closed, unknown(Int), end(Int) }
+
+        /// Where a piece begins. Nil for anything else.
+        func start(of part: Part, on graph: TrailGraph) -> Coordinate? {
+            guard case .piece(let index) = part, let first = pieces[index].first else { return nil }
+            return graph.edges[first.edge].point(at: first.from)
+        }
     }
 
     /// No longer than this, m, a bit at an end is only the way from a car to the trail.
@@ -30,7 +41,7 @@ extension TrailNetwork {
     /// Between places on the line, m. Farther apart, a trail between them could be missed.
     private static let step = 25.0
     /// Moves shorter than this back and forth are the line's own wander, m.
-    private static let jitter = 10.0
+    static let jitter = 10.0
 
     private struct Candidate {
         /// Nil is a place on no trail.
@@ -41,7 +52,9 @@ extension TrailNetwork {
         var spans: [TrailGraph.Span]?
     }
 
-    func fit(_ line: [Coordinate]) -> Fit {
+    /// - Parameter isWalked: The line is the hiker's own, so where it is on no trail it is the way itself, and matters from
+    ///   where it leaves the trail.
+    func fit(_ line: [Coordinate], isWalked: Bool = false) -> Fit {
         let places = Self.thinned(line)
         guard places.count >= 2 else { return Fit(unknown: line.isEmpty ? [] : [line]) }
         var columns: [[Candidate]] = [candidates(at: places[0])]
@@ -85,11 +98,36 @@ extension TrailNetwork {
             chosen.append(column[index])
             at = column[index].before >= 0 ? column[index].before : nil
         }
-        return sorted(chosen.reversed(), places)
+        chosen.reverse()
+        if isWalked { leaveInTime(&chosen, places) }
+        return sorted(chosen, places, isWalked: isWalked)
+    }
+
+    /// Beside a trail that it has left, a line still fits that for a while. Here it leaves where it was last right on it, and
+    /// the same where it comes to one. A closed trail it doesn't leave: it is closed as long as the line may be on it.
+    private func leaveInTime(_ chosen: inout [Candidate], _ places: [Coordinate]) {
+        /// Right on the trail, and how far it is looked for, m.
+        let (on, reach) = (6.0, 60.0)
+        for isBack in [false, true] {
+            let order = isBack ? Array(places.indices.reversed()) : Array(places.indices)
+            for i in order.indices.dropLast()
+            where chosen[order[i]].position != nil && chosen[order[i + 1]].position == nil {
+                var nearest = (at: i, distance: Double.infinity)
+                var way = 0.0
+                for at in (0...i).reversed() {
+                    guard let position = chosen[order[at]].position, !graph.isClosed(at: position) else { break }
+                    if at < i { way += places[order[at]].distance(to: places[order[at + 1]]) }
+                    if way > reach { break }
+                    if position.distance < nearest.distance { nearest = (at, position.distance) }
+                    if position.distance <= on { break }
+                }
+                for at in nearest.at + 1..<i + 1 { (chosen[order[at]].position, chosen[order[at]].spans) = (nil, nil) }
+            }
+        }
     }
 
     /// Splits the chosen way into what can be walked, what is closed and what is unknown.
-    private func sorted(_ chosen: [Candidate], _ places: [Coordinate]) -> Fit {
+    private func sorted(_ chosen: [Candidate], _ places: [Coordinate], isWalked: Bool) -> Fit {
         var fit = Fit()
         /// Unbroken ways, open or closed, with the places on the line where each begins and ends.
         var ways: [(spans: [TrailGraph.Span], first: Int, last: Int)] = []
@@ -111,7 +149,15 @@ extension TrailNetwork {
         var last = 0
         var end: TrailGraph.Span?
         for way in ways {
-            if way.first > last { noteGap(places[last...way.first], after: end, before: way.spans[0], in: &fit) }
+            if way.first > last {
+                // Where the hiker walked is known, so that way itself is looked at later and not the straight one.
+                let gap = places[last...way.first]
+                if isWalked, end != nil {
+                    noteUnknown(gap, in: &fit)
+                } else {
+                    noteGap(gap, after: end, before: way.spans[0], in: &fit)
+                }
+            }
             for (i, span) in way.spans.enumerated() {
                 let isClosed = graph.edges[span.edge].isClosed
                 let isNew = i == 0 || isClosed != end.map { graph.edges[$0.edge].isClosed }
@@ -119,8 +165,10 @@ extension TrailNetwork {
                     fit.blocked.append(span)
                     let line = graph.line(along: [span])
                     if isNew { fit.closed.append(line) } else { fit.closed[fit.closed.count - 1] += line }
+                    if isNew { fit.order.append(.closed) }
                 } else if isNew {
                     fit.pieces.append([span])
+                    fit.order.append(.piece(fit.pieces.count - 1))
                 } else {
                     fit.pieces[fit.pieces.count - 1].append(span)
                 }
@@ -140,18 +188,25 @@ extension TrailNetwork {
             let (a, b) = (graph.edges[end.edge].point(at: end.to), graph.edges[next.edge].point(at: next.from))
             if a.distance(to: b) <= 3 * Self.reach, graph.hasClosed(between: a, and: b) {
                 fit.closed.append([a, b])
+                fit.order.append(.closed)
                 fit.crossed += grid.edges(near: a).filter { graph.edges[$0].isClosed }
                 return
             }
         }
-        if end == nil { noteEnd(places, in: &fit) } else { fit.unknown.append(Array(places)) }
+        if end == nil { noteEnd(places, in: &fit) } else { noteUnknown(places, in: &fit) }
+    }
+
+    private func noteUnknown(_ places: ArraySlice<Coordinate>, in fit: inout Fit) {
+        fit.unknown.append(Array(places))
+        fit.order.append(.unknown(fit.unknown.count - 1))
     }
 
     private func noteEnd(_ places: ArraySlice<Coordinate>, in fit: inout Fit) {
         if Route.length(of: places) <= Self.end, !fit.pieces.isEmpty || places.startIndex == 0 {
             fit.ends.append(Array(places))
+            fit.order.append(.end(fit.ends.count - 1))
         } else {
-            fit.unknown.append(Array(places))
+            noteUnknown(places, in: &fit)
         }
     }
 

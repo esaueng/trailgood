@@ -15,6 +15,18 @@ extension XCTestCase {
         ]
     }
     static var onTrail: Place { trail[0] }
+    /// Along the Wildcat East Trail from its start. After 165 m, at `turnHere`, it turns left, and another trail goes on.
+    static var turningOff: [Place] {
+        [
+            (44.450669, -83.516104), (44.450551, -83.516044), (44.450463, -83.515967), (44.450421, -83.515937),
+            (44.450388, -83.515917), (44.450325, -83.515941), (44.450267, -83.516022), (44.450252, -83.516089),
+            (44.450265, -83.516139), (44.450295, -83.516179), (44.450187, -83.51623), (44.450163, -83.516242),
+            (44.450075, -83.516295), (44.44997, -83.51636), (44.449723, -83.51646), (44.449441, -83.516554),
+            (44.449413, -83.516458), (44.449332, -83.5163), (44.4493, -83.516198), (44.449238, -83.515952),
+            (44.449209, -83.515649), (44.449171, -83.515511), (44.448943, -83.514916),
+        ]
+    }
+    static var turnHere: Int { 15 }
     static var offTrail: Place { (44.6465, -83.2985) }
 
     func place(_ place: Place, accuracy: Double = 5, course: Double = -1, speed: Double = -1) {
@@ -130,7 +142,9 @@ extension XCTestCase {
     /// The button with the layers on the map, and what comes next to it.
     @discardableResult
     func openTheKindsOfMap(in app: XCUIApplication) -> XCUIElement {
-        let (button, kinds) = (app.buttons["map-kind"].firstMatch, app.descendants(matching: .any)["map-kinds"].firstMatch)
+        let (button, kinds) = (
+            app.buttons["map-kind"].firstMatch, app.descendants(matching: .any)["map-kinds"].firstMatch
+        )
         XCTAssertTrue(button.waitForExistence(timeout: 20))
         button.tap()
         XCTAssertTrue(kinds.waitForExistence(timeout: 5))
@@ -178,15 +192,20 @@ extension XCTestCase {
 
     func open(_ hike: String, in app: XCUIApplication) {
         search(for: hike, in: app)
-        let row = app.scrollViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", hike)).firstMatch
-        // With the largest text it can be further down, and the list doesn't know it yet.
-        if !row.waitForExistence(timeout: 10) {
-            for _ in 0..<8 where !row.exists {
+        // Not one whose name only begins like it, such as a loop of the same trail: where the hiker is can put that first.
+        let name = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", hike, hike + ", ")
+        let row = app.scrollViews.buttons.matching(name).firstMatch
+        func scrollUp(while isAway: () -> Bool) {
+            for _ in 0..<8 where isAway() {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
                     forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
             }
         }
+        // With the largest text it can be further down, and the list doesn't know it yet.
+        if !row.waitForExistence(timeout: 10) { scrollUp { !row.exists } }
         XCTAssertTrue(row.waitForTheTrails())
+        // Or it is there, but behind the keyboard.
+        scrollUp { !row.isHittable }
         row.tap()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
@@ -200,10 +219,17 @@ extension XCTestCase {
 
     /// Until the main button at the bottom doesn't cover it.
     func scroll(to button: XCUIElement, in app: XCUIApplication) {
-        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map { app.buttons[$0] }
+        let main = ["Directions to the parking", "Directions to the start", "Start hike"].map {
+            app.buttons[$0].firstMatch
+        }
+        // At the bottom of a finished hike, but not where another page covers it.
+        let delete = app.buttons["Delete this hike"].firstMatch
         // With the largest text a page is four screens high.
         for _ in 0..<15 {
-            let bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            var bar = main.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            if delete.exists, delete.isHittable, !button.exists || delete.frame != button.frame {
+                bar = min(bar, delete.frame.minY)
+            }
             if button.isHittable, button.frame.maxY < bar { return }
             guard bar < .infinity else {
                 app.scrollViews.firstMatch.swipeUp(velocity: .slow)
@@ -215,6 +241,26 @@ extension XCTestCase {
                 forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -min(bar - 160, 400))),
                 withVelocity: .slow, thenHoldForDuration: 0.1)
         }
+    }
+
+    /// Pulls the page until this is near its top, or the page is at its end. A swipe goes past it when the text is large.
+    func bringUp(_ shown: XCUIElement, in app: XCUIApplication) {
+        var before = Double.infinity
+        for _ in 0..<40 {
+            let top = shown.frame.minY / app.frame.height
+            if (0.12...0.3).contains(top) || abs(top - before) < 0.005 { return }
+            before = top
+            pull(app, by: min(max(top - 0.2, -0.45), 0.45))
+        }
+    }
+
+    /// Up by this share of the screen, without going on by itself.
+    func pull(_ app: XCUIApplication, by share: Double) {
+        let from = share > 0 ? 0.7 : 0.25
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: from - share)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
     }
 
     /// A file with the walk of these tests, as someone else would send it.
@@ -253,7 +299,7 @@ extension XCTestCase {
         locate.tap()
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         if prompt.waitForExistence(timeout: 3) { prompt.tap() }
-        for second in 0..<10 where locate.exists {
+        for second in 0..<10 where locate.exists && locate.value as? String != "In the middle" {
             place((here.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), here.longitude))
             sleep(1)
         }
@@ -274,8 +320,12 @@ extension XCTestCase {
     }
 
     /// From the hike's screen to the one on the trail, while standing at one of its ends.
-    func startHike(in app: XCUIApplication, withoutItsMap: Bool = false, withOldClosures: Bool = false) {
-        app.buttons["Start hike"].tap()
+    func startHike(
+        in app: XCUIApplication, at start: Place = XCTestCase.onTrail, withoutItsMap: Bool = false,
+        withOldClosures: Bool = false
+    ) {
+        // Not the one of a page under this one, which does nothing.
+        app.buttons.matching(NSPredicate(format: "label == 'Start hike' AND enabled == true")).firstMatch.tap()
         if withOldClosures {
             // The sheet that warns has the same button as the page behind it.
             XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))
@@ -292,7 +342,7 @@ extension XCTestCase {
         var quietSeconds = 0
         // The second prompt can come a little after the hike has begun.
         for second in 0..<30 where quietSeconds < 3 {
-            place((Self.onTrail.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), Self.onTrail.longitude))
+            place((start.latitude + (second.isMultiple(of: 2) ? 0.00002 : 0), start.longitude))
             quietSeconds = status.exists ? quietSeconds + 1 : 0
             for name in ["Allow While Using App", "Allow"] where prompts[name].exists {
                 prompts[name].tap()
@@ -344,6 +394,8 @@ extension XCTestCase {
         // It goes on with locating, so the system can ask for that. Answered by a tap on something else, that would be a no.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
         if allow.waitForExistence(timeout: 2) { allow.tap() }
+        // Over a hike that the watch began the app asks first, and a tap beside that only closes it.
+        if app.buttons["Not now"].exists { app.buttons["Not now"].firstMatch.tap() }
         for _ in 0..<3 where !app.buttons["End hike"].exists {
             if app.buttons["Pause"].exists { app.buttons["Pause"].tap() }
             _ = app.buttons["End hike"].waitForExistence(timeout: 2)
@@ -352,8 +404,12 @@ extension XCTestCase {
         if app.buttons["Stop without saving"].waitForExistence(timeout: 2) {
             app.buttons["Stop without saving"].tap()
         } else {
+            // A hike that the watch recorded in the failed run: the app first waits for its answer.
+            _ = app.buttons["Done"].waitForExistence(timeout: 10)
             app.buttons["Done"].tap()
         }
+        // One of the watch only goes once that has answered, or has had time to.
+        _ = app.staticTexts["status"].waitForNonExistence(timeout: 10)
     }
 }
 

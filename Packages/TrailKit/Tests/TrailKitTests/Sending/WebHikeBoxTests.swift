@@ -6,10 +6,20 @@ import Testing
 @testable import TrailKit
 
 /// A server on this computer that writes down every byte it gets.
-private final class Listener: Sendable {
+final class Listener: Sendable {
     let requests = Mutex<[String]>([])
     let answer = Mutex("HTTP/1.1 201 Created\r\nContent-Length: 0")
+    /// What comes after that, as long as `answer` says.
+    let body = Mutex(Data())
+    /// It keeps the connection for the next request, takes that one, and is gone before it answers.
+    let breaksDown = Mutex(false)
+    /// It takes a request and never answers.
+    let isSilent = Mutex(false)
+    /// How many connections were closed from the other side.
+    let closed = Mutex(0)
     private let listener: NWListener
+    /// Not a global one: other tests can keep all threads of those busy until a request has waited too long.
+    private let queue = DispatchQueue(label: "Listener")
     var base: URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/v1/hikes/")! }
 
     init() async throws {
@@ -17,10 +27,11 @@ private final class Listener: Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in
-            connection.start(queue: .global())
-            self?.read(connection, Data())
+            guard let self else { return }
+            connection.start(queue: queue)
+            read(connection, Data())
         }
-        listener.start(queue: .global())
+        listener.start(queue: queue)
         for _ in 0..<500 where listener.port?.rawValue ?? 0 == 0 { try await Task.sleep(for: .milliseconds(10)) }
     }
 
@@ -30,16 +41,29 @@ private final class Listener: Sendable {
 
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, error in
-            guard let self, error == nil, let data else { return connection.cancel() }
+            guard let self, error == nil, let data else {
+                self?.closed.withLock { $0 += 1 }
+                return connection.cancel()
+            }
             let all = before + data
             let text = String(decoding: all, as: UTF8.self)
             guard let end = text.range(of: "\r\n\r\n") else { return self.read(connection, all) }
             let length = text.firstMatch(of: /(?i)content-length: (\d+)/).flatMap { Int($0.1) } ?? 0
             guard text[end.upperBound...].utf8.count >= length else { return self.read(connection, all) }
             self.requests.withLock { $0.append(text) }
+            if self.isSilent.withLock({ $0 }) { return self.read(connection, Data()) }
             let answer = self.answer.withLock { $0 }
+            if self.breaksDown.withLock({ $0 }) {
+                if self.got.count > 1 {
+                    self.listener.cancel()
+                    return connection.forceCancel()
+                }
+                return connection.send(
+                    content: Data("\(answer)\r\n\r\n".utf8),
+                    completion: .contentProcessed { _ in self.read(connection, Data()) })
+            }
             connection.send(
-                content: Data("\(answer)\r\nConnection: close\r\n\r\n".utf8),
+                content: Data("\(answer)\r\nConnection: close\r\n\r\n".utf8) + self.body.withLock { $0 },
                 completion: .contentProcessed { _ in connection.cancel() })
         }
     }
@@ -94,6 +118,7 @@ struct WebHikeBoxTests {
 
     @Test(arguments: [
         ("400 Bad Request", HikeBoxProblem.refused), ("413 Content Too Large", .refused), ("409 Conflict", .refused),
+        ("410 Gone", .refused),
         ("429 Too Many Requests", .notNow), ("503 Service Unavailable", .notNow), ("404 Not Found", .notNow),
     ])
     func knowsWhatWentWrong(status: String, problem: HikeBoxProblem) async throws {
@@ -115,6 +140,18 @@ struct WebHikeBoxTests {
             try await WebHikeBox(base: server.base).put(line.body, as: name)
         }
         #expect(other.got.isEmpty)
+    }
+
+    /// iOS asks once more by itself when a connection breaks, and what it says then is about that second time.
+    @Test func knowsThatTheLineMayHaveArrived() async throws {
+        for _ in 0..<5 {
+            let server = try await Listener()
+            server.breaksDown.withLock { $0 = true }
+            let box = WebHikeBox(base: server.base)
+            try await box.put(line.body, as: name)
+            await #expect(throws: HikeBoxProblem.broken) { try await box.put(line.body, as: name) }
+            #expect(server.got.count == 2)
+        }
     }
 
     @Test func knowsThatNothingLeft() async throws {

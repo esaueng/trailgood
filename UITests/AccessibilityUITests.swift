@@ -51,7 +51,7 @@ final class AccessibilityUITests: XCTestCase {
             app.buttons["Keep drawing"].tap()
             XCTAssertTrue(app.buttons["Keep drawing"].waitForNonExistence(timeout: 5))
             save.tap()
-            let (rename, share) = (app.buttons["Rename"], app.buttons["Share this route"])
+            let rename = app.buttons["Rename"]
             let delete = app.buttons["Delete this route"]
             XCTAssertTrue(rename.waitForExistence(timeout: 10))
             sleep(1)
@@ -64,19 +64,9 @@ final class AccessibilityUITests: XCTestCase {
             try audit(app, "Name, \(colors), \(textSize)", isSheet: true)
             app.buttons["Save"].tap()
             XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 5))
-            scroll(to: share, in: app)
+            scroll(to: delete, in: app)
             try audit(app, "End of a route, \(colors), \(textSize)")
             // The audit tries larger text, which leaves the page elsewhere.
-            scroll(to: share, in: app)
-            share.tap()
-            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
-            sleep(1)
-            try audit(app, "Share, \(colors), \(textSize)", isSheet: true)
-            for _ in 0..<4 where !app.buttons["Not now"].isHittable {
-                app.scrollViews.allElementsBoundByIndex.last?.swipeUp()
-            }
-            app.buttons["Not now"].tap()
-            XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
             scroll(to: delete, in: app)
             delete.tap()
             sleep(1)
@@ -109,6 +99,8 @@ final class AccessibilityUITests: XCTestCase {
             XCTAssertTrue(old.exists)
             app.buttons["Way back"].tap()
             sleep(1)
+            // With the largest text there is room for one button on the map, and that is this one.
+            XCTAssertTrue(app.buttons["Go to where you are"].firstMatch.isHittable)
             keepPicture(of: app, "On the trail with old closures, \(colors), \(textSize)")
             try audit(app, "Way back, \(colors), \(textSize)")
             stand(at: Self.offTrail, until: "Off the trail", in: app)
@@ -129,6 +121,34 @@ final class AccessibilityUITests: XCTestCase {
         sleep(1)
         try audit(app, "Saved")
         app.buttons["Done"].tap()
+        // From its page, with the largest text too.
+        for (textSize, colors) in [("L", "dark"), ("XXXL", "light"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ]
+            app.launch()
+            go(to: "hikes", in: app)
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch
+            // The bar floats over the list, and would take the tap.
+            let bar = app.buttons["tab-hikes"].firstMatch.frame.minY - 20
+            for _ in 0..<8 where !row.exists || row.frame.midY > bar {
+                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            }
+            row.tap()
+            let share = app.buttons["Share"]
+            XCTAssertTrue(share.waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Saved hike, \(colors), \(textSize)")
+            raiseTheSheet(in: app)
+            keepPicture(of: app, "All of a saved hike, \(colors), \(textSize)")
+            try audit(app, "Saved hike, \(colors), \(textSize)")
+            share.tap()
+            XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+            sleep(1)
+            keepPicture(of: app, "Share a hike, \(colors), \(textSize)")
+            try audit(app, "Share a hike, \(colors), \(textSize)", isSheet: true)
+        }
     }
 
     /// While the app looks for the hiker, on Find and at the start of a hike. Runs before the others, as they leave a
@@ -393,6 +413,70 @@ final class AccessibilityUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The hiker's own photos: one and many, and a few of which one has no place.
+    func testScreensOfPhotos() throws { try auditPhotos([1, 30], "L", "light") }
+    func testScreensOfAFewPhotos() throws { try auditPhotos([5], "L", "light") }
+
+    func testScreensOfPhotosInDarkColors() throws { try auditPhotos([1, 30], "L", "dark") }
+    func testScreensOfAFewPhotosInDarkColors() throws { try auditPhotos([5], "L", "dark") }
+
+    func testScreensOfPhotosWithTheLargestText() throws { try auditPhotos([1, 30], "AccessibilityXXXL", "light") }
+    func testScreensOfAFewPhotosWithTheLargestText() throws { try auditPhotos([5], "AccessibilityXXXL", "light") }
+
+    private func auditPhotos(_ counts: [Int], _ textSize: String, _ colors: String) throws {
+        for count in counts {
+            let edition = try editionWithAHike()
+            let app = edition.app([
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+            ])
+            var photos = (0..<count).map { (at: Optional((Double($0) + 0.6) / (Double(count) + 0.4)), name: "") }
+            if count == 5 {
+                photos[4].at = nil
+                photos.append((at: 0.5, name: "cloud"))
+            }
+            try use(photos: photos, isPlain: false, in: app)
+            func check(_ screen: String, isSheet: Bool = false) throws {
+                sleep(2)
+                let name = "\(screen), \(count == 1 ? "1 photo" : "\(count) photos"), \(colors), \(textSize)"
+                keepPicture(of: app, name)
+                try audit(app, name, isSheet: isSheet)
+            }
+            app.launch()
+            openTheHike(in: app)
+            raiseTheSheet(in: app)
+            if count == 1 {
+                reveal(add(in: app), in: app)
+                try check("Add photos")
+            }
+            addPhotos(in: app)
+            let first = small(1, of: count, in: app)
+            XCTAssertTrue(first.waitForExistence(timeout: 60))
+            reveal(first, in: app)
+            try check("Photos of a hike")
+            // The check with other text sizes moves the page.
+            reveal(first, in: app)
+            // And it leaves a button that is there and works as one that can't be hit, so a finger has to do it.
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+            XCTAssertTrue(app.images["large-photo"].waitForExistence(timeout: 5))
+            try check("Large photo")
+            if count == 5 {
+                for _ in 0..<4 { app.swipeLeft() }
+                try check("Large photo without a place")
+                app.buttons["Remove this photo"].tap()
+                try check("Before removing a photo", isSheet: true)
+                app.buttons["Keep it"].tap()
+            }
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(app.images["large-photo"].waitForNonExistence(timeout: 5))
+            for _ in 0..<5 where sheet(in: app).value as? String != "Low" {
+                sheet(in: app).swipeDown()
+                sleep(1)
+            }
+            try check("Photos on the map")
+            app.terminate()
+        }
+    }
+
     /// What of a hike goes to TrailGood, before and after it was sent.
     func testScreensOfSendingAHike() throws { try auditSending("L", "light") }
 
@@ -426,6 +510,80 @@ final class AccessibilityUITests: XCTestCase {
         app.buttons["Try now"].tap()
         XCTAssertTrue(app.buttons["Take it back"].waitForExistence(timeout: 10))
         try check("Sent")
+    }
+
+    /// The heart rate of a finished hike: offered, shown, and what is said when there is none.
+    func testScreensOfTheHeartRate() throws { try auditHeart("L", "light") }
+
+    func testScreensOfTheHeartRateInDarkColors() throws { try auditHeart("L", "dark") }
+
+    func testScreensOfTheHeartRateWithTheLargestText() throws { try auditHeart("AccessibilityXXXL", "light") }
+
+    private func auditHeart(_ textSize: String, _ colors: String) throws {
+        let edition = try editionWithAHike()
+        // Not chosen yet, and then turned on.
+        for (kind, wish) in [("all", ""), ("all", "true"), ("gap", "true"), ("few", "true"), ("none", "true")] {
+            let app = edition.app([
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+                "-hasWatch", "YES", "-heartRates", kind, "-showsHeartRate", setting(wish),
+            ])
+            app.launch()
+            openTheHike(in: app)
+            raiseTheSheet(in: app)
+            let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show heart rate'")).firstMatch
+            let block = app.staticTexts["Heart rate"].firstMatch
+            let shown = wish.isEmpty ? offer : block
+            XCTAssertTrue(shown.waitForExistence(timeout: 10), app.debugDescription)
+            let screen = wish.isEmpty ? "Heart rate offered" : "Heart rate, \(kind)"
+            // Its heading at the top, and the rest of the block below.
+            bringUp(shown, in: app)
+            XCTAssertTrue(shown.isHittable, "\(screen) isn't on the screen: \(shown.frame)")
+            keepPicture(of: app, "\(screen), \(colors), \(textSize)")
+            try audit(app, "\(screen), \(colors), \(textSize)")
+            if textSize != "L", !wish.isEmpty {
+                for (pulls, part) in [(1, "its middle"), (2, "its end")] {
+                    // The audit leaves the page somewhere else.
+                    bringUp(shown, in: app)
+                    XCTAssertTrue(shown.isHittable, "\(screen) isn't on the screen: \(shown.frame)")
+                    for _ in 0..<pulls { pull(app, by: 0.45) }
+                    keepPicture(of: app, "\(screen), \(part), \(colors), \(textSize)")
+                    try audit(app, "\(screen), \(part), \(colors), \(textSize)")
+                }
+            }
+            app.terminate()
+        }
+    }
+
+    /// The heart rate that a watch sends during a hike.
+    func testScreensOfTheHeartRateDuringAHike() throws {
+        place(Self.onTrail)
+        let app = try appWithTrails()
+        allowWhatIsAsked()
+        launchToHike(app)
+        endAnyHike(in: app)
+        for (textSize, colors) in [("L", "light"), ("L", "dark"), ("AccessibilityXXXL", "light")] {
+            app.terminate()
+            app.launchArguments = [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)", "-colors", colors,
+                "-otherDevice", "begins", "-otherTrail", "cedar-run-nature-trail", "-otherHeart", "128",
+            ]
+            launchToHike(app)
+            XCTAssertTrue(app.staticTexts["status"].waitForTheTrails())
+            if app.buttons["Allow"].firstMatch.waitForExistence(timeout: 4) {
+                app.buttons["Allow"].firstMatch.tap()
+                allowWhatIsAsked()
+            }
+            raiseTheSheet(in: app)
+            let heart = app.staticTexts["heart-now"].firstMatch
+            XCTAssertTrue(heart.waitForExistence(timeout: 30), app.debugDescription)
+            for _ in 0..<20 where !heart.isHittable || heart.frame.minY > app.frame.height * 0.6 {
+                app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            }
+            sleep(1)
+            keepPicture(of: app, "Heart rate during a hike, \(colors), \(textSize)")
+            try audit(app, "Heart rate during a hike, \(colors), \(textSize)")
+            endAnyHike(in: app)
+        }
     }
 
     /// Every page under Settings, from its top to its end.
@@ -469,7 +627,9 @@ final class AccessibilityUITests: XCTestCase {
                 sleep(1)
             }
             // The page keeps where it was, and its button is at its top.
-            for _ in 0..<12 where !app.buttons["Back to Settings"].firstMatch.isHittable { app.swipeDown(velocity: .fast) }
+            for _ in 0..<12 where !app.buttons["Back to Settings"].firstMatch.isHittable {
+                app.swipeDown(velocity: .fast)
+            }
             app.buttons["Back to Settings"].firstMatch.tap()
             sleep(1)
         }
@@ -510,16 +670,17 @@ final class AccessibilityUITests: XCTestCase {
     }
 
     /// - Parameter isSheet: iOS draws a sheet a little smaller than it is, and the check then takes all its words for cut.
-    private func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
+    func audit(_ app: XCUIApplication, _ screen: String, isSheet: Bool = false) throws {
         // Words that scroll under the bar or the main button are only hard to read there.
         var under = [
             app.descendants(matching: .any)["bar"].firstMatch, app.buttons["Find another trail"], app.buttons["Done"],
             app.buttons["Try now"], app.buttons["Take it back"],
         ]
         if !isSheet {
-            under += ["Save route", "Directions to the parking", "Directions to the start", "Start hike"].map {
-                app.buttons[$0].firstMatch
-            }
+            under += [
+                "Save route", "Directions to the parking", "Directions to the start", "Start hike", "Delete this hike",
+                "Publish",
+            ].map { app.buttons[$0].firstMatch }
         }
         let bars = under.filter(\.exists).map(\.frame.minY)
         let end = (bars.min() ?? .infinity) - 14
@@ -553,12 +714,23 @@ final class AccessibilityUITests: XCTestCase {
                 return false
             }
             if element.frame.maxY > end { return true }
+            // Nor can words be measured at the lower edge of the screen, with only their tops in sight or behind buttons.
+            if issue.auditType == .contrast, element.frame.minY > app.frame.maxY - 20 { return true }
             // What has scrolled out at the top of the sheet, halfway or all of it.
             if issue.auditType == .contrast, element.frame.minY < top, isTall || element.elementType == .staticText {
                 return true
             }
             // The filters go on beyond the side of the screen. Of one at the edge there is too little to measure.
-            if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end { return true }
+            if issue.auditType == .contrast, element.frame.maxX > app.frame.maxX, element.frame.minY < end {
+                return true
+            }
+            // With larger words the average moves from beside this title to below it, and the check takes both for cut. The
+            // picture with text of the size XXXL shows all of them.
+            if issue.auditType == .textClipped, !screen.contains("AccessibilityXXXL"),
+                element.label == "Pace, mile by mile" || element.label.hasSuffix(" a mile on average")
+            {
+                return true
+            }
             // The map's credit is small print, and stays small so that it covers no map.
             if element.label.contains("© OpenStreetMap") { return issue.auditType == .dynamicType }
             // The filters do grow, up to the largest size, but move below each other on the way.
@@ -570,6 +742,12 @@ final class AccessibilityUITests: XCTestCase {
             // The kinds of map have a picture over their name, and the check takes its colors for those of the word. That is
             // Ink or Lake on Paper.
             if ["Map", "Mountain"].contains(element.label), element.frame.height > 66, issue.auditType == .contrast {
+                return true
+            }
+            // The same for the small photos in a row. Under them it is Ink on Paper.
+            if screen.hasPrefix("Photos of a hike"), issue.auditType == .contrast,
+                element.label.hasSuffix("mi in") || element.label == "No place"
+            {
                 return true
             }
             print("AUDIT \(screen): \(issue.compactDescription) “\(element.label)” \(element.frame)")

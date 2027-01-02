@@ -42,11 +42,14 @@ struct SheetPage<Lead: View, Content: View, Buttons: View>: View {
                 // What scrolls has to be hidden from within.
                 .accessibilityHidden(!isOpen)
             }
-            .contentMargins(.bottom, max(showsButtons ? buttonsHeight : 0, room.home, room.bar) + 16, for: .scrollContent)
+            .contentMargins(
+                .bottom, max(showsButtons ? buttonsHeight : 0, room.home, room.bar) + 16, for: .scrollContent
+            )
             .frame(height: max(room.height, 0))
             .modifier(GoesToItsTop(frame: model.frame))
             if showsButtons {
-                Dock { buttons }
+                // Like what scrolls. Or those of the page under this one could still be reached.
+                Dock { buttons.accessibilityHidden(!isOpen) }
                     .padding(.bottom, max(room.home - 12, 0))
                     .background(alignment: .top) { Color.paper.frame(height: 400).padding(.top, 30) }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { buttonsHeight = $0 }
@@ -99,7 +102,8 @@ private struct StaysDown: ViewModifier {
     func body(content: Content) -> some View { content.offset(y: isWhole ? sheet.height - sheet.heights.tall : 0) }
 }
 
-/// The name of a page and its close button, the X in the upper right corner.
+/// The name of a page and its close button, the X in the upper right corner. Next to it is what else can be done with all of
+/// the page, such as sharing it.
 struct PageTitle<More: View>: View {
     let title: String
     var text: String?
@@ -107,25 +111,48 @@ struct PageTitle<More: View>: View {
     var isUnder = false
     @ViewBuilder var more: More
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .top, spacing: 4) {
-                if isUnder { close("chevron.backward", "Back to Settings").padding(.trailing, 8) }
-                Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                more
-                if !isUnder { close("xmark", "Close") }
+            if textSize.isAccessibilitySize, More.self != EmptyView.self {
+                // Next to so many buttons a large word would be cut in pieces.
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    buttons
+                }
+                name.accessibilitySortPriority(1)
+            } else {
+                HStack(alignment: .top, spacing: 4) {
+                    if isUnder { close("chevron.backward", "Back to Settings").padding(.trailing, 8) }
+                    name
+                    HStack(spacing: 0) { buttons }
+                }
             }
             if let text { Text(text).foregroundStyle(.soft) }
         }
+        .accessibilityElement(children: .contain)
         .padding(.top, 2)
+    }
+
+    private var name: some View {
+        Text(title).font(.pageName).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        more
+        if !isUnder { close("xmark", "Close") }
     }
 
     private func close(_ sign: String, _ label: String) -> some View {
         // The sign is hidden, or iOS 26 finds it instead of the button once another page was on top of this one.
-        Button { model.frame.close() } label: { Image(systemName: sign).accessibilityHidden(true) }
-            .buttonStyle(CircleButton()).accessibilityLabel(label)
+        Button {
+            model.frame.close()
+        } label: {
+            Image(systemName: sign).accessibilityHidden(true)
+        }
+        .buttonStyle(CircleButton()).accessibilityLabel(label)
     }
 }
 

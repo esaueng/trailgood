@@ -24,8 +24,9 @@ struct WarningTests {
     }
 
     /// Up the trail, and then so many metres beside it.
-    private func guidance(aside: Double = 0, _ caution: Caution) -> Guidance {
-        var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0)
+    private func guidance(aside: Double = 0, follows: Bool = false, _ caution: Caution) -> Guidance {
+        let course = follows ? RouteCourse(Self.line, kind: .oneWay) : nil
+        var tracker = HikeTracker(graph: TrailGraph(lines: [Self.line]), startedAt: 0, course: course)
         for second in stride(from: 0.0, through: 900, by: 2) {
             let off = second > 700 ? aside / 78_600 : 0
             tracker.ingest(
@@ -75,11 +76,11 @@ struct WarningTests {
     // MARK: Choosing
 
     @Test func aClosedPartCanNotBeTurnedOff() {
-        let none = WarningChoices(offTrail: false, dark: false, rain: false, battery: false, sound: false)
+        let none = WarningChoices(offTrail: false, dark: false, rain: false, turns: false, battery: false, sound: false)
         #expect(none.kinds.isEmpty && !none.wants(.offTrail) && !none.wants(.offRoute))
         #expect(none.wants(.nearClosed) && none.wants(.onClosed) && none.wants(.gpsLost))
         #expect(none.summary == "Only for closed parts" && WarningChoices().summary == "On")
-        #expect(WarningChoices(rain: false).summary == "3 of 4 on" && WarningChoices(sound: false).summary == "On")
+        #expect(WarningChoices(rain: false).summary == "4 of 5 on" && WarningChoices(sound: false).summary == "On")
     }
 
     @Test func whatAnotherVersionDoesNotSayIsOn() throws {
@@ -88,6 +89,8 @@ struct WarningTests {
         let word = HikeLink.Word(warnings: WarningChoices(battery: false))
         #expect(HikeLink.Word(word.context).warnings == WarningChoices(battery: false))
         #expect(HikeLink.Word([:]).warnings == nil)
+        let turns = HikeLink.Word(warnings: WarningChoices(turns: false))
+        #expect(HikeLink.Word(turns.context).warnings == WarningChoices(turns: false))
     }
 
     // MARK: Telling
@@ -99,6 +102,36 @@ struct WarningTests {
         let ids = cautions.compactMap { Warning($0).notification?.identifier }
         #expect(Set(ids + ["closure", "hike", "try"]).count == 6)
         #expect(!Warning(cautions[0]).isGoodNews && !Warning(cautions[0]).isClosure)
+    }
+
+    @Test func aTurnIsNoWarning() throws {
+        var guidance = guidance(follows: true, .battery(0.1, back: nil))
+        guidance.caution = nil
+        guidance.turn = NextTurn(way: .left, distance: 73, onto: "Shore Trail", place: Self.line[0])
+        let turn = said { Warning(turn: guidance) }
+        let request = try #require(turn.notification)
+        #expect(plain(request.content.title) == "Left in 240 ft" && request.content.body == "Onto Shore Trail.")
+        #expect(request.identifier == "turn" && request.content.sound == Announcer.turnSound)
+        #expect(turn.isTurn && !turn.isClosure && turn.caution == nil && turn.event == nil)
+        #expect(Announcer.turnSound != Announcer.sound)
+    }
+
+    /// A closure nobody can place says no more than that, and nothing says that a trail is open.
+    @Test func whatIsClosedAsAWholeIsAWarningToo() throws {
+        var hike = Hike.withoutTrail(named: "Test")
+        hike.access.status = .partlyClosed
+        let tracker = HikeTracker(withoutTrailFrom: 0)
+        let guidance = Guidance(tracker, on: hike, facing: nil, wantsWayBack: false, walksOn: false)
+        let some = Warning(shut: hike, guidance, nil)
+        #expect(some.isClosure && some.notification?.identifier == "closure" && !some.isGoodNews)
+        #expect(some.notification?.content.title == "Partly closed")
+        #expect(
+            some.notification?.content.body
+                == "A part of this trail is closed. We can’t show where on the map. Follow the signs there.")
+        (hike.access.status, hike.access.isPlaced) = (.closed, true)
+        let all = Warning(shut: hike, guidance, nil)
+        #expect(all.isClosure && all.notification?.content.title == "This trail is closed")
+        #expect(all.notification?.content.body == "Follow posted signs.")
     }
 
     @Test func aTrySaysThatItIsOne() throws {

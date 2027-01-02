@@ -78,9 +78,11 @@ public enum HikeOutbox {
 
     /// Whether the phone's answer is about the hike as it is here, so that it may be deleted. The workout can have come after
     /// it was sent.
-    /// - Parameter workout: The one that came with the hike the phone has saved.
-    public static func isDone(_ recording: HikeRecording, saved workout: UUID?) -> Bool {
-        recording.endedAt != nil && recording.healthWorkout == workout
+    /// - Parameters:
+    ///   - workout: The one that came with the hike the phone has saved.
+    ///   - end: When that was over. Nil when an older app doesn't say.
+    public static func isDone(_ recording: HikeRecording, saved workout: UUID?, endedAt end: Double? = nil) -> Bool {
+        recording.endedAt != nil && recording.healthWorkout == workout && end ?? recording.endedAt == recording.endedAt
     }
 
     /// - Parameters:

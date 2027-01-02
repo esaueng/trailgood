@@ -9,25 +9,37 @@ struct FollowView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
+    /// This page, among those of the hike that are on the screen.
+    @State private var viewer = UUID()
     @State private var asksIfTiny = false
+    /// What iOS asks is only asked for once in a hike.
+    @State private var asksToAllow = false
+    @State private var hasAsked = false
     @State private var kept = Kept<Now>()
     @State private var keptMore = Kept<More>()
+    /// Where another trail on the same path is closed.
+    @State private var closedByOthers: [[Coordinate]] = []
 
     /// All that changes with every step.
     private struct Now {
         var figures: [HikeFigures.Figure]
         var problems: [String]
+        /// About the watch, when the hike is on both.
+        var other: String?
+        var isOtherImportant: Bool
         var oldClosures: String?
         var scene: MapScene
         var camera: MapCamera
 
-        @MainActor init(_ session: HikeSession) {
+        @MainActor init(_ session: HikeSession, _ companion: HikeCompanion) {
+            (other, isOtherImportant) = (companion.line, companion.isLineImportant)
             let (hike, tracker, guidance) = (session.hike, session.tracker, session.guidance)
             figures = session.figures().all
-            problems = [session.saveProblem, session.routeProblem].compactMap(\.self)
+            problems = [session.saveProblem, session.closureProblem, session.routeProblem].compactMap(\.self)
             oldClosures = session.shown(withTrails: false).oldClosures()
             scene = MapScene(
-                trails: .init(without: [hike.id]),
+                // A route is on trails that are all still there.
+                trails: .init(without: hike.route == nil ? [hike.id] : []),
                 walk: MapScene.Walk(
                     hike: session.shown(withTrails: false), walked: tracker.path,
                     back: guidance.showsWayBack ? guidance.wayBack?.line ?? [] : [], ahead: session.ahead),
@@ -70,7 +82,7 @@ struct FollowView: View {
     var body: some View {
         let isSeen = phase != .background
         let sheet = model.frame.sheet
-        let now = kept.value(isSeen: isSeen) { Now(session) }
+        let now = kept.value(isSeen: isSeen) { Now(session, model.companion) }
         let more = keptMore.value(isSeen: isSeen && (sheet.stop > .low || sheet.isDragged)) { More(session) }
         SheetPage {
             HikeNumbers(figures: now.figures).padding(.top, 4)
@@ -80,6 +92,7 @@ struct FollowView: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.careGround, in: .rect(cornerRadius: 16)).padding(.top, 10)
             }
+            if let other = now.other { onWatch(other, isImportant: now.isOtherImportant) }
             if let text = now.oldClosures { oldClosures(text) }
             Color.clear.frame(height: 8)
         } content: {
@@ -88,6 +101,7 @@ struct FollowView: View {
                     HikeElevation(profile: profile, here: here, total: total, climbLeft: more.climbLeft)
                 }
                 time(more.times)
+                if model.companion.hasHeart { HeartNow(heart: model.companion.heart) }
                 if !more.upcoming.isEmpty { ahead(more) }
             }
             .padding(.top, 6)
@@ -95,12 +109,23 @@ struct FollowView: View {
         } buttons: {
             buttons
         }
-        .onMap(now.scene, now.camera)
+        .onMap(scene(now), now.camera)
+        // Again once the hike has learned of some of them, so that none is drawn twice.
+        .task(id: [edition.number, session.closures?.edition ?? 0, session.closures?.isPart == true ? 1 : 0]) {
+            // The others know the closures of all trails around them already.
+            let hike = session.hike
+            guard hike.route == nil, !hike.hasNoTrail else { return }
+            await lookUp {
+                await edition.closedByOthers(on: hike)
+            } then: {
+                closedByOthers = $0
+            }
+        }
         .onChange(of: phase, initial: true) {
-            session.watch(phase == .active)
+            session.watch(phase == .active, by: viewer)
             if phase != .active { session.flush() }
         }
-        .onDisappear { session.watch(false) }
+        .onDisappear { session.watch(false, by: viewer) }
         // That it isn't being saved has to be seen.
         .onChange(of: session.saveProblem) { if session.saveProblem != nil { model.frame.isPutAway = false } }
         .sheet(
@@ -110,7 +135,38 @@ struct FollowView: View {
                 if !$0 { session.farAway = nil }
             }
         ) { farSheet }
+        .sheet(
+            isPresented: Binding {
+                model.companion.lateEnd != nil
+            } set: {
+                // Put away without an answer the hike goes on: nothing is lost by that.
+                if !$0 { model.companion.answer(keeps: true) }
+            }
+        ) { lateSheet }
         .sheet(isPresented: $asksIfTiny) { tinySheet }
+        .task(id: phase == .active && session.isFollowing) {
+            guard phase == .active, session.isFollowing, !hasAsked, await PermissionSheet.hasToAsk() else { return }
+            (hasAsked, asksToAllow) = (true, true)
+        }
+        .sheet(isPresented: $asksToAllow) { allowSheet }
+    }
+
+    private func scene(_ now: Now) -> MapScene {
+        var scene = now.scene
+        scene.walk?.closedByOthers = closedByOthers
+        return scene
+    }
+
+    private func onWatch(_ text: String, isImportant: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: isImportant ? "applewatch.slash" : "applewatch").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline).foregroundStyle(isImportant ? .ink : .soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("other-device")
+        .padding(.top, 10)
     }
 
     /// Under the numbers, so that it takes nothing from what is happening now. It stays there, and says nothing by itself.
@@ -170,7 +226,10 @@ struct FollowView: View {
 
     // MARK: Buttons
 
-    @ViewBuilder private var buttons: some View {
+    /// While the watch hasn't answered yet, nothing can be said twice.
+    private var buttons: some View { choices.disabled(model.companion.isWaiting) }
+
+    @ViewBuilder private var choices: some View {
         if session.recording.isPaused {
             SideBySide {
                 Button("Keep hiking") { session.goOn() }.buttonStyle(.main)
@@ -232,6 +291,30 @@ struct FollowView: View {
             }
             .buttonStyle(.main)
             Button("Keep hiking") { session.farAway = nil }.buttonStyle(.quiet)
+        }
+    }
+
+    private var lateSheet: some View {
+        AskSheet(.endedThere(model.companion.lateEnd)) {
+            Button("Keep hiking") { model.companion.answer(keeps: true) }.buttonStyle(.main)
+            Button("End hike") { model.companion.answer(keeps: false) }.buttonStyle(.quiet)
+        }
+    }
+
+    /// The hike began on the watch, and iOS hasn't asked anything yet.
+    private var allowSheet: some View {
+        AskSheet(
+            title: "This hike is on your Apple Watch too",
+            texts: [
+                "To go on when your watch can’t, this iPhone needs your location. To warn you then, it has to be allowed to notify you."
+            ]
+        ) {
+            Button("Allow") {
+                asksToAllow = false
+                Task { await model.allowToFollow() }
+            }
+            .buttonStyle(.main)
+            Button("Not now") { asksToAllow = false }.buttonStyle(.quiet)
         }
     }
 

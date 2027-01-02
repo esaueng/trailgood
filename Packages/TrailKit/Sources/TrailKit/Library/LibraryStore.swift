@@ -7,9 +7,11 @@ import WaterKit
 /// ```
 /// edition.json     the signed index of the edition in use; missing while that is the one inside the app
 /// next.json        a newer one, all of it here and checked, for when the hike has ended
+/// before.json      only on the watch: the one from before, until the one in use has been on the screen
 /// fetching.json    the one being downloaded
 /// maps.json        which files are the map of which region
 /// downloads.json   the maps the hiker asked for that aren't all here yet
+/// watch.json       only on the phone: the map for the watch that isn't all here yet
 /// files/           whole, checked files, named by what is in them
 /// parts/           what has come of the others
 /// parcels/         only on the watch: what the phone has sent and nobody has unpacked yet
@@ -18,7 +20,7 @@ import WaterKit
 /// A file in `files` never changes, and nothing points to one that isn't there. So changing one of the small files above
 /// changes everything at once, and being cut off anywhere leaves either the old state or the new one.
 struct LibraryStore: Sendable {
-    enum Pointer: String, CaseIterable { case edition, next, fetching }
+    enum Pointer: String { case edition, next, before, fetching }
 
     /// The map of a region that is on the phone.
     struct Map: Codable, Hashable {
@@ -50,12 +52,16 @@ struct LibraryStore: Sendable {
     let bundledIndex: AppIndex?
     /// The watch draws its own map, so it doesn't have the coarse one. And it has little memory.
     let isOnWatch: Bool
+    /// On the watch: what has stopped the app is left aside. The iPhone gets its trails while the app is open, so there
+    /// nothing comes again by itself.
+    var notes: StepNotes?
 
     private var files: URL { root.appending(path: "files", directoryHint: .isDirectory) }
     var parts: URL { root.appending(path: "parts", directoryHint: .isDirectory) }
     private var parcelsFolder: URL { root.appending(path: "parcels", directoryHint: .isDirectory) }
     private var maps: URL { root.appending(path: "maps.json") }
     private var downloads: URL { root.appending(path: "downloads.json") }
+    private var forWatch: URL { root.appending(path: "watch.json") }
     private func url(of pointer: Pointer) -> URL { root.appending(path: "\(pointer.rawValue).json") }
 
     /// - Parameters:
@@ -91,6 +97,7 @@ struct LibraryStore: Sendable {
 
     /// What is in a file, unpacked, after checking that it is what the index says.
     func read(_ file: AppFile) throws(LibraryProblem) -> Data {
+        disk.willRead(file.name)
         guard let url = url(of: file), let data = try? Data(contentsOf: url), data.isFile(file),
             let contents = try? file.name.hasSuffix(".gz") ? Gzip.decompress(data, limit: 1 << 28) : data
         else { throw .damaged(file.name) }
@@ -160,6 +167,30 @@ struct LibraryStore: Sendable {
         (try? Data(contentsOf: url(of: pointer))).flatMap { try? AppIndex(signed: $0, keys: keys) }
     }
 
+    /// The same, but never one that has stopped the app: that goes, as the iPhone can send it again. Reading it is a step.
+    /// - Parameter needsTwo: A hike is under way on it.
+    func tried(_ pointer: Pointer, needsTwo: Bool = false) -> AppIndex? {
+        guard let notes, disk.size(of: url(of: pointer)) != nil else { return index(pointer) }
+        let file = StepNotes.Thing.file(.parcel, url(of: pointer))
+        var found: AppIndex?
+        if !notes.isAside(file) {
+            let step = notes.begin(.open, [file], needsTwo: needsTwo)
+            found = index(pointer)
+            step.end()
+            // Such as on a locked watch.
+            if found == nil { return nil }
+        }
+        if let found, found.edition == bundledIndex?.edition || !notes.isAside(.edition(found.edition)) { return found }
+        try? remove(pointer)
+        return nil
+    }
+
+    /// The note for using an edition. None for the one in the app: without that there would be nothing left to open.
+    /// - Parameter needsTwo: A hike is under way on it.
+    func begin(_ place: StepNotes.Place, _ edition: Int, needsTwo: Bool = false) -> StepNotes.Step? {
+        edition == bundledIndex?.edition ? nil : notes?.begin(place, [.edition(edition)], needsTwo: needsTwo)
+    }
+
     func set(_ pointer: Pointer, to index: AppIndex) throws { try disk.write(index.signed, to: url(of: pointer)) }
 
     func remove(_ pointer: Pointer) throws { try disk.remove(url(of: pointer)) }
@@ -174,6 +205,16 @@ struct LibraryStore: Sendable {
         try disk.write(JSONEncoder().encode(downloads), to: self.downloads)
     }
 
+    /// The map that is being fetched for the watch.
+    func readForWatch() -> AppFile? {
+        (try? Data(contentsOf: forWatch)).flatMap { try? JSONDecoder().decode(AppFile.self, from: $0) }
+            .flatMap { $0.isSafe ? $0 : nil }
+    }
+    func saveForWatch(_ file: AppFile?) throws {
+        guard let file else { return try disk.remove(forWatch) }
+        try disk.write(JSONEncoder().encode(file), to: forWatch)
+    }
+
     private func read<Value: Decodable>(_ url: URL) -> [String: Value] {
         (try? JSONDecoder().decode([String: Value].self, from: Data(contentsOf: url))) ?? [:]
     }
@@ -185,15 +226,29 @@ struct LibraryStore: Sendable {
         disk.contents(of: parcelsFolder).sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// What is known of a parcel here before it is opened.
+    func things(of parcel: URL) -> [StepNotes.Thing] {
+        [.file(.parcel, parcel)] + [Int(parcel.pathExtension)].compactMap(\.self).map { .edition($0) }
+    }
+
     /// Takes a parcel from where the system has put it, where it doesn't stay.
-    func keep(parcel: URL) throws {
+    /// - Parameter edition: What is in it, as the phone says. Nil from an older app there.
+    func keep(parcel: URL, of edition: Int?) throws {
+        let thing = edition.map(StepNotes.Thing.edition) ?? .file(.parcel, parcel)
+        // The system hands it over each time the app opens, until this has returned once.
+        if notes?.isAside(thing) == true { throw LibraryProblem.damaged("parcel") }
+        let step = notes?.begin(.keepTrails, [thing])
+        defer { step?.end() }
         try disk.makeFolder(root)
         try disk.excludeFromBackups(root)
         try disk.makeFolder(parcelsFolder)
-        let name = "\(Int(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+        // Not an `Int`: many watches have 32-bit ones, and there the app would stop here, each time it opens.
+        // The number is in it, so that it is known what it is before anyone opens it.
+        let name =
+            "\(Int64(Date.now.timeIntervalSince1970 * 1000))-\(UUID().uuidString)"
+            + (edition.map { ".\($0)" } ?? "")
         let place = parcelsFolder.appending(path: name)
-        // Nobody says that the system's place is on the same disk as ours.
-        do { try disk.rename(parcel, to: place) } catch { try disk.copy(parcel, to: place) }
+        try disk.take(parcel, to: place)
     }
 
     /// Puts what is in a parcel with the other files. Each is checked against `index`, which was in the parcel too.

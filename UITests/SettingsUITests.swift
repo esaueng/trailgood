@@ -10,7 +10,9 @@ final class SettingsUITests: XCTestCase {
         openSettings("Units", in: app)
         let example = app.descendants(matching: .any)["units-example"].firstMatch
         addTeardownBlock { @MainActor in
-            for name in ["Miles, feet", "Minutes a mile", "°F"] where app.buttons[name].exists { app.buttons[name].tap() }
+            for name in ["Miles, feet", "Minutes a mile", "°F"] where app.buttons[name].exists {
+                app.buttons[name].tap()
+            }
         }
         app.buttons["Km, meters"].tap()
         app.buttons["°C"].tap()
@@ -52,6 +54,39 @@ final class SettingsUITests: XCTestCase {
         leave("Back to Settings", to: "Colors")
         leave("Close", to: "Hikes")
         XCTAssertTrue(app.buttons["tab-hikes"].firstMatch.isHittable)
+    }
+
+    /// Three pictures, one of them chosen, and it stays.
+    func testPicksTheHikeScreenOfTheWatch() throws {
+        let app = try appWithTrails()
+        // A simulator has none.
+        app.launchArguments += ["-hasWatch", "YES"]
+        app.launch()
+        openSettings("Apple Watch", in: app)
+        let ring = app.buttons["Ring"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        scroll(to: ring, in: app)
+        addTeardownBlock { @MainActor in if ring.exists { ring.tap() } }
+        XCTAssertTrue(ring.isSelected)
+        app.buttons["Big number"].tap()
+        XCTAssertTrue(app.buttons["Big number"].isSelected && !ring.isSelected)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        (shot.name, shot.lifetime) = ("hike-screen", .keepAlways)
+        add(shot)
+        // It says what only one kind of watch has.
+        let button = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only on Apple Watch Ultra.'"))
+        scroll(to: button.firstMatch, in: app)
+        let words = XCTAttachment(screenshot: app.screenshot())
+        (words.name, words.lifetime) = ("action-button", .keepAlways)
+        add(words)
+        app.terminate()
+        app.launch()
+        openSettings("Apple Watch", in: app)
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        scroll(to: ring, in: app)
+        XCTAssertTrue(app.buttons["Big number"].isSelected && !ring.isSelected)
+        ring.tap()
+        XCTAssertTrue(ring.isSelected)
     }
 
     func testChoosesTheWarnings() throws {
@@ -171,7 +206,8 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(delete.exists || save.exists)
         go(to: "hikes", in: app)
         XCTAssertFalse(hikes.firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["No hikes yet. A hike shows up here when you finish it."].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts["No hikes yet. A hike shows up here when you finish it."].waitForExistence(timeout: 5))
     }
 
     /// All of it is in the app, so it has to work with no connection.
@@ -183,7 +219,8 @@ final class SettingsUITests: XCTestCase {
         app.launch()
         openSettings("Help", in: app)
         let question = app.buttons["Does “No closure listed” mean the trail is open?"]
-        let answer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No. It means that our source'")).firstMatch
+        let answer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No. It means that our source'"))
+            .firstMatch
         XCTAssertFalse(answer.exists)
         scroll(to: question, in: app)
         question.tap()
@@ -193,6 +230,10 @@ final class SettingsUITests: XCTestCase {
 
         app.buttons["Back to Settings"].tap()
         press("About and sources", in: app)
+        let code = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Source code'")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        scroll(to: code, in: app)
+        XCTAssertTrue(code.isHittable)
         press("Licenses and thanks", in: app)
         let parts = [
             ("MadeGood", "Apache License"), ("MapLibre Native", "Redistribution"),

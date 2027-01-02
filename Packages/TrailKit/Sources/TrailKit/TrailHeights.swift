@@ -16,6 +16,15 @@ public struct TrailHeights: Sendable {
 
     fileprivate var parts: [Part]
 
+    /// What it is made of, to make the same again on another device. No lines where they are those of `hike`.
+    func pieces(on hike: Hike) -> [(lines: [[Coordinate]]?, text: String?)] {
+        parts.map { ($0.lines == hike.lines ? nil : $0.lines, $0.text) }
+    }
+
+    init(pieces: [(lines: [[Coordinate]]?, text: String?)], on hike: Hike) {
+        parts = pieces.map { Part(lines: $0.lines ?? hike.lines, text: $0.text) }
+    }
+
     /// - Parameter text: What the data has for these lines: a text for each, with a space between two.
     init(lines: [[Coordinate]], text: String) { parts = [Part(lines: lines, text: text)] }
 

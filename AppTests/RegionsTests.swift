@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -14,17 +15,53 @@ struct RegionOutlineTests {
         RegionOutline.region(at: Coordinate(latitude: latitude, longitude: longitude), within: reach, of: outlines)
     }
 
-    @Test func everyRegionHasItsOutline() throws {
+    private struct Published: Decodable {
+        struct Region: Decodable { let id, name: String }
+        let regions: [Region]
+    }
+
+    private func published() throws -> [Published.Region] {
         struct Index: Decodable { let payload: Data }
-        struct Payload: Decodable {
-            struct Region: Decodable { let id: String }
-            let regions: [Region]
-        }
         let index = try Data(contentsOf: Self.root.appending(path: "Pack/Trails/index-1.json"))
-        let payload = try JSONDecoder().decode(
-            Payload.self, from: JSONDecoder().decode(Index.self, from: index).payload)
-        #expect(Set(outlines.map(\.id)) == Set(payload.regions.map(\.id)))
-        #expect(outlines.count == payload.regions.count)
+        return try JSONDecoder().decode(
+            Published.self, from: JSONDecoder().decode(Index.self, from: index).payload
+        ).regions
+    }
+
+    /// On the narrowest iPhone, 375 points, there is this much room beside "Get, 104 MB".
+    @Test(arguments: [(DynamicTypeSize.large, 176.0), (.xLarge, 162)])
+    @MainActor func theStripHasRoomForEveryName(size: DynamicTypeSize, width: Double) throws {
+        // The app's own font, which these tests don't come with. Another one is higher or lower.
+        let file = Self.root.appending(path: "Shared/Resources/Fonts/NationalPark-Bold.ttf")
+        CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        try #require(UIFont(name: "NationalPark-Bold", size: 17) != nil)
+
+        func measure(_ view: some View) throws -> CGSize {
+            try #require(ImageRenderer(content: view.dynamicTypeSize(size)).uiImage).size
+        }
+        let title = "Rough map only"
+        let top = try measure(Text(title).font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline))).height
+        let twoLines = try measure(Text("One\nTwo").font(.caption2)).height
+
+        let long = "A region with a name for two lines, not one"
+        #expect(try measure(Text(long).font(.caption2)).width > width)
+        for name in try published().map(\.name) + [long] {
+            // As high as all of its lines need.
+            let high = try measure(OfferWords(title: title, region: name).frame(width: width)).height
+            #expect(high <= 58, "\(name)")
+            // A name that is cut has only one line, even where the smallest letters need two.
+            if try measure(Text(name).font(.caption2)).width > width { #expect(high >= top + twoLines - 3, "\(name)") }
+            // And no single word is wider than a line.
+            for word in name.split(separator: " ") {
+                #expect(try measure(Text(word).font(.caption2)).width <= width, "\(name)")
+            }
+        }
+    }
+
+    @Test func everyRegionHasItsOutline() throws {
+        let regions = try published()
+        #expect(Set(outlines.map(\.id)) == Set(regions.map(\.id)))
+        #expect(outlines.count == regions.count)
         let bytes = try #require(try Self.file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         #expect(bytes < 200_000)
     }

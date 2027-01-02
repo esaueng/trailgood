@@ -17,6 +17,9 @@ struct WarningsView: View {
                     "I leave the trail", "Or my own route. The screen says so all the same.",
                     isOn: choice.binding(\.offTrail))
                 FactLine("A closed part is ahead", "Always")
+                SwitchLine(
+                    "A turn comes", "On a walk to follow. The screen says so all the same.",
+                    isOn: choice.binding(\.turns))
                 SwitchLine("It gets dark before I’m back", isOn: choice.binding(\.dark))
                 SwitchLine(
                     "Rain or a storm comes", "From the last forecast this iPhone got. Your watch has none.",
@@ -37,8 +40,11 @@ struct WarningsView: View {
                 )
             }
             GroupName("Safety")
-            Text("TrailGood can’t call for help. In an emergency, call 911.").fontWeight(.semibold).foregroundStyle(.ink)
-            SmallPrint("Posted signs and official notices always come first. Tell someone where you hike and when you’ll be back.")
+            Text("TrailGood can’t call for help. In an emergency, call 911.")
+                .fontWeight(.semibold).foregroundStyle(.ink)
+            SmallPrint(
+                "Posted signs and official notices always come first. Tell someone where you hike and when you’ll be back."
+            )
         }
         .onMap(MapScene())
         .animation(.easeOut(duration: 0.2), value: tried == nil)

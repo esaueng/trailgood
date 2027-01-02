@@ -26,6 +26,16 @@ struct PrivateLand: Sendable, Hashable {
         add(others, isPrivate: false)
     }
 
+    /// Its pieces, to make the same again on another device.
+    var parts: (trails: [[Coordinate]], others: [[Coordinate]]) {
+        let all = Set(pieces.values.joined())
+        func lines(_ isPrivate: Bool) -> [[Coordinate]] {
+            all.filter { $0.isPrivate == isPrivate }.map { [$0.from, $0.to] }
+                .sorted { ($0[0].longitude, $0[0].latitude) < ($1[0].longitude, $1[0].latitude) }
+        }
+        return (lines(true), lines(false))
+    }
+
     private mutating func add(_ trails: [[Coordinate]], isPrivate: Bool) {
         for (a, b) in trails.lazy.flatMap({ zip($0, $0.dropFirst()) }) where a != b {
             let piece = Piece(from: a, to: b, isPrivate: isPrivate)
@@ -98,7 +108,8 @@ struct PrivateLand: Sendable, Hashable {
 
 extension Hike {
     /// Parts `lines`, which are on the trails of this hike or route, by whether the data says that the land may be private.
-    /// Of the rest nobody may say that it is public.
+    /// Of the rest nobody may say that it is public. The parts of a route on no trail we know are among the first too: nobody
+    /// knows whose land that is.
     public func byLand(_ lines: [[Coordinate]]) -> (rest: [[Coordinate]], mayBePrivate: [[Coordinate]]) {
         guard let privateLand else { return mayBePrivate == nil ? (lines, []) : ([], lines) }
         let parts = lines.map(privateLand.split)

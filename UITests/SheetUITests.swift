@@ -110,7 +110,7 @@ final class SheetUITests: XCTestCase {
         open("Norway Ridge Pathway", in: app)
         sleep(1)
         XCTAssertEqual(height(in: app), "Tall")
-        for _ in 0..<3 where height(in: app) != "Low" { 
+        for _ in 0..<3 where height(in: app) != "Low" {
             sheet(in: app).tap()
             sleep(1)
         }
@@ -121,17 +121,104 @@ final class SheetUITests: XCTestCase {
 
     func testATapOnTheBareMapPutsTheRestAway() throws {
         let app = try launched()
+        // Else the map begins around the hiker when an earlier test has told where that is.
+        showAllOfMichigan(in: app)
+        lowerTheSheet(in: app)
         // In Lake Huron, where no trail is.
         let water = CGVector(dx: 0.93, dy: 0.4)
         XCTAssertTrue(app.buttons["Compass"].firstMatch.isHittable)
         app.coordinate(withNormalizedOffset: water).tap()
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Compass"].firstMatch.waitForNonExistence(timeout: 5))
-        // Whose map it is stays there.
+        // The way back to the hiker stays there, and whose map it is.
+        XCTAssertTrue(app.buttons["Go to where you are"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["© OpenStreetMap contributors. More about the map"].exists)
         app.coordinate(withNormalizedOffset: water).tap()
         XCTAssertTrue(app.buttons["tab-find"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Compass"].firstMatch.exists)
+    }
+
+    /// Whatever the map shows, and also while nothing else is on it.
+    func testTheWayBackToYouIsAlwaysOnTheMap() throws {
+        let app = try launched(at: Self.parking)
+        letItKnowWhere(app, at: Self.parking)
+        lowerTheSheet(in: app)
+        let toMe = app.buttons["Go to where you are"].firstMatch
+        func isWithMe(_ isThere: Bool, _ when: String) {
+            let place = NSPredicate(format: "value \(isThere ? "==" : "!=") 'In the middle'")
+            expectation(for: place, evaluatedWith: toMe)
+            waitForExpectations(timeout: 10)
+            XCTAssertTrue(toMe.isHittable, when)
+        }
+        toMe.tap()
+        isWithMe(true, "Around them")
+        keepPicture(of: app, "The way back to you, in the middle")
+        let place = toMe.frame
+
+        // A little to the side, where they are still on the map, and out of sight.
+        drag(in: app, from: 0.45, to: 0.35)
+        isWithMe(false, "A little to the side")
+        XCTAssertEqual(toMe.frame, place)
+        toMe.tap()
+        isWithMe(true, "Back from the side")
+        showAllOfMichigan(in: app)
+        lowerTheSheet(in: app)
+        isWithMe(false, "All of Michigan")
+        toMe.tap()
+        isWithMe(true, "Back from all of Michigan")
+
+        // It stays while a tap on the bare map puts the rest away.
+        drag(in: app, from: 0.4, to: 0.7)
+        let compass = app.buttons["Compass"].firstMatch
+        for y in [0.3, 0.4, 0.5, 0.6] where compass.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: y)).tap()
+            sleep(2)
+            // A trail was there.
+            if compass.exists, !app.buttons["tab-find"].firstMatch.exists { closePages(in: app) }
+        }
+        XCTAssertFalse(compass.exists)
+        keepPicture(of: app, "Only the map, and the way back to you")
+        XCTAssertEqual(toMe.frame, place)
+        toMe.tap()
+        isWithMe(true, "Back with nothing else on the map")
+    }
+
+    /// From far out a finger covers many trails, so the first tap only looks closer. The ones after it open one.
+    func testATapOnATrailFromFarOutLooksCloser() throws {
+        let app = try launched()
+        showAllOfMichigan(in: app)
+        lowerTheSheet(in: app)
+        let find = app.buttons["tab-find"].firstMatch
+        func count() -> Int { Int(find.label.components(separatedBy: " on this map")[0].filter(\.isNumber)) ?? 0 }
+        let all = count()
+        XCTAssertGreaterThan(all, 100, find.label)
+        // The middle of the Lower Peninsula has a trail within reach of nearly every tap.
+        for y in stride(from: 0.4, through: 0.7, by: 0.04) where count() == all {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: y)).tap()
+            sleep(2)
+            // It was the bare map: the next tap brings the bar back.
+            if !find.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: y)).tap()
+                XCTAssertTrue(find.waitForExistence(timeout: 5))
+            }
+        }
+        XCTAssertTrue(0 < count() && count() < all, find.label)
+        XCTAssertFalse(app.buttons["Start hike"].exists)
+        keepPicture(of: app, "Closer after a tap from far out")
+    }
+
+    /// In the middle of a long trail, whose mark is miles away.
+    func testCountsATrailWhereverItsLineIs() throws {
+        let bridge: Place = (45.1162, -84.3775)
+        let app = try launched(at: bridge)
+        letItKnowWhere(app, at: bridge)
+        let isThere = NSPredicate(format: "label CONTAINS ' on this map' AND NOT (label CONTAINS 'None')")
+        let find = app.buttons["tab-find"].firstMatch
+        sleep(3)
+        app.pinch(withScale: 2, velocity: 2)
+        sleep(3)
+        wait(for: [XCTNSPredicateExpectation(predicate: isThere, object: find)], timeout: 20)
+        keepPicture(of: app, "On a long trail, from close up")
     }
 
     func testSearchesAllOfMichigan() throws {
@@ -178,7 +265,9 @@ final class SheetUITests: XCTestCase {
         XCTAssertTrue(short.isSelected && loops.isSelected)
         let both = count()
         XCTAssertTrue(0 < both && both < some, "\(both) of \(some)")
-        let rows = app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS 'mi,' AND label CONTAINS 'About '")).allElementsBoundByIndex
+        let rows = app.scrollViews.buttons.matching(
+            NSPredicate(format: "label CONTAINS 'mi,' AND label CONTAINS 'About '")
+        ).allElementsBoundByIndex
         XCTAssertFalse(rows.isEmpty)
         // They come back to where they began, on a loop or around a whole trail system.
         for row in rows {
@@ -197,24 +286,26 @@ final class SheetUITests: XCTestCase {
         XCTAssertEqual(count(), all)
     }
 
-    func testKeepsATrailForLater() throws {
+    func testGivesATrailAStar() throws {
         let app = try launched()
         open("Norway Ridge Pathway", in: app)
-        let keep = app.buttons["Keep for later"].firstMatch
-        // Kept by a run that failed.
-        if !keep.isSelected { keep.tap() }
-        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        let star = app.buttons["Favorite"].firstMatch
+        // It can have one from a run that failed.
+        if !star.isSelected { star.tap() }
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: true, timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["tab-plan"].firstMatch.waitForExistence(timeout: 20))
         go(to: "plan", in: app)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Norway Ridge Pathway'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height * 0.85 { drag(in: app, from: 0.7, to: 0.4) }
+        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height * 0.85 {
+            drag(in: app, from: 0.7, to: 0.4)
+        }
         row.tap()
-        XCTAssertTrue(keep.waitForExistence(timeout: 5))
-        keep.tap()
-        XCTAssertTrue(keep.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        star.tap()
+        XCTAssertTrue(star.wait(for: \.isSelected, toEqual: false, timeout: 5))
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
@@ -224,7 +315,8 @@ final class SheetUITests: XCTestCase {
         letItKnowWhere(app, at: Self.parking)
         let start = app.buttons["Start Cedar Run Nature Trail"].firstMatch
         XCTAssertTrue(start.waitForTheTrails())
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You’re at the start'")).firstMatch.exists)
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You’re at the start'")).firstMatch.exists)
         keepPicture(of: app, "At a trailhead")
         // Only with the sheet down.
         pullUp(in: app)
@@ -278,7 +370,8 @@ final class SheetUITests: XCTestCase {
         ].filter(\.exists)
         XCTAssertEqual(things.count, 2)
         // A circle of 40 points can be seen of each button. The rest of its frame is only for the finger.
-        let circles = ["Compass", "Kind of map, and rain", "Go to where you are"].map { app.buttons[$0].firstMatch }.filter(\.exists)
+        let circles = ["Compass", "Kind of map, and rain", "Go to where you are"].map { app.buttons[$0].firstMatch }
+            .filter(\.exists)
         XCTAssertGreaterThanOrEqual(circles.count, 2)
         let covered =
             things.map { $0.frame.width * $0.frame.height }.reduce(0, +) + Double(circles.count) * 20 * 20 * .pi

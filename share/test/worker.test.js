@@ -1,29 +1,33 @@
 // The service in Cloudflare's own runtime, on this computer: `pnpm test`.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { counted, LIMITS, rebuild } from "../hike.js";
+import { MODULES } from "./service-files.js";
+import { counted, isMark, LIMITS, LOOKED_AT, MARK, rebuild } from "../hike.js";
 
 const example = readFileSync(new URL("example.json", import.meta.url), "utf8");
 const folder = fileURLToPath(new URL("..", import.meta.url));
 
 const said = [];
 /** The Worker as it is deployed, with the storage and the limit of wrangler.jsonc. */
-const start = (buckets) =>
-  new Miniflare(
-    convertV4MiniflareOptions({
+const start = (buckets, onDisk) =>
+  new Miniflare({
+    ...convertV4MiniflareOptions({
       modulesRoot: folder,
-      modules: ["worker.js", "hike.js"].map((file) => ({ type: "ESModule", path: `${folder}${file}` })),
+      modules: MODULES.map((file) => ({ type: "ESModule", path: `${folder}${file}` })),
       compatibilityDate: "2026-12-01",
       r2Buckets: buckets,
       ratelimits: { LIMIT: { namespace_id: "4101", simple: { limit: 20, period: 60 } } },
       stripCfConnectingIp: false,
       handleStructuredLogs: ({ message }) => said.push(message),
     }),
-  );
+    ...(onDisk ? { resourcePersistencePath: onDisk } : {}),
+  });
 
 let service;
 let hikes;
@@ -46,7 +50,15 @@ const ask = (method, path, { body, headers = {}, from = `203.0.113.${(guests += 
     headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), "CF-Connecting-IP": from, ...headers },
   });
 const put = (name, body, more) => ask("PUT", `/v1/hikes/${name}`, { body, ...more });
-const stored = async () => (await hikes.list({ include: ["httpMetadata", "customMetadata"] })).objects;
+const takeBack = ({ key, name }) => ask("DELETE", `/v1/hikes/${name}`, { headers: { "TrailGood-Key": key } });
+const all = async () => (await hikes.list({ include: ["httpMetadata", "customMetadata"] })).objects;
+const text = async (name) => (await hikes.get(`v1/${name}.json`))?.text();
+/** The lines, without the marks of those that were taken back. */
+const stored = async () => {
+  const lines = [];
+  for (const hike of await all()) if (!isMark(await (await hikes.get(hike.key)).text())) lines.push(hike);
+  return lines;
+};
 
 test("keeps the line and nothing else", async () => {
   const { key, name } = newKey();
@@ -83,6 +95,120 @@ test("deletes only with the key", async () => {
     assert.equal((await ask("DELETE", `/v1/hikes/${mine.name}`, { headers: { "TrailGood-Key": mine.key } })).status, 204);
   }
   assert.deepEqual(await stored(), []);
+});
+
+test("a line that comes late doesn't come back", async () => {
+  // The phone lost the connection while its line was on the way, and took it back before that had arrived.
+  const late = newKey();
+  assert.equal((await takeBack(late)).status, 204);
+  assert.equal((await put(late.name, example)).status, 410);
+  assert.equal((await put(late.name, example)).status, 410);
+  assert.deepEqual(await stored(), []);
+  assert.equal(await text(late.name), MARK);
+
+  // In every order, also at the same time.
+  for (let round = 0; round < 25; round += 1) {
+    const both = newKey();
+    const asked = [() => put(both.name, example), () => takeBack(both), () => put(both.name, example)];
+    const turned = [...asked.slice(round % 3), ...asked.slice(0, round % 3)];
+    const statuses = (await Promise.all(turned.map((one) => one()))).map(({ status }) => status);
+    assert.ok(statuses.includes(204) && statuses.every((status) => [200, 201, 204, 410].includes(status)), statuses.join());
+    assert.equal(await text(both.name), MARK);
+  }
+});
+
+test("the line is only written if there is still nothing when it is written", async () => {
+  // What R2 does with the condition, asked of the same storage: README.md says where that is written.
+  const { name } = newKey();
+  const only = { onlyIf: new Headers({ "If-None-Match": "*" }) };
+  await hikes.put(`v1/${name}.json`, MARK);
+  assert.equal(await hikes.put(`v1/${name}.json`, example, only), null);
+  assert.equal(await text(name), MARK);
+  const code = readFileSync(`${folder}worker.js`, "utf8");
+  // Nothing may ever make a name free again, and only a mark is written without the condition.
+  assert.doesNotMatch(code, /hikes\.delete/);
+  assert.deepEqual(code.match(/hikes\.put\(.*$/gm).filter((call) => !call.includes("If-None-Match")), ["hikes.put(place(name), MARK);"]);
+});
+
+test("what stays of a line that was taken back says nothing about it", async () => {
+  const hike = newKey();
+  await put(hike.name, example);
+  await takeBack(hike);
+  assert.equal(MARK, '{"format":1,"takenBack":true}');
+  const mark = (await all()).find(({ key }) => key === `v1/${hike.name}.json`);
+  assert.deepEqual([mark.httpMetadata, mark.customMetadata], [{}, {}]);
+  assert.equal(await text(hike.name), MARK);
+  // Nobody can send one.
+  assert.throws(() => rebuild(MARK));
+  assert.equal((await put(newKey().name, MARK)).status, 400);
+});
+
+test("whoever looks at the lines doesn't see the marks", () => {
+  const waiting = mkdtempSync(`${tmpdir()}/waiting-`);
+  try {
+    writeFileSync(`${waiting}/line.json`, rebuild(example));
+    writeFileSync(`${waiting}/mark.json`, MARK);
+    writeFileSync(`${waiting}/looked.json`, LOOKED_AT);
+    const { status, stdout } = spawnSync(process.execPath, [`${folder}look.js`, ...["mark", "looked", "line"].map((file) => `${waiting}/${file}.json`)], { encoding: "utf8" });
+    assert.equal(status, 0);
+    assert.deepEqual(JSON.parse(stdout).features.map(({ properties }) => properties.file), ["line.json"]);
+  } finally {
+    rmSync(waiting, { recursive: true });
+  }
+});
+
+test("a line that was looked at doesn't come back either", async () => {
+  // The storage as wrangler has it on this computer, and the command as in README.md.
+  const storage = mkdtempSync(`${tmpdir()}/storage-`);
+  const [mine, theirs] = [newKey(), newKey()];
+  const file = ({ name }) => `${storage}/${name}.json`;
+  const looked = (...files) => spawnSync(process.execPath, [`${folder}looked.js`, "--in", storage, ...files], { encoding: "utf8" });
+  const withStorage = async (work) => {
+    const service = start({ HIKES: "trailgood-shared-hikes" }, `${storage}/v3`);
+    const send = (method, { key, name }) =>
+      service.dispatchFetch(`https://share.trailgood.app/v1/hikes/${name}`, method === "PUT"
+        ? { method, body: example, headers: { "Content-Type": "application/json" } }
+        : { method, headers: { "TrailGood-Key": key } });
+    try {
+      await work(async (...request) => (await send(...request)).status, await service.getR2Bucket("HIKES"));
+    } finally {
+      await service.dispose();
+    }
+  };
+  try {
+    await withStorage(async (send) => {
+      assert.equal(await send("PUT", mine), 201);
+      assert.equal(await send("PUT", theirs), 201);
+      // Taken back after somebody has fetched it to look at.
+      assert.equal(await send("DELETE", theirs), 204);
+    });
+    // Not what is there: somebody has looked at another line.
+    writeFileSync(file(mine), rebuild(example.replace("44.51234", "44.51235")));
+    const refused = looked(file(mine));
+    assert.deepEqual([refused.status, /isn't what was looked at/.test(refused.stderr)], [1, true]);
+    writeFileSync(file(mine), rebuild(example));
+    writeFileSync(file(theirs), rebuild(example));
+    assert.equal(looked(file(mine), file(theirs)).status, 0);
+    await withStorage(async (send, hikes) => {
+      const text = async ({ name }) => (await hikes.get(`v1/${name}.json`)).text();
+      // One that comes late, or again as the phone didn't hear the answer.
+      for (const [hike, mark, status] of [[mine, LOOKED_AT, 200], [theirs, MARK, 410]]) {
+        assert.equal(await text(hike), mark);
+        assert.equal(await send("PUT", hike), status);
+        assert.equal(await text(hike), mark);
+      }
+      assert.equal(await send("DELETE", mine), 204);
+      assert.equal(await text(mine), MARK);
+      assert.equal(await send("PUT", mine), 410);
+    });
+    // Nothing else can be meant by mistake.
+    for (const files of [[], ["waiting/hikes.geojson"], [file(mine), "waiting/*.json"], [`waiting/${mine.name}.json`]]) assert.equal(looked(...files).status, 2);
+  } finally {
+    rmSync(storage, { recursive: true });
+  }
+  assert.throws(() => rebuild(LOOKED_AT));
+  // Nobody is told to delete one.
+  assert.doesNotMatch(readFileSync(`${folder}README.md`, "utf8"), /r2 object delete/);
 });
 
 test("nobody can read or list", async () => {
@@ -193,4 +319,14 @@ test("is set up to keep nothing about requests", () => {
   assert.equal(setup.preview_urls, false);
   assert.equal(setup.account_id, undefined);
   assert.equal(setup.tail_consumers, undefined);
+});
+
+test("publishing routes is switched on, and each kind of thing has its own storage", () => {
+  const text = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  const setup = JSON.parse(text.replaceAll(/^\s*\/\/.*$/gm, ""));
+  assert.deepEqual(setup.vars, { PUBLISHING: "on" });
+  assert.deepEqual(setup.r2_buckets, [
+    { binding: "HIKES", bucket_name: "trailgood-shared-hikes" },
+    { binding: "ROUTES", bucket_name: "trailgood-routes" },
+  ]);
 });

@@ -22,23 +22,35 @@ struct DataView: View {
 
     var body: some View {
         let hikes = model.recordings.count
+        let sent = model.sending.states.values.count { $0 == .sent }
         SheetPage {
             SettingsTitle(title: "Your data")
             Text(
                 hikes == 0
-                    ? "There are no hikes on this iPhone yet. No account, no ads, no tracking."
-                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood sends \(hikes == 1 ? "it" : "them") to nobody unless you share one. No account, no ads, no tracking."
+                    ? "There are no hikes on this iPhone yet. \(promise)"
+                    : "Your \(hikes == 1 ? "hike is" : "\(hikes) hikes are") on this iPhone, and TrailGood gives \(hikes == 1 ? "it" : "them") to nobody else unless you share or send one. \(promise)"
             )
             .foregroundStyle(.ink).padding(.top, 6)
         } content: {
             GroupName("What is on this iPhone")
             SettingsList {
                 FactLine("Hikes", "\(hikes)", "Where you walked and when, and your breaks.")
-                if model.hasReadRoutes { FactLine("Routes", "\(model.routes.count)") }
-                FactLine("Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you.")
+                if let total = model.photos.total {
+                    FactLine(
+                        "Photos", PhotoWords.total(total),
+                        "Smaller copies of those you added to a hike. Each has only the picture, and beside it when and where on the hike it was. TrailGood sends them nowhere."
+                    )
+                }
+                if model.hasReadRoutes {
+                    FactLine("Routes", "\(model.routes.count)", "One that you made of a hike has the line you walked.")
+                }
+                FactLine(
+                    "Your pace", Units.speed(model.paces.pace.level), "Learned only from the hikes here, or set by you."
+                )
                 FactLine(
                     "Trails, closures, weather and maps", nil,
-                    "The same for everyone. Which trails you kept for later and which maps you have is only known here.")
+                    "The same for everyone. Which maps you have is only known here, and your favorites only here and on your Apple Watch."
+                )
             }
             GroupName("What leaves this iPhone")
             SettingsList {
@@ -47,35 +59,65 @@ struct DataView: View {
                     "They come from data.trailgood.app, our own server, and always for all of Michigan. So nobody learns from that where you hike."
                 )
                 FactLine(
-                    "Getting maps", nil, "They come from the same server, which sees the region a map is of.")
+                    "Getting maps", nil,
+                    "They come from the same server, which sees the region a map is of. For an Apple Watch this iPhone gets smaller ones by itself, of every region. So nobody learns from those where you hike, only that you have a watch."
+                )
+                FactLine(
+                    "Helping the map", sent == 0 ? nil : "\(sent) sent",
+                    "Only when you tap “Send” on a hike: its line without both ends, and nothing that says it’s yours. A person looks at it, and it’s never published. You can take it back on the page of the hike."
+                )
+                if model.hikers.isOffered {
+                    FactLine(
+                        "Publishing a route", nil,
+                        "Only when you tap “Publish”: its name, its length and its line. For that you sign in with Apple, without your name and your email address. Nobody sees who published it."
+                    )
+                    FactLine(
+                        "Routes from hikers", nil,
+                        "Every iPhone gets the whole list, about once a day. So nobody learns which of them you look at."
+                    )
+                }
                 FactLine(
                     "What our server sees", nil,
-                    "The IP address of your connection and which file it gets, never your location or your hikes. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."
+                    "The IP address of your connection and which file it gets. Of your hikes it gets only what you send. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."
                 )
                 FactLine(
                     "What you share", nil,
-                    "The file of a hike shows where you walked and when. The file of a route has only its name and its line. You choose who gets it."
+                    "The link to a trail says only which trail it is. The file of a hike shows where you walked, and when if you add that. The file of a route has only its name and its line. You choose who gets it."
                 )
                 FactLine(
                     "Directions", nil, "Apple Maps gets the place of the parking or the start when you tap it.")
-                FactLine("Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of your hikes.")
+                FactLine(
+                    "Your Apple Watch", nil,
+                    "If you have one, your favorites, your routes and a hike under way are on both. The two send them straight to each other, and not over our server. During a hike your iPhone also shows the heart rate your watch measures, and keeps none of it."
+                )
+                FactLine(
+                    "Your hikes in Apple Health", model.health.isOn ? "On" : "Off", "It keeps its own copy of them.")
+                FactLine(
+                    "Your heart rate from Apple Health", model.hearts.isOn ? "On" : "Off",
+                    "Read only to show it with a hike. TrailGood keeps none of it and gives it to nobody.")
                 FactLine(
                     "Backups", nil,
-                    "Your hikes, routes and settings are part of the backups of this iPhone, if you make any. The maps are not.")
+                    "Your hikes, their photos, your routes and settings are part of the backups of this iPhone, if you make any. The maps are not."
+                )
             }
             GroupName("Your location")
             SettingsList {
-                AwayLine(locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
+                AwayLine(
+                    locationName, "Change it in the settings of your iPhone.", to: UIApplication.openSettingsURLString)
             }
-            SmallPrint("It is used on this iPhone only: for the trails near you, and to follow, warn and record during a hike.")
+            SmallPrint(
+                "It is used for the trails near you, and to follow, warn and record during a hike. Only your own Apple Watch gets it too, during a hike."
+            )
             GroupName("Take along or delete")
             SettingsList {
                 if hikes > 0 {
                     ActionLine(
                         isSaving ? "Making the files" : "Save all hikes as files",
-                        "Each hike is a GPX file. Other hiking apps can open it.") { Task { await save() } }
-                        .disabled(isSaving || isDeleting)
-                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { asksToDelete = true }
+                        "Each hike is a GPX file. Other hiking apps can open it."
+                            + (model.photos.total?.count ?? 0 > 0 ? " Your photos aren’t in it." : "")
+                    ) { Task { await save() } }
+                    .disabled(isSaving || isDeleting)
+                    ActionLine(isDeleting ? "Deleting" : "Delete all hikes", color: .stop) { ask() }
                         .disabled(isSaving || isDeleting)
                 } else {
                     FactLine("There are no hikes to save or delete.")
@@ -85,13 +127,27 @@ struct DataView: View {
                 Text(result).fontWeight(.semibold).foregroundStyle(.ink).padding(.top, 10)
                     .accessibilityIdentifier("data-result")
             }
-            SmallPrint("A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there.")
+            if model.hikers.isOffered {
+                SettingsList {
+                    PageLine(
+                        "Published routes",
+                        model.hikers.mine.isEmpty ? nil : model.hikers.mine.count.formatted(), page: .published)
+                }
+                .padding(.top, 14)
+            }
+            SmallPrint(
+                "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
+                    + (model.hikers.isOffered
+                        ? " What you published stays on our server, until you take it back or delete your account."
+                        : "")
+            )
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
                 .padding(.top, 14)
         }
         .onMap(MapScene())
         .onChange(of: phase) { location = CLLocationManager().authorizationStatus }
         .task { await model.hurryRoutes() }
+        .task { await model.photos.count() }
         .sheet(item: $export) { export in
             AskSheet(title: "Save all hikes", texts: [export.made.text]) {
                 if !export.made.files.isEmpty {
@@ -101,6 +157,11 @@ struct DataView: View {
             }
         }
         .sheet(isPresented: $asksToDelete) { question }
+    }
+
+    private var promise: String {
+        model.hikers.isOffered
+            ? "No ads, no tracking, and an account only if you publish a route." : "No account, no ads, no tracking."
     }
 
     private var locationName: String {
@@ -123,6 +184,14 @@ struct DataView: View {
 
     // MARK: Deleting
 
+    /// Some photos can have come in since the page was opened, and the question says how many go too.
+    private func ask() {
+        Task {
+            await model.photos.count()
+            asksToDelete = true
+        }
+    }
+
     private var question: some View {
         let hikes = model.recordings
         let inHealth = hikes.filter { $0.healthWorkout != nil }
@@ -132,7 +201,7 @@ struct DataView: View {
         return AskSheet(
             title: "Delete all hikes?",
             texts: [
-                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay. You can’t undo this."
+                "\(what), and what your pace has learned from \(hikes.count == 1 ? "it" : "them"). Your routes stay, also those you made of a hike. You can’t undo this."
             ]
                 + (inHealth.isEmpty
                     ? []
@@ -140,7 +209,11 @@ struct DataView: View {
                         canTry
                             ? "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too. Remove \(inHealth.count == 1 ? "it" : "them") there as well? If that doesn’t work from your iPhone, TrailGood tells you."
                             : "\(inHealth.count == 1 ? "1 is" : "\(inHealth.count) are") in Apple Health too, and \(inHealth.count == 1 ? "stays" : "stay") there. You can delete \(inHealth.count == 1 ? "it" : "them") in the Health app."
-                    ]) + [model.sending.textBeforeDeleting(hikes)].compactMap(\.self)
+                    ])
+                + [
+                    PhotoWords.beforeDeleting(model.photos.total?.count ?? 0, ofAllHikes: true),
+                    model.sending.textBeforeDeleting(hikes),
+                ].compactMap(\.self)
         ) {
             if canTry {
                 Button("Delete here and in Apple Health") { delete(alsoFromHealth: true) }
@@ -156,6 +229,7 @@ struct DataView: View {
         (asksToDelete, isDeleting, result) = (false, true, nil)
         Task {
             result = await model.deleteAllHikes(alsoFromHealth: alsoFromHealth).text
+            await model.photos.count()
             isDeleting = false
         }
     }

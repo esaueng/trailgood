@@ -8,8 +8,8 @@ struct AreaIndex {
     private struct Cell: Hashable { var x, y: Int32 }
     /// About 1,100 m high, and 800 m wide in Michigan.
     private static let size = 0.01
-    /// More than any two trails can be apart and still have to do with each other: 40 m or more to every side.
-    private static let margin = 0.0006
+    /// More than any two trails can be apart and still have to do with each other, m.
+    private static let margin = 40.0
     private var cells: [Cell: [Int32]] = [:]
 
     init(_ areas: some Sequence<Bounds>) {
@@ -18,10 +18,11 @@ struct AreaIndex {
         }
     }
 
-    /// All that can be within 40 m of `area`, and some that are not, in order.
-    func near(_ area: Bounds) -> [Int] {
+    /// All that can be within `margin` of `area`, m, and some that are not, in order.
+    func near(_ area: Bounds, margin: Double = Self.margin) -> [Int] {
         var found: [Int32] = []
-        for cell in Self.cells(area, margin: Self.margin) { found += cells[cell] ?? [] }
+        // Also to the side, where a degree is less wide.
+        for cell in Self.cells(area, margin: margin * 0.000015) { found += cells[cell] ?? [] }
         found.sort()
         var last: Int32 = -1
         return found.compactMap { index in

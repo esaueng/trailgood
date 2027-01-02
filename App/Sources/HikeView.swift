@@ -6,15 +6,21 @@ struct HikeView: View {
     let id: Hike.ID
     let edition: Edition
     /// All of it, a moment after its outline is on screen. From which edition, as a newer one can have other closures.
-    @State private var full: (hike: Hike, edition: Int)?
+    @State private var full: (hike: Hike, closedByOthers: [[Coordinate]], edition: Int)?
     /// As it was last, for when a newer edition no longer has it.
     @State private var last: Hike?
+    /// The rest of it can't be read, so there is only the outline.
+    @State private var hasOnlyOutline = false
 
     var body: some View {
-        let known = full.flatMap { $0.edition == edition.number ? $0.hike : nil }
+        let known = full.flatMap { $0.edition == edition.number ? $0 : nil }
         Group {
             // One view for both, so that nothing jumps when the rest of it comes.
-            if let hike = known ?? edition.outline(id) ?? last { HikePage(hike: hike, edition: edition) }
+            if let hike = known?.hike ?? edition.outline(id) ?? last {
+                HikePage(
+                    hike: hike, edition: edition, isOnMap: !hike.isOutline || hasOnlyOutline,
+                    closedByOthers: known?.closedByOthers ?? [])
+            }
         }
         .task(id: edition.number) {
             last = edition.outline(id) ?? last
@@ -22,7 +28,12 @@ struct HikeView: View {
                 // A UI test leaves the page before that.
                 try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "trailWait")))
             #endif
-            if let hike = try? await edition.hike(id) { full = (hike, edition.number) }
+            await lookUp {
+                guard let hike = try? await edition.hike(id) else { return nil }
+                return (hike, await edition.closedByOthers(on: hike), edition.number)
+            } then: { (new: (Hike, [[Coordinate]], Int)?) in
+                if let new { full = new } else { hasOnlyOutline = true }
+            }
         }
     }
 }
@@ -31,6 +42,10 @@ private struct HikePage: View {
     /// In outline at first: then it says less, and can't be started.
     let hike: Hike
     let edition: Edition
+    /// Until all of it is there it looks like the other trails on the map. Its outline would lie beside the path.
+    let isOnMap: Bool
+    /// Where another trail on the same path is closed.
+    let closedByOthers: [[Coordinate]]
     @Environment(AppModel.self) private var model
     @Environment(\.isOpen) private var isOpen
     /// The place under the finger on the elevation.
@@ -38,7 +53,10 @@ private struct HikePage: View {
 
     var body: some View {
         SheetPage {
-            PageTitle(title: hike.name, text: whereText) { bookmark }
+            PageTitle(title: hike.name, text: whereText) {
+                StarButton(favorite: .trail(hike.id))
+                ShareTrail(hike: hike)
+            }
             TrailNumbers(hike: hike, pace: model.paces.pace).padding(.top, 12).padding(.bottom, 14)
         } content: {
             NoticeBlock(notice: NoticeText(hike)).padding(.bottom, 10)
@@ -47,11 +65,17 @@ private struct HikePage: View {
             Spacer(minLength: 4)
             MissingMaps(regions: regions)
             if !hike.isOutline {
+                agencies
                 ElevationBlock(hike: hike, spot: $spot)
                 TrailWeather(hike: hike, time: time?.time)
                 DaylightBlock(hike: hike, time: time, isToldAbove: hike.access.status != .closed)
+                HikerRoutesBlock(hike: hike)
                 facts
-                notes
+                if !hike.issues.isEmpty {
+                    PageBlock("What doesn’t fit") {
+                        ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) }
+                    }
+                }
                 PageBlock("Sources") { Text(hike.sources.formatted(.list(type: .and))).foregroundStyle(.ink) }
             }
         } buttons: {
@@ -59,7 +83,9 @@ private struct HikePage: View {
         }
         .onMap(
             MapScene(
-                trails: .init(without: [hike.id]), walk: MapScene.Walk(hike: hike), spot: spot, label: mapLabel),
+                trails: .init(without: isOnMap ? [hike.id] : []),
+                walk: isOnMap ? MapScene.Walk(hike: hike, closedByOthers: closedByOthers) : nil,
+                spot: spot, label: mapLabel),
             MapArea(around: hike.lines.joined()).map(MapCamera.around) ?? .free
         )
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
@@ -81,18 +107,6 @@ private struct HikePage: View {
             : hike.lines(.closed).isEmpty
                 ? "" : "A part of it is closed\(hike.lines(.reroute).isEmpty ? "" : ", with a signed way around it"). "
         return "\(closed)Map of \(hike.name)"
-    }
-
-    private var bookmark: some View {
-        let isKept = model.later.contains(hike.id)
-        return Button { model.keep(hike.id, !isKept) } label: {
-            Image(systemName: isKept ? "bookmark.fill" : "bookmark").font(.system(size: 20, weight: .semibold))
-                .accessibilityHidden(true)
-        }
-        .buttonStyle(CircleButton(hasGround: false))
-        .accessibilityLabel("Keep for later")
-        .accessibilityValue(isKept ? "Kept, it’s in Plan" : "")
-        .accessibilityAddTraits(isKept ? .isSelected : [])
     }
 
     private var facts: some View {
@@ -120,13 +134,15 @@ private struct HikePage: View {
         }
     }
 
-    @ViewBuilder private var notes: some View {
-        let agency = hike.notes
-        if !agency.isEmpty {
-            PageBlock("What the DNR says") { ForEach(agency, id: \.self) { Text($0).foregroundStyle(.ink) } }
-        }
-        if !hike.issues.isEmpty {
-            PageBlock("What doesn’t fit") { ForEach(hike.issues, id: \.self) { Text($0).foregroundStyle(.ink) } }
+    /// What is closed in their own words, such as until when: near the top, as it can decide whether to go.
+    private var agencies: some View {
+        ForEach(Hike.Access.Agency.allCases, id: \.self) { agency in
+            let notes = hike.access.notes(of: agency)
+            if !notes.isEmpty {
+                PageBlock("What the \(agency == .dnr ? "DNR" : agency.rawValue) says") {
+                    ForEach(notes, id: \.self) { Text($0).foregroundStyle(.ink) }
+                }
+            }
         }
     }
 }
@@ -148,7 +164,8 @@ struct TrailNumbers: View {
             }
             if let walk {
                 Figure(
-                    value: Units.long(miles: walk.miles), name: walk.kind == .around ? "around the outside" : walk.kindText)
+                    value: Units.long(miles: walk.miles),
+                    name: walk.kind == .around ? "around the outside" : walk.kindText)
             } else if hike.shape == .oneWay {
                 Figure(value: Units.long(miles: hike.walkMiles ?? hike.trailMiles), name: "one way")
             } else {

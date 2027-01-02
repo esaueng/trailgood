@@ -96,7 +96,15 @@ final class FollowHikeUITests: XCTestCase {
         XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
         let count = saved.count
         saved.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Share GPX"].waitForExistence(timeout: 5))
+        // It says first what is in the file. The times are only in it with a button of their own.
+        let share = app.buttons["Share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        XCTAssertTrue(app.buttons["Share the file"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share it with the times"].exists)
+        keepPicture(of: app, "Share a hike")
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5))
 
         app.buttons["Delete this hike"].tap()
         app.buttons["Keep it"].tap()
@@ -158,11 +166,12 @@ final class FollowHikeUITests: XCTestCase {
             sleep(1)
         }
 
-        // The bare map leaves only the numbers, and another tap brings the rest back.
+        // The bare map leaves only the numbers and the way back to the hiker, and another tap brings the rest back.
         map.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(figure("left", in: app).isHittable)
         XCTAssertFalse(status.exists || compass.exists)
+        XCTAssertTrue(app.buttons["Go to where you are"].firstMatch.isHittable)
         keepPicture(of: app, "Only the numbers")
         // Also where the hiker is on it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
@@ -193,7 +202,7 @@ final class FollowHikeUITests: XCTestCase {
         keepPicture(of: app, "Saved")
         app.buttons["Done"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cedar Run Nature Trail'")).firstMatch.tap()
-        XCTAssertTrue(app.buttons["Share GPX"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         looksRight()
         XCTAssertFalse(app.staticTexts["Saved"].exists || app.buttons["Done"].exists)
         app.buttons["Delete this hike"].tap()
@@ -267,8 +276,8 @@ final class FollowHikeUITests: XCTestCase {
         endAnyHike(in: app)
     }
 
-    /// Where its trail runs in the new ones, nobody has checked. So it leads nobody there, and what was recorded is saved.
-    func testAHikeOnOtherTrailsIsEndedAndSaved() throws {
+    /// Where its trail runs in the new ones, nobody has checked. So it goes on with those it began on.
+    func testAHikeGoesOnWhenItsTrailsAreGone() throws {
         place(Self.onTrail)
         let edition = try TestEdition(daysOld: 0, daysOldInApp: 1)
         addTeardownBlock { @MainActor in edition.remove() }
@@ -282,19 +291,18 @@ final class FollowHikeUITests: XCTestCase {
         stand(at: Self.onTrail, until: "On the trail", in: app)
         app.terminate()
         try edition.updateWithoutTheOldTrails(app)
+        // Nothing but the hike itself knows then where the hiker is.
+        app.launchArguments += ["-withoutLocation", "YES"]
         app.launch()
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 20))
-        XCTAssertTrue(
-            alert.staticTexts[
-                "TrailGood’s trails were updated during your hike on Cedar Run Nature Trail, so the hike was ended and saved."
-            ].exists)
-        XCTAssertFalse(app.staticTexts["status"].exists)
-        alert.buttons["OK"].tap()
-        app.buttons["tab-hikes"].firstMatch.tap()
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cedar Run Nature Trail'")).firstMatch
-                .waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["status"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        // The map goes along with them all the same.
+        let isWithThem = expectation(
+            for: NSPredicate(format: "value == 'In the middle'"),
+            evaluatedWith: app.buttons["Go to where you are"].firstMatch)
+        wait(for: [isWithThem], timeout: 10)
+        stand(at: Self.trail[1], until: "On the trail", in: app)
+        endAnyHike(in: app)
     }
 
     /// Most likely started by accident, so it isn't kept without asking, nor thrown away.

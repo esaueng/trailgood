@@ -1,7 +1,7 @@
 import Foundation
 import WaterKit
 
-/// A way over the trails that a hiker has put together, or opened from a file.
+/// A way over the trails that a hiker has put together, or opened from a file, or one that they have walked before.
 ///
 /// It is kept as the line it follows and not as the trails it uses: those can change with every new pack, and the line
 /// is fitted to them again each time (`TrailNetwork.plan`).
@@ -19,18 +19,30 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
     /// When it was first saved, Unix seconds. Never shared.
     public var savedAt: Double
     public var line: [Coordinate]
+    /// The hiker's own hike that it was made from. They have walked all of it, so it can be followed where there is no trail
+    /// we know, too. Nil for one that was drawn or came from a file, however much it looks like it. Never shared.
+    public private(set) var walkedOn: HikeRecording.ID?
 
-    public init(id: UUID = UUID(), name: String, savedAt: Double, line: [Coordinate]) {
+    public init(
+        id: UUID = UUID(), name: String, savedAt: Double, line: [Coordinate], walkedOn: HikeRecording.ID? = nil
+    ) {
         self.id = id
+        self.walkedOn = walkedOn
         self.name = Self.clean(name)
         self.savedAt = savedAt
         self.line = line
     }
 
+    /// This app can read it, and its line is on the earth.
+    var isSound: Bool {
+        version <= Route.version
+            && line.allSatisfy { (-85...85).contains($0.latitude) && (-180...180).contains($0.longitude) }
+    }
+
     /// Along the line, m.
     public var length: Double { Self.length(of: line) }
 
-    static func length(of line: some Collection<Coordinate>) -> Double {
+    public static func length(of line: some Collection<Coordinate>) -> Double {
         zip(line, line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
     }
 
@@ -43,8 +55,12 @@ public struct Route: Sendable, Hashable, Identifiable, Codable {
 
     /// What to call one that has no name yet: the hike it uses most and its shape, with a number when there is one.
     public static func suggestedName(for line: [Coordinate], on hike: String?, not taken: [String]) -> String {
-        let name = suggestedName(for: line, on: hike)
-        return taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
+        numbered(suggestedName(for: line, on: hike), not: taken)
+    }
+
+    /// With a number when there is one of that name.
+    public static func numbered(_ name: String, not taken: [String]) -> String {
+        taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name : name
     }
 
     /// The name is the one it got by itself, so it changes with the route. One that the hiker gave it stays.
@@ -105,15 +121,38 @@ public struct RouteStore: Sendable {
     /// Newest first. What cannot be read, was saved by a newer app, or isn't what its name says, is left alone and out of
     /// the list: saving or deleting it would change the file of another route.
     public func all() -> [Route] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "json" }.compactMap { file in
-            guard let data = try? Data(contentsOf: file),
-                let route = try? JSONDecoder().decode(Route.self, from: data), route.version <= Route.version,
-                file.lastPathComponent == self.file(of: route.id).lastPathComponent,
-                route.line.allSatisfy({ (-85...85).contains($0.latitude) && (-180...180).contains($0.longitude) })
-            else { return nil }
-            return route
-        }.sorted { ($0.savedAt, $0.id.uuidString) > ($1.savedAt, $1.id.uuidString) }
+        let files = (try? files()) ?? []
+        return sorted(files.compactMap { file in (try? Data(contentsOf: file)).flatMap { route(in: $0, of: file) } })
+    }
+
+    /// The same, but it throws when a file is there and can't be read now, such as on a locked phone. Where the list goes
+    /// on to the watch, a route that is only out of reach must not look like one that was deleted.
+    func read() throws -> [Route] {
+        sorted(
+            try files().compactMap { file in
+                do { return route(in: try Data(contentsOf: file), of: file) } catch CocoaError.fileReadNoSuchFile {
+                    // Deleted just now.
+                    return nil
+                }
+            })
+    }
+
+    private func files() throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "json" }
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    private func route(in data: Data, of file: URL) -> Route? {
+        guard let route = try? JSONDecoder().decode(Route.self, from: data), route.isSound,
+            file.lastPathComponent == self.file(of: route.id).lastPathComponent
+        else { return nil }
+        return route
+    }
+
+    private func sorted(_ routes: [Route]) -> [Route] {
+        routes.sorted { ($0.savedAt, $0.id.uuidString) > ($1.savedAt, $1.id.uuidString) }
     }
 
     public func delete(_ route: Route) throws { try FileManager.default.removeItem(at: file(of: route.id)) }

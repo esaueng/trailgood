@@ -13,6 +13,7 @@ private final class Watch: WatchEnd {
     /// Where the phone keeps what is about this watch.
     var folder: URL?
     var word: EditionWord?
+    var aside = AsideWord()
     /// What the phone has sent and hasn't arrived yet.
     var onTheWay: [URL] = []
     var sent = 0
@@ -49,7 +50,7 @@ private final class Watch: WatchEnd {
         if let word = await library.word { self.word = word }
     }
 
-    func send(_ parcel: URL) {
+    func send(_ parcel: URL, of edition: Int) {
         onTheWay.append(parcel)
         sent += 1
     }
@@ -454,6 +455,57 @@ struct EditionTransferTests {
         #expect(try await watch.hike("z") == nil)
     }
 
+    /// Only what a route needs is read there: the trails around it, with their closures and heights.
+    @Test func aRouteIsTheSameOnBoth() async throws {
+        let text = heightText([[200, 230, 210]])
+        let made = try MadeUpEdition.make {
+            ($0.length, $0.heights, $0.closed) = (2000, ["a": text, "b": text], ["c"])
+        }
+        let (phone, watch) = (try await edition(made), try await Watch(made).open())
+        // "a", "b" and "c" lie one behind the other, and "c" is in another region.
+        func line(_ id: Character) -> [Coordinate] {
+            let east = Double(id.asciiValue!) * 2000 - 200_000
+            return [at(east, 0), at(east + 1000, 300), at(east + 2000, 0)]
+        }
+        // The first ends before the closed one begins.
+        let (open, shut) = (route(line("a") + [line("b")[1]]), route(line("b") + line("c").dropFirst()))
+        for route in [open, shut] {
+            let (here, there) = (await phone.plan(route), await watch.plan(route))
+            #expect(here.route == there.route && here.hike == there.hike && here.along == there.along)
+            #expect(here.closed == there.closed && here.isReady == there.isReady && here.climb == there.climb)
+        }
+        let plan = await watch.plan(open)
+        #expect(plan.isReady && (plan.climb?.up ?? 0) > 40)
+        // Nobody is led into what is closed.
+        let blocked = await watch.plan(shut)
+        #expect(!blocked.isReady && blocked.closedLength > 1900 && blocked.hike.route == nil)
+    }
+
+    /// A list of routes on a watch. What each says is the same as when it is opened alone.
+    @Test func theWatchReadsARegionOnceForAllRoutes() async throws {
+        let made = try MadeUpEdition.make {
+            $0.lines = [
+                "a": [at(0, 0), at(900, 0)], "b": [at(0, 5000), at(900, 5000)], "c": [at(0, 9000), at(900, 9000)],
+            ]
+        }
+        let names = Mutex<[String]>([])
+        let open = try await Watch(made).open(disk: Disk(willRead: { name in names.withLock { $0.append(name) } }))
+        let routes = [0.0, 5000, 9000, 50_000].map { route([at(100, $0), at(800, $0)]) }
+        names.withLock { $0 = [] }
+        let together = await open.plan(routes) { [$1.isReady, $1.isUnread] }
+        let read = names.withLock { $0 }
+        #expect(!read.isEmpty && Set(read).count == read.count, "\(read)")
+        for (route, part) in zip(routes, together) {
+            let alone = await open.plan(route)
+            #expect(part == [alone.isReady, alone.isUnread])
+        }
+        #expect(await open.plan([]) { $1.isReady }.isEmpty)
+        // "c" is in another region. When that can't be read the others can still be walked.
+        let region = try #require(open.outline("c")?.region.flatMap(open.region))
+        try Data("x".utf8).write(to: #require(open.store.url(of: region.trails)))
+        #expect(await open.plan(routes) { $1.isUnread } == [false, false, true, false])
+    }
+
     @Test func aTrailIsFoundWhateverIsInItsWords() throws {
         func feature(_ id: String, _ about: String) -> [String: Any] {
             [
@@ -467,17 +519,66 @@ struct EditionTransferTests {
         }
         // Brackets, quotes and another trail's name in a text, and things before and after the list.
         let file: [String: Any] = [
-            "a": [["id": "two"], [1, 2]], "z": ["two": 2],
+            "a": [["id": "two"], [1, 2]], "z": ["two": "2"], "heights": ["one": "two", "two": #"cX "A\"#, "x": "one"],
             "features": [
                 feature("one", #"}]} "two" \"#), feature("three/\u{e9}", #"{"id":"two"}"#), feature("two", "]]"),
             ],
         ]
         for options in [JSONSerialization.WritingOptions.sortedKeys, .prettyPrinted] {
             let data = try JSONSerialization.data(withJSONObject: file, options: options)
-            #expect(try RegionTrails.feature("one", in: data)?.hike.name == #"}]} "two" \"#)
-            #expect(try RegionTrails.feature("two", in: data)?.hike.name == "]]")
-            #expect(try RegionTrails.feature("four", in: data) == nil)
+            func names(_ ids: Set<String>) -> [String] { RegionTrails.hikes(ids, in: data).map(\.name) }
+            #expect(names(["one"]) == [#"}]} "two" \"#])
+            #expect(names(["two"]) == ["]]"])
+            #expect(names(["four"]).isEmpty)
+            #expect(RegionTrails.hikes(["one", "two", "three/\u{e9}", "four"], in: data).count == 3)
+            for ids: Set in [["one", "two"], ["two"], ["four"]] {
+                let hikes = RegionTrails.hikes(ids, in: data, withHeights: true)
+                #expect(hikes.map(\.name) == names(ids))
+                for hike in hikes {
+                    let text = hike.heights?.pieces(on: hike).first?.text
+                    #expect(text == (hike.id == "one" ? "two" : #"cX "A\"#))
+                }
+            }
+            #expect(RegionTrails.hikes(["one"], in: data).allSatisfy { $0.heights == nil })
         }
+    }
+
+    /// Of two with the same name it is always the first, however many are asked for. And a name can be written with escapes.
+    @Test func aTrailIsTheSameOneAloneAndWithOthers() throws {
+        func feature(_ id: String, _ name: String) -> String {
+            #"{"type":"Feature","properties":{"id":"\#(id)","name":"\#(name)","place":"","shape":"loop","trail_miles":1,"confidence":"unverified","parking":[],"sources":[],"issues":[]},"geometry":{"type":"LineString","coordinates":[[-83,45],[-84,45]]}}"#
+        }
+        let features = [
+            feature("a", "first"), feature("a", "second"), feature(#"\u0062"#, "b"), feature("c/d", "c"),
+            feature(#"e\/f"#, "e"),
+            // Named like another one, and the same letter written in two ways.
+            feature("e\u{301}", "a"), feature("\u{e9}", "second"),
+        ]
+        let data = Data(#"{"features":[\#(features.joined(separator: ","))]}"#.utf8)
+        let ids: Set = ["a", "b", "c/d", "e/f", "\u{e9}"]
+        let all = RegionTrails.hikes(ids, in: data)
+        // In the order of the file, as on the phone.
+        #expect(all.map(\.id) == ["a", "b", "c/d", "e/f", "\u{e9}"])
+        #expect(all.map(\.name) == ["first", "b", "c", "e", "a"])
+        for hike in all { #expect(RegionTrails.hikes([hike.id], in: data) == [hike]) }
+    }
+
+    /// Unpacked, the trails of a region have up to 11 MB. Once for each trail nearby took more memory than a watch has.
+    @Test func theWatchReadsARegionOnceForAllTrailsAroundAPlace() async throws {
+        let edition = try MadeUpEdition.make {
+            $0.lines = [
+                "a": [at(100, 0), at(200, 0)], "b": [at(300, 0), at(400, 0)], "c": [at(500, 0), at(600, 0)],
+            ]
+        }
+        let watch = try Watch(edition)
+        let names = Mutex<[String]>([])
+        let disk = Disk(willRead: { name in names.withLock { $0.append(name) } })
+        let open = try await watch.open(disk: disk)
+        names.withLock { $0 = [] }
+        let around = try await open.surroundings(of: at(0, 0))
+        #expect(around.hike(named: "", withTrails: true).lines.count == 3)
+        let read = names.withLock { $0 }
+        #expect(!read.isEmpty && Set(read).count == read.count, "\(read)")
     }
 }
 

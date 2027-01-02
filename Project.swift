@@ -23,12 +23,12 @@ let project = Project(
                 "CFBundleShortVersionString": "$(MARKETING_VERSION)",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. TrailGood itself never sends them anywhere.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes are kept on this iPhone and in its backups, and in Apple Health if you turn that on. During a hike your Apple Watch gets it too. TrailGood itself sends nothing of them anywhere else unless you tap Send.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its distance, time and route.",
-                // Never shown, as nothing is asked for. The App Store wants it from every app that uses Apple Health.
+                // Only asked for once the hiker wants to see it.
                 "NSHealthShareUsageDescription":
-                    "On your iPhone, TrailGood doesn’t read your health data. It only finds the hikes it saved itself.",
+                    "TrailGood shows your heart rate on the page of a finished hike. It reads only the heart rates from the time of that hike, each time it shows the page. It keeps none of them and gives them to nobody.",
                 "UIBackgroundModes": ["location"],
                 // The color of the opening screen, so that nothing flashes before it.
                 "UILaunchScreen": ["UIColorName": "Opening"],
@@ -72,7 +72,13 @@ let project = Project(
                 // From scripts/get-pack.sh.
                 .folderReference(path: "Pack/Trails"),
             ],
-            entitlements: .dictionary(["com.apple.developer.healthkit": true]),
+            entitlements: .dictionary([
+                "com.apple.developer.healthkit": true,
+                // Links to a trail open the app. iOS asks Apple's servers which links those are, not this app.
+                "com.apple.developer.associated-domains": ["applinks:trailgood.app"],
+                // Only for publishing a route.
+                "com.apple.developer.applesignin": ["Default"],
+            ]),
             dependencies: [
                 .external(name: "TrailKit"), .external(name: "MapLibre"), .target(name: "TrailGoodWatch"),
             ]),
@@ -94,11 +100,11 @@ let project = Project(
                 // Audio, as Apple asks for it when a workout taps the wrist with the screen off.
                 "UIBackgroundModes": ["location", "audio"],
                 "NSLocationWhenInUseUsageDescription":
-                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups, and in Apple Health if you allow that. TrailGood itself never sends them anywhere else.",
+                    "TrailGood shows the trails near you and where you are on the trail, and records your hike, including with the screen off. Your hikes go to your iPhone and are kept there and in its backups, and in Apple Health if you allow that. TrailGood sends nothing of them anywhere else unless you tap Send on your iPhone.",
                 "NSHealthUpdateUsageDescription":
                     "TrailGood saves each hike you finish as a workout, with its time and route. The workout also lets it tap your wrist with the screen off.",
                 "NSHealthShareUsageDescription":
-                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them on your watch. TrailGood doesn’t show them or use them for anything else.",
+                    "The workout of your hike only gets your heart rate and distance if TrailGood may read them on your watch. TrailGood shows your heart rate during the hike, here and on your iPhone. It keeps none of it and gives it to nobody.",
                 "UIAppFonts": fonts,
                 "ITSAppUsesNonExemptEncryption": false,
             ]),
@@ -110,6 +116,8 @@ let project = Project(
                 "Shared/Resources/Fonts/*.ttf",
                 // The same trails, without the coarse map: the watch draws its own.
                 .folderReference(path: "Pack/Watch/Trails"),
+                // All of Michigan from far away. The regions from close up come from the iPhone.
+                .folderReference(path: "Pack/Watch/Map"),
             ],
             entitlements: .dictionary(["com.apple.developer.healthkit": true]),
             scripts: [
@@ -129,7 +137,10 @@ let project = Project(
             product: .unitTests,
             bundleId: "$(BUNDLE_ID_PREFIX).watchkitapp.tests",
             deploymentTargets: .watchOS("26.0"),
-            sources: ["WatchTests/**", "UITests/TestEdition.swift", "UITests/TestWeather.swift"],
+            sources: [
+                "WatchTests/**", "AppTests/OneHikeTests.swift", "UITests/TestEdition.swift",
+                "UITests/TestWeather.swift",
+            ],
             dependencies: [.target(name: "TrailGoodWatch")]),
         .target(
             name: "TrailGoodWatchUITests",
@@ -151,11 +162,19 @@ let project = Project(
             deploymentTargets: .iOS("26.0"),
             sources: [
                 "AppTests/**", "UITests/TestWeather.swift", "Shared/Sources/**", "App/Sources/Announcer.swift",
-                "App/Sources/MapScale.swift", "App/Sources/Forecasts.swift", "App/Sources/WeatherReport.swift",
+                "App/Sources/MapScale.swift", "App/Sources/Frame/MapSight.swift", "App/Sources/Forecasts.swift",
+                "App/Sources/WeatherReport.swift",
                 "App/Sources/RainPicture.swift", "App/Sources/DaylightText.swift", "App/Sources/HikeWords.swift",
                 "App/Sources/Paces.swift", "App/Sources/RouteText.swift", "App/Sources/SmallSign.swift",
                 "App/Sources/Maps.swift", "App/Sources/Regions/RegionOutlines.swift", "UITests/TestEdition.swift",
-                "App/Sources/TrailsAround.swift", "App/Sources/MapStyle.swift",
+                "App/Sources/Regions/OfferWords.swift",
+                "App/Sources/TrailsAround.swift", "App/Sources/MapStyle.swift", "App/Sources/WatchWire.swift",
+                "App/Sources/ToWatch.swift", "App/Sources/TrailLook.swift", "App/Sources/TrailLines.swift",
+                "App/Sources/Lookup.swift", "App/Sources/HeartRates.swift", "App/Sources/HeartWords.swift",
+                "App/Sources/Photos/HikePhotos.swift", "App/Sources/Photos/PhotoWords.swift",
+                "App/Sources/Sending/Sending.swift", "App/Sources/Settings/WatchMapWords.swift",
+                "App/Sources/Publishing/HikerRoutes.swift", "App/Sources/Publishing/AppleSignIn.swift",
+                "App/Sources/Publishing/PublishWords.swift",
             ],
             dependencies: [.external(name: "TrailKit")]),
         .target(

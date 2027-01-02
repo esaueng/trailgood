@@ -11,20 +11,22 @@ public struct Coordinate: Sendable, Hashable, Codable {
 }
 
 /// One hike from TrailGood Data. The README there says what each field means and what it does not.
-public struct Hike: Sendable, Hashable, Identifiable {
+///
+/// It is only ever encoded as a part of `HandedHike`, which has what `CodingKeys` leaves out.
+public struct Hike: Sendable, Hashable, Identifiable, Codable {
     /// How far the data can be trusted. A label this app does not know counts as needing review.
-    public enum Confidence: String, Sendable {
+    public enum Confidence: String, Sendable, Codable {
         case checked, sourcesAgree = "sources_agree", unverified, needsReview = "needs_review"
     }
 
     /// A shape this app does not know is treated as a network, which promises the least.
-    public enum Shape: String, Sendable {
+    public enum Shape: String, Sendable, Codable {
         case loop, nearLoop = "near_loop", lollipop, oneWay = "one_way", network, disconnected
     }
 
-    public struct Access: Sendable, Hashable {
+    public struct Access: Sendable, Hashable, Codable {
         /// A status this app does not know counts as closed.
-        public enum Status: String, Sendable {
+        public enum Status: String, Sendable, Codable {
             case closed, partlyClosed = "partly_closed", rerouted, noClosureListed = "no_closure_listed", unknown
         }
 
@@ -43,18 +45,48 @@ public struct Hike: Sendable, Hashable, Identifiable {
 
         /// Of a hike that the data says nothing about.
         static let unknown = Access(status: .unknown, closedMiles: 0, notes: [], season: [])
+
+        /// Who tells of closures. A note of anyone but the DNR begins with their name.
+        public enum Agency: String, Sendable, CaseIterable {
+            case dnr = "Michigan DNR", parks = "National Park Service", wildlife = "U.S. Fish and Wildlife Service"
+
+            var prefix: String { "\(rawValue): " }
+        }
+
+        /// What `agency` says, in its own words, without a note that is only a part of another.
+        public func notes(of agency: Agency) -> [String] {
+            let own = notes.filter { Self.author(of: $0) == agency }
+            return own.enumerated().filter { i, note in
+                !own.enumerated().contains { j, other in i != j && other.contains(note) && (other != note || j < i) }
+            }
+            .map { $1.hasPrefix(agency.prefix) ? String($1.dropFirst(agency.prefix.count)) : $1 }
+        }
+
+        private static func author(of note: String) -> Agency {
+            Agency.allCases.first { note.hasPrefix($0.prefix) } ?? .dnr
+        }
+
+        /// Whose closures `asOf` is about. Both when the data leaves open which of them it was.
+        public var readFrom: [Agency] {
+            guard asOf != nil else { return [] }
+            guard !notes(of: .parks).isEmpty else { return [.dnr] }
+            // The DNR has something to say wherever a status is known, unless the park alone closed it. Only the park gives
+            // that reason. Both can say just "Closed", and then the note may be about something else, such as a road.
+            let isClosedByPark = !reasons.isEmpty && reasons.allSatisfy { $0 == "Park Closure" }
+            return status == .unknown || isClosedByPark && notes(of: .dnr).isEmpty ? [.parks] : [.dnr, .parks]
+        }
     }
 
     /// A stretch of trail the agency lists as closed, or as the signed way around one.
-    public struct Section: Sendable, Hashable {
+    public struct Section: Sendable, Hashable, Codable {
         /// A kind this app does not know counts as closed.
-        public enum Kind: String, Sendable { case closed, reroute }
+        public enum Kind: String, Sendable, Codable { case closed, reroute }
 
         public var kind: Kind
         public var lines: [[Coordinate]]
     }
 
-    public struct Parking: Sendable, Hashable {
+    public struct Parking: Sendable, Hashable, Codable {
         public var name: String?
         public var coordinate: Coordinate
     }
@@ -88,6 +120,9 @@ public struct Hike: Sendable, Hashable, Identifiable {
     var privateLand: PrivateLand?
     /// The way a hiker has chosen over these trails. Never in the data: `TrailNetwork.plan` makes such a hike.
     public var route: Route?
+    /// The parts of `route` on no trail we know, where the hiker has walked before. They are among `lines` too, so that the
+    /// hiker is found on them and led back over them. Never in the data.
+    public internal(set) var ownStretches: [[Coordinate]] = []
     /// Whose map shows it.
     public var region: Region.ID?
     /// Only what a list and the map of the state need: its line is drawn roughly, and parking and sources are left out.
@@ -98,6 +133,14 @@ public struct Hike: Sendable, Hashable, Identifiable {
     public var mark: Coordinate?
     /// Of `lines`, or of the trails that `route` follows. Nil when they are not known. Ask `elevation` and `relief`.
     public var heights: TrailHeights?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, place, shape, trailMiles, walkMiles, endsApart, circuitMiles, climbFeet, climbBackFeet, surface,
+            access
+        case parking, sources, confidence, issues, lines, sections, dogs, mayBePrivate, route, ownStretches, region,
+            isOutline
+        case mark
+    }
 
     /// Some of the trail is shut, but the pack cannot say exactly where.
     public var hasUnplacedClosure: Bool {

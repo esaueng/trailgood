@@ -81,7 +81,33 @@ struct RainPicture: Sendable, Equatable {
             return [color.red, color.green, color.blue].map { UInt8($0 * color.alpha / 255) } + [UInt8(color.alpha)]
         }
         var bytes = Data(capacity: pixels.count * 4)
-        for pixel in pixels { bytes.append(contentsOf: table[Int(pixel)]) }
+        let (width, height) = (step.frame.width, step.frame.height)
+        // It thins out towards its edge, where nothing is known any more, and doesn't end in a line. Never over the state.
+        let area = map.area
+        let nw = MapPose.flat(Coordinate(latitude: area.north, longitude: area.west))
+        let se = MapPose.flat(Coordinate(latitude: area.south, longitude: area.east))
+        let (stateSW, stateNE) = (MapPose.flat(Michigan.sw), MapPose.flat(Michigan.ne))
+        /// How much of the color is left in each column or row, of 256.
+        func shares(_ count: Int, _ low: Double, _ high: Double, _ from: Double, _ to: Double) -> [Int] {
+            let before = (from - low) / (high - low) * Double(count)
+            let after = (high - to) / (high - low) * Double(count)
+            return (0..<count).map { i in
+                let rise = before > 1 ? min(Double(i) / before, 1) : 1
+                let fall = after > 1 ? min(Double(count - 1 - i) / after, 1) : 1
+                return Int(min(rise, fall) * 256)
+            }
+        }
+        let across = shares(width, nw.x, se.x, stateSW.x, stateNE.x)
+        let down = shares(height, nw.y, se.y, stateNE.y, stateSW.y)
+        for (i, pixel) in pixels.enumerated() {
+            let share = min(across[i % width], down[i / width])
+            let color = table[Int(pixel)]
+            if share == 256 {
+                bytes.append(contentsOf: color)
+            } else {
+                for part in color { bytes.append(UInt8(Int(part) * share / 256)) }
+            }
+        }
         guard let provider = CGDataProvider(data: bytes as CFData),
             let image = CGImage(
                 width: step.frame.width, height: step.frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -89,7 +115,6 @@ struct RainPicture: Sendable, Equatable {
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
                 decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         else { return nil }
-        let area = map.area
         return RainPicture(
             step: step, image: image,
             corners: [

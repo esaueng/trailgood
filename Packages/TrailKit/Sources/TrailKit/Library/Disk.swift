@@ -10,6 +10,8 @@ struct Disk: Sendable {
     var willChange: @Sendable () throws -> Void = {}
     /// The same for all but removing, which a full disk still allows. It doesn't allow renaming.
     var willWrite: @Sendable () throws -> Void = {}
+    /// Before a whole file is read and unpacked, by its name.
+    var willRead: @Sendable (String) -> Void = { _ in }
 
     private var files: FileManager { .default }
 
@@ -39,11 +41,42 @@ struct Disk: Sendable {
         try rename(next, to: url)
     }
 
+    /// The same without waiting until it is on the disk for good: an app that is stopped has written it, a watch without power
+    /// may not have.
+    func writeQuickly(_ data: Data, to url: URL) throws {
+        try willChange()
+        try willWrite()
+        try data.write(to: url, options: .atomic)
+    }
+
     /// In place of what is there.
     func rename(_ from: URL, to: URL) throws {
         try willChange()
         try willWrite()
         guard Darwin.rename(from.path, to.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    }
+
+    /// The same for a file that somebody else has written: all of it is on the disk for good before it gets its name.
+    func renameForGood(_ from: URL, to: URL) throws {
+        try secure(from)
+        try rename(from, to: to)
+    }
+
+    /// Takes a file from where the system or another part of the app has put it. Nobody says that this is on the same disk.
+    func take(_ from: URL, to: URL) throws {
+        do { try rename(from, to: to) } catch {
+            try copy(from, to: to)
+            try? remove(from)
+        }
+    }
+
+    /// Each takes the place of the other, in one step. Folders too.
+    func swap(_ one: URL, _ other: URL) throws {
+        try willChange()
+        try willWrite()
+        guard renamex_np(one.path, other.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
     }
 
     func copy(_ from: URL, to: URL) throws {
@@ -66,6 +99,12 @@ struct Disk: Sendable {
         guard files.fileExists(atPath: url.path) else { return }
         try willChange()
         try files.removeItem(at: url)
+    }
+
+    /// Forgets what is in it.
+    func empty(_ url: URL) throws {
+        try willChange()
+        try Data().write(to: url)
     }
 
     /// Writes `piece` into `whole` from `offset` on, and forgets what was there behind that.
@@ -104,9 +143,19 @@ struct Disk: Sendable {
     }
 
     private func secure(_ url: URL) throws {
+        // A folder can't be opened for writing. Its files were secured when they were written, and here only share their room.
+        var info = stat()
+        if stat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { return try secureFolder(url) }
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }
         try file.synchronize()
+    }
+
+    private func secureFolder(_ url: URL) throws {
+        let folder = open(url.path, O_RDONLY)
+        guard folder >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { close(folder) }
+        guard fsync(folder) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
     // MARK: Reading
@@ -117,6 +166,15 @@ struct Disk: Sendable {
     func size(of url: URL) -> Int? {
         var info = stat()
         return stat(url.path, &info) == 0 ? Int(info.st_size) : nil
+    }
+
+    /// Nil when there is no such folder. Throws when it is there and can't be read, which is not the same as an empty one.
+    func list(_ folder: URL) throws -> [URL]? {
+        do {
+            return try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
     }
 
     func contents(of folder: URL) -> [URL] {
@@ -137,18 +195,23 @@ struct Disk: Sendable {
     }
 }
 
-/// How much room there is on the phone.
+/// How much room there is on the phone, or on the watch.
 struct FreeSpace: Sendable {
     /// Stays free when a map is downloaded, bytes: a hike has to be saved, whatever else happens.
     static let kept = 200_000_000
     /// The same for trails and closures. They are small, and a closure matters more than a map.
     static let keptForTrails = 20_000_000
+    /// Stays free on a watch when it takes the map of a region, bytes. Music, photos and the next watchOS want room too, and
+    /// the map is there without it, only not from close up.
+    static let keptOnWatch = 1_000_000_000
 
     /// Nil when nobody knows.
     var bytes: @Sendable (URL) -> Int? = { url in
         #if os(watchOS)
-            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-            return values?.volumeAvailableCapacity
+            // `volumeAvailableCapacity` is an `Int`, and many watches have 32-bit ones: with more than 2 GB free that would
+            // be any number.
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).allValues
+            return (values?[.volumeAvailableCapacityKey] as? NSNumber).map { Int(clamping: $0.int64Value) }
         #else
             let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             return values?.volumeAvailableCapacityForImportantUsage.map(Int.init)
@@ -164,4 +227,13 @@ struct FreeSpace: Sendable {
 
 extension Sequence<UInt8> {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+extension Data {
+    /// Nil when it isn't one.
+    init?(hex: String) {
+        let digits = hex.compactMap(\.hexDigitValue)
+        guard digits.count == hex.count, digits.count.isMultiple(of: 2) else { return nil }
+        self = Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] * 16 + digits[$0 + 1]) })
+    }
 }

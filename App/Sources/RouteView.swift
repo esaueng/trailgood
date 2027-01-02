@@ -1,6 +1,5 @@
 import SwiftUI
 import TrailKit
-import UniformTypeIdentifiers
 
 /// A route: whether it can be walked today, how long it is, and what to do with it. Saved, or just opened from a file.
 struct RouteView: View {
@@ -8,28 +7,43 @@ struct RouteView: View {
     let edition: Edition
     /// Opened from a file and not saved. `hasMore` when the file has other lines too.
     var opened: AppModel.Opened?
+    /// From another hiker.
+    var published: PublishedRoute?
     @Environment(AppModel.self) private var model
     @Environment(\.isOpen) private var isOpen
     @State private var asksToDelete = false
     @State private var asksForName = false
-    @State private var shares = false
+    @State private var asksToReport = false
     @State private var name = ""
     @State private var saved: Route.ID?
     /// The place under the finger on the elevation.
     @State private var spot: Coordinate?
 
-    private var isSaved: Bool { opened == nil }
+    private var isSaved: Bool { opened == nil && published == nil }
 
     var body: some View {
         let time = plan.time(for: model.paces.pace)
         SheetPage {
-            PageTitle(title: plan.route.name, text: whereText)
+            PageTitle(title: plan.route.name, text: whereText) {
+                if isSaved {
+                    StarButton(favorite: .route(plan.id))
+                    // One that can't be walked now would only be closed for them as well.
+                    if plan.isReady { ShareRoute(plan: plan) }
+                }
+            }
+            // One of another hiker is as long here as in the lists, and as whoever published it saw it.
             RouteNumbers(
-                length: plan.route.length, shape: plan.route.shape, climb: plan.climb, hasTime: plan.unknown.isEmpty
+                length: published.map { Double($0.length) } ?? plan.route.length, shape: plan.route.shape,
+                climb: plan.climb, hasTime: plan.unknown.isEmpty
             )
             .padding(.top, 12).padding(.bottom, 14)
         } content: {
+            if published != nil { FromHikerBlock().padding(.bottom, 10) }
             NoticeBlock(notice: NoticeText(plan)).padding(.bottom, 10)
+            if let own = OwnWayText(plan) {
+                UnsureBlock(title: OwnWayText.title, text: own.text).padding(.bottom, 10)
+                    .accessibilityIdentifier("own-way")
+            }
             if let land = LandText(plan) { LandBlock(land: land).padding(.bottom, 10) }
             if plan.isReady { HikeCautions(hike: plan.hike, time: time) }
             Spacer(minLength: 4)
@@ -40,29 +54,33 @@ struct RouteView: View {
                 DaylightBlock(hike: plan.hike, time: time, isToldAbove: plan.hike.access.status != .closed)
             }
             facts
-            if isSaved { changes }
+            if isSaved {
+                PublishLine(plan: plan)
+                changes
+            }
+            if published != nil { choices }
         } buttons: {
             dock
         }
         .onMap(
             MapScene(
-                trails: .init(without: Set(plan.along.map(\.id))), walk: MapScene.Walk(hike: plan.hike, plan: plan),
-                spot: spot, label: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)"),
+                walk: MapScene.Walk(hike: plan.hike, plan: plan), spot: spot,
+                label: "\(plan.closed.isEmpty ? "" : "A part of it is closed. ")Map of \(plan.route.name)"),
             MapArea(around: plan.route.line).map(MapCamera.around) ?? .free
         )
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
         .sheet(isPresented: $asksToDelete) { deleteSheet }
+        .sheet(isPresented: $asksToReport) { ReportSheet(name: plan.route.name) { report(for: $0) } }
         .sheet(isPresented: $asksForName) {
             if let saved { model.show(saved) }
             saved = nil
         } content: {
             nameSheet
         }
-        .sheet(isPresented: $shares) { shareSheet }
     }
 
     private var whereText: String {
-        let what = isSaved ? "Your route" : "From a file, not saved yet"
+        let what = isSaved ? "Your route" : published != nil ? "Route from a hiker" : "From a file, not saved yet"
         guard let place = model.whereabouts.place, plan.isReady else { return what }
         let away = plan.hike.distance(from: place)
         return "\(what), \(away <= Hike.there ? "you’re here" : "\(Units.far(away)) away")"
@@ -72,8 +90,12 @@ struct RouteView: View {
 
     @ViewBuilder private var facts: some View {
         let notes = notes
-        if !plan.along.isEmpty || !notes.isEmpty {
+        let made = plan.route.walkedOn.flatMap { hike in model.recordings.first { $0.id == hike } }
+        if !plan.along.isEmpty || !notes.isEmpty || !plan.own.isEmpty {
             PageBlock("This route") {
+                if let made {
+                    Fact("Made from", "Your hike on \(Units.day(Date(timeIntervalSince1970: made.startedAt)))")
+                }
                 if !plan.along.isEmpty { Fact("Along", plan.along.map(\.name).formatted(.list(type: .and))) }
                 if plan.isReady {
                     if plan.route.shape == .oneWay, let start = plan.route.line.first, let end = plan.route.line.last {
@@ -103,17 +125,36 @@ struct RouteView: View {
 
     private var changes: some View {
         VStack(spacing: 0) {
-            // Otherwise it is the main button.
-            if plan.isReady {
+            // Otherwise it is the main button. On the hiker's own way there is no trail to draw along.
+            if plan.isReady, plan.own.isEmpty {
                 row("Change the route", "point.topleft.down.to.point.bottomright.curvepath") { change() }
             }
             row("Rename", "pencil") {
                 name = plan.route.name
                 asksForName = true
             }
-            if plan.isReady { row("Share this route", "square.and.arrow.up") { shares = true } }
             row("Delete this route", "trash", color: .stop) { asksToDelete = true }
         }
+    }
+
+    /// With a route of another hiker.
+    private var choices: some View {
+        VStack(spacing: 0) {
+            row("Save to your routes", "square.and.arrow.down") {
+                name = plan.route.name
+                asksForName = true
+            }
+            row("Report this route", "flag", color: .stop) { asksToReport = true }
+        }
+    }
+
+    private func report(for reason: RouteReport) {
+        guard let published else { return }
+        asksToReport = false
+        do {
+            try model.hikers.report(published.id, for: reason)
+            model.frame.close()
+        } catch { model.problem = PublishWords.problem(error) }
     }
 
     private func row(_ text: String, _ sign: String, color: Color = .lake, act: @escaping () -> Void) -> some View {
@@ -136,13 +177,13 @@ struct RouteView: View {
 
     @ViewBuilder private var dock: some View {
         if !plan.isReady {
-            if plan.unplaced.isEmpty, !plan.known.isEmpty {
+            if plan.unplaced.isEmpty, !plan.known.isEmpty, plan.own.isEmpty {
                 Button(isSaved || !plan.closed.isEmpty ? "Change the route" : "Draw on from what fits") { change() }
                     .buttonStyle(.main)
             } else {
                 Button("Draw another route") { model.draw() }.buttonStyle(.main)
             }
-        } else if isSaved {
+        } else if opened == nil {
             StartDock(hike: plan.hike, notice: NoticeText(plan), regions: plan.regions)
         } else {
             Button("Save route") {
@@ -159,6 +200,10 @@ struct RouteView: View {
         NameSheet(title: "Name your route", name: $name) {
             // Renamed, the line stays as it was saved: only the hiker changes that.
             var route = model.savedRoute(plan.id) ?? plan.route
+            // A copy is the hiker's own, and nothing leads from it to the one that is published.
+            if published != nil {
+                route = Route(name: "", savedAt: Date.now.timeIntervalSince1970, line: plan.route.line)
+            }
             route.name = Route.clean(name)
             Task {
                 if await model.save(route) { saved = route.id }
@@ -173,6 +218,8 @@ struct RouteView: View {
             texts: [
                 "\(plan.route.name), \(Units.long(plan.route.length)). You can’t undo this. Hikes you did on it stay."
             ]
+                + (model.hikers.entry(of: plan.id) == nil
+                    ? [] : ["What others can get of it is taken back too. Whoever has saved a copy keeps it."])
         ) {
             Button("Delete") {
                 asksToDelete = false
@@ -180,41 +227,6 @@ struct RouteView: View {
             }
             .buttonStyle(OutlineButton(color: .stop))
             Button("Keep it") { asksToDelete = false }.buttonStyle(.main)
-        }
-    }
-
-    private var shareSheet: some View {
-        AskSheet(
-            title: "Share this route",
-            texts: [
-                "You send a file with the route’s name, “\(plan.route.name)”, and its line on the map.",
-                "Nothing in it is about you: not who you are, not when you made it, and not where you are.",
-                "TrailGood opens it, and so do other hiking apps. It’s a GPX file.",
-            ]
-        ) {
-            ShareLink(item: SharedRoute(route: plan.route), preview: SharePreview("\(plan.route.name).gpx")) {
-                Text("Share the file")
-            }
-            .buttonStyle(.main)
-            Button("Not now") { shares = false }.buttonStyle(.quiet)
-        }
-    }
-}
-
-/// The route as a GPX file, made when it is shared.
-struct SharedRoute: Transferable {
-    static let folder = URL.temporaryDirectory.appending(path: "Shared", directoryHint: .isDirectory)
-    let route: Route
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .gpx) { shared in
-            // A folder of its own, so that two routes of the same name don't meet.
-            let folder = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = shared.route.name.replacing("/", with: "-").replacing(":", with: "-")
-            let url = folder.appending(path: "\(name).gpx")
-            try Data(RouteFile.string(shared.route).utf8).write(to: url, options: .atomic)
-            return SentTransferredFile(url)
         }
     }
 }
@@ -248,8 +260,4 @@ struct RouteRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
-}
-
-extension UTType {
-    static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
 }
