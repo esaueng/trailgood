@@ -81,11 +81,23 @@ export function pretend({ word = "on", says = SAYS.person } = {}) {
     listed: () => linesOf(stores.photos.files.get(AT.list)?.saved ?? "").map(idOf),
     state: () => stores.photos.files.get(AT.list)?.customMetadata ?? {},
     photosIn,
-    about: (id) => [...stores.photos.files.keys()].filter((key) => key.includes(id)),
+    /** All of a photo, but for what keeps its ID for ten minutes after it is gone. */
+    about: (id) => [...stores.photos.files.keys()].filter((key) => key.includes(id) && !isEnd(stores, key)),
     own: (session) => ownOf(stores, session.split(".")[0]),
   };
   return it;
 }
+
+/** Goes on once `isIt` is true. However slow the machine is, it waits for that, but not for ever. The clock of `performance` is never a made-up one. */
+export async function until(isIt) {
+  for (const start = performance.now(); !isIt(); ) {
+    assert.ok(performance.now() - start < 20_000, "It never comes");
+    await new Promise((done) => setImmediate(done));
+  }
+}
+
+/** It says that a photo was closed, and the photo is gone. */
+const isEnd = ({ photos: { files } }, key) => key.startsWith("v1/checks/") && files.get(key).customMetadata?.closed === "yes" && !files.has(AT.photo(key.slice(10, -5)));
 
 /** Does `between` before step `at` of `work`. Gives what it gives, and whether it was over before. */
 export async function atStep({ stores }, at, work, between) {
@@ -119,7 +131,9 @@ export async function together({ stores }, works, choose, breaks = () => false) 
   const steps = [];
   const counts = works.map(() => 0);
   const isDone = works.map(() => false);
-  beforeEach(stores, (what, key) => new Promise((go, stop) => waiting.push({ me: who.getStore(), what, key: String(key), go, stop })));
+  for (const [store, storage] of Object.entries(stores)) {
+    storage.before = (what, key) => new Promise((go, stop) => waiting.push({ me: who.getStore(), store, what, key: String(key), go, stop }));
+  }
   const results = works.map((work, me) => who.run(me, async () => {
     try {
       return { value: await work() };
@@ -130,8 +144,8 @@ export async function together({ stores }, works, choose, breaks = () => false) 
     }
   }));
   while (waiting.length || isDone.includes(false)) {
-    // Until each of them waits for a step, but for one that is busy with something else for long.
-    for (let round = 0; round < 50 && isDone.some((done, me) => !done && !waiting.some((step) => step.me === me)); round += 1) await new Promise((done) => setImmediate(done));
+    // Each of them waits for a step, or is done. So the order is the same again, however fast the rest is.
+    await until(() => isDone.every((done, me) => done || waiting.some((step) => step.me === me)));
     if (!waiting.length) continue;
     const [step] = waiting.splice(waiting.indexOf(choose(waiting)), 1);
     const isBroken = breaks(step, counts[step.me]++);
@@ -175,7 +189,7 @@ export async function everywhere(begin, go) {
 export function isTidy({ stores, photosIn, listed }) {
   const files = stores.photos.files;
   const photos = photosIn("photos");
-  for (const folder of ["received", "pictures", "checks", "approved", "refused", "kept", "reports", "going"]) for (const id of photosIn(folder)) assert.ok(photos.includes(id) && folder !== "going" && folder !== "refused", `${folder} of ${id}`);
+  for (const folder of ["received", "pictures", "checks", "approved", "refused", "kept", "reports", "handed", "going"]) for (const id of photosIn(folder)) assert.ok((folder === "checks" && isEnd(stores, AT.check(id))) || photos.includes(id) && folder !== "going" && folder !== "refused", `${folder} of ${id}`);
   const owned = [];
   for (const [key, { saved }] of stores.routes.files) {
     if (!key.startsWith("v1/accounts/")) continue;

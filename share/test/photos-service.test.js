@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { handOver, held, listHeld, lookAtHeld, reportHeld } from "../photos/held.js";
-import { AT } from "../photos/photo.js";
+import { AT, PHOTO } from "../photos/photo.js";
 import { approve, overview, readPhoto, readPicture } from "../photos/review.js";
+import { sent } from "../routes/answer.js";
 import { block } from "../routes/review.js";
 import { codes, END, frame, HIDDEN, JFIF, jpeg, scan, segment, table } from "./jpeg.js";
 import { drawing } from "./photos-storage.js";
@@ -62,7 +63,7 @@ test("from the phone of one hiker to those of others, and back", async () => {
   const after = (await world.ask("GET", "photos")).body;
   assert.deepEqual([after.photos, after.number > number], [[], true]);
   assert.equal((await world.ask("GET", `photos/picture/${photo.id}`)).status, 404);
-  assert.deepEqual((await world.files()).filter((key) => key.includes(photo.id)), []);
+  assert.deepEqual((await world.files()).filter((key) => key.includes(photo.id)), [AT.check(photo.id)]);
   assert.equal((await world.send(photo, session)).error, "takenBack");
   assert.deepEqual((await world.standing(session)).photos, []);
 });
@@ -96,7 +97,6 @@ test("says what is wrong, in the words of the contract, and stores nothing of it
   await no(jpeg().slice(0, -30));
   await no(jpeg({ before: [segment(0xe0, Buffer.from("JFXX\0\x10"))] }));
   await no(heavy(1_000_001));
-  await wrong({ picture: "A".repeat(1_400_001) }, 413, "tooLarge");
   await wrong({}, 401, "signIn", { session: undefined });
   await wrong({}, 401, "signIn", { session: `${session.slice(0, -1)}${session.endsWith("0") ? 1 : 0}` });
   assert.deepEqual(await world.files(), before);
@@ -127,18 +127,24 @@ test("the largest photo fits, also when a phone writes each slash as two letters
   const said = await world.ask("POST", "photos", text, { session });
   assert.deepEqual([said.status, said.error], [201, undefined]);
   assert.equal((await world.stores.photos.head(AT.received(photo.id))).size, 1_000_000);
-  // What is longer is refused before it is read, also when it doesn't say how long it is.
-  const { service } = world;
-  let left = 20;
-  // It ends, so that nothing goes on for ever when the service is gone before the rest was sent.
-  const long = new ReadableStream({
-    pull(controller) {
-      if (left-- > 0) controller.enqueue(new Uint8Array(200_000).fill(32));
-      else controller.close();
-    },
-  });
-  const answer = await service.dispatchFetch("https://share.trailgood.app/v1/photos", { method: "POST", body: long, duplex: "half", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session}`, "CF-Connecting-IP": "2001:db8:ffff::1" } });
-  assert.equal(answer.status, 413);
+});
+
+test("what is too long is refused, and isn't read any further, whatever is said about its length", async () => {
+  // Without a connection: that can break when the answer comes before all is sent.
+  for (const [length, most] of [[undefined, 1], ["1400001", 1], ["10", 8], ["1400000", 8]]) {
+    let pulled = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(200_000).fill(32));
+      },
+    });
+    const request = new Request("https://share.trailgood.app/v1/photos", { method: "POST", body, duplex: "half", headers: { "Content-Type": "application/json", ...(length && { "Content-Length": length }) } });
+    await assert.rejects(sent(request, PHOTO.body), (error) => error.status === 413 && error.word === "tooLarge");
+    // Some time for more, if somebody still wanted it. One is asked for before anybody reads, and one ahead.
+    await new Promise((done) => setTimeout(done, 20));
+    assert.ok(pulled <= most + 1, `${pulled} with ${length}`);
+  }
 });
 
 test("a report takes a photo off at once, and answers the same for one that isn't there", async () => {
@@ -178,7 +184,7 @@ test("what is held and what may be evidence is kept apart, and everything else g
   for (const reason of ["child", "intimate"]) await world.report(locked.id, reason);
   await handOver({ ...world.stores }, shown.id, { looked: true });
   assert.equal((await world.ask("POST", "account/delete", world.proof("held"))).status, 200);
-  assert.ok(![...(await world.files()), ...(await world.files(world.stores.routes))].some((key) => [alert.id, locked.id, shown.id, session.split(".")[0]].some((name) => key.includes(name))));
+  assert.ok(![...(await world.files()).filter((key) => !key.startsWith("v1/checks/")), ...(await world.files(world.stores.routes))].some((key) => [alert.id, locked.id, shown.id, session.split(".")[0]].some((name) => key.includes(name))));
   const rows = await listHeld(world.stores.held);
   assert.deepEqual(Object.fromEntries(rows.map((row) => [row.name.slice(0, 32), [row.because, row.pictures, Boolean(row.looked)]])), {
     [alert.id]: [{ refused: true }, ["came", "drawn"], false],
