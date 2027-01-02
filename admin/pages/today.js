@@ -17,6 +17,8 @@ const ASKED = {
   weatherSource: [null, () => openWeather("weather-source")],
   issues: ["the issues at GitHub", issues],
   lines: ["the lines that hikers sent", async () => (await get("/api/lines/count")).waiting],
+  // Only how many. Null while photos aren't switched on.
+  photos: ["the photos that hikers sent", () => get("/api/photos/count").then((photos) => (photos.on ? photos : null))],
   drawings: ["the drawn trails", readDrawings],
   dates: ["the dates", async () => (await get("/api/dates")).dates],
   app: ["TestFlight", () => get("/api/app").then((app) => (app.connected ? (app.problem ? Promise.reject(new Error()) : app) : null))],
