@@ -38,6 +38,7 @@ struct PhotosBlock: View {
             }
         }
         AddPhotos(recording: recording, isFirst: all.isEmpty)
+        SendPhotosLine(recording: recording)
     }
 
     private func row(_ all: [HikePhoto]) -> some View {
@@ -158,7 +159,8 @@ private struct AddPhotos: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(isFirst ? "Add photos" : "Add more photos")
                     .font(.custom("NationalPark-Bold", size: 17, relativeTo: .headline)).foregroundStyle(.ink)
-                Text(PhotoWords.staysHere).font(.subheadline).foregroundStyle(.soft)
+                Text(PhotoWords.staysHere(unlessSent: model.sentPhotos.isOffered)).font(.subheadline).foregroundStyle(
+                    .soft)
             }
             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.forward").fontWeight(.bold).foregroundStyle(.lake).accessibilityHidden(true)

@@ -190,6 +190,9 @@ public actor RoutePublisher {
 
     public nonisolated var isSignedIn: Bool { safe.session != nil }
 
+    /// The hiker goes on with the account, such as with a photo, and doesn't want to delete it any more.
+    public nonisolated func goesOn() throws { try mine.isToLeave(false) }
+
     /// Throws `.stopped` when a hike has begun, or begins meanwhile. Then the hiker isn't signed in.
     public func signIn(_ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool) async throws {
         try await next { [box, safe, mine] in
@@ -198,6 +201,7 @@ public actor RoutePublisher {
                 let session = try await box.signIn(proof)
                 try await Self.goOn(mayConnect)
                 try safe.keep(session)
+                try? mine.keepFolder()
                 // Whoever signs in again wants the account.
                 try? mine.isToLeave(false)
             }

@@ -134,6 +134,8 @@ final class AppModel {
     let sending: Sending
     /// Routes that hikers offer to each other.
     let hikers = HikerRoutes()
+    /// The hiker's photos that other hikers may see.
+    let sentPhotos: PhotoSending
     /// The hiker's own photos of finished hikes.
     let photos: HikePhotos
     private let routeStore: RouteStore
@@ -167,6 +169,7 @@ final class AppModel {
         paces = Paces(hikes: store)
         sending = Sending(store)
         photos = HikePhotos(store)
+        sentPhotos = PhotoSending(hikers)
         favorites = stars.all
         let ownList: @Sendable () throws -> OwnList = { [routeStore, stars] in
             try OwnList(routes: routeStore, favorites: stars)
@@ -582,6 +585,7 @@ final class AppModel {
     func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) {
         do {
             try sending.stopSending { $0 == recording.id }
+            try sentPhotos.forget { $0 == recording.id }
             try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
@@ -636,6 +640,8 @@ final class AppModel {
     /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
     func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
         let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
+        // First what others have of them, as nobody could take that back later.
+        do { try sentPhotos.forget { !underWay.contains($0) } } catch { return store.noneDeleted(except: underWay) }
         let deleted =
             (try? await sending.deleting({ !underWay.contains($0) }) {
                 await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)

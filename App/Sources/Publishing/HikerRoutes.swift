@@ -2,6 +2,17 @@ import Foundation
 import Observation
 import TrailKit
 
+/// What else the same account is for: photos of hikes. It rests, goes on and ends together with the routes.
+@MainActor
+protocol SameAccount: AnyObject {
+    var isInFront: Bool { get set }
+    func cameToFront()
+    func run()
+    func stop()
+    /// Nothing of it is on its way while the account is deleted, and nothing of it is left here after that.
+    func deleting(_ delete: @escaping @Sendable () async throws -> Bool) async throws -> Bool
+}
+
 /// Routes that hikers offer to each other: those of others, which are all on this iPhone, and what became of the hiker's own. Nothing
 /// is sent before a tap on "Publish" or "Report", and nothing connects during a hike. share/README.md has the contract.
 @MainActor @Observable
@@ -11,6 +22,7 @@ final class HikerRoutes {
         var mine: OfferedRoutes
         var shelf: RouteShelf
         var publisher: RoutePublisher
+        var safe: any SessionSafe
         var signIn: any AppleSignIn
     }
 
@@ -32,10 +44,18 @@ final class HikerRoutes {
     private var rounds = 0
     var isBusy: Bool { rounds > 0 }
     var isOffered: Bool { parts != nil }
+    /// Where the session of the account is.
+    var safe: (any SessionSafe)? { parts?.safe }
+    @ObservationIgnored weak var other: (any SameAccount)?
     /// Not during a hike, and not before the app knows whether there is one.
     @ObservationIgnored var mayConnect: @MainActor () -> Bool = { false }
     /// Only then it tries again by itself.
-    @ObservationIgnored var isInFront = false { didSet { if !isInFront { next?.cancel() } } }
+    @ObservationIgnored var isInFront = false {
+        didSet {
+            if !isInFront { next?.cancel() }
+            other?.isInFront = isInFront
+        }
+    }
     /// The next try, while something waits.
     @ObservationIgnored private var next: Task<Void, Never>?
     /// When it last asked by itself how the hiker's own ones stand. Each time tells the service that this account is there.
@@ -71,7 +91,7 @@ final class HikerRoutes {
         let (mine, shelf) = (OfferedRoutes(folder: folder), RouteShelf(folder: folder, keys: keys))
         return Parts(
             mine: mine, shelf: shelf, publisher: RoutePublisher(mine: mine, shelf: shelf, box: box, safe: safe),
-            signIn: signIn)
+            safe: safe, signIn: signIn)
     }
 
     // MARK: Of others
@@ -129,6 +149,12 @@ final class HikerRoutes {
         look()
     }
 
+    /// Something else of the account has gone on, so it isn't to be deleted any more.
+    func goesOn() throws {
+        try parts?.publisher.goesOn()
+        look()
+    }
+
     private func proof(_ signIn: any AppleSignIn) async throws -> SignInProof {
         guard mayConnect() else { throw RouteBoxProblem.notNow }
         // The watch can begin a hike while Apple is asking. The publisher looks again, right before it connects.
@@ -165,7 +191,12 @@ final class HikerRoutes {
     func deleteAccount() async throws -> Bool {
         guard let parts else { return true }
         defer { look() }
-        return try await parts.publisher.deleteAccount(try await proof(parts.signIn), mayConnect: isFree)
+        let (publisher, proof, isFree) = (parts.publisher, try await proof(parts.signIn), isFree)
+        let delete: @Sendable () async throws -> Bool = {
+            try await publisher.deleteAccount(proof, mayConnect: isFree)
+        }
+        if let other { return try await other.deleting(delete) }
+        return try await delete()
     }
 
     // MARK: Rounds
@@ -177,10 +208,12 @@ final class HikerRoutes {
             wish.insert(.standing)
         }
         run(wish)
+        other?.cameToFront()
     }
 
     /// Tries what waits. Without anything that waits, and without a wish, it connects to nothing.
     func run(_ wish: RoutePublisher.Wish = []) {
+        other?.run()
         guard let parts else { return }
         look()
         guard mayConnect() else { return tryLater() }
@@ -210,10 +243,13 @@ final class HikerRoutes {
     }
 
     /// A hike begins. What is on its way stops at once, and is tried again after the hike.
-    func stop() { parts?.publisher.stop() }
+    func stop() {
+        parts?.publisher.stop()
+        other?.stop()
+    }
 
     /// When they can't be read now, they are as they were.
-    private func look() {
+    func look() {
         guard let parts else { return }
         let now = (try? parts.mine.entries) ?? mine
         // Before they are missing from the hiker's own.

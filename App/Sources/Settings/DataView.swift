@@ -38,7 +38,7 @@ struct DataView: View {
                 if let total = model.photos.total {
                     FactLine(
                         "Photos", PhotoWords.total(total),
-                        "Smaller copies of those you added to a hike. Each has only the picture, and beside it when and where on the hike it was. TrailGood sends them nowhere."
+                        "Smaller copies of those you added to a hike. Each has only the picture, and beside it when and where on the hike it was. \(model.sentPhotos.isOffered ? "Others get one only if you send it." : "TrailGood sends them nowhere.")"
                     )
                 }
                 if model.hasReadRoutes {
@@ -74,6 +74,12 @@ struct DataView: View {
                     FactLine(
                         "Routes from hikers", nil,
                         "Every iPhone gets the whole list, about once a day. So nobody learns which of them you look at."
+                    )
+                }
+                if model.sentPhotos.isOffered {
+                    FactLine(
+                        "Showing photos to other hikers", nil,
+                        "Only when you tap “Send”: the picture with its blurs, the trail, a spot on it and the month. \(SentPhotoWords.allCompanies) get it to check it, and a person at TrailGood looks at it. You sign in with Apple for that, and nobody sees who took it."
                     )
                 }
                 FactLine(
@@ -135,10 +141,19 @@ struct DataView: View {
                 }
                 .padding(.top, 14)
             }
+            if model.sentPhotos.isOffered {
+                SettingsList {
+                    PageLine(
+                        "Photos you sent",
+                        model.sentPhotos.entries.isEmpty ? nil : model.sentPhotos.entries.count.formatted(),
+                        page: .sentPhotos)
+                }
+                .padding(.top, 14)
+            }
             SmallPrint(
                 "A single hike or route has its own “Delete” on its page. To delete everything, delete the app. What is in Apple Health stays there."
                     + (model.hikers.isOffered
-                        ? " What you published stays on our server, until you take it back or delete your account."
+                        ? " What you published\(model.sentPhotos.isOffered ? " or sent" : "") stays on our server, until you take it back or delete your account."
                         : "")
             )
             SettingsList { AwayLine("Privacy policy", "Opens on trailgood.app.", to: "https://trailgood.app/privacy") }
@@ -161,7 +176,8 @@ struct DataView: View {
 
     private var promise: String {
         model.hikers.isOffered
-            ? "No ads, no tracking, and an account only if you publish a route." : "No account, no ads, no tracking."
+            ? "No ads, no tracking, and an account only if you publish a route\(model.sentPhotos.isOffered ? " or send a photo" : "")."
+            : "No account, no ads, no tracking."
     }
 
     private var locationName: String {
@@ -212,6 +228,7 @@ struct DataView: View {
                     ])
                 + [
                     PhotoWords.beforeDeleting(model.photos.total?.count ?? 0, ofAllHikes: true),
+                    SentPhotoWords.beforeDeleting(model.sentPhotos.entries.filter { $0.hike != nil }),
                     model.sending.textBeforeDeleting(hikes),
                 ].compactMap(\.self)
         ) {
