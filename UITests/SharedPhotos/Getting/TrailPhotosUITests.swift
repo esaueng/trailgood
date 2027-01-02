@@ -131,7 +131,8 @@ final class TrailPhotosUITests: XCTestCase {
     func testTheSignsOnTheMapOpenThem() throws {
         let (edition, hikers) = try world()
         try hikers.publish([0.2, 0.2005, 0.5].map { (Self.ridge, along($0)) })
-        let app = app(edition, hikers)
+        // The signs are found by their color.
+        let app = app(edition, hikers, ["-colors", "light"])
         app.launch()
         open("Norway Ridge Pathway", in: app)
         let map = app.descendants(matching: .any)["map"].firstMatch
