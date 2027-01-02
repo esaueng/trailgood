@@ -73,6 +73,13 @@ test("takes only the whole form as an answer", async () => {
   assert.deepEqual(await ask(), { form: null, cost: 480 });
 });
 
+test("takes no answer of another model", async () => {
+  for (const model of ["unexpected", "clef", "", null, undefined]) {
+    reply = () => chances(good, { model });
+    assert.deepEqual(await ask(), { form: null, cost: 480 }, `${model}`);
+  }
+});
+
 test("takes a question that is refused as a photo that is refused", async () => {
   const said = chances(good);
   reply = () => ({ ...said, answers: { ...said.answers, sexual: { type: "refusal" } } });
@@ -88,7 +95,8 @@ test("tells apart why there is no answer, and never takes an unknown cost for no
     ...[3003, 3006, 3007, 3008, 3030, 5004, 5006, 5007, 5028, 9999].map((number) => [fault(number), "model", null]),
     [new Error("AiError: 3036: You have used up your daily free allocation"), "closed", 0],
     // No number of an error, only some other one.
-    [new Error("Took 3036 ms"), "model", null], [new Error(""), "model", null], [undefined, "model", null], ["3036", "model", null],
+    [new Error("Took 3036 ms"), "model", null], [new Error("Failed after 3040: unknown result"), "model", null], [new Error("Error at 3036: again"), "model", null],
+    [new Error("13040: Invented"), "model", null], [new Error(""), "model", null], [undefined, "model", null], ["3036", "model", null],
   ]) {
     reply = fails(error);
     assert.deepEqual(await ask(), { form: null, why, cost }, `${error?.message}`);

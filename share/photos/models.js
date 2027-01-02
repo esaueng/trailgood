@@ -64,7 +64,8 @@ function clef({ id, model, price }) {
         said = await env.AI.run(id, { model, state: TASK, images: [asUrl(photo)], questions });
       } catch (error) {
         tell?.(`${error?.message}`);
-        const [number] = /\b\d{4}(?=: )/.exec(error?.message) ?? [];
+        // Only at the very front. Any other number in there says nothing, and least of all that it did cost nothing.
+        const number = /^(?:\w*Error: )?(\d{4}): /.exec(error?.message)?.[1];
         const isClosed = CLOSED.includes(number);
         return { form: null, why: isClosed ? "closed" : "model", cost: isClosed || number === FULL ? 0 : null };
       }
@@ -74,6 +75,8 @@ function clef({ id, model, price }) {
       const cost = Number.isSafeInteger(tokens) && tokens > 0 ? priceOf(price, tokens) : null;
       // OpenRouter says that it can refuse a single question. Cloudflare doesn't say so. If it does, nobody knows what it saw.
       if (answers.some(([, answer]) => answer?.type === "refusal")) return { form: null, why: "refused", cost };
+      // It says who has answered. Nobody else should, and then it doesn't count.
+      if (said?.model !== model) return { form: null, cost };
       const chances = answers.map(([question, answer]) => [question, answer?.type === "noul" ? answer.noul : undefined]);
       return { form: readChances(Object.fromEntries(chances), LIMITS), cost };
     },
