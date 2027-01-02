@@ -17,7 +17,7 @@
 import { Problem } from "../routes/problem.js";
 import { block } from "../routes/review.js";
 import { AT as ROUTES, each, inFolder, isID, jsonOf, storedAccount } from "../routes/route.js";
-import { AT, isForPeople, marksOf, photosOf, storedCheck, witnessed } from "./photo.js";
+import { AT, isForPeople, marksOf, photosOf, REPORTS, storedCheck, witnessed } from "./photo.js";
 import { nameOf } from "./picture.js";
 
 const NOTHING_YET = new Headers({ "If-None-Match": "*" });
@@ -210,12 +210,36 @@ export async function tidyHeld(storage) {
   }
 }
 
-/** Deletes each copy of its picture, also those that were kept with other alerts of the same account. */
+/**
+ * Deletes its picture, and each copy of it that was kept with another alert. What was written down with the picture in it stays, but for the picture.
+ *
+ * An ID alone doesn't say that it is the same photo: once one is long gone, somebody can send another one under its ID. What was kept under an ID with one
+ * alert is from one photo, so one file of it that has a SHA-256 of this picture is enough.
+ */
 async function destroy(storage, all, name) {
-  const id = name.slice(0, 32);
-  for (const [folder, files] of all) {
-    const isCopy = (file) => (folder === name && Object.values(PICTURES).includes(file)) || (COPIES.test(file) && file.split("/")[2].startsWith(id));
-    await remove(storage, folder, [...files.keys()].filter(isCopy));
+  const [id, came] = name.split("-");
+  const files = (await jsonAt(storage, at(name, "about.json")))?.files ?? {};
+  const own = new Set([came, ...Object.values(files).map((file) => file?.sha256)].filter((sha256) => /^[0-9a-f]{64}$/.test(sha256)));
+  await remove(storage, name, Object.values(PICTURES).filter((file) => all.get(name)?.has(file)));
+  for (const [folder, there] of all) {
+    const same = [...there.keys()].filter((file) => file.startsWith("others/") && file.split("/")[2]?.startsWith(id));
+    if (!same.some((file) => COPIES.test(file))) continue;
+    const read = [];
+    await each(same, async (file) => {
+      const kept = await storage.get(at(folder, file));
+      if (!kept) return;
+      const bytes = new Uint8Array(await kept.arrayBuffer());
+      if (file.endsWith(".jpg")) return read.push({ file, sha256: await nameOf(bytes), isGone: true });
+      const said = jsonOf(new TextDecoder().decode(bytes));
+      // Nobody can tell what is in one that can't be read.
+      if (typeof said !== "object" || said === null) return read.push({ file, isGone: COPIES.test(file) });
+      const { picture, ...rest } = said;
+      read.push({ file, sha256: said.sha256 ?? said.photo?.sha256, ...(picture !== undefined && { rest }) });
+    });
+    if (!read.some(({ sha256 }) => own.has(sha256))) continue;
+    await each(read.filter(({ rest }) => rest), ({ file, rest }) => storage.put(at(folder, file), JSON.stringify(rest)));
+    // Last, as it can be a picture that says which photo this is.
+    await remove(storage, folder, read.filter(({ isGone }) => isGone).map(({ file }) => file));
   }
 }
 
@@ -223,10 +247,19 @@ async function destroy(storage, all, name) {
  * For when the police ask to destroy the picture of one that was reported, as the law has it then (18 U.S.C. § 2258B). All that is known about it stays for
  * its year, and so do the other photos of the account, as nobody asked about those. That it has to go is written first. Cut off after that, the Worker
  * finishes it (`tidyHeld`).
+ *
+ * Only once the Worker has deleted the photo itself, as it does by itself after a report. Until then there would still be a picture, also for the next
+ * report about the same account to copy, and it wouldn't be true that it is destroyed.
  */
-export async function destroyHeld(storage, name) {
+export async function destroyHeld({ photos, held: storage }, name) {
   const { files, row } = await one(storage, name);
   if (row.state !== "reported") throw new Problem("state", "This photo wasn't reported, or that isn't finished.");
+  const id = name.slice(0, 32);
+  let isLeft = false;
+  await each([AT.received(id), AT.picture(id), AT.photo(id), AT.handed(id), ...REPORTS.map((reason) => AT.report(id, reason))], async (key) => {
+    if (await photos.head(key)) isLeft = true;
+  });
+  if (isLeft) throw new Problem("later", "The photo itself isn't deleted yet, so nothing was destroyed. That happens by itself after a report. Try again in a few minutes.");
   await once(storage, name, files, "destroyed.json", JSON.stringify({ format: 1, at: new Date() }));
   await destroy(storage, await folders(storage), name);
 }

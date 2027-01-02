@@ -77,10 +77,9 @@ async function first(note) {
         })),
       ],
       numbers([["Reported", number(bad.size)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)]]),
-      published > 0 && [
-        text("Does somebody ask you to take a photo down?"),
-        element("div", { className: "row" }, button("Find a photo", () => find())),
-      ],
+      // Also when none is counted: one can be on the list though its files are damaged.
+      text("Does somebody ask you to take a photo down?"),
+      element("div", { className: "row" }, button("Find a photo", () => find())),
       unreadable > 0 && text(`${count(unreadable, "file")} of the photos can't be read. ${unreadable === 1 ? "It was" : "They were"} left alone.`, "care"),
       blocked.size > 0 && [
         element("h2", {}, "Blocked just now"),

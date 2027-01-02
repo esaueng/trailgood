@@ -402,6 +402,12 @@ test("the picture of a reported one is destroyed when the police ask, and the re
   const name = await alert(stores, { number: 1, because });
   assert.deepEqual(await codeOf(await held("destroy", { name })), [409, "state"]);
   await held("report", { name, number: "7" });
+  // Not while the service still has the photo itself.
+  const key = AT.picture(name.slice(0, 32));
+  await stores.photos.put(key, "a picture");
+  assert.deepEqual(await codeOf(await held("destroy", { name })), [409, "later"]);
+  assert.equal((await json(held("read", { name }))).destroyed, null);
+  await stores.photos.delete(key);
   assert.equal((await held("destroy", { name })).status, 200);
   const now = await json(held("read", { name }));
   assert.deepEqual([now.state, now.report, now.pictures, Boolean(now.destroyed), now.account], ["reported", "7", [], true, accountOf(51)]);

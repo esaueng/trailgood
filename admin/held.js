@@ -60,8 +60,12 @@ const doing = (act) => (env, body) =>
 export const saw = doing(sawHeld);
 /** For one that somebody has looked at and that was harmless, or that has no picture. */
 export const clear = doing(clearHeld);
-/** Deletes the picture of one that was reported, when the police ask for it. */
-export const destroy = doing(destroyHeld);
+/** Deletes the picture of one that was reported, when the police ask for it. Looks first whether the photo itself is gone. */
+export const destroy = (env, body) =>
+  within(env, true, async (stores) => {
+    await destroyHeld(stores, named(body));
+    return tell({});
+  });
 /** For one that was reported, after its year. */
 export const forget = doing(forgetHeld);
 
