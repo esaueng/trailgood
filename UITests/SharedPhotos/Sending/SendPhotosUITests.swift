@@ -34,7 +34,9 @@ final class SendPhotosUITests: XCTestCase {
         let spot = app.sliders["spot"]
         bringUp(spot, in: app)
         let before = try XCTUnwrap(spot.value as? String)
-        spot.adjust(toNormalizedSliderPosition: 0.95)
+        // From the middle, where its knob is at first. XCTest would look for that by the value, which is a sentence here.
+        spot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.1, thenDragTo: spot.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
         XCTAssertNotEqual(spot.value as? String, before)
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Photo 2 of 3"].waitForExistence(timeout: 5))
@@ -45,18 +47,22 @@ final class SendPhotosUITests: XCTestCase {
         let send = app.buttons["Send 2 photos"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         XCTAssertTrue(said("18 or older", in: app).exists)
+        XCTAssertTrue(said("agree to the rules", in: app).exists)
 
         // Nothing has gone so far, and nothing goes without the yes and the sign-in.
         send.tap()
         XCTAssertTrue(app.staticTexts["Before your first photo"].waitForExistence(timeout: 5))
         XCTAssertTrue(said("a computer model at Cloudflare", in: app).exists)
+        let rules = NSPredicate(format: "label BEGINSWITH 'The rules for photos'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(rules).firstMatch.exists)
         app.buttons["Not now"].tap()
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertEqual(sent.asked, [])
+        // The list of what others show is another matter, and the app gets that by itself.
+        XCTAssertEqual(sent.asked.filter { $0 != "list" }, [])
         send.tap()
         agree(in: app)
         XCTAssertTrue(app.staticTexts["Sign in to send"].waitForExistence(timeout: 5))
-        XCTAssertEqual(sent.asked, [])
+        XCTAssertEqual(sent.asked.filter { $0 != "list" }, [])
         tapApple(in: app)
         XCTAssertTrue(rows("Waiting", in: app).element(boundBy: 1).waitForExistence(timeout: 15))
 
@@ -162,6 +168,48 @@ final class SendPhotosUITests: XCTestCase {
         signIn.tap()
         tapApple(in: app)
         XCTAssertTrue(rows("Taking it back", in: app).firstMatch.waitForNonExistence(timeout: 15))
+        XCTAssertEqual(try sent.arrived().count, 1)
+    }
+
+    /// The hiker has changed the Apple Account of their iPhone. What they sent before isn't forgotten, and says what it waits for.
+    func testWhatWasSentWithAnotherAppleAccount() throws {
+        let (app, hikers, sent, _) = try world([(0.3, ""), (0.6, "")])
+        app.launch()
+        sendTheFirst([0, 1], of: 2, in: app)
+        XCTAssertTrue(rows("Waiting", in: app).element(boundBy: 1).waitForExistence(timeout: 15))
+        try sent.set("out", true)
+        openTheSentPhotos(in: app)
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        try sent.set("out", false)
+        try hikers.signsIn(as: "another")
+        bringUp(again, in: app)
+        again.tap()
+        tapApple(in: app)
+        let unknown = rows("Not known", in: app)
+        XCTAssertTrue(unknown.element(boundBy: 1).waitForExistence(timeout: 15))
+        XCTAssertTrue(unknown.firstMatch.label.contains("with another Apple Account"), unknown.firstMatch.label)
+        XCTAssertFalse(app.staticTexts["other-account"].exists)
+        app.swipeDown()
+        sleep(1)
+        keepPicture(of: app, "Sent with another Apple Account")
+
+        takeBack(in: app)
+        let goes = rows("Taking it back", in: app).firstMatch
+        XCTAssertTrue(goes.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["other-account"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Try now"].exists)
+        XCTAssertEqual(try sent.arrived().count, 2)
+        bringUp(app.staticTexts["other-account"], in: app)
+        keepPicture(of: app, "It waits for another Apple Account")
+
+        try hikers.signsIn(as: "hiker")
+        let other = app.buttons["Sign in with another account"]
+        bringUp(other, in: app)
+        other.tap()
+        tapApple(in: app)
+        XCTAssertTrue(goes.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(rows("Waiting", in: app).firstMatch.exists)
         XCTAssertEqual(try sent.arrived().count, 1)
     }
 

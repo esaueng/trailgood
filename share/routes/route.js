@@ -36,28 +36,47 @@ export const AT = {
 export const marksOf = (id) => [AT.approved(id), AT.published(id), AT.refused(id), AT.going(id), ...REPORTS.map((reason) => AT.report(id, reason))];
 
 /** What is in the storage under a folder of v1/: the name without folder and ending, and the object. */
-export async function* inFolder(storage, folder, options = {}) {
+export async function* inFolder(storage, folder, options = {}, ending = ".json") {
   const prefix = `v1/${folder}/`;
   for (let cursor; ; ) {
     const page = await storage.list({ prefix, ...options, ...(cursor && { cursor }) });
-    for (const object of page.objects) if (object.key.endsWith(".json")) yield [object.key.slice(prefix.length, -5), object];
+    for (const object of page.objects) if (object.key.endsWith(ending)) yield [object.key.slice(prefix.length, -ending.length), object];
     if (!page.truncated) return;
     if (page.cursor === cursor) throw new Error("The list of the storage doesn't end");
     cursor = page.cursor;
   }
 }
 
-/** A few at a time: a Worker may have six requests under way. Stops at the first that throws. */
-export async function each(items, work) {
+/** Only the names. */
+export async function namesIn(storage, folder, ending) {
+  const found = new Set();
+  for await (const [name] of inFolder(storage, folder, {}, ending)) found.add(name);
+  return found;
+}
+
+/** How many files the Worker couldn't read when it made the list. It says so in the metadata, which comes with the names. */
+export async function unreadableIn(storage) {
+  const { objects } = await storage.list({ prefix: AT.list, include: ["customMetadata"] });
+  const number = Number(objects.find(({ key }) => key === AT.list)?.customMetadata?.unreadable);
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+/**
+ * A few at a time: a Worker may have six requests under way. Once one throws, none is begun any more, and this throws the same when those under way are
+ * over. Until then nobody may take it for done: what comes after it, or another turn, would have them beside it.
+ */
+export async function each(items, work, atOnce = 5) {
   const left = [...items];
-  await Promise.all(Array.from({ length: 5 }, async () => {
+  const failed = [];
+  await Promise.all(Array.from({ length: atOnce }, async () => {
     try {
       while (left.length) await work(left.shift());
     } catch (error) {
       left.length = 0;
-      throw error;
+      failed.push(error);
     }
   }));
+  if (failed.length) throw failed[0];
 }
 
 export const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -213,7 +232,7 @@ export const toStore = ({ name, length, line }, account) => JSON.stringify({ for
 export const message = ({ id, name, length, line }, key) =>
   new TextEncoder().encode(["TrailGood route 1", key, id, length, line, name].join("\n"));
 
-// The list, with a line for each route.
+// The list, with a line for each route. The one of the photos (../photos/photo.js) is built the same way.
 
 /** A route of the list. `id` comes first, as `idOf` looks for it there. */
 export const entry = ({ id, name, length, line }, { key, ed25519 }) => JSON.stringify({ id, name, length, line, key, ed25519 });
@@ -222,7 +241,7 @@ export const idOf = (line) => line.slice(7, 39);
  * The list as text, from its lines. `mark` makes each version another one: the storage tells versions apart by what is in them. `number` only grows, so
  * that a phone can tell which of two is the newer one.
  */
-export const listOf = (lines, mark, number) => [`{"format":1,"mark":"${mark}","number":${number},"routes":[`, lines.join(",\n"), "]}"].join("\n");
+export const listOf = (lines, mark, number, what = "routes") => [`{"format":1,"mark":"${mark}","number":${number},"${what}":[`, lines.join(",\n"), "]}"].join("\n");
 /** The lines of a list. */
 export const linesOf = (list) => list.split("\n").slice(1, -1).filter(Boolean).map((line) => (line.endsWith(",") ? line.slice(0, -1) : line));
 /** The number of a list, or 0. */

@@ -22,6 +22,11 @@
     { "binding": "HIKES", "bucket_name": "trailgood-shared-hikes" },
     // Drawings and dates. Private: no public address, no domain of its own.
     { "binding": "OWN", "bucket_name": "trailgood-admin" }
+    // Photos (README.md, "Photos that hikers sent"). Only once these storages exist, as a deploy fails before that. Without the first two, the page says
+    // that photos aren't switched on yet. ROUTES has the accounts, and is where one is blocked. The third has the alerts (held.js).
+    // , { "binding": "PHOTOS_STORE", "bucket_name": "trailgood-photos" }
+    // , { "binding": "ROUTES", "bucket_name": "trailgood-routes" }
+    // , { "binding": "HELD", "bucket_name": "trailgood-held-photos" }
   ],
   // Gives pieces of the base maps, and can't be reached in any other way (maps/wrangler.jsonc).
   "services": [{ "binding": "MAPS", "service": "trailgood-maps" }],

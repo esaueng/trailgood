@@ -47,15 +47,16 @@ struct HikerRoutesTests {
         }
     }
     private final class Safe: SessionSafe {
-        let kept = Mutex<String?>("old")
-        var session: String? { kept.withLock { $0 } }
-        func keep(_ session: String?) throws { kept.withLock { $0 = session } }
+        let kept = Mutex<AccountSession?>(AccountSession(key: "old", account: nil))
+        var session: AccountSession? { kept.withLock { $0 } }
+        func keep(_ session: AccountSession?) throws { kept.withLock { $0 = session } }
     }
     private struct Apple: AppleSignIn {
+        var user = "a"
         var meanwhile: @MainActor @Sendable () -> Void = {}
         func ask() async throws(SignInTrouble) -> SignInProof {
             await meanwhile()
-            return SignInProof(token: "token", nonce: .init(), code: "code")
+            return SignInProof(token: "token", nonce: .init(), code: "code", user: user)
         }
     }
 
@@ -174,7 +175,7 @@ struct HikerRoutesTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(asked.isEmpty && routes.mine.map(\.state) == [.sending])
         // After it, by itself.
-        try safe.keep("session")
+        try safe.keep(AccountSession(key: "session", account: "a"))
         routes.isInFront = true
         routes.mayConnect = { true }
         routes.run()
@@ -363,7 +364,7 @@ struct HikerRoutesTests {
     @Test func aHikeThatBeginsMeanwhileStopsTheSignIn() async throws {
         let isOnAHike = Mutex(false)
         var parts = HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple())
-        parts.signIn = Apple { isOnAHike.withLock { $0 = true } }
+        parts.signIn = Apple(meanwhile: { isOnAHike.withLock { $0 = true } })
         let routes = HikerRoutes(parts)
         routes.mayConnect = { !isOnAHike.withLock { $0 } }
         await #expect(throws: RouteBoxProblem.stopped) { try await routes.signIn() }
@@ -378,6 +379,26 @@ struct HikerRoutesTests {
         try await until { routes.mine.first?.state == .waiting }
         #expect(try await !routes.deleteAccount())
         #expect(routes.mine.isEmpty && !routes.isSignedIn)
+    }
+
+    /// The service would delete the other one, and here it would look as if it were this one.
+    @Test func deletesNoOtherAccount() async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.first?.state == .waiting }
+        var parts = HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple())
+        parts.signIn = Apple(user: "b")
+        let other = HikerRoutes(parts)
+        other.mayConnect = { true }
+        await #expect(throws: HikerRoutes.AnotherAccount.self) { _ = try await other.deleteAccount() }
+        #expect(other.isSignedIn && !other.isLeaving && other.mine.map(\.state) == [.waiting])
+        #expect(!asked.contains("delete"))
+    }
+
+    /// Photos can need the folder when there is no route. Without them, signing in leaves nothing behind that wasn't there before.
+    @Test func signingInMakesNoFolderWithoutPhotos() async throws {
+        try await routes.signIn()
+        #expect(routes.isSignedIn && !FileManager.default.fileExists(atPath: folder.path))
     }
 
     // MARK: Words

@@ -5,7 +5,7 @@ import WaterKit
 @testable import TrailKit
 
 struct WebRouteBoxTests {
-    private let proof = SignInProof(token: "token", nonce: .init(), code: "code")
+    private let proof = SignInProof(token: "token", nonce: .init(), code: "code", user: "me")
 
     /// What one request says, and all of its headers.
     private func request(

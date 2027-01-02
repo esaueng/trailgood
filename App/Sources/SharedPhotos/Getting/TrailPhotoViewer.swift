@@ -9,13 +9,24 @@ struct TrailPhotoViewer: View {
     @State var shown: ListedPhoto.ID
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var asksWhy = false
-    @State private var asksToHide = false
+    @State private var asks: Ask?
     @State private var problem: String?
     /// Where it was, for when the one that shows goes.
     @State private var place = 0
     @State private var high: CGFloat = 0
     @State private var words: CGFloat = 0
+
+    /// It stays about the photo that showed when it was asked. A newer list can take that away meanwhile, and then another one shows.
+    private enum Ask: Identifiable {
+        case why(ListedPhoto.ID)
+        case hide(ListedPhoto.ID)
+        var id: String {
+            switch self {
+            case .why(let photo): "why \(photo)"
+            case .hide(let photo): "hide \(photo)"
+            }
+        }
+    }
 
     var body: some View {
         let index = photos.firstIndex { $0.id == shown }
@@ -34,23 +45,25 @@ struct TrailPhotoViewer: View {
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { high = $0 }
         .background(.paper)
-        .sheet(isPresented: $asksWhy) {
-            PhotoReportSheet { reason in
-                asksWhy = false
-                act { try model.trailPhotos.report(shown, for: reason) }
-            }
-        }
-        .sheet(isPresented: $asksToHide) {
-            AskSheet(
-                title: "Hide this photo?",
-                texts: ["It goes from this iPhone at once, and never comes back. TrailGood tells nobody."]
-            ) {
-                Button("Hide") {
-                    asksToHide = false
-                    act { try model.trailPhotos.hide(shown) }
+        .sheet(item: $asks) { ask in
+            switch ask {
+            case .why(let photo):
+                PhotoReportSheet { reason in
+                    asks = nil
+                    act { try model.trailPhotos.report(photo, for: reason) }
                 }
-                .buttonStyle(OutlineButton(color: .stop))
-                Button("Keep it") { asksToHide = false }.buttonStyle(.main)
+            case .hide(let photo):
+                AskSheet(
+                    title: "Hide this photo?",
+                    texts: ["It goes from this iPhone at once, and never comes back. TrailGood tells nobody."]
+                ) {
+                    Button("Hide") {
+                        asks = nil
+                        act { try model.trailPhotos.hide(photo) }
+                    }
+                    .buttonStyle(OutlineButton(color: .stop))
+                    Button("Keep it") { asks = nil }.buttonStyle(.main)
+                }
             }
         }
         .alert(
@@ -126,7 +139,7 @@ struct TrailPhotoViewer: View {
                 VStack(spacing: 8) { buttons }
             }
             .buttonStyle(ChipButton()).padding(.top, 8)
-            Link(destination: URL(string: "https://trailgood.app/support")!) {
+            Link(destination: URL(string: "\(HikerPhotos.rules)#take-down")!) {
                 Text("Are you in this photo? Ask us to remove it \(Image(systemName: "arrow.up.right"))")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.lake).frame(minHeight: 44)
             }
@@ -139,8 +152,8 @@ struct TrailPhotoViewer: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        Button("Report this photo") { asksWhy = true }
-        Button("Hide this photo") { asksToHide = true }
+        Button("Report this photo") { asks = .why(shown) }
+        Button("Hide this photo") { asks = .hide(shown) }
     }
 
     private func act(_ act: () throws -> Void) {

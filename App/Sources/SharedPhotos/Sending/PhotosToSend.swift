@@ -33,6 +33,10 @@ final class PhotosToSend {
         var place: PhotoPlace { chosen.places.all[at] }
         /// The picture has all of its blurs, and no others.
         var isReady: Bool { ready != nil && blurs != nil && drawn == blurs }
+        /// The last one that was on the screen.
+        fileprivate var seen: Data?
+        /// Those very bytes were on the screen. Nothing goes before that.
+        var isSeen: Bool { isReady && seen == ready?.picture }
     }
 
     let hike: HikeRecording.ID
@@ -95,6 +99,9 @@ final class PhotosToSend {
         }
     }
 
+    /// That picture is on the screen.
+    func saw(_ picture: Data, of id: HikePhoto.ID) { change(id) { $0.seen = picture } }
+
     /// Along the trail.
     func move(_ id: HikePhoto.ID, to place: Int) {
         change(id) { if $0.chosen.places.all.indices.contains(place) { $0.at = place } }
@@ -102,9 +109,9 @@ final class PhotosToSend {
 
     func leaveOut(_ id: HikePhoto.ID) { drafts.removeAll { $0.id == id } }
 
-    /// All of them as the hiker has seen them. Nil as long as one isn't ready.
+    /// All of them as the hiker has seen them. Nil as long as one isn't ready, or they haven't.
     var offers: [SentPhotos.Offer]? {
-        guard !drafts.isEmpty, drafts.allSatisfy(\.isReady) else { return nil }
+        guard !drafts.isEmpty, drafts.allSatisfy(\.isSeen) else { return nil }
         return drafts.compactMap { draft in
             draft.ready.map {
                 SentPhotos.Offer(

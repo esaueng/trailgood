@@ -234,7 +234,7 @@ struct DataView: View {
                     ])
                 + [
                     PhotoWords.beforeDeleting(model.photos.total?.count ?? 0, ofAllHikes: true),
-                    SentPhotoWords.beforeDeleting(model.sentPhotos.entries.filter { $0.hike != nil }),
+                    model.sentPhotos.textBeforeDeleting(model.sentPhotos.entries.filter { $0.hike != nil }),
                     model.sending.textBeforeDeleting(hikes),
                 ].compactMap(\.self)
         ) {

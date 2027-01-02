@@ -655,6 +655,9 @@ struct TestHikers {
         if isOn { try Data().write(to: mark) } else { try? FileManager.default.removeItem(at: mark) }
     }
 
+    /// The Apple Account of the iPhone from now on. It is "hiker" before that.
+    func signsIn(as user: String) throws { try Data(user.utf8).write(to: folder.appending(path: "user")) }
+
     /// What the app has asked for.
     var asked: [String] {
         ((try? String(contentsOf: folder.appending(path: "asked.txt"), encoding: .utf8)) ?? "")

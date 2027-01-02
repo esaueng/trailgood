@@ -494,7 +494,7 @@ sheet and the camera. The map itself is never a new one.
     the start, so it says nothing about that.
   - "Report this photo" asks why, in plain words, and sends that without an account. "Hide this photo" asks first and tells nobody.
     Both take it from this iPhone at once and for good, also without a signal. Under them: "Are you in this photo? Ask us to
-    remove it", which leads to trailgood.app.
+    remove it", which leads to that part of the rules on trailgood.app.
   - VoiceOver says what is known, as nobody has described the picture: "Photo from a hiker, on Norway Ridge Pathway, 1.2 miles
     from the start, December 2026".
   - They come ahead of time and never because somebody looks: over Wi-Fi only, for the regions whose maps are here. The switch
@@ -678,15 +678,21 @@ sheet and the camera. The map itself is never a new one.
     edge there. What is under it is gone for good in the picture that goes, and still there in the hiker's own.
   - Before the first photo, one screen says what the hiker agrees to, in four short parts: own photos that others may see,
     no children and nobody who hasn't agreed, who looks at it before others do, and taking it back with the one exception. The
-    company that checks it is named there, as Apple asks for that. "How this works" has the rest. Right over the button, and
-    again each time over "Send", stands "By sending you confirm that you're 18 or older and took this photo yourself." With the
-    largest text the buttons are at the end of it all. Changing what it says needs a new number in `HikerPhotos.asked` once
-    anybody has said yes, and everybody is asked again.
+    company that checks it is named there, as Apple asks for that. "How this works" has the rest, and "The rules for photos"
+    opens them on trailgood.app. Right over the button, and again each time over "Send", stands "By sending you agree to the
+    rules, and confirm that you're 18 or older and took this photo yourself." With the largest text the buttons are at the end
+    of it all. Changing what it says needs a new number in `HikerPhotos.asked` once anybody has said yes, and everybody is asked
+    again.
   - "Sign in with Apple" comes only after that yes, with the account that routes have too.
   - Each one says how it stands: "Not sent yet", "Waiting", "Shown to others", "Hidden while we look at it", "Can't be used",
     "Taking it back". "Can't be used" always comes with its reason, in the words of `share/photos/words.js`, and never accuses:
     the check can be wrong. Without a reason that the app knows it says only "We can't use this photo. Pick another one."
   - "Photos you sent" under "Your data" has all of them, also from another iPhone, and the same account as "Published routes".
+  - Whoever signs in with another Apple Account still has what they sent with the one before. It says "Not known", as we can't
+    tell, and never that it is gone. Taking it back waits for the account that it was sent with, and the page says so.
+  - "Next" and "Send" only work once the very picture that goes is on the screen.
+  - If the list of what was sent is ever damaged, all of it is taken back, as some of it may already have been deleted here. The
+    page says that, and that they can be sent again.
   - Removing a photo and deleting a hike take the sent copy back first, and the question says so. When that can't be written
     down, the photo stays.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also

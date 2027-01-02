@@ -551,7 +551,8 @@ body.mapping .steps button {
   width: 100%;
 }
 
-#map .maplibregl-ctrl-icon {
+#map .maplibregl-ctrl-icon,
+.spot-map .maplibregl-ctrl-icon {
   filter: invert(1);
 }
 
@@ -573,6 +574,428 @@ body.mapping .steps button {
     padding: 1rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     border-right: 0;
+  }
+}
+
+/* A real warning: what may be a picture of abuse. */
+
+.sign.alarm {
+  background: var(--stop);
+  color: var(--on-stop);
+}
+
+.waits .alarm a {
+  border: 2px solid var(--stop);
+}
+
+div.alarm {
+  padding: 0.875rem 1rem;
+  border-radius: 1.125rem;
+  background: var(--stop-ground);
+}
+
+h1 + .alarm,
+h1 + section > .alarm:first-child {
+  margin-top: 0.75rem;
+}
+
+#alerts {
+  margin-bottom: 1.5rem;
+}
+
+div.alarm h2,
+div.alarm p:first-child {
+  margin-top: 0;
+}
+
+div.alarm p:last-child {
+  margin-bottom: 0;
+}
+
+.held {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  margin: 1rem 0;
+}
+
+.held canvas {
+  display: block;
+  width: auto;
+  max-width: min(100%, 15rem);
+  max-height: 15rem;
+  border-radius: 0.875rem;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: none;
+}
+
+.hold {
+  min-height: 4rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.facts {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: var(--mist);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+button.quiet {
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding-inline: 0;
+  border: 0;
+  text-decoration: underline;
+}
+
+@media print {
+  canvas {
+    display: none !important;
+  }
+}
+
+/* One photo after the other. The two answers stay at the bottom of the window, for a thumb. */
+
+.note {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.75rem;
+  background: var(--mist);
+}
+
+.note.care {
+  background: var(--care-ground);
+}
+
+.note p {
+  margin: 0;
+}
+
+.note button {
+  margin-top: 0.5rem;
+  background: var(--paper);
+}
+
+.reviewing #panel {
+  max-width: 84rem;
+  padding-top: 1.25rem;
+  padding-bottom: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.top .back {
+  min-height: 3rem;
+  margin: 0;
+}
+
+.photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  grid-template-areas: "seen about" "where about" "more about";
+  grid-template-rows: auto auto 1fr;
+  gap: 0 2rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+.seen {
+  grid-area: seen;
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  grid-area: about;
+  align-self: stretch;
+}
+
+.where {
+  grid-area: where;
+}
+
+.more {
+  grid-area: more;
+  padding-bottom: 2rem;
+}
+
+.photo h2 {
+  margin: 1.25rem 0 0.375rem;
+  font-size: 1.1875rem;
+}
+
+.about > .trail {
+  margin-top: 0;
+  font: 700 1.3rem/1.25 var(--display);
+}
+
+.about .reports {
+  margin-top: 0.5rem;
+}
+
+.about .reports h2 {
+  margin-top: 0;
+}
+
+.stack {
+  display: grid;
+  justify-items: center;
+  overflow: hidden;
+  border-radius: 1.125rem;
+  background: var(--mist);
+}
+
+.stack > * {
+  grid-area: 1 / 1;
+}
+
+.frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.frame canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  max-height: 72dvh;
+}
+
+.frame .state {
+  position: absolute;
+  padding: 0 1rem;
+  text-align: center;
+}
+
+.frame .state button {
+  display: block;
+  margin: 0.75rem auto 0;
+}
+
+/* On its own ground, as nobody knows what is behind it. */
+.cover {
+  z-index: 1;
+  align-self: center;
+  max-width: 24rem;
+  margin: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: 1.125rem;
+  background: var(--paper);
+  text-align: center;
+}
+
+.seen > button {
+  margin-top: 0.75rem;
+}
+
+.closed {
+  padding: 1.25rem;
+  border: 2px solid var(--line);
+  border-radius: 1.125rem;
+}
+
+.closed h2,
+.reports h2 {
+  margin-top: 0;
+}
+
+.apart {
+  margin: 1rem 0;
+}
+
+.actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding: 1rem 0 1.25rem;
+  background: var(--paper);
+}
+
+.actions p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* Where there is hardly room for anything else, they don't stay. */
+@media (max-height: 30rem) {
+  .actions {
+    position: static;
+  }
+}
+
+.actions button {
+  min-height: 4rem;
+  font-size: 1.25rem;
+}
+
+[role="alert"]:not(.care):not([hidden]) {
+  color: var(--stop);
+}
+
+kbd {
+  display: none;
+}
+
+.keys {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  kbd {
+    display: inline-block;
+    min-width: 1.5rem;
+    margin-left: 0.625rem;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid currentcolor;
+    border-radius: 0.375rem;
+    font: 600 0.875rem/1.2 var(--display);
+  }
+
+  .keys {
+    display: flex;
+    align-items: center;
+    margin-top: 1rem;
+  }
+}
+
+.spot-map {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: 17rem;
+  border-radius: 1.125rem;
+  background: var(--mist);
+}
+
+.spot-map .maplibregl-ctrl-group {
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow: none;
+}
+
+.spot-map .maplibregl-ctrl-group button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0;
+}
+
+.spot-map > p {
+  padding: 1rem;
+}
+
+.spot {
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 4px solid var(--paper);
+  border-radius: 50%;
+  background: var(--you);
+  box-shadow: 0 0 0 2px var(--you);
+}
+
+.states > li.plain {
+  display: block;
+}
+
+dialog {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+dialog .choice {
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+}
+
+.choice input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--lake);
+}
+
+/* So that the button is there without looking for it below all reasons. */
+dialog .end {
+  position: sticky;
+  bottom: -1.5rem;
+  margin: 0 -1.5rem -1.5rem;
+  padding: 0.5rem 1.5rem 1.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+@media (max-width: 1100px) {
+  .reviewing .bar {
+    display: none;
+  }
+
+  .photo {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .about {
+    display: contents;
+  }
+
+  .about > * {
+    order: 2;
+  }
+
+  /* What it was reported for comes before the picture. */
+  .about > .reports {
+    order: 0;
+    margin: 0 0 1rem;
+  }
+
+  .seen {
+    order: 1;
+  }
+
+  .about > .trail {
+    margin-top: 1rem;
+  }
+
+  .where {
+    order: 3;
+  }
+
+  .more {
+    order: 4;
+    margin-top: 1.25rem;
+  }
+
+  .about > .actions {
+    order: 5;
+  }
+
+  .actions {
+    /* Side by side, but for large text. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    gap: 0.625rem;
+    padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
   }
 }
 

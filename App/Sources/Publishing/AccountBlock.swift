@@ -70,7 +70,7 @@ struct AccountBlock: View {
                     ]
                         + (hasPhotos
                             ? [
-                                "The same goes for all photos you sent. Only one that may be against the law can be kept. Your own photos stay on this iPhone."
+                                "The same goes for all photos you sent. Only when one may be against the law can we keep it, together with the others. Your own photos stay on this iPhone."
                             ] : [])
                         + ["You can’t undo this. To show that it’s you, sign in once more."], isBusy: isBusy
                 ) { delete() }
@@ -102,7 +102,7 @@ struct AccountBlock: View {
                 guard let words = PublishWords.problem(error) else { return }
                 ask = nil
                 // The notice says it, and more than that nobody knows.
-                result = routes.isLeaving ? nil : words
+                result = routes.isLeaving && !(error is HikerRoutes.AnotherAccount) ? nil : words
             }
         }
     }

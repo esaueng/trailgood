@@ -117,6 +117,7 @@ struct SendPhotosView: View {
             FactLine("No children", nil, "Also not small in the background, and not blurred.")
             FactLine("Nobody who can be recognized", nil, "And nobody at all who hasn’t agreed.")
             FactLine("Nothing private", nil, "No number plates, homes, papers or screens.")
+            AwayLine("All rules for photos", "Opens on trailgood.app.", to: HikerPhotos.rules)
         }
     }
 }

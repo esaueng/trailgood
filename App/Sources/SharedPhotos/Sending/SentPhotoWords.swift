@@ -27,7 +27,7 @@ enum SentPhotoWords {
         ),
         (
             "arrow.uturn.backward",
-            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept even then, and reported to the authorities."
+            "You can take a photo back at any time, and then it’s deleted. Only one that may be against the law can be kept even then, together with your other photos, and reported to the authorities."
         ),
     ]
 
@@ -49,11 +49,16 @@ enum SentPhotoWords {
             "How to take it back",
             "On this hike’s page, or in Settings under “Your data”. It goes from other iPhones with their next look for new photos. Whoever has made a picture of it keeps that."
         ),
+        // The law wants this said to whoever agrees to something here (47 U.S.C. § 230(d)).
+        (
+            "For parents",
+            "There are parental controls for phones and the internet that help to keep things from children. The rules say where to find some."
+        ),
     ]
 
     /// Right over the button that sends.
     static func promise(_ count: Int) -> String {
-        "By sending you confirm that you’re 18 or older and took \(count == 1 ? "this photo" : "these photos") yourself."
+        "By sending you agree to the rules, and confirm that you’re 18 or older and took \(count == 1 ? "this photo" : "these photos") yourself."
     }
 
     static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count) photos" }
@@ -113,14 +118,46 @@ enum SentPhotoWords {
     // MARK: Deleting
 
     /// For the question before hikes are deleted, or a photo is removed. Nil when others have none of them.
-    static func beforeDeleting(_ entries: [SentPhotos.Entry]) -> String? {
-        let count = entries.count { $0.state != .takingBack && !$0.state.isOver }
-        return switch count {
-        case 0: nil
-        case 1: "The photo you sent to other hikers is taken back too."
-        default: "The \(count) photos you sent to other hikers are taken back too."
+    ///
+    /// - Parameters:
+    ///   - ofAnother: Those that were sent with another Apple Account.
+    static func beforeDeleting(_ entries: [SentPhotos.Entry], ofAnother: [SentPhotos.Entry] = []) -> String? {
+        func count(_ entries: [SentPhotos.Entry]) -> Int {
+            entries.count { $0.state != .takingBack && !$0.state.isOver }
+        }
+        let later = count(ofAnother)
+        return switch (count(entries), later) {
+        case (0, _): nil
+        case (1, 0): "The photo you sent to other hikers is taken back too."
+        case (1, _):
+            "The photo you sent to other hikers is taken back too, once you sign in with the Apple Account you sent it with."
+        case (let all, 0): "The \(all) photos you sent to other hikers are taken back too."
+        case (let all, _) where all == later:
+            "The \(all) photos you sent to other hikers are taken back too, once you sign in with the Apple Account you sent them with."
+        case (let all, _):
+            "The \(all) photos you sent to other hikers are taken back too. For \(later) of them you first have to sign in with the other Apple Account you sent them with."
         }
     }
+
+    // MARK: A damaged list
+
+    /// The same question, while every photo is being taken back anyway.
+    static let allGo = "All the photos you sent to other hikers are being taken back too."
+    static let isLost =
+        "The list of your photos on this iPhone was damaged. You may have deleted some of them already, so we’re taking all of them back. After that you can send them again."
+    static let wasLost =
+        "The list of your photos on this iPhone was damaged, so we took back what you had sent. You can send photos again from the page of a hike."
+
+    // MARK: Another Apple Account
+
+    /// On the line of one that was sent with it.
+    static func ofAnother(_ state: SentPhotos.State) -> String {
+        state == .takingBack
+            ? "It may still be there until you sign in with the Apple Account you sent it with."
+            : "You sent it with another Apple Account, so we can’t tell how it stands."
+    }
+    static let needsOther =
+        "Some of this waits for another Apple Account. You sent it with that one, so only that one can take it back."
 }
 
 extension SentPhotos.State {
@@ -179,8 +216,9 @@ extension SentPhotos.State {
         "weapons": "This photo seems to be about a weapon, alcohol, tobacco or drugs. Pick one of the trail.",
         "advertising": "This photo looks like advertising. Pick one of the trail.",
         "elsewhere": "This photo doesn’t seem to be about a trail. Pick one that helps others on the way.",
-        // These two aren't from the check.
+        // These aren't from the check.
         "place": "This photo doesn’t seem to be from that spot on the trail. Move the spot or pick another one.",
         "double": "There is a photo like this one already. Pick another one.",
+        "copyright": "Somebody told us that this photo is theirs. Pick one you took yourself.",
     ]
 }

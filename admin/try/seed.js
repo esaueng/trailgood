@@ -31,6 +31,13 @@ function fromMap({ url, map }) {
   return { source: url, owner, title, dated };
 }
 
+/** Our trails, to put invented photos on. */
+export async function trailsToTry() {
+  const maps = new Maps({ folder: FOLDER });
+  await maps.open();
+  return maps.trailsIn(maps.index.regions.filter(({ id }) => id === "grand-traverse"));
+}
+
 /** @returns {Promise<{ hikes: Record<string, string>, own: Record<string, string> }>} Texts by key. */
 export async function seed(state) {
   if (state === "nothing") return { hikes: {}, own: {} };

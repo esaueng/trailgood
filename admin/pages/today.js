@@ -17,13 +17,16 @@ const ASKED = {
   weatherSource: [null, () => openWeather("weather-source")],
   issues: ["the issues at GitHub", issues],
   lines: ["the lines that hikers sent", async () => (await get("/api/lines/count")).waiting],
+  // Of these two only how many, and null while they aren't switched on.
+  alerts: ["the alerts", () => get("/api/held/count").then((alerts) => (alerts.on ? alerts : null))],
+  photos: ["the photos that hikers sent", () => get("/api/photos/count").then((photos) => (photos.on ? photos : null))],
   drawings: ["the drawn trails", readDrawings],
   dates: ["the dates", async () => (await get("/api/dates")).dates],
   app: ["TestFlight", () => get("/api/app").then((app) => (app.connected ? (app.problem ? Promise.reject(new Error()) : app) : null))],
 };
 
-const row = ({ care, title, words, href }) =>
-  element("li", {}, element("a", { href }, sign(care, care ? "!" : "→"), element("span", {}, element("strong", {}, title), words && element("small", {}, words))));
+const row = ({ care, isAlarm, title, words, href }) =>
+  element("li", { className: isAlarm ? "alarm" : "" }, element("a", { href }, sign(care, care ? "!" : "→", isAlarm), element("span", {}, element("strong", {}, title), words && element("small", {}, words))));
 
 await load("Today", async () => {
   const found = {};

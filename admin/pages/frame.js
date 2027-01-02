@@ -8,7 +8,7 @@ export const dialog = document.getElementById("ask");
 export const fill = (...children) => panel.replaceChildren(...children.flat(Infinity).filter(Boolean));
 
 /** "!" or a tick, for what stands next to it in words. */
-export const sign = (isCare, mark = isCare ? "!" : "✓") => element("span", { className: isCare ? "sign care" : "sign", ariaHidden: "true" }, mark);
+export const sign = (isCare, mark = isCare ? "!" : "✓", isAlarm = false) => element("span", { className: isAlarm ? "sign alarm" : isCare ? "sign care" : "sign", ariaHidden: "true" }, mark);
 
 /** Numbers, each with what it is. */
 export const numbers = (all) => element("dl", { className: "numbers" }, all.map(([words, value]) => element("div", {}, element("dt", {}, words), element("dd", {}, String(value)))));
@@ -36,10 +36,10 @@ export async function load(title, work) {
 /** `{ value }`, or `{ problem }` in words when it throws. So one service that doesn't answer leaves the others alone. */
 export const tried = (promise) => promise.then((value) => ({ value }), (error) => ({ problem: error.message || "No answer." }));
 
-/** Asks once before something that can't be undone. `act` may throw, and then this says why. */
-export function sure(title, words, go, act) {
+/** Asks once before something that can't be undone. `act` may throw, and then this says why. `stay` is for not doing it. */
+export function sure(title, words, go, act, stay = "Keep it") {
   const problem = element("p", { role: "status" });
-  const keep = button("Keep it", () => dialog.close());
+  const keep = button(stay, () => dialog.close());
   const yes = button(go, async () => {
     yes.disabled = keep.disabled = true;
     try {
@@ -50,7 +50,7 @@ export function sure(title, words, go, act) {
       problem.textContent = error.message;
     }
   }, "stop main small");
-  dialog.replaceChildren(element("h2", { id: "ask-title" }, title), text(words), problem, element("div", { className: "row" }, keep, yes));
+  dialog.replaceChildren(element("h2", { id: "ask-title" }, title), ...[words].flat().map((one) => text(one)), problem, element("div", { className: "row" }, keep, yes));
   dialog.showModal();
   keep.focus();
 }

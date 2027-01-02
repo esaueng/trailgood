@@ -1,14 +1,16 @@
 // admin.trailgood.app: the private site of TrailGood's owner (README.md).
 //
 // Every request, also one for a picture, first has to come from the owner (lock.js). Nothing about a request is written down, and
-// no error says more than that there was one. What is about lines never stands in an address.
+// no error says more than that there was one. What is about lines or photos never stands in an address.
 import { asked, file, PAGES, Problem, say, tell } from "./answers.js";
 import * as app from "./app.js";
 import * as dates from "./dates.js";
 import * as drawings from "./drawings.js";
 import * as files from "./files.js";
+import * as held from "./held.js";
 import * as lines from "./lines.js";
 import { isOwner } from "./lock.js";
+import * as photos from "./photos.js";
 import * as servers from "./servers.js";
 
 const HOST = "admin.trailgood.app";
@@ -17,6 +19,11 @@ const HOST = "admin.trailgood.app";
 const GET = {
   "/api/lines": ({ HIKES }) => lines.list(HIKES),
   "/api/lines/count": ({ HIKES }) => lines.count(HIKES),
+  "/api/photos": (env) => photos.list(env),
+  "/api/photos/count": (env) => photos.count(env),
+  "/api/photos/published": (env) => photos.published(env),
+  "/api/held": (env) => held.list(env),
+  "/api/held/count": (env) => held.count(env),
   "/api/drawings": ({ OWN }) => drawings.list(OWN),
   "/api/dates": ({ OWN }) => dates.get(OWN),
   "/api/files/index": () => files.index("index"),
@@ -32,6 +39,22 @@ const GET = {
 const POST = {
   "/api/lines/read": ({ HIKES }, body) => lines.read(HIKES, body),
   "/api/lines/finish": ({ HIKES }, body) => lines.finish(HIKES, body),
+  "/api/photos/read": photos.read,
+  "/api/photos/picture": photos.picture,
+  "/api/photos/approve": photos.show,
+  "/api/photos/decline": photos.refuse,
+  "/api/photos/keep": photos.keepIt,
+  "/api/photos/take-down": photos.down,
+  "/api/photos/block": photos.stop,
+  "/api/photos/unblock": photos.unstop,
+  "/api/held/read": held.read,
+  "/api/held/look": held.look,
+  "/api/held/saw": held.saw,
+  "/api/held/clear": held.clear,
+  "/api/held/report": held.report,
+  "/api/held/destroy": held.destroy,
+  "/api/held/forget": held.forget,
+  "/api/held/take": held.take,
   "/api/drawings/read": ({ OWN }, body) => drawings.read(OWN, body),
   "/api/drawings/save": ({ OWN }, body) => drawings.save(OWN, body),
   "/api/drawings/remove": ({ OWN }, body) => drawings.remove(OWN, body),
@@ -77,8 +100,8 @@ export default {
     try {
       return await answer(request, env);
     } catch (error) {
-      if (error instanceof Problem) return tell({ problem: error.message }, error.status);
-      // Without a word about why, here or in a log: it could quote a line.
+      if (error instanceof Problem) return tell({ problem: error.message, code: error.code }, error.status);
+      // Without a word about why, here or in a log: it could quote a line or a photo.
       return tell({ problem: "Something went wrong here. Try again." }, 500);
     }
   },

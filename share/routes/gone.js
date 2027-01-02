@@ -27,22 +27,22 @@ export async function edit(storage, key, change) {
  * The next version of the list. Its number is higher than that of the one before, whatever the clock says. Its state goes into the metadata:
  * `swept` is when everything was last looked at, and `unfinished` is there while it may lack routes that are published, so that nobody gets it.
  */
-export async function putList(storage, lines, before, state, there) {
+export async function putList(storage, lines, before, state, there, what) {
   const number = Math.max(Date.now(), before + 1);
-  return storage.put(AT.list, listOf(lines, random(8), number), { onlyIf: sameAs(there), customMetadata: state });
+  return storage.put(AT.list, listOf(lines, random(8), number, what), { onlyIf: sameAs(there), customMetadata: state });
 }
 
 /**
  * Takes routes off the list. It is written anew even when they aren't on it: `renew` may be about to add them, and sees by that
  * that it has to look again. That isn't a look at everything, so the state of the list stays as it is.
  */
-export async function takeOff(storage, ids) {
+export async function takeOff(storage, ids, what) {
   for (let turn = 0; turn < 8; turn += 1) {
     const there = await storage.get(AT.list);
     if (!there) return;
     const text = await there.text();
     const lines = linesOf(text).filter((line) => !ids.has(idOf(line)));
-    if (await putList(storage, lines, numberOf(text), there.customMetadata ?? {}, there)) return;
+    if (await putList(storage, lines, numberOf(text), there.customMetadata ?? {}, there, what)) return;
   }
   throw new Error("Too many at once");
 }
@@ -97,9 +97,10 @@ const asOldAs = (there) => {
  * So it can't be a new one of the same person, and what is published later has no mark. From then on the routes go whatever becomes of the account,
  * also when nobody can read it. That never keeps anybody from deleting it: all routes have the account in their metadata.
  *
+ * @param photos What goes with the account from the storage for photos (../photos/gone.js), or undefined while there are none.
  * @returns Whether it couldn't be read.
  */
-export async function leave(storage, account, seen) {
+export async function leave(storage, account, seen, photos) {
   const key = AT.account(account);
   const there = await storage.get(key);
   if (seen && there?.customMetadata?.deleting !== seen) return false;
@@ -117,15 +118,18 @@ export async function leave(storage, account, seen) {
       if (folder === "routes") uploads.set(id, version);
     }
   }
-  // A route comes after its account. So what was found is from this one, unless there is another by now.
+  const theirs = await photos?.(account);
+  // A route comes after its account, and so does a photo. So what was found is from this one, unless there is another by now.
   if ((await storage.head(key))?.version !== there?.version) throw notNow();
   await each(uploads, ([id, version]) => mark(storage, id, account, version));
+  await theirs?.mark();
 
   const by = random(8);
   const begun = { format: 1, sessions: [], routes, gone: [], deleting: { by, at: Date.now() } };
   // Also when there is no account, or one could come while the rest goes.
   if (!(await storage.put(key, JSON.stringify(begun), { onlyIf: isSame, customMetadata: { deleting: by } }))) throw notNow();
   if (ids.size) await forget(storage, [...ids]);
+  await theirs?.forget();
   /** Only if nobody else has taken it over, and with all of the time again for the last step. */
   await edit(storage, key, (now) => {
     if (now?.deleting?.by !== by) throw notNow();
@@ -138,24 +142,32 @@ export async function leave(storage, account, seen) {
 /** Begins somewhere else each time, so that all have a turn when only the first ones do. */
 export const turned = (all) => [...all.splice(Math.floor(Math.random() * all.length)), ...all];
 
+/** What a storage has under a folder, with the metadata, of which only some may count. */
+export async function begun(storage, folder, isIt = () => true) {
+  const found = [];
+  for await (const [name, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (isIt(customMetadata)) found.push([name, customMetadata]);
+  return found;
+}
+
+/** Finishes the deletions of accounts that were cut off, a few at a time. Gives those that can't be read. */
+export async function finishAccounts(storage, photos) {
+  const unreadable = new Set();
+  for (const [account, { deleting }] of (await begun(storage, "accounts", (more) => more?.deleting)).slice(0, 5)) {
+    if (await leave(storage, account, deleting, photos).catch(() => false)) unreadable.add(AT.account(account));
+  }
+  return unreadable;
+}
+
 /**
  * Finishes what was cut off, a few at a time. What doesn't work now is there the next time too. Gives the accounts that can't be read. A route that
  * was taken back from one goes all the same, and its mark stays until the account can be told.
  */
-export async function finish(storage) {
-  const begun = async (folder, isIt) => {
-    const found = [];
-    for await (const [name, { customMetadata }] of inFolder(storage, folder, { include: ["customMetadata"] })) if (isIt(customMetadata)) found.push([name, customMetadata]);
-    return found;
-  };
-  const [going, open, unreadable] = [[], [], new Set()];
-  for (const [account, { deleting }] of (await begun("accounts", (more) => more?.deleting)).slice(0, 5)) {
-    if (await leave(storage, account, deleting).catch(() => false)) unreadable.add(AT.account(account));
-  }
+export async function finish(storage, photos) {
+  const [going, open, unreadable] = [[], [], await finishAccounts(storage, photos)];
 
   // Those first whose route is still there, as that always goes. The others only wait for their account, which can be for ever.
-  const marks = turned(await begun("going", () => true));
-  const routes = new Set((await begun("routes", () => true)).map(([id]) => id));
+  const marks = turned(await begun(storage, "going"));
+  const routes = new Set((await begun(storage, "routes")).map(([id]) => id));
   const isThere = ([id]) => routes.has(id);
   await each([...marks.filter(isThere), ...marks.filter((mark) => !isThere(mark))].slice(0, 50), async ([id, more]) => {
     const route = await storage.head(AT.route(id));

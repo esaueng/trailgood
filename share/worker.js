@@ -3,12 +3,16 @@
 //   PUT    /v1/hikes/<SHA-256 of the key>   the line of a hike, as JSON
 //   DELETE /v1/hikes/<SHA-256 of the key>   with the key in the header TrailGood-Key: the line goes for good
 //
-// While PUBLISHING is "on", it also takes routes for other hikers (routes/service.js). It isn't yet, and then those addresses are as unknown as any other.
+// While PUBLISHING is "on", it also takes routes for other hikers (routes/service.js). While PHOTOS is "on" or "closed", there are photos too
+// (photos/service.js), and a timer that looks after them (photos/timer.js). Otherwise those addresses are as unknown as any other.
 //
 // There is nothing else: nobody can read or list hikes here. What is stored is written anew from the numbers that were checked,
 // so nothing else that was in a request can get in. Nothing about a request is written down: no address, no header, no log.
 
 import { counted, LIMITS, LOOKED_AT, MARK, rebuild } from "./hike.js";
+import { isThere } from "./photos/gone.js";
+import { sharing } from "./photos/service.js";
+import { turn } from "./photos/timer.js";
 import { read, say } from "./request.js";
 import { publishing } from "./routes/service.js";
 
@@ -52,7 +56,8 @@ export default {
   async fetch(request, env, context) {
     try {
       const url = new URL(request.url);
-      const answer = env.PUBLISHING === "on" && !url.search && publishing(request, url.pathname, env, context);
+      const answer = !url.search &&
+        ((env.PUBLISHING === "on" && publishing(request, url.pathname, env, context)) || (isThere(env) && sharing(request, url.pathname, env, context)));
       if (answer) return await answer;
       const name = PATH.exec(url.pathname)?.[1];
       if (!name || url.search) return say(404);
@@ -66,4 +71,6 @@ export default {
       return say(503);
     }
   },
+  /** Every five minutes, once there is a timer in wrangler.jsonc. It does nothing while there are no photos. */
+  scheduled: (_, env) => turn(env),
 };
