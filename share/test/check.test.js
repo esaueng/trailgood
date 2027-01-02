@@ -39,7 +39,7 @@ test("holds what may be the worst, also when the model isn't sure", () => {
   for (const child of ["yes", "unsure"]) {
     for (const sexual of ["yes", "unsure"]) {
       for (const other of ANSWERS) {
-        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held" });
+        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held", because: { child, sexual } });
       }
     }
   }
@@ -252,7 +252,7 @@ test("holds a photo that a model won't look at, and never gives it to a person",
       assert.deepEqual([answer.outcome, answer.why, answer.again.refusals], ["waits", "refused", time]);
       again = answer.again;
     }
-    assert.deepEqual(await check(clean, { ...how, again }), { outcome: "held", photo: clean });
+    assert.deepEqual(await check(clean, { ...how, again }), { outcome: "held", because: { refusals: REFUSALS }, photo: clean });
   }
 });
 

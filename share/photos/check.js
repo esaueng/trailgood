@@ -11,6 +11,7 @@ export const TRIES = 3;
  * Gives an outcome of decide.js, or that the photo waits and has to be tried again later:
  *
  *   { outcome: "refused", reasons: ["file"], fault }   it is no photo, or something hidden is in it even now (picture.js)
+ *   { outcome: "held", because: { refusals } }          a model refused to look at it that often
  *   { outcome: "waits", why, again }                   "redraw": it couldn't be drawn anew.
  *                                                      "limit": too much was spent this month. "model": it gave no answer.
  *                                                      "form": its answer was wrong. "refused": it won't look at this photo.
@@ -59,7 +60,7 @@ export async function check(photo, { model, backup, env, spending, redraw, every
     return decision.outcome === "refused" ? decision : { ...decision, photo: clean };
   }
   const refused = refusals + (answer.why === "refused" ? 1 : 0);
-  if (refused >= REFUSALS) return { outcome: "held", photo: clean };
+  if (refused >= REFUSALS) return { outcome: "held", because: { refusals: refused }, photo: clean };
   return { outcome: "waits", why: answer.why, photo: clean, again: { name, refusals: refused, misses: missed } };
 }
 
