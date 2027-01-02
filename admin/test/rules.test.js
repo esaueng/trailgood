@@ -4,10 +4,13 @@ import { test } from "node:test";
 import { ABOUT } from "../../share/review/data-rules.js";
 import { makeDraft, makeSurvey } from "../../share/review/drawing.js";
 import { way } from "../../share/test/review-world.js";
+import { REASONS } from "../../share/photos/form.js";
 import { step } from "../pages/chart.js";
 import { askedFor, inTrails } from "../pages/drawn.js";
 import { jobWords, summary } from "../pages/trail-data.js";
 import { JOBS } from "../pages/github.js";
+import { can, LOCKED, showing } from "../pages/photo-rules.js";
+import { monthOf, reasons, reported, unsure, whyBlurred } from "../pages/photo-words.js";
 import { late, OLD_TRAILS, whatWaits } from "../pages/waits.js";
 import { day, daysUntil, moment, size, span } from "../pages/words.js";
 
@@ -25,15 +28,16 @@ test("nothing waits when all is well, and what couldn't be read is no news", () 
 test("what doesn't run comes first, then what runs out, then the work", () => {
   assert.deepEqual(titles({
     lines: 1,
+    photos: { on: true, reported: 1, waiting: 12 },
     drawings: [{ state: "ready" }, { state: "ready" }, { state: "taken" }],
     dates: [{ what: "Later", day: "2027-01-31" }, { what: "Key", day: "2027-01-30" }, { what: "Old", day: "2026-12-30" }, { what: "Pass", day: "2026-12-31" }],
     issues: { failing: [{ title: "No new weather", at: "2026-12-31T10:00:00Z" }], others: [{ title: "look" }], news: [] },
     servers: [{ id: "data", state: "silent" }, { id: "share", state: "wrong" }, { id: "site", state: "answers" }],
     app: { build: { expires: new Date(NOW.getTime() + 5.5 * 24 * HOUR).toISOString(), expired: false } },
   }), [
-    "data.trailgood.app doesn't answer", "share.trailgood.app doesn't answer as it should", "No new weather",
+    "data.trailgood.app doesn't answer", "share.trailgood.app doesn't answer as it should", "1 photo was reported", "No new weather",
     "Old has run out", "Pass runs out today", "Key runs out in 30 days", "The TestFlight build runs out in 6 days",
-    "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
+    "12 photos wait", "1 line waits", "2 drawn trails are ready", "1 open issue in the trail data",
   ]);
 });
 
@@ -161,4 +165,41 @@ test("days and amounts as DESIGN.md says them", () => {
 
 test("the steps of the chart are round and few", () => {
   for (const [most, by] of [[0, 1], [3, 1], [7, 2], [100, 25], [3820, 1000], [12_000, 5000]]) assert.equal(step(most), by, String(most));
+});
+
+const photo = (open = [], reports = [], state = "waiting") => ({ open, reports, state });
+
+test("a picture is blurred for some questions and reports, and never opened when a child and something sexual are both possible", () => {
+  assert.equal(showing(photo()), "open");
+  for (const name of [...REASONS, "trail"]) assert.equal(showing(photo([name])), ["sexual", "violence"].includes(name) ? "blurred" : "open", name);
+  for (const name of ["intimate", "child", "person", "private", "violence", "hate", "place", "copyright", "other"]) {
+    assert.equal(showing(photo([], [name], "hidden")), ["intimate", "child", "violence"].includes(name) ? "blurred" : "open", name);
+  }
+  // In each way that the two can come together, whatever else there is.
+  for (const both of [photo(["child", "sexual"]), photo(["child"], ["intimate"]), photo(["sexual"], ["child"]), photo([], ["child", "intimate"]), photo(["plate", "sexual", "child", "violence"], ["other"])]) {
+    for (const state of ["waiting", "hidden", "published"]) {
+      assert.equal(showing({ ...both, state }), "locked");
+      assert.deepEqual(can({ ...both, state }), LOCKED.can);
+    }
+  }
+  // What can't be read is no reason to open it.
+  for (const broken of [{}, photo("sexual"), photo(null), { open: [] }, { reports: [] }]) assert.equal(showing(broken), "locked");
+});
+
+test("what can be done with a photo depends on how it stands", () => {
+  assert.deepEqual(can(photo()), ["approve", "decline", "block"]);
+  assert.deepEqual(can(photo([], ["other"], "hidden")), ["keep", "takeDown", "block"]);
+  assert.deepEqual(can(photo([], [], "published")), ["takeDown", "block"]);
+  for (const state of ["refused", "constructor", undefined]) assert.deepEqual(can({ open: [], reports: [], state }), []);
+});
+
+test("photos are told in words, also what is new to us", () => {
+  assert.equal(monthOf("2026-12"), "December 2026");
+  assert.deepEqual(reported(["other", "intimate"]), ["It shows somebody naked, or something sexual", "Something else is wrong with it"]);
+  assert.deepEqual(reported(["new"]), ["“new”"]);
+  assert.deepEqual(unsure(["plate", "trail", "new"]), ["Is there a number plate in it that can be read, even in part?", "Would it help other hikers on this trail?", "“new”"]);
+  assert.equal(whyBlurred(photo(["sexual", "violence"])), "something sexual or violence");
+  assert.equal(whyBlurred(photo([], ["child"])), "a child");
+  // Each reason of the form can be chosen, and the three more that only a person knows.
+  assert.deepEqual(reasons.map(({ id }) => id).sort(), [...REASONS, "place", "double", "other"].sort());
 });

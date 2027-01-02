@@ -71,7 +71,7 @@ test("every page comes with strict headers, and only those that need GitHub may 
     // Nothing inline, and nothing from elsewhere.
     assert.doesNotMatch(html, /<script(?![^>]*\ssrc="\/)|<style|\sstyle=|\son[a-z]+=|(src|href)="(https?:)?\/\//, path);
   }
-  assert.equal(PAGES["/trails"].github, undefined);
+  for (const path of ["/trails", "/photos"]) assert.equal(PAGES[path].github, undefined);
   assert.equal(await (await get("/robots.txt")).text(), "User-agent: *\nDisallow: /\n");
 });
 

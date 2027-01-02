@@ -1,0 +1,59 @@
+// Invented photos in the storages, as the service keeps them, for the tests and for `pnpm try`.
+import { createHash } from "node:crypto";
+import { hold } from "../../share/photos/held.js";
+import { AT, toStore } from "../../share/photos/photo.js";
+import { AT as ROUTES } from "../../share/routes/route.js";
+import { draw } from "./pictures.js";
+
+export const idOf = (number) => createHash("sha256").update(`photo ${number}`).digest("hex").slice(0, 32);
+export const accountOf = (number) => createHash("sha256").update(`account ${number}`).digest("hex");
+
+/** An account lists its photos, so two at once would forget one. */
+let last = Promise.resolve();
+const inTurn = (work) => (last = last.then(work, work));
+
+/** Puts a photo there. Without `open` the check isn't done with it. `reports` are reasons, and make it a published one. */
+export async function put({ photos, routes }, { number, account = 1, trail = "north", at = [44.5, -84.7], month = "2026-12", open, reports = [], isPublished = reports.length > 0, picture }) {
+  const [id, own] = [idOf(number), accountOf(account)];
+  const write = (key, what, customMetadata) => photos.put(key, typeof what === "object" && !(what instanceof Uint8Array) ? JSON.stringify({ format: 1, ...what }) : what, { customMetadata });
+  const { bytes, width, height } = picture ?? (await draw("path"));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await inTurn(async () => {
+    const there = await routes.get(ROUTES.account(own));
+    const before = there ? await there.json() : { format: 1, sessions: [], routes: {}, gone: [], photos: {}, gonePhotos: [] };
+    await routes.put(ROUTES.account(own), JSON.stringify({ ...before, photos: { ...before.photos, [id]: null } }));
+  });
+  await write(AT.photo(id), toStore({ trail, at, month, asked: 1, sha256 }, own), { account: own });
+  if (!open) return { id, bytes, sha256 };
+  await write(AT.picture(id), bytes);
+  await write(AT.check(id), { outcome: "person", open, sha256, bytes: bytes.length, width, height }, { outcome: "person" });
+  if (isPublished) await write(AT.approved(id), { sha256 });
+  for (const reason of reports) await write(AT.report(id, reason), {});
+  return { id, bytes, sha256 };
+}
+
+/** Each on a trail of ours, `{ id, lines }`. */
+const INVENTED = [
+  { thing: "hiker", account: 2, open: [], reports: ["person", "other"] },
+  { thing: "sign", account: 3, open: [], reports: ["violence"] },
+  { thing: "path", account: 4, open: ["child"], reports: ["intimate"] },
+  { thing: "sign", account: 1, open: [], month: "2026-10" },
+  { thing: "car", account: 2, open: ["plate", "trail"], month: "2026-11" },
+  { thing: "bridge", account: 1, open: [], size: { width: 960, height: 1280, sky: "#d8b48f", leaves: "#8a5a2b" }, month: "2026-10" },
+  { thing: "hiker", account: 5, open: ["sexual", "person"], month: "2026-07" },
+  { thing: "path", account: 6, open: ["sexual", "child"], month: "2026-08" },
+  { thing: "tree", account: 2, open: ["elsewhere"], month: "2025-05" },
+  { thing: "path", account: 7 },
+  { thing: "bridge", account: 1, open: [], isPublished: true },
+];
+
+export async function seedPhotos(stores, trails) {
+  const good = trails.filter(({ lines }) => lines[0].length > 20);
+  for (const [number, { thing, size, ...one }] of INVENTED.entries()) {
+    // A few trails, each with more than one photo.
+    const { id: trail, lines: [line] } = good[((number % 4) * 97) % good.length];
+    const [lon, lat] = line[Math.floor(line.length * (0.2 + (number % 5) * 0.14))];
+    await put(stores, { number, trail, at: [lat, lon].map((degrees) => Number(degrees.toFixed(4))), ...one, picture: await draw(thing, size) });
+  }
+  for (const number of [20, 21]) await hold(stores.held, { id: idOf(number) }, {});
+}

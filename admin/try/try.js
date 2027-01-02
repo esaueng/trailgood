@@ -5,15 +5,16 @@ import { fileURLToPath } from "node:url";
 import { make } from "../build.js";
 import { lengthOf } from "../maps/piece.js";
 import { DATA, file, github, outside } from "./outside.js";
-import { seed } from "./seed.js";
-import { HELPER, newKey, ORIGIN, SECRETS, start, token } from "./world.js";
+import { seedPhotos } from "./photos.js";
+import { seed, trailsToTry } from "./seed.js";
+import { HELPER, newKey, ORIGIN, PHOTO_BUCKETS, SECRETS, start, token } from "./world.js";
 
 export const STATES = {
   much: "much waits",
   nothing: "nothing waits, and nothing is there",
   failing: "jobs fail, and keys aren't taken",
   silent: "no service answers",
-  nokeys: "no keys for Cloudflare and Apple",
+  nokeys: "no keys for Cloudflare and Apple, and photos aren't switched on",
 };
 const KEYS = { CLOUDFLARE_ACCOUNT: "0".repeat(32), CLOUDFLARE_ANALYTICS_TOKEN: "invented", APPLE_KEY_ID: "INVENTED00", APPLE_ISSUER: "invented" };
 const GITHUB = "https://api.github.com/repos/esaueng/trailgood-data";
@@ -22,11 +23,16 @@ export async function serve(state, { port = 0 } = {}) {
   const key = newKey("invented");
   const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
   const pem = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey)).toString("base64")}\n-----END PRIVATE KEY-----`;
-  const site = await start({ outside: outside(state, [key.jwk]), secrets: { ...SECRETS, ...(state !== "nokeys" && { ...KEYS, APPLE_KEY: pem }) } });
+  const site = await start({ outside: outside(state, [key.jwk]), secrets: { ...SECRETS, ...(state !== "nokeys" && { ...KEYS, APPLE_KEY: pem }) }, buckets: state === "nokeys" ? {} : PHOTO_BUCKETS });
   const { hikes, own } = await seed(state);
   for (const [name, all] of [["HIKES", hikes], ["OWN", own]]) {
     const bucket = await site.getR2Bucket(name);
     for (const [path, text] of Object.entries(all)) await bucket.put(path, text);
+  }
+
+  if (state !== "nokeys" && state !== "nothing") {
+    const [photos, routes, held] = await Promise.all(Object.keys(PHOTO_BUCKETS).map((name) => site.getR2Bucket(name)));
+    await seedPhotos({ photos, routes, held }, await trailsToTry());
   }
 
   /** The real map goes whole into the storage of the helper, the first time that a piece of it is asked for. */
