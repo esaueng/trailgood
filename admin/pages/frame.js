@@ -8,7 +8,7 @@ export const dialog = document.getElementById("ask");
 export const fill = (...children) => panel.replaceChildren(...children.flat(Infinity).filter(Boolean));
 
 /** "!" or a tick, for what stands next to it in words. */
-export const sign = (isCare, mark = isCare ? "!" : "✓") => element("span", { className: isCare ? "sign care" : "sign", ariaHidden: "true" }, mark);
+export const sign = (isCare, mark = isCare ? "!" : "✓", isAlarm = false) => element("span", { className: isAlarm ? "sign alarm" : isCare ? "sign care" : "sign", ariaHidden: "true" }, mark);
 
 /** Numbers, each with what it is. */
 export const numbers = (all) => element("dl", { className: "numbers" }, all.map(([words, value]) => element("div", {}, element("dt", {}, words), element("dd", {}, String(value)))));

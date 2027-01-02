@@ -596,6 +596,91 @@ body.mapping .steps button {
   }
 }
 
+/* A real warning: what may be a picture of abuse. */
+
+.sign.alarm {
+  background: var(--stop);
+  color: var(--on-stop);
+}
+
+.waits .alarm a {
+  border: 2px solid var(--stop);
+}
+
+div.alarm {
+  padding: 0.875rem 1rem;
+  border-radius: 1.125rem;
+  background: var(--stop-ground);
+}
+
+h1 + .alarm,
+h1 + section > .alarm:first-child {
+  margin-top: 0.75rem;
+}
+
+#alerts {
+  margin-bottom: 1.5rem;
+}
+
+div.alarm h2,
+div.alarm p:first-child {
+  margin-top: 0;
+}
+
+div.alarm p:last-child {
+  margin-bottom: 0;
+}
+
+.held {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  margin: 1rem 0;
+}
+
+.held canvas {
+  display: block;
+  width: auto;
+  max-width: min(100%, 15rem);
+  max-height: 15rem;
+  border-radius: 0.875rem;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: none;
+}
+
+.hold {
+  min-height: 4rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.facts {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: var(--mist);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+button.quiet {
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding-inline: 0;
+  border: 0;
+  text-decoration: underline;
+}
+
+@media print {
+  canvas {
+    display: none !important;
+  }
+}
+
 /* One photo after the other. The two answers stay at the bottom of the window, for a thumb. */
 
 .note {

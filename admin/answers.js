@@ -8,6 +8,8 @@ export const PAGES = {
   "/servers": { file: "servers" },
   "/app": { file: "app" },
   "/photos": { file: "photos", map: true },
+  // Not in the menu: one alert, whose name stands behind a "#", which no server gets.
+  "/alert": { file: "alert", title: "Alert", under: "/photos" },
   "/routes": { file: "routes" },
   "/dates": { file: "dates" },
 };

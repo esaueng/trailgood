@@ -1,5 +1,6 @@
 // What waits for the owner, most important first. Only rules, and nothing of the page, so that the tests can go through them.
 import { count } from "../../share/review/page/parts.js";
+import { waitingWords } from "./alert-words.js";
 import { capital, day, dayOf, daysTo, daysUntil, moment, span } from "./words.js";
 
 const HOUR = 3_600_000;
@@ -26,12 +27,15 @@ export function late({ edition }, source, old, now) {
 /**
  * Each is null when it couldn't be read, and then nothing is said about it here.
  *
- * @returns {{ care: boolean, title: string, words: string, href: string }[]}
+ * @returns {{ care: boolean, isAlarm?: boolean, title: string, words: string, href: string }[]}
  */
-export function whatWaits({ servers, photos, index, indexSource, weather, weatherSource, issues, lines, drawings, dates, app }, now = new Date()) {
+export function whatWaits({ servers, alerts, photos, index, indexSource, weather, weatherSource, issues, lines, drawings, dates, app }, now = new Date()) {
   const all = [];
   const add = (care, title, words, href) => all.push({ care, title, words, href });
 
+  // Before everything else, as it can't wait.
+  const alert = alerts && waitingWords(alerts, now);
+  if (alert) all.push({ care: true, isAlarm: true, ...alert, href: "/photos#alerts" });
   for (const { id, state } of servers ?? []) {
     if (state !== "answers") add(true, `${SERVERS[id].name} ${state === "silent" ? "doesn't answer" : "doesn't answer as it should"}`, SERVERS[id].what, "/servers");
   }
@@ -55,6 +59,7 @@ export function whatWaits({ servers, photos, index, indexSource, weather, weathe
     if (left <= 14) add(true, `The TestFlight build runs out ${until(left)}`, "Testers can't open the app after that. Upload a new one.", "/app");
   } else if (app?.build) add(true, "The TestFlight build has run out", "Testers can't open the app. Upload a new one.", "/app");
 
+  if (alerts?.due) add(true, count(alerts.due, "report was kept for its year", "reports were kept for their year"), "What was kept with it can be deleted now.", "/photos#alerts");
   if (photos?.waiting) add(false, count(photos.waiting, "photo waits", "photos wait"), "Hikers sent them. Decide which ones others may see.", "/photos");
   if (lines) add(false, count(lines, "line waits", "lines wait"), "Hikers sent them. See if they show a trail that we don't have.", "/trails#lines");
   const ready = (drawings ?? []).filter(({ state }) => state === "ready").length;

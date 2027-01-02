@@ -1,9 +1,8 @@
 // The photos that hikers sent (../share/README.md, "Photos for other hikers"). What can be done with them is in ../share/photos/review.js, and how
 // one may be looked at in pages/photo-rules.js. Here a picture only goes through memory, and is never in a log, an address or an error.
 //
-// It needs two storages: PHOTOS_STORE, and ROUTES for the accounts and for blocking them. Without both, photos aren't switched on. HELD is only
-// there to count (wrangler.jsonc). None of this asks the service whether it is on. So it goes on working when that is "closed".
-import { held } from "../share/photos/held.js";
+// It needs two storages: PHOTOS_STORE, and ROUTES for the accounts and for blocking them. Without both, photos aren't switched on.
+// None of this asks the service whether it is on. So it goes on working when that is "closed". Held photos are in held.js.
 import { approve, decline, keep, overview, readPhoto, readPicture, takeDown } from "../share/photos/review.js";
 import { Problem as Said } from "../share/routes/problem.js";
 import { block, unblock } from "../share/routes/review.js";
@@ -34,14 +33,11 @@ async function within(env, work) {
   }
 }
 
-/** A number, or null when nobody could count. What is in there is never read here. */
-const heldIn = async ({ HELD }) => (HELD ? held(HELD).catch(() => null) : null);
-
 /** What waits, by ID. No photo is read for it. */
 export async function list(env) {
   if (!isOn(env)) return tell({ on: false });
-  const [{ waiting, reported, published, checking, unreadable }, number] = await Promise.all([within(env, overview), heldIn(env)]);
-  return tell({ on: true, waiting, reported, published: published.length, checking, unreadable, held: number });
+  const { waiting, reported, published, checking, unreadable } = await within(env, overview);
+  return tell({ on: true, waiting, reported, published: published.length, checking, unreadable });
 }
 
 /** Only how many. For the first page, which needs no IDs. */

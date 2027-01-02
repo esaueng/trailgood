@@ -12,7 +12,14 @@ const hex = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toStri
 
 /** The bytes, once they are checked against what was said about the photo. */
 export async function bytesOf({ id, bytes, sha256 }) {
-  const data = await (await ask("/api/photos/picture", { id })).arrayBuffer();
+  return checked(await ask("/api/photos/picture", { id }), { bytes, sha256 });
+}
+
+/** Without `known` nothing is known to check it against. */
+export async function checked(answer, known) {
+  const data = await answer.arrayBuffer();
+  if (!known) return data;
+  const { bytes, sha256 } = known;
   if (data.byteLength !== bytes || hex(await crypto.subtle.digest("SHA-256", data)) !== sha256) throw new Plain("The picture came damaged, so it isn't shown.");
   return data;
 }
@@ -21,9 +28,11 @@ export class Picture {
   canvas = document.createElement("canvas");
   #bitmap = null;
   #isGone = false;
+  #longest;
 
-  /** As large as it will be, so that nothing jumps when it comes. */
-  constructor({ width, height }) {
+  /** As large as it will be, so that nothing jumps when it comes. With `longest`, in px, it is made smaller and gray. */
+  constructor({ width, height } = {}, { longest } = {}) {
+    this.#longest = longest;
     const isSize = (side) => Number.isInteger(side) && side > 0 && side <= LARGEST;
     [this.canvas.width, this.canvas.height] = isSize(width) && isSize(height) ? [width, height] : [4, 3];
     this.canvas.setAttribute("role", "img");
@@ -38,7 +47,8 @@ export class Picture {
     }
     if (this.#isGone) return bitmap.close();
     this.#bitmap = bitmap;
-    [this.canvas.width, this.canvas.height] = [bitmap.width, bitmap.height];
+    const by = this.#longest ? Math.min(1, this.#longest / Math.max(bitmap.width, bitmap.height)) : 1;
+    [this.canvas.width, this.canvas.height] = [bitmap.width, bitmap.height].map((side) => Math.max(1, Math.round(side * by)));
   }
 
   /** The blurred one is drawn from a few dots. So the real one isn't on the page, not even under something. */
@@ -46,12 +56,25 @@ export class Picture {
     if (!this.#bitmap) return;
     const { width, height } = this.canvas;
     const to = this.canvas.getContext("2d");
-    if (!isBlurred) return void to.drawImage(this.#bitmap, 0, 0);
+    if (!isBlurred) {
+      to.drawImage(this.#bitmap, 0, 0, width, height);
+      return this.#gray(to);
+    }
     const small = new OffscreenCanvas(ROUGH, Math.max(1, Math.round((ROUGH * height) / width)));
     const rough = small.getContext("2d");
     rough.imageSmoothingQuality = to.imageSmoothingQuality = "high";
     rough.drawImage(this.#bitmap, 0, 0, small.width, small.height);
     to.drawImage(small, 0, 0, width, height);
+    this.#gray(to);
+  }
+
+  /** Dot by dot, as Safari has no filters for a canvas. */
+  #gray(to) {
+    if (!this.#longest) return;
+    const all = to.getImageData(0, 0, this.canvas.width, this.canvas.height);
+    const { data } = all;
+    for (let at = 0; at < data.length; at += 4) data[at] = data[at + 1] = data[at + 2] = 0.3 * data[at] + 0.59 * data[at + 1] + 0.11 * data[at + 2];
+    to.putImageData(all, 0, 0);
   }
 
   remove() {

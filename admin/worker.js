@@ -7,6 +7,7 @@ import * as app from "./app.js";
 import * as dates from "./dates.js";
 import * as drawings from "./drawings.js";
 import * as files from "./files.js";
+import * as held from "./held.js";
 import * as lines from "./lines.js";
 import { isOwner } from "./lock.js";
 import * as photos from "./photos.js";
@@ -20,6 +21,8 @@ const GET = {
   "/api/lines/count": ({ HIKES }) => lines.count(HIKES),
   "/api/photos": (env) => photos.list(env),
   "/api/photos/count": (env) => photos.count(env),
+  "/api/held": (env) => held.list(env),
+  "/api/held/count": (env) => held.count(env),
   "/api/drawings": ({ OWN }) => drawings.list(OWN),
   "/api/dates": ({ OWN }) => dates.get(OWN),
   "/api/files/index": () => files.index("index"),
@@ -43,6 +46,12 @@ const POST = {
   "/api/photos/take-down": photos.down,
   "/api/photos/block": photos.stop,
   "/api/photos/unblock": photos.unstop,
+  "/api/held/read": held.read,
+  "/api/held/look": held.look,
+  "/api/held/clear": held.clear,
+  "/api/held/report": held.report,
+  "/api/held/forget": held.forget,
+  "/api/held/take": held.take,
   "/api/drawings/read": ({ OWN }, body) => drawings.read(OWN, body),
   "/api/drawings/save": ({ OWN }, body) => drawings.save(OWN, body),
   "/api/drawings/remove": ({ OWN }, body) => drawings.remove(OWN, body),

@@ -2,11 +2,12 @@
 // photo-rules.js. A picture is only on this page while it is its turn (picture.js).
 import { button, count, element, heading, text } from "../../share/review/page/parts.js";
 import { get } from "./ask.js";
-import { dialog, fill, load, numbers, panel, sure } from "./frame.js";
-import { BEFORE_OPENING, can, HELD, LOCKED, showing } from "./photo-rules.js";
+import { isOver, keptWords, led, waitingWords } from "./alert-words.js";
+import { dialog, fill, load, numbers, panel, sign, sure, tried } from "./frame.js";
+import { BEFORE_OPENING, can, LOCKED, showing } from "./photo-rules.js";
 import { monthOf, reasons, reported, unsure, whyBlurred } from "./photo-words.js";
 import { bytesOf, Picture } from "./picture.js";
-import { number } from "./words.js";
+import { moment, number } from "./words.js";
 
 /** ms. So long a picture has to be there before "Show it" and "Keep it" can be tapped: a second tap, meant for the one before, does nothing. */
 const LOOK = 700;
@@ -30,6 +31,8 @@ let clear = () => {};
 /** What each key does now. They can be switched off, as somebody may speak to the computer, or hit one by mistake. */
 let keys = new Map();
 let areKeysOn = true;
+/** Whether a photo can be made an alert. */
+let hasAlerts = false;
 
 // The first view
 
@@ -38,15 +41,18 @@ async function first(note) {
   passed.clear();
   document.body.classList.remove("reviewing");
   await load("Photos", async () => {
-    const all = await get("/api/photos");
+    const [all, held] = await Promise.all([get("/api/photos"), tried(get("/api/held"))]);
     if (mine !== turn) return;
-    if (!all.on) return notYet();
+    hasAlerts = held.value?.on === true;
+    const alerts = alertsOf(held);
+    if (!all.on) return notYet(alerts);
     line(all);
-    const { waiting, reported: bad, published, checking, unreadable, held } = all;
+    const { waiting, reported: bad, published, checking, unreadable } = all;
     const some = bad.length + waiting.length;
     fill(
       heading("Photos"),
       note && noteOf(note),
+      alerts,
       bad.length > 0 && text(`${count(bad.length, "photo was", "photos were")} reported. No hiker gets ${bad.length === 1 ? "it" : "them"} until you have looked.`, "care"),
       text(some ? "One comes after the other, those that were reported first. A picture comes only when you tap here." : "No photo waits for you."),
       queue.length > 0 && element("div", { className: "row" }, button("Look at the photos", () => next(), "main")),
@@ -58,8 +64,7 @@ async function first(note) {
           next();
         })),
       ],
-      numbers([["Reported", number(bad.length)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)], ["Held", held === null ? "Not known" : number(held)]]),
-      held !== 0 && text(held === null ? "This site can't count the held photos yet." : HELD, "soft"),
+      numbers([["Reported", number(bad.length)], ["Wait for you", number(waiting.length)], ["Still being checked", number(checking)], ["Approved", number(published)]]),
       unreadable > 0 && text(`${count(unreadable, "file")} of the photos can't be read. ${unreadable === 1 ? "It was" : "They were"} left alone.`, "care"),
       blocked.size > 0 && [
         element("h2", {}, "Blocked just now"),
@@ -75,20 +80,42 @@ function line({ waiting, reported: bad }) {
   queue = [...bad.map(({ id }) => id), ...waiting.filter((id) => !decided.has(id))].filter((id) => !left.has(id) && !passed.has(id));
 }
 
-const notYet = () =>
+const notYet = (alerts) =>
   fill(
     heading("Photos"),
+    alerts,
     text("Photos aren't switched on yet, so there is nothing to look at."),
     element("h2", {}, "What comes before that"),
     element("ul", {}, [
       "A check of every photo before anyone sees it. A person looks too, until a test with 1,000 photos shows how much the check misses.",
-      "The answer to what happens with a photo that nobody may open.",
       "The part in the app. It blurs faces and number plates, and sends only the spot on the trail and the month.",
       "Terms and a privacy policy that say who checks the photos.",
       "The storages for photos and routes, and this site's way to them. The lines for that are in admin/wrangler.jsonc.",
     ].map((words) => element("li", {}, words))),
     text("Then the photos that wait for your yes are here, and those that somebody reported.", "soft"),
   );
+
+/** What is held, before everything else: what waits to be settled, and the reports that are kept. Nothing of it is a picture. */
+function alertsOf({ value, problem }) {
+  if (problem) return text(`We couldn't check whether there are alerts. ${problem}`, "care");
+  if (!value.on || !value.alerts.length) return null;
+  const waits = value.alerts.filter(({ state }) => state === "waiting").sort((a, b) => new Date(a.held) - new Date(b.held));
+  const kept = value.alerts.filter(({ state }) => state === "reported");
+  const said = waitingWords({ waiting: waits.length, oldest: waits[0]?.held });
+  return element("section", { id: "alerts" },
+    said && element("div", { className: "alarm" }, element("h2", {}, said.title), text(said.words)),
+    waits.length > 0 && element("ul", { className: "waits" }, waits.map((one) => element("li", { className: "alarm" }, element("a", { href: `/alert#${one.name}` }, sign(true, "!", true),
+      element("span", {}, element("strong", {}, `Alert from ${moment(new Date(one.held))}`), element("small", {}, led(one.because)[0])))))),
+    kept.length > 0 && [
+      element("h2", {}, "Reports that are kept"),
+      element("ul", { className: "states" }, kept.map((one) => element("li", {}, sign(isOver(one), isOver(one) ? "!" : "–"),
+        element("div", {}, text(keptWords(one)), element("p", {}, element("a", { href: `/alert#${one.name}` }, "What was reported"))),
+        isOver(one) && element("div", { className: "row" }, button("Delete now", () => sure("Delete what was kept with this report?", `${keptWords(one)} It is deleted for good.`, "Delete it", async () => {
+          await get("/api/held/forget", { name: one.name });
+          await first({ words: "It is deleted." });
+        }), "stop"))))),
+    ]);
+}
 
 /** What was said about the last one. The heading refers to it, so that a screen reader says both. */
 const noteOf = ({ words, care, more }) => element("div", { className: care ? "note care" : "note" }, element("p", { id: "note" }, words), more);
@@ -155,7 +182,7 @@ async function look(id, { note, before } = {}) {
   const asked = photo.open.length > 0
     ? [element("h2", {}, "The check wasn't sure"), element("ul", {}, unsure(photo.open).map((words) => element("li", {}, words)))]
     : [element("h2", {}, "The check"), text("It found nothing. You look all the same, as it can miss something.")];
-  const view = how === "locked" ? locked(id) : deciding(photo, how, may, mine);
+  const view = how === "locked" ? locked(photo) : deciding(photo, how, may, mine);
   fill(
     element("div", { className: "top" }, top, element("span", { className: "soft" }, queue.length ? `${number(queue.length)} more after this` : "The last one")),
     title,
@@ -210,13 +237,27 @@ function lookAgain(id) {
 }
 
 /** For one that may not be opened. Nothing of the picture is asked for. */
-function locked(id) {
-  const go = button("Leave it for now", () => later(id), "main");
+function locked(photo) {
+  const { id } = photo;
+  const go = button("Leave it for now", () => later(id), hasAlerts ? "" : "main");
   keys.set("n", go);
+  const over = hasAlerts && can(photo).includes("handOver") && button("Make it an alert", () => handOver(id), "stop main");
   return {
     picture: element("div", { className: "closed" }, element("h2", {}, LOCKED.title), LOCKED.words.map((words) => text(words))),
-    actions: element("div", { className: "actions" }, marked(go, "N")),
+    actions: element("div", { className: "actions" }, over, marked(go, "N")),
   };
+}
+
+/** From here on it is an alert, and nothing of the review. */
+function handOver(id) {
+  sure("Does this photo have to be reported?", [
+    "For a photo that may show abuse of a child. It becomes an alert: no hiker gets it, and it is kept until you have settled it.",
+    "The alert opens next. It has the steps for a report.",
+  ], "Make it an alert", async () => {
+    const { name } = await get("/api/held/take", { id });
+    clear();
+    location.assign(name ? `/alert#${name}` : "/photos#alerts");
+  }, "Back");
 }
 
 // Deciding
@@ -240,7 +281,8 @@ function deciding(photo, how, may, mine) {
     : may.includes("takeDown") ? button("Take it down", () => why("Take this photo down?", "Take it down", "/api/photos/take-down"), "stop") : null;
   const wait = button("Leave it for now", () => later(id));
   const stop = may.includes("block") ? button("Block this account", block, "stop") : null;
-  const all = [yes, no, wait, stop].filter(Boolean);
+  const report = hasAlerts && may.includes("handOver") ? button("This has to be reported", () => handOver(id), "quiet") : null;
+  const all = [yes, no, wait, stop, report].filter(Boolean);
 
   const open = button("Look at the picture", () => blur(false, true), "main");
   const shut = button("Blur it again", () => blur(true, true), "small");
@@ -388,7 +430,7 @@ function deciding(photo, how, may, mine) {
   return {
     picture: [element("div", { className: "stack" }, frame, cover), marked(shut, "L")],
     actions: element("div", { className: "actions" }, problem, yes && marked(yes, may.includes("keep") ? "K" : "S"), no && marked(no, may.includes("takeDown") ? "T" : "D")),
-    more: [element("div", { className: "row" }, marked(wait, "N"), stop && marked(stop, "B")), aboutKeys()],
+    more: [element("div", { className: "row" }, marked(wait, "N"), stop && marked(stop, "B")), report, aboutKeys()],
     begin,
     remove: () => picture.remove(),
   };

@@ -1,0 +1,83 @@
+// The alerts: photos that are held, as they may be pictures of child abuse (../share/README.md). One person settles each of them soon, by deleting it
+// or by reporting it. What can be done is in ../share/photos/held.js. Here a picture only goes through memory, and only when it is asked for by itself.
+//
+// It needs the storage HELD. Without it there is nothing about alerts. Reporting one blocks its account, so that needs the other two as well.
+import { clearHeld, forgetHeld, handOver, held, listHeld, lookAtHeld, readHeld, reportHeld } from "../share/photos/held.js";
+import { Problem as Said } from "../share/routes/problem.js";
+import { AT } from "../share/routes/route.js";
+import { Problem, say, tell } from "./answers.js";
+
+const NAME = /^[0-9a-f]{32}-(?:[0-9a-f]{64}|unknown)$/;
+const ID = /^[0-9a-f]{32}$/;
+const STATUS = { gone: 404, reason: 400, number: 400 };
+
+const fail = (status, words, code) => {
+  throw new Problem(status, words, code);
+};
+const gone = () => fail(404, "This alert isn't there any more.", "gone");
+const named = ({ name }) => (typeof name === "string" && NAME.test(name) ? name : fail(400, "That isn't an alert."));
+
+async function within({ HELD, PHOTOS_STORE: photos, ROUTES: routes }, needsAll, work) {
+  if (!HELD || (needsAll && !(photos && routes))) fail(404, "Alerts aren't switched on yet.");
+  try {
+    return await work(needsAll ? { photos, routes, held: HELD } : HELD);
+  } catch (error) {
+    if (error instanceof Said) fail(STATUS[error.code] ?? 409, error.message, error.code);
+    throw error;
+  }
+}
+
+/** Only how many, and since when. */
+export const count = async (env) => (env.HELD ? within(env, false, async (storage) => tell({ on: true, ...(await held(storage)) })) : tell({ on: false }));
+/** What is known about each, without a picture, an account or a place. */
+export const list = async (env) => (env.HELD ? within(env, false, async (storage) => tell({ on: true, alerts: await listHeld(storage) })) : tell({ on: false, alerts: [] }));
+
+export const read = (env, body) => within(env, false, async (storage) => tell(await known(storage, env.ROUTES, named(body))));
+
+/** With `isBlocked` for one that was reported, as that is the last step, and it can have been cut off. Null when that can't be told. */
+async function known(storage, routes, name) {
+  const alert = (await readHeld(storage, name)) ?? gone();
+  if (alert.state !== "reported") return alert;
+  return { ...alert, isBlocked: routes && alert.account ? Boolean(await routes.head(AT.blocked(alert.account))) : null };
+}
+
+/** The bytes of the picture, and a note that somebody has looked. */
+export const look = (env, body) =>
+  within(env, false, async (storage) => {
+    const name = named(body);
+    if (body.which !== "drawn" && body.which !== "came") fail(400, "It isn't clear which picture is meant.");
+    return say(200, (await lookAtHeld(storage, name, body.which)) ?? fail(404, "No picture of it is kept here.", "noPicture"), { "Content-Type": "application/octet-stream" });
+  });
+
+const doing = (act) => (env, body) =>
+  within(env, false, async (storage) => {
+    await act(storage, named(body));
+    return tell({});
+  });
+/** For one that somebody has looked at and that was harmless. */
+export const clear = doing(clearHeld);
+/** For one that was reported, after its year. */
+export const forget = doing(forgetHeld);
+
+export const report = (env, body) =>
+  within(env, true, async (stores) => {
+    const name = named(body);
+    const number = typeof body.number === "string" ? body.number.trim() : "";
+    if (!number) fail(400, "Type the number that the report got.");
+    try {
+      await reportHeld(stores, name, number);
+    } catch (error) {
+      // Then it is noted, but nobody knows whose photo it is. The page says so.
+      if (!(error instanceof Said && error.code === "unreadable")) throw error;
+    }
+    return tell(await known(stores.held, stores.routes, name));
+  });
+
+/** Makes an alert of a photo in the review, and says which. */
+export const take = (env, { id }) =>
+  within(env, true, async (stores) => {
+    if (typeof id !== "string" || !ID.test(id)) fail(400, "That isn't a photo.");
+    await handOver(stores, id);
+    const made = (await listHeld(stores.held)).find(({ name }) => name.startsWith(`${id}-`));
+    return tell({ name: made?.name ?? null });
+  });
