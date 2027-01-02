@@ -3,6 +3,7 @@
 import { Problem } from "../routes/problem.js";
 import { AT as ROUTES, each, inFolder, isID, namesIn, storedAccount, unreadableIn } from "../routes/route.js";
 import { AT, isForPeople, isLocked, keptIn, photosOf, reasonIn, REASONS, REPORTS, reportsIn, reportsOf, storedCheck, storedPhoto } from "./photo.js";
+import { nameOf } from "./picture.js";
 
 export { isLocked };
 
@@ -161,6 +162,9 @@ const refuse = (states) => async (stores, id, reason, { sha256 } = {}) => {
   } catch (error) {
     // A damaged file may not keep a photo on the phones of others.
     if (!(error.code === "unreadable" && states.includes("published") && (await isPublic(stores.photos, id)))) throw error;
+    // Also then only the picture that was shown, if one was.
+    const picture = sha256 !== undefined && (await stores.photos.get(AT.picture(id)));
+    if (sha256 !== undefined && !(picture && (await nameOf(new Uint8Array(await picture.arrayBuffer()))) === sha256)) throw changed("Nobody can tell whether this is the photo that was shown.");
     const check = storedCheck((await textAt(stores.photos, AT.check(id))) ?? "");
     photo = { open: check?.open, ...(await reportsOf(stores.photos, id)) };
   }

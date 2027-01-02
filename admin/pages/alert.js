@@ -186,6 +186,11 @@ async function report(which) {
 function form(alert) {
   let all = facts(alert);
   const list = element("pre", { className: "facts", tabIndex: 0, ariaLabel: "The facts" }, all);
+  /** Somebody can have looked at it in another window meanwhile. What was typed in stays. */
+  const now = async () => {
+    Object.assign(alert, await read(alert.name));
+    list.textContent = all = facts(alert);
+  };
   const copied = element("p", { role: "status" });
   const problem = element("p", { role: "alert" });
   const input = element("input", { id: "number", autocomplete: "off", inputMode: "numeric", maxLength: 40 });
@@ -203,7 +208,13 @@ function form(alert) {
     element("h2", {}, "The facts"),
     list,
     element("div", { className: "row" }, button("Copy the facts", async () => {
-      copied.textContent = await navigator.clipboard.writeText(all).then(() => "Copied.", () => "This browser doesn't let us. Select the text and copy it.");
+      copied.textContent = "";
+      // Read once more for that. The browser gets the text as soon as it is here, as Safari only lets a page copy right after a tap.
+      const fresh = now();
+      const text = fresh.then(() => new Blob([all], { type: "text/plain" }));
+      const isCopied = await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).then(() => true, () => false);
+      const isFresh = await fresh.then(() => true, () => false);
+      if (list.isConnected) copied.textContent = !isFresh ? "We couldn't check whether these facts are still right, so nothing was copied. Try again." : isCopied ? "Copied." : "This browser doesn't let us. Select the text and copy it.";
     })),
     copied,
     element("h2", {}, "The number of the report"),
@@ -227,13 +238,10 @@ function form(alert) {
     text("Then everything about it is kept for a year, as the law asks, with the account and its other photos. The account is blocked, so nobody can use it to send anything.", "soft"),
     problem, go),
   );
-  // Somebody can have looked at it in another window meanwhile. What was typed in stays.
   here = async () => {
-    const now = await read(alert.name).catch(() => null);
-    if (!now || !list.isConnected || facts(now) === all) return;
-    Object.assign(alert, now);
-    list.textContent = all = facts(alert);
-    copied.textContent = "The facts have changed just now. Copy them again.";
+    const before = all;
+    await now().catch(() => {});
+    if (all !== before) copied.textContent = "The facts have changed just now. Copy them again.";
   };
   begin();
 }
