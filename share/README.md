@@ -909,4 +909,7 @@ None of it is written yet, but for the text in the app:
 - **The privacy policy:** the same, what is sent with a photo, how to delete it and how long it stays in backups, that a photo may be kept and
   reported if the law asks for it, also after the hiker took it back or deleted the account, and that the check can be wrong.
 - **App Store Connect:** photos in the privacy answers, linked to the account, and the filter in the notes for the review.
-- **The terms for photos:** that it is for people from 18 on, what isn't allowed, and that TrailGood may refuse or remove a photo.
+- **The terms for photos:** that it is for people from 18 on, what isn't allowed, and that TrailGood may refuse or remove a photo. That it is the hiker's own photo, that TrailGood may show it to everybody, and take out a copyright note that is
+  hidden in the file. That who breaks this again and again is blocked.
+- **On the website and in the app, how to complain**, and that somebody answers soon: about a photo of oneself, and about one of one's own. Intimate pictures go within 48 hours, with every copy. That law is probably not about us, but it is right all the same.
+- **Where somebody signs in to share:** that there are parental controls that can keep harmful things from children, and where to find out about them, as [47 U.S.C. § 230 (d)](https://www.law.cornell.edu/uscode/text/47/230) wants it.

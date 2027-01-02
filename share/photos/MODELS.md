@@ -89,7 +89,8 @@ from a Worker it can't be told not to [20]. So `redraw.js` takes out every note 
 - **We act as a "provider" from the first photo on.** The law means an "electronic communication service provider or remote computing service" [23]. A service that stores photos for people is most likely one, and
   acting as one is the safe side.
 - **The duty begins with actual knowledge.** A provider that gets actual knowledge of such a picture has to report it to the CyberTipline of NCMEC, as soon as reasonably possible [21]. Not doing so knowingly and
-  willfully can cost up to $600,000 the first time, for a service with fewer than 100 million users.
+  willfully can cost up to $600,000 the first time and $850,000 after that, for a service with fewer than 100 million users.
+- **It isn't only about such pictures.** Enticing or trafficking a child has to be reported too [21], and a law of December 30, 2026 adds more, about threats and blackmail online [28]. From when each part of it counts isn't clear, so go by all of it now.
 - **There is no duty to search**, or to watch anybody [21].
 - **A model that is unsure is probably not knowledge yet.** That is why a person looks soon, and doesn't leave it lying there. Each held photo is an alert, and after 72 hours without an answer no other photo comes in
   ([README](../README.md#what-is-held)).
@@ -98,8 +99,9 @@ from a Worker it can't be told not to [20]. So `redraw.js` takes out every note 
 - **A report by Cloudflare would be about its customer**, and that is us. It doesn't know the hiker. So **its report doesn't replace ours**, and we may never hear of it.
 - **What goes into a report:** our own contact details are needed: address, phone, email and a person. What we know of the hiker may go in, and doesn't have to [21]. We know the account, the trail, the place and the times, and no name, email or address.
 - **Keep it for a year after the report**, with what else is there and helps to understand it, in a safe place that as few people as possible can reach [21]. So the account and its other photos are kept too.
+  How it is kept has to fit the NIST Cybersecurity Framework [21, 29]. Nobody has gone through that list for this storage yet.
 - **Who reports and keeps as the law says is protected** from claims about just that, unless it was done on purpose for something else, or recklessly. In return as few people as possible may have access, and a picture has to be
-  destroyed when the police ask for it [26].
+  destroyed when the police ask for it [26], also before the year is over. `held.js` can't do that yet.
 - **For anybody else who has such a picture**, it is a defense to have had fewer than three, and to have destroyed or reported them at once, without letting anybody but the police see them [27]. That is no plan
   for a service. It shows that looking, deciding and deleting have to be quick, and that no copies are made.
 - **What Cloudflare offers.** Its CSAM Scanning Tool compares what is *served* from the website through its cache with known lists [22]. So
@@ -111,6 +113,7 @@ Left open for a lawyer:
 
 1. Does just this procedure protect the operator, by federal law and by the law of Michigan: holding, one person looking, then deleting or reporting?
 2. Do the terms of Cloudflare allow that we have its model look at photos that nobody has looked at yet?
+3. What to do when one office says to keep a picture, and another one to destroy it?
 
 ## What Apple asks for
 
@@ -118,6 +121,8 @@ From the App Review Guidelines [24]:
 
 - **1.2**, for what users share: a filter, a way to report something and a quick answer to it, a way to block someone, and an address
   to write to. This check is only the filter.
+- **5.1.1**: a privacy policy, in the app and in App Store Connect, that says what is collected and how, what for, who gets it, how long it stays, and how to take a yes back and have it all deleted. Ask before collecting anything,
+  take no more than is needed, and let people delete their account in the app.
 - **5.1.2 (i)**: say clearly where personal data goes, "including with third-party AI", and get permission first. So ask before the first
   photo, and name Cloudflare.
 
@@ -130,7 +135,7 @@ From the App Review Guidelines [24]:
 
 ## Pages
 
-1 to 4 were read on January 2, 2027, 21, 23, 26 and 27 on January 1, 2027, and the others on December 28, 2026.
+1 to 4 were read on January 2, 2027, 21, 23, 24 and 26 to 29 on January 1, 2027, and the others on December 28, 2026.
 
 1. [Clef 2 at Cloudflare](https://developers.cloudflare.com/ai/models/@cf/cloudflare/clef-2/)
 2. [Prices of Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/)
@@ -146,3 +151,5 @@ From the App Review Guidelines [24]:
 25. [What the Claude API keeps](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)
 26. [18 U.S.C. § 2258B](https://www.law.cornell.edu/uscode/text/18/2258B)
 27. [18 U.S.C. § 2252A (d)](https://www.law.cornell.edu/uscode/text/18/2252A)
+28. [James T. Woods Act](https://www.govinfo.gov/content/pkg/BILLS-119s6019enr/xhtml/BILLS-119s6019enr.html), §§ 202, 203, 302 and 303
+29. [NIST Cybersecurity Framework](https://www.nist.gov/cyberframework)
