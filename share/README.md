@@ -742,7 +742,7 @@ Each has a folder `v1/<id>-<SHA-256 of the picture as it came>/`:
 |---|---|
 | `came.jpg`, `drawn.jpg` | The picture as it came, if it is still there, and as it was drawn anew. The first is deleted as soon as the check is done, so only what the check held has it. The second can be missing when something was cut off |
 | `about.json` | What is known: ID, account, trail, place, month, when it came, why it is here, and the length and SHA-256 of each picture |
-| `looked.json` | When a person first looked |
+| `looked.json` | When a person first saw the picture clearly |
 | `settled.json` | What a person decided, once and for good: `"cleared":true`, or the number of the report, the time and until when to keep it |
 | `others/…`, `report.json` | Once it is reported: what was there of the account, as it was. Last `report.json`: all of it is there and the account is blocked. Until then the alert still waits, with its number |
 
@@ -775,7 +775,7 @@ deleted, is `gone` or `blocked`. And what a person has said "yes" to goes onto t
 | `readPhoto(stores, id)` | `{ id, trail, at, month, account, state, open, reports, settled, reason, sha256, bytes, width, height }`, or `null` when it is gone or the check isn't done | `open`: the questions of the form that weren't answered with a clear "no". Blur the picture until a tap when `sexual` or `violence` is one of them. `reports`: what nobody has looked at yet. `settled`: the reports that a person has looked at and left |
 | `readPicture(stores, id)` | The bytes of the JPEG, or `null` | |
 | `approve(stores, photo)` | nothing | `photo` as it was read and **shown**. With a report that it doesn't have, this is `changed` |
-| `decline(stores, id, reason)`, `takeDown(stores, id, reason)` | nothing | For one that waits, for one that is published or hidden. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
+| `decline(stores, id, reason, { sha256 })`, `takeDown(stores, id, reason, { sha256 })` | nothing | For one that waits, for one that is published or hidden. `sha256` is that of the picture that was shown, and another one is `changed`. Nobody can send another one under the same ID until ten minutes after all of it is gone, so that can't happen between this and the answer. `locked` when it may be evidence, or was handed over already: then `handOver` is the way |
 | `keep(stores, photo)` | nothing | `photo` as it was read and **shown**. Only the `reports` that it has are settled. It is shown again if there is no other by then, and else this is `changed` |
 
 | `isLocked(photo)` | `true` or `false` | Whether it [may be evidence](#what-is-held), from `open`, `reports` and `settled` of `readPhoto` |
@@ -789,11 +789,12 @@ The codes of a `Problem` are those [for routes](#the-modules-for-the-review), an
 | `held(storage)` | `{ waiting, oldest, reported, due }` | How many wait and since when the oldest does, how many are kept after a report, and how many of those are over their year |
 | `listHeld(storage)` | `[{ name, state, held, arrived, because, looked, pictures, report, reportedAt, until }]` | The oldest first. `state` is `waiting` or `reported`. `pictures` has `came` and `drawn`, if they are there. `because` has `child` and `sexual`, each `yes`, `unsure` or `reported`, if that is known, or `refused` when a model refused to look, or `unanswered` when nobody knows what it said, or `person` when one handed it over. It can be `null` when something was cut off. One that is `waiting` and has a `report` was cut off: enter the same number again |
 | `readHeld(storage, name)` | The same and all of `about.json`, or `null` | Never a picture |
-| `lookAtHeld(storage, name, which)` | The bytes of `"drawn"` or `"came"`, or `null` | Notes first that somebody looked. If that fails, there is no picture. So only ask for it when the person really wants to see it |
+| `lookAtHeld(storage, name, which)` | The bytes of `"drawn"` or `"came"`, or `null` | Notes nothing. Blur it until the person wants to see it, and call `sawHeld` when it was clear |
+| `sawHeld(storage, name)` | nothing | Notes that a person has just seen it clearly. The first time counts. A report has to be true about that: a wrong "yes" can spoil what the police do with it. `noPicture` when there is none |
 | `clearHeld(storage, name)` | nothing | `unseen` when nobody has looked, `reported` when it has to be kept, `gone` when somebody has cleared it already |
 | `reportHeld(stores, name, number)` | nothing | `number`: what the CyberTipline gave, 1 to 20 digits as text, or this is `number`. When it was cut off, call it again with the same one. `gone` when somebody has just cleared it, and `unreadable` when the number is noted but not all is there yet |
 | `forgetHeld(storage, name)` | nothing | `early` before its year is over, `state` when it wasn't reported |
-| `handOver(stores, id, { looked })` | nothing | For one that waits, is published or is hidden. `looked: true` only if the person has really seen the picture clearly, as a report has to be true about that. Otherwise nobody has looked at it yet |
+| `handOver(stores, id, { looked, sha256 })` | The name of the alert | For one that waits, is published or is hidden. `sha256` is that of the picture that was shown: if another one is there by now, this is `changed`. `looked: true` only if the person has really seen the picture clearly, as a report has to be true about that. Otherwise nobody has looked at it yet |
 | `hold(storage, photo, pictures)`, `isOverdue(storage)`, `tidyHeld(storage)`, `wasHeld(storage, id)` | | Only for the Worker |
 
 ## Checking photos

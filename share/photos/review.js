@@ -3,6 +3,7 @@
 import { Problem } from "../routes/problem.js";
 import { AT as ROUTES, each, inFolder, isID, namesIn, storedAccount, unreadableIn } from "../routes/route.js";
 import { AT, isForPeople, isLocked, keptIn, photosOf, reasonIn, REASONS, REPORTS, reportsIn, reportsOf, storedCheck, storedPhoto } from "./photo.js";
+import { nameOf } from "./picture.js";
 
 export { isLocked };
 
@@ -152,14 +153,18 @@ export async function approve(stores, photo) {
 /** Others may have it already. */
 const isPublic = async (photos, id) => Boolean(await photos.get(AT.approved(id)));
 
-const refuse = (states) => async (stores, id, reason) => {
+const refuse = (states) => async (stores, id, reason, { sha256 } = {}) => {
   if (!REASONS.includes(reason)) throw new Problem("reason", "There is no such reason.");
   let photo;
   try {
     photo = await photoIn(stores, id, states);
+    if (sha256 !== undefined && photo.sha256 !== sha256) throw changed("The photo isn't the one that was shown.");
   } catch (error) {
     // A damaged file may not keep a photo on the phones of others.
     if (!(error.code === "unreadable" && states.includes("published") && (await isPublic(stores.photos, id)))) throw error;
+    // Also then only the picture that was shown, if one was.
+    const picture = sha256 !== undefined && (await stores.photos.get(AT.picture(id)));
+    if (sha256 !== undefined && !(picture && (await nameOf(new Uint8Array(await picture.arrayBuffer()))) === sha256)) throw changed("Nobody can tell whether this is the photo that was shown.");
     const check = storedCheck((await textAt(stores.photos, AT.check(id))) ?? "");
     photo = { open: check?.open, ...(await reportsOf(stores.photos, id)) };
   }
@@ -167,7 +172,7 @@ const refuse = (states) => async (stores, id, reason) => {
   if (isLocked(photo)) throw new Problem("locked", "This photo may be evidence, as it may show a child and something sexual. It can only be handed over to those that are held.");
   await write(stores.photos, AT.refused(id), { reason });
 };
-/** It isn't used. The Worker deletes it, and the hiker reads why. */
+/** It isn't used. The Worker deletes it, and the hiker reads why. With `sha256`, only if that is still the picture that is there. */
 export const decline = refuse(["waiting", "refused"]);
 /** The same for one that is published already, or hidden. */
 export const takeDown = refuse(["published", "hidden", "refused"]);

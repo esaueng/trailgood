@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
 import { check } from "../photos/check.js";
 import { REASONS } from "../photos/form.js";
-import { clearHeld, listHeld, lookAtHeld, readHeld, reportHeld } from "../photos/held.js";
+import { clearHeld, listHeld, lookAtHeld, readHeld, reportHeld, sawHeld } from "../photos/held.js";
 import { AT, PUBLISHED } from "../photos/photo.js";
 import { approve, decline, overview, readPhoto } from "../photos/review.js";
 import { LEASE } from "../photos/timer.js";
@@ -504,7 +504,7 @@ test("nothing comes in while a held photo waits too long, and what takes away go
   assert.equal((await world.takeBack(fine.id, session)).status, 204);
   assert.deepEqual(world.about(fine.id), []);
   // Settled, and it all goes on by itself.
-  await lookAtHeld(stores.held, name, "drawn");
+  await sawHeld(stores.held, name);
   assert.equal((await world.send(world.photo(), session)).status, 503);
   await clearHeld(stores.held, name);
   await world.turn();

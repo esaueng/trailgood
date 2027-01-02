@@ -57,7 +57,10 @@ test("says no to one that waits, and takes down one that is published or hidden"
   await fails("reason", review.decline(stores, waiting, "because"));
   await fails("state", review.takeDown(stores, waiting, "other"));
   for (const id of [published, hidden]) await fails("state", review.decline(stores, id, "other"));
-  await review.decline(stores, waiting, "place");
+  // Only the one that was shown, when it says which.
+  await fails("changed", review.decline(stores, waiting, "place", { sha256: "0".repeat(64) }));
+  await fails("changed", review.takeDown(stores, published, "place", { sha256: "0".repeat(64) }));
+  await review.decline(stores, waiting, "place", { sha256: (await review.readPhoto(stores, waiting)).sha256 });
   for (const id of [published, hidden]) await review.takeDown(stores, id, "home");
   for (const [id, reason] of [[waiting, "place"], [published, "home"], [hidden, "home"]]) {
     const photo = await review.readPhoto(stores, id);

@@ -1,7 +1,7 @@
 // Two things at once, and what breaks off in between: nothing that may be evidence is lost or asked about twice, and what a person settled stays so.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, mock, test } from "node:test";
-import { clearHeld, forgetHeld, handOver, listHeld, lookAtHeld, readHeld, reportHeld } from "../photos/held.js";
+import { clearHeld, forgetHeld, handOver, listHeld, readHeld, reportHeld, sawHeld } from "../photos/held.js";
 import { AT } from "../photos/photo.js";
 import { approve, decline, keep, readPhoto, takeDown } from "../photos/review.js";
 import { block, unblock } from "../routes/review.js";
@@ -88,7 +88,7 @@ test("4: what was reported isn't deleted by somebody who clears it at the same t
   const { world, stores } = await begin(SAYS.held);
   await world.turn();
   const [{ name }] = await listHeld(stores.held);
-  await lookAtHeld(stores.held, name, "drawn");
+  await sawHeld(stores.held, name);
   let isReported;
   stores.held.before = async (what) => {
     if (what !== "delete") return;
@@ -110,7 +110,7 @@ test("5: an alert that was cleared doesn't come back from what is left", async (
   await world.turn();
   stores.photos.before = async () => {};
   const [{ name }] = await listHeld(stores.held);
-  await lookAtHeld(stores.held, name, "drawn");
+  await sawHeld(stores.held, name);
   await clearHeld(stores.held, name);
   await later(world);
   assert.deepEqual([await listHeld(stores.held), world.about(id)], [[], []]);
@@ -147,7 +147,7 @@ test("7: an ID that was held is used up, also for the same picture from somebody
     await world.send(photo, await world.signIn("one"));
     await world.turn();
     const [{ name }] = await listHeld(stores.held);
-    await lookAtHeld(stores.held, name, "came");
+    await sawHeld(stores.held, name);
     if (isCleared) await clearHeld(stores.held, name);
     const session = await world.signIn("two");
     const said = await world.send(photo, session);
@@ -673,7 +673,7 @@ async function halfWay() {
   await world.turn();
   world.stores.photos.before = async () => {};
   const [{ name }] = await listHeld(world.stores.held);
-  await lookAtHeld(world.stores.held, name, "drawn");
+  await sawHeld(world.stores.held, name);
   assert.ok(world.about(id).length);
   return { world, stores: world.stores, id, name };
 }
@@ -715,7 +715,7 @@ test("an alert is settled once: cleared for good or kept for a year, whoever els
   await inAnyOrder("clear and report", 2, go);
   await inAnyOrder("and a turn", 3, (choose, breaks) => go(choose, breaks, [(world) => world.turn()]));
   await inAnyOrder("and it is taken back", 3, (choose, breaks) => go(choose, breaks, [(world, id) => world.takeBack(id, SESSION)]));
-  await inAnyOrder("and somebody looks", 3, (choose, breaks) => go(choose, breaks, [(world, _, name) => lookAtHeld(world.stores.held, name, "came")]));
+  await inAnyOrder("and somebody looks", 3, (choose, breaks) => go(choose, breaks, [(world, _, name) => sawHeld(world.stores.held, name)]));
 });
 
 test("a picture that is written after its photo was deleted belongs to the alert that is there, also when that one was cleared", async () => {
@@ -726,7 +726,7 @@ test("a picture that is written after its photo was deleted belongs to the alert
     await world.turn();
     const [{ name }] = await listHeld(stores.held);
     if (isCleared) {
-      await lookAtHeld(stores.held, name, "came");
+      await sawHeld(stores.held, name);
       await clearHeld(stores.held, name);
     }
     stores.photos.set(AT.picture(id), drawing());
