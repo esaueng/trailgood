@@ -92,6 +92,7 @@ final class OpensAnywayOnTheWatchTests {
         isKept: Bool, number: Int
     ) {
         let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
         let number = try Library.writeParcel(of: published.folder, key: key, to: file)
         return (model.sender.keep(file, [HikeLink.edition: metadata(number)]), number)
     }
