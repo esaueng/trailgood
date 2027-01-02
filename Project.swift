@@ -175,6 +175,8 @@ let project = Project(
                 "App/Sources/Sending/Sending.swift", "App/Sources/Settings/WatchMapWords.swift",
                 "App/Sources/Publishing/HikerRoutes.swift", "App/Sources/Publishing/AppleSignIn.swift",
                 "App/Sources/Publishing/PublishWords.swift",
+                "App/Sources/SharedPhotos/Getting/TrailPhotos.swift",
+                "App/Sources/SharedPhotos/Getting/TrailPhotoWords.swift",
             ],
             dependencies: [.external(name: "TrailKit")]),
         .target(

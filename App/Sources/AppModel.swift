@@ -61,7 +61,7 @@ final class AppModel {
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording? { didSet { if forgotten?.id != oldValue?.id { toWatch.lookAtMaps() } } }
     /// Nothing connects by itself then.
-    private var isOnAHike: Bool { session != nil || forgotten != nil || isBeginning }
+    var isOnAHike: Bool { session != nil || forgotten != nil || isBeginning }
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
@@ -136,6 +136,8 @@ final class AppModel {
     let hikers = HikerRoutes()
     /// The hiker's own photos of finished hikes.
     let photos: HikePhotos
+    /// Photos that other hikers took on the trails.
+    let trailPhotos = TrailPhotos()
     private let routeStore: RouteStore
 
     private let stars = Favorites(
@@ -251,6 +253,7 @@ final class AppModel {
             search = await Self.search(in: edition)
             openingRoutes = Task(priority: .utility) { await openRoutes() }
             Task(priority: .utility) { await hikers.open() }
+            trailPhotos.follow(self)
             following = Task { for await edition in await library.editions() { await use(edition) } }
         } catch {
             // Saved hikes do not need the trails.
@@ -310,6 +313,7 @@ final class AppModel {
         // Before anything that takes a while, as the app can be left meanwhile.
         sending.isInFront = true
         hikers.isInFront = true
+        trailPhotos.isInFront = true
         await open()
         hasChanged()
         await library.appIsInFront(true)
@@ -320,6 +324,7 @@ final class AppModel {
         toWatch.lookAtMaps()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         hikers.cameToFront()
+        trailPhotos.cameToFront()
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
@@ -327,6 +332,7 @@ final class AppModel {
     func wentAway() {
         sending.isInFront = false
         hikers.isInFront = false
+        trailPhotos.isInFront = false
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()
