@@ -206,7 +206,12 @@ test("pictures have a limit of their own, and so has everything else", async () 
     for (let index = 0; index < times; index += 1) statuses.push((await world.ask(...what)).status);
     return statuses;
   };
-  const pictures = await Promise.all(Array.from({ length: 310 }, () => world.ask("GET", `photos/picture/${"e".repeat(32)}`, undefined, { from })));
+  // A few at once, as no machine likes hundreds of new connections in one moment.
+  const pictures = [];
+  while (pictures.length < 310) {
+    const some = Array.from({ length: Math.min(40, 310 - pictures.length) }, () => world.ask("GET", `photos/picture/${"e".repeat(32)}`, undefined, { from }));
+    pictures.push(...(await Promise.all(some)));
+  }
   assert.deepEqual([pictures.filter(({ status }) => status === 404).length, pictures.filter(({ status }) => status === 429).length], [300, 10]);
   // The list is counted by itself, and so nothing of that keeps anybody from taking a photo back.
   assert.ok((await count(22, "GET", "photos", undefined, { from })).includes(429));
