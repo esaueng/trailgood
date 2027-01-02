@@ -13,6 +13,9 @@ struct HikerRoutesTests {
         let problem = Mutex<RouteBoxProblem?>(nil)
         let given = Mutex(Data(#"{"format":1,"routes":[]}"#.utf8))
         let gone = Mutex<Set<String>>([])
+        /// Of another account than the one that asks.
+        let notTheirs = Mutex<Set<String>>([])
+        let there = Mutex<[String]>([])
 
         private func ask(_ what: String) throws(RouteBoxProblem) {
             asked.withLock { $0.append(what) }
@@ -32,11 +35,14 @@ struct HikerRoutesTests {
         }
         func takeBack(_ id: PublishedRoute.ID, as session: String) async throws(RouteBoxProblem) {
             try ask("take-back")
+            if notTheirs.withLock({ $0.contains(id) }) { throw .refused }
             gone.withLock { _ = $0.insert(id) }
         }
         func standing(as session: String) async throws(RouteBoxProblem) -> Standing {
             try ask("standing")
-            return Standing(blocked: false, routes: [])
+            return Standing(
+                blocked: false,
+                routes: there.withLock { $0.map { .init(id: $0, name: nil, state: "published", reason: nil) } })
         }
         func report(_ id: PublishedRoute.ID, for reason: String) async throws(RouteBoxProblem) {
             try ask("report \(id) \(reason)")
@@ -47,7 +53,7 @@ struct HikerRoutesTests {
         }
     }
     private final class Safe: SessionSafe {
-        let kept = Mutex<AccountSession?>(AccountSession(key: "old", account: nil))
+        let kept = Mutex<AccountSession?>(AccountSession(key: "old", account: "old"))
         var session: AccountSession? { kept.withLock { $0 } }
         func keep(_ session: AccountSession?) throws { kept.withLock { $0 = session } }
     }
@@ -323,18 +329,30 @@ struct HikerRoutesTests {
         parts.mine.disk.willWrite = { if isFull.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) } }
         let store = RouteStore(root: URL.temporaryDirectory.appending(path: UUID().uuidString))
         let hikers = HikerRoutes(parts)
-        hikers.mayConnect = { false }
+        hikers.mayConnect = { true }
         let own = Route(name: "Evening loop", savedAt: 1, line: places)
         try store.save(own)
         isFull.withLock { $0 = false }
+        try await hikers.signIn()
         try hikers.publish(offer(), of: own.id)
+        try await until { hikers.mine.map(\.state) == [.waiting] && !hikers.isBusy }
+        hikers.mayConnect = { false }
         isFull.withLock { $0 = true }
 
         #expect(throws: HikerRoutes.StillThere.self) { try hikers.forget(own.id) { try store.delete(own) } }
-        #expect(store.all().map(\.id) == [own.id] && hikers.mine.map(\.state) == [.sending])
+        #expect(store.all().map(\.id) == [own.id] && hikers.mine.map(\.state) == [.waiting])
         isFull.withLock { $0 = false }
         try hikers.forget(own.id) { try store.delete(own) }
         #expect(store.all().isEmpty && hikers.mine.map(\.state) == [.takingBack])
+    }
+
+    /// Nobody has it, so nothing waits for a connection or a sign-in.
+    @Test func whatNeverLeftIsGoneWithItsRoute() throws {
+        routes.mayConnect = { false }
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try routes.forget(id) {}
+        #expect(routes.mine.isEmpty && asked.isEmpty)
     }
 
     /// Not here either.
@@ -393,6 +411,82 @@ struct HikerRoutesTests {
         await #expect(throws: HikerRoutes.AnotherAccount.self) { _ = try await other.deleteAccount() }
         #expect(other.isSignedIn && !other.isLeaving && other.mine.map(\.state) == [.waiting])
         #expect(!asked.contains("delete"))
+    }
+
+    /// The answer for one account says nothing about what was published with another.
+    @Test func whatWasPublishedWithAnotherAccountIsNotForgotten() async throws {
+        try await routes.signIn()
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try await until { routes.mine.first?.state == .waiting && !routes.isBusy }
+        let other = HikerRoutes(
+            HikerRoutes.parts(in: folder, keys: [], box: box, safe: safe, signIn: Apple(user: "b")),
+            pause: .milliseconds(100))
+        other.mayConnect = { true }
+        other.isInFront = true
+        try await other.signIn()
+        let entry = try #require(other.entry(of: id))
+        #expect(other.isOfAnother(entry) && other.short(entry) == "Not known" && !other.needsOtherAccount)
+        // By itself it doesn't even ask about that one.
+        other.cameToFront()
+        try await until { !other.isBusy }
+        #expect(!asked.contains("standing"))
+        other.run(.standing)
+        try await until { asked.contains("standing") && !other.isBusy }
+        #expect(other.mine == [entry])
+
+        try other.takeBack(entry.id)
+        try await until { !other.isBusy }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(other.mine.map(other.short) == ["Taking it back"] && other.needsOtherAccount && other.problem == nil)
+        #expect(!asked.contains("take-back"))
+        #expect(PublishWords.ofAnother(.takingBack) != PublishWords.ofAnother(.waiting))
+        try await routes.signIn()
+        routes.run()
+        try await until { routes.mine.isEmpty }
+        #expect(asked.last == "take-back" && !routes.needsOtherAccount)
+    }
+
+    /// From before it was kept with which account it was published. Nothing that was known then counts any more.
+    @Test func howOneOfAnUnknownAccountStandsIsNotKnown() async throws {
+        try await routes.signIn()
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try await until { routes.mine.first?.state == .waiting && !routes.isBusy }
+        let file = folder.appending(path: "mine.json")
+        var all = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var entry = try #require((all["entries"] as? [[String: Any]])?.first)
+        #expect(entry.removeValue(forKey: "account") != nil)
+        (entry["state"], all["entries"]) = ("published", [entry])
+        try JSONSerialization.data(withJSONObject: all).write(to: file)
+        routes.look()
+        let old = try #require(routes.entry(of: id))
+        #expect(routes.short(old) == "Not known" && routes.whyNotKnown(old) == PublishWords.ofUnknown)
+        // This account doesn't have it. That doesn't say that it's gone.
+        routes.run(.standing)
+        try await until { asked.contains("standing") && !routes.isBusy }
+        #expect(routes.mine == [old])
+
+        box.notTheirs.withLock { $0 = [old.id] }
+        try routes.takeBack(old.id)
+        try await until { routes.needsOtherAccount && !routes.isBusy }
+        #expect(routes.mine.first.flatMap(routes.whyNotKnown) == PublishWords.ofAnother(.takingBack))
+        // The right one.
+        box.notTheirs.withLock { $0 = [] }
+        try safe.keep(AccountSession(key: "session", account: "another"))
+        routes.run()
+        try await until { routes.mine.isEmpty }
+    }
+
+    @Test func theAccountThatHasItSaysHowItStands() async throws {
+        try await routes.signIn()
+        try routes.publish(offer(), of: UUID())
+        try await until { routes.mine.first?.state == .waiting && !routes.isBusy }
+        let id = try #require(routes.mine.first?.id)
+        box.there.withLock { $0 = [id] }
+        routes.run(.standing)
+        try await until { routes.mine.first?.state == .published && !routes.isBusy }
+        #expect(routes.mine.map(routes.short) == ["Published"] && routes.mine.compactMap(routes.whyNotKnown).isEmpty)
     }
 
     /// Photos can need the folder when there is no route. Without them, signing in leaves nothing behind that wasn't there before.

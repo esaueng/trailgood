@@ -253,6 +253,91 @@ final class PublishUITests: XCTestCase {
         XCTAssertEqual(try hikers.arrived().count, 0)
     }
 
+    /// It isn't gone, and only the account that it was published with can take it back.
+    func testARouteOfAnotherAppleAccount() throws {
+        let (edition, hikers) = try world()
+        let app = app(edition, hikers, opening: "Evening walk")
+        app.launch()
+        saveTheRoute("Evening walk", in: app)
+        openPublishing(in: app)
+        publish(in: app)
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        try hikers.set("out", true)
+        openTheAccount(in: app)
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in'")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        try hikers.signsIn(as: "another")
+        scroll(to: again, in: app)
+        again.tap()
+        tapApple(in: app)
+        let row = app.buttons["Evening walk, Not known"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(again.exists)
+        bringUp(row, in: app)
+        row.tap()
+        XCTAssertTrue(state("Not known whether it’s there", in: app).waitForExistence(timeout: 10))
+        keepPicture(of: app, "18 Published with another Apple Account, light, L")
+        app.buttons["Take it back"].tap()
+        XCTAssertTrue(state("Waiting for another account", in: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 1)
+        XCTAssertFalse(hikers.asked.contains("take-back"))
+        keepPicture(of: app, "19 Waiting for another Apple Account, light, L")
+
+        // The other page says it too.
+        openTheAccount(in: app)
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sign in with another account'"))
+            .firstMatch
+        scroll(to: other, in: app)
+        keepPicture(of: app, "20 Account with a route of another one, light, L")
+        try hikers.signsIn(as: "hiker")
+        other.tap()
+        tapApple(in: app)
+        XCTAssertTrue(other.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 0)
+        XCTAssertFalse(app.buttons["Evening walk, Taking it back"].exists)
+    }
+
+    /// Published before TrailGood kept with which Apple Account. Signing in with the right one says how it stands.
+    func testARouteFromBeforeTheAccountWasKept() throws {
+        let (edition, hikers) = try world()
+        let app = app(edition, hikers, opening: "Evening walk")
+        app.launch()
+        saveTheRoute("Evening walk", in: app)
+        openPublishing(in: app)
+        publish(in: app)
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        app.terminate()
+        try hikers.forgetWhoseTheyAre()
+        try hikers.set("out", true)
+        app.launchEnvironment["TRAILS_ROUTE"] = nil
+        app.launch()
+        openTheRoute("Evening walk", in: app)
+        openPublishing(in: app)
+        XCTAssertTrue(state("Not known whether it’s there", in: app).waitForExistence(timeout: 10))
+        let signIn = app.buttons["Sign in"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Take it back"].exists)
+        keepPicture(of: app, "21 Published before the account was kept, light, L")
+
+        // With another one it stays like that.
+        try hikers.signsIn(as: "another")
+        signIn.tap()
+        tapApple(in: app)
+        let again = app.buttons["Sign in with another account"]
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        XCTAssertTrue(state("Not known whether it’s there", in: app).exists)
+        try hikers.signsIn(as: "hiker")
+        again.tap()
+        XCTAssertTrue(app.buttons["apple"].firstMatch.waitForExistence(timeout: 10))
+        keepPicture(of: app, "22 Sign in with the account that has it, light, L")
+        tapApple(in: app)
+        XCTAssertTrue(state("Waiting for a person", in: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(try hikers.arrived().count, 1)
+        XCTAssertFalse(hikers.asked.contains("take-back"))
+    }
+
     /// Whoever asks for the account to be deleted doesn't want to publish what still waits, also when that doesn't work.
     func testWhatStillWaitedIsNotPublishedAfterADeletion() throws {
         let (edition, hikers) = try world()
@@ -634,12 +719,14 @@ extension XCTestCase {
 struct TestHikers {
     private let folder: URL
     private let own: URL
+    private let phone: URL
     private let key = Curve25519.Signing.PrivateKey()
 
     init(next edition: TestEdition) throws {
         let test = edition.folder.deletingLastPathComponent()
         folder = test.appending(path: "Routes", directoryHint: .isDirectory)
         own = test.appending(path: "OwnRoutes", directoryHint: .isDirectory)
+        phone = test.appending(path: "RoutesOnPhone", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try publish([])
     }
@@ -657,6 +744,16 @@ struct TestHikers {
 
     /// The Apple Account of the iPhone from now on. It is "hiker" before that.
     func signsIn(as user: String) throws { try Data(user.utf8).write(to: folder.appending(path: "user")) }
+
+    /// What the app knew before it kept with which account a route was published.
+    func forgetWhoseTheyAre() throws {
+        let file = phone.appending(path: "mine.json")
+        var all = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let entries = try XCTUnwrap(all["entries"] as? [[String: Any]])
+        XCTAssertTrue(entries.allSatisfy { $0["account"] != nil })
+        all["entries"] = entries.map { $0.filter { $0.key != "account" } }
+        try JSONSerialization.data(withJSONObject: all).write(to: file)
+    }
 
     /// What the app has asked for.
     var asked: [String] {

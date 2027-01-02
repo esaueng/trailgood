@@ -87,10 +87,17 @@ final class TrailPhotosUITests: XCTestCase {
     /// A newer list takes it away while the hiker says why. What they said isn't about the one that shows then.
     func testAReportIsAboutThePhotoThatWasOpen() throws {
         let (edition, hikers) = try world()
-        let ids = try hikers.publish([0.1, 0.4, 0.7].map { (Self.ridge, along($0)) })
+        // Each from another month, to tell them apart. Which way round the trail goes is up to the app.
+        let ids = try hikers.publish(
+            [0.1, 0.4, 0.7].map { (Self.ridge, along($0)) }, months: ["2026-10", "2026-11", "2026-12"])
         let app = app(edition, hikers)
         app.launch()
         openTheTrail(in: app)
+        let month = app.staticTexts["trail-photo-month"]
+        func shown() throws -> String {
+            ids[try XCTUnwrap(["October 2026", "November 2026", "December 2026"].firstIndex(of: month.label))]
+        }
+        var reported: String?
         let first = photos(in: app).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 30), "Asked for: \(hikers.asked)")
         bringUp(app.staticTexts["Photos from hikers"], in: app)
@@ -101,10 +108,12 @@ final class TrailPhotosUITests: XCTestCase {
         for (button, isReport) in [("Report this photo", true), ("Hide this photo", false)] {
             XCTAssertTrue(app.buttons[button].wait(for: \.isHittable, toEqual: true, timeout: 5))
             let asked = hikers.asked.count { $0 == "list" }
+            let this = try shown()
+            if isReport { reported = this }
             app.buttons[button].tap()
             let act = app.buttons[isReport ? "Somebody can be recognized" : "Hide"]
             XCTAssertTrue(act.waitForExistence(timeout: 5))
-            try hikers.takeDown(ids[isReport ? 0 : 1])
+            try hikers.takeDown(this)
             XCUIDevice.shared.press(.home)
             sleep(1)
             app.activate()
@@ -114,14 +123,16 @@ final class TrailPhotosUITests: XCTestCase {
             XCTAssertTrue(large.wait(for: \.words, toEqual: isReport ? "1 of 2" : "1 of 1", timeout: 5), large.words)
             sleep(2)
             XCTAssertEqual(large.words, isReport ? "1 of 2" : "1 of 1")
+            XCTAssertNotEqual(try shown(), this)
         }
-        XCTAssertEqual(hikers.asked.filter { $0.hasPrefix("report") }, ["report \(ids[0]) person"])
+        XCTAssertEqual(hikers.asked.filter { $0.hasPrefix("report") }, ["report \(reported ?? "") person"])
     }
 
     func testTheSignsOnTheMapOpenThem() throws {
         let (edition, hikers) = try world()
         try hikers.publish([0.2, 0.2005, 0.5].map { (Self.ridge, along($0)) })
-        let app = app(edition, hikers)
+        // The signs are found by their color.
+        let app = app(edition, hikers, ["-colors", "light"])
         app.launch()
         open("Norway Ridge Pathway", in: app)
         let map = app.descendants(matching: .any)["map"].firstMatch
@@ -497,7 +508,9 @@ struct TestTrailPhotos {
 
     /// In place of the list that was there. Gives their IDs.
     @discardableResult
-    func publish(_ photos: [(trail: String, place: XCTestCase.Place)], isLarge: Bool = false) throws -> [String] {
+    func publish(
+        _ photos: [(trail: String, place: XCTestCase.Place)], isLarge: Bool = false, months: [String] = []
+    ) throws -> [String] {
         let entries = try photos.enumerated().map { index, photo -> [String: Any] in
             let size =
                 index.isMultiple(of: 3) ? CGSize(width: 960, height: 1280) : CGSize(width: 1280, height: 960)
@@ -508,7 +521,8 @@ struct TestTrailPhotos {
             return [
                 "id": id, "trail": photo.trail,
                 "at": [photo.place.latitude, photo.place.longitude].map { ($0 * 10_000).rounded() / 10_000 },
-                "month": "2026-12", "sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                "month": months.indices.contains(index) ? months[index] : "2026-12",
+                "sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                 "bytes": data.count, "width": Int(shown.width), "height": Int(shown.height),
             ]
         }

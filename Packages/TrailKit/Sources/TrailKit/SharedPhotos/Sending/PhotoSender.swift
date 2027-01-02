@@ -85,7 +85,7 @@ public actor PhotoSender {
             for entry in try sent.waiting(as: safe.session) where entry.state == .sending {
                 try await send(entry.id, mayConnect)
             }
-            if asksHowTheyStand, safe.session?.account != nil { try await askHowTheyStand(mayConnect) }
+            if asksHowTheyStand, safe.session != nil { try await askHowTheyStand(mayConnect) }
         } catch let error as SentPhotoProblem { problem = error } catch is CancellationError { return nil } catch {
             // The file can't be read or changed now.
             problem = .notNow
@@ -100,17 +100,16 @@ public actor PhotoSender {
         guard await mayConnect(), !Task.isCancelled else { throw CancellationError() }
     }
 
-    /// The session, and whose it is. Without that nobody could tell later with which account to take a photo back.
-    private func signedIn() throws -> (session: AccountSession, account: String) {
-        guard let session = safe.session, let account = session.account else { throw SentPhotoProblem.signIn }
-        return (session, account)
+    private func signedIn() throws -> AccountSession {
+        guard let session = safe.session else { throw SentPhotoProblem.signIn }
+        return session
     }
 
     private func send(_ id: PhotoForOthers.ID, _ mayConnect: @Sendable () async -> Bool) async throws {
         try await check(mayConnect)
-        let (session, account) = try signedIn()
+        let session = try signedIn()
         // As it is now, not as it was when the round began.
-        if let now = try sent.sendNow(id, as: account) {
+        if let now = try sent.sendNow(id, as: session.account) {
             do throws(SentPhotoProblem) {
                 try await box.send(now.photo, asked: now.asked, as: session.key)
                 try? sent.became(id, .waiting)
@@ -119,9 +118,9 @@ public actor PhotoSender {
                 switch error {
                 case .refused: try sent.became(id, .notTaken(.other))
                 // Each of the others is a large file that would go for nothing.
-                case .tooMany: try sent.allStay(.tooMany, of: account)
-                case .blocked: try sent.allStay(.blocked, of: account)
-                case .ask: try sent.allStay(.ask, of: account)
+                case .tooMany: try sent.allStay(.tooMany, of: session.account)
+                case .blocked: try sent.allStay(.blocked, of: session.account)
+                case .ask: try sent.allStay(.ask, of: session.account)
                 case .noConnection, .notNow, .signIn: throw error
                 }
             }
@@ -130,9 +129,9 @@ public actor PhotoSender {
     }
 
     private func askHowTheyStand(_ mayConnect: @Sendable () async -> Bool) async throws {
-        let (session, account) = try signedIn()
+        let session = try signedIn()
         try await check(mayConnect)
-        try sent.take(try await box.standing(as: session.key), of: account)
+        try sent.take(try await box.standing(as: session.key), of: session.account)
         try await takeBackAll(mayConnect)
     }
 
@@ -149,7 +148,7 @@ public actor PhotoSender {
         }
         guard try isToGo(safe.session) else { return }
         try await check(mayConnect)
-        let (session, _) = try signedIn()
+        let session = try signedIn()
         guard try isToGo(session) else { return }
         do throws(SentPhotoProblem) { try await box.takeBack(id, as: session.key) } catch {
             // It isn't ours, so there is nothing to take back.
