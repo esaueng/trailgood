@@ -28,6 +28,10 @@ struct MapsView: View {
         SheetPage {
             SettingsTitle(title: "Maps on this iPhone")
             Text(summary).foregroundStyle(.ink).padding(.top, 2).accessibilityIdentifier("map-space")
+            if model.trailPhotos.bytes > 0 {
+                Text("Photos from hikers take \(Units.size(model.trailPhotos.bytes)) more.").foregroundStyle(.ink)
+                    .accessibilityIdentifier("photo-space")
+            }
             card.padding(.top, 14)
             GroupName("All regions")
         } content: {

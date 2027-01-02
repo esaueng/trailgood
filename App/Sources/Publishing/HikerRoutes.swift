@@ -2,6 +2,17 @@ import Foundation
 import Observation
 import TrailKit
 
+/// What else the same account is for: photos of hikes. It rests, goes on and ends together with the routes.
+@MainActor
+protocol SameAccount: AnyObject {
+    var isInFront: Bool { get set }
+    func cameToFront()
+    func run()
+    func stop()
+    /// Nothing of it is on its way while the account is deleted, and nothing of it is left here after that.
+    func deleting(_ account: String, _ delete: @escaping @Sendable () async throws -> Bool) async throws -> Bool
+}
+
 /// Routes that hikers offer to each other: those of others, which are all on this iPhone, and what became of the hiker's own. Nothing
 /// is sent before a tap on "Publish" or "Report", and nothing connects during a hike. share/README.md has the contract.
 @MainActor @Observable
@@ -11,6 +22,7 @@ final class HikerRoutes {
         var mine: OfferedRoutes
         var shelf: RouteShelf
         var publisher: RoutePublisher
+        var safe: any SessionSafe
         var signIn: any AppleSignIn
     }
 
@@ -24,6 +36,8 @@ final class HikerRoutes {
     /// The hiker's own ones that are gone, for as long as the app runs. A list that is being read just then still has them.
     @ObservationIgnored private var gone: Set<PublishedRoute.ID> = []
     private(set) var isSignedIn = false
+    /// With which account, as in `SignInProof`. Nil also for a session from before that was kept.
+    private(set) var signedInAs: String?
     /// The account was to be deleted, and nobody knows whether that went through.
     private(set) var isLeaving = false
     /// Why something of the hiker's own still waits, or isn't known.
@@ -32,10 +46,18 @@ final class HikerRoutes {
     private var rounds = 0
     var isBusy: Bool { rounds > 0 }
     var isOffered: Bool { parts != nil }
+    /// Where the session of the account is.
+    var safe: (any SessionSafe)? { parts?.safe }
+    @ObservationIgnored weak var other: (any SameAccount)?
     /// Not during a hike, and not before the app knows whether there is one.
     @ObservationIgnored var mayConnect: @MainActor () -> Bool = { false }
     /// Only then it tries again by itself.
-    @ObservationIgnored var isInFront = false { didSet { if !isInFront { next?.cancel() } } }
+    @ObservationIgnored var isInFront = false {
+        didSet {
+            if !isInFront { next?.cancel() }
+            other?.isInFront = isInFront
+        }
+    }
     /// The next try, while something waits.
     @ObservationIgnored private var next: Task<Void, Never>?
     /// When it last asked by itself how the hiker's own ones stand. Each time tells the service that this account is there.
@@ -71,7 +93,7 @@ final class HikerRoutes {
         let (mine, shelf) = (OfferedRoutes(folder: folder), RouteShelf(folder: folder, keys: keys))
         return Parts(
             mine: mine, shelf: shelf, publisher: RoutePublisher(mine: mine, shelf: shelf, box: box, safe: safe),
-            signIn: signIn)
+            safe: safe, signIn: signIn)
     }
 
     // MARK: Of others
@@ -126,6 +148,13 @@ final class HikerRoutes {
     func signIn() async throws {
         guard let parts else { return }
         try await parts.publisher.signIn(try await proof(parts.signIn), mayConnect: isFree)
+        if other != nil { try? parts.mine.keepFolder() }
+        look()
+    }
+
+    /// Something else of the account has gone on, so it isn't to be deleted any more.
+    func goesOn() throws {
+        try parts?.publisher.goesOn()
         look()
     }
 
@@ -161,11 +190,24 @@ final class HikerRoutes {
         var errorDescription: String? { "It’s still here, as we couldn’t take it back from other hikers. \(reason)" }
     }
 
+    struct AnotherAccount: LocalizedError {
+        var errorDescription: String? {
+            "That’s another Apple Account than the one you’re signed in with, so nothing was deleted. Use the one you’re signed in with."
+        }
+    }
+
     /// - Returns: Whether Apple has ended the sign-in too.
     func deleteAccount() async throws -> Bool {
         guard let parts else { return true }
         defer { look() }
-        return try await parts.publisher.deleteAccount(try await proof(parts.signIn), mayConnect: isFree)
+        let (publisher, proof, isFree) = (parts.publisher, try await proof(parts.signIn), isFree)
+        // The service would delete that one, and here it would look as if it were this one.
+        if publisher.isOfAnother(proof) { throw AnotherAccount() }
+        let delete: @Sendable () async throws -> Bool = {
+            try await publisher.deleteAccount(proof, mayConnect: isFree)
+        }
+        if let other { return try await other.deleting(proof.account, delete) }
+        return try await delete()
     }
 
     // MARK: Rounds
@@ -177,10 +219,12 @@ final class HikerRoutes {
             wish.insert(.standing)
         }
         run(wish)
+        other?.cameToFront()
     }
 
     /// Tries what waits. Without anything that waits, and without a wish, it connects to nothing.
     func run(_ wish: RoutePublisher.Wish = []) {
+        other?.run()
         guard let parts else { return }
         look()
         guard mayConnect() else { return tryLater() }
@@ -210,10 +254,13 @@ final class HikerRoutes {
     }
 
     /// A hike begins. What is on its way stops at once, and is tried again after the hike.
-    func stop() { parts?.publisher.stop() }
+    func stop() {
+        parts?.publisher.stop()
+        other?.stop()
+    }
 
     /// When they can't be read now, they are as they were.
-    private func look() {
+    func look() {
         guard let parts else { return }
         let now = (try? parts.mine.entries) ?? mine
         // Before they are missing from the hiker's own.
@@ -222,14 +269,15 @@ final class HikerRoutes {
         if others.all.contains(where: { gone.contains($0.id) }) { others = others.without(gone) }
         mine = now
         if let now = try? parts.mine.isLeaving { isLeaving = now }
-        isSignedIn = parts.publisher.isSignedIn
+        let session = parts.safe.session
+        (isSignedIn, signedInAs) = (session != nil, session?.account)
     }
 }
 
 #if DEBUG
     /// A folder in place of the service and of Apple, for UI tests and pictures. What others have published is in `list.json`, signed
     /// with the key of the test. A file named `offline` means that there is no connection, `full` that the service takes nothing now,
-    /// `cancel` that the hiker doesn't sign in, and `out` that the session has ended. What arrives is in `<id>.json`, and
+    /// `cancel` that the hiker doesn't sign in, and `out` that the session has ended. `user` says which Apple Account it is. What arrives is in `<id>.json`, and
     /// `<id>.state` says what became of it, such as `refused closed`.
     struct TestRouteBox: RouteBox {
         private let folder: URL
@@ -280,7 +328,7 @@ final class HikerRoutes {
             note("sign-in")
             try connect()
             try? FileManager.default.removeItem(at: url("out"))
-            return "session"
+            return "session of \(proof.account)"
         }
 
         func publish(_ route: PublishedRoute, as session: String) async throws(RouteBoxProblem) {
@@ -346,7 +394,8 @@ final class HikerRoutes {
 
             func ask() async throws(SignInTrouble) -> SignInProof {
                 if box.isThere("cancel") { throw .cancelled }
-                return SignInProof(token: "token", nonce: .init(), code: "code")
+                let user = (try? String(contentsOf: box.url("user"), encoding: .utf8)) ?? "hiker"
+                return SignInProof(token: "token", nonce: .init(), code: "code", user: user)
             }
         }
     }

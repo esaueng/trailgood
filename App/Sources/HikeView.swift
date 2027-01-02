@@ -50,6 +50,9 @@ private struct HikePage: View {
     @Environment(\.isOpen) private var isOpen
     /// The place under the finger on the elevation.
     @State private var spot: Coordinate?
+    /// Of other hikers.
+    @State private var photos: [PlacedPhoto] = []
+    @State private var photo: OpenTrailPhoto?
 
     var body: some View {
         SheetPage {
@@ -69,6 +72,7 @@ private struct HikePage: View {
                 ElevationBlock(hike: hike, spot: $spot)
                 TrailWeather(hike: hike, time: time?.time)
                 DaylightBlock(hike: hike, time: time, isToldAbove: hike.access.status != .closed)
+                TrailPhotosBlock(trail: hike.name, photos: photos) { photo = OpenTrailPhoto(id: $0) }
                 HikerRoutesBlock(hike: hike)
                 facts
                 if !hike.issues.isEmpty {
@@ -85,9 +89,11 @@ private struct HikePage: View {
             MapScene(
                 trails: .init(without: isOnMap ? [hike.id] : []),
                 walk: isOnMap ? MapScene.Walk(hike: hike, closedByOthers: closedByOthers) : nil,
-                spot: spot, label: mapLabel),
+                trailPhotos: photos.isEmpty ? nil : .init(photos: photos), spot: spot,
+                label: mapLabel + TrailPhotoWords.onMap(photos.count)),
             MapArea(around: hike.lines.joined()).map(MapCamera.around) ?? .free
         )
+        .trailPhotos(on: hike, $photos, open: $photo)
         .task(id: isOpen) { if isOpen { await model.whereabouts.keepLooking() } }
     }
 

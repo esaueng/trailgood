@@ -112,6 +112,7 @@ letter: "Start hike". No exclamation marks.
 | All trails here, 11.6 mi | 11.6 mi hike |
 | Your own way (the part of a route that goes where you once walked, on no trail we know) | Off-trail, custom path |
 | From a hiker, Routes from hikers | Community, user route, by Anna |
+| Photos from hikers, and the month of each | Recent photos, current conditions, live |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
 | Dirt path | Dirt Natural |
@@ -485,6 +486,19 @@ sheet and the camera. The map itself is never a new one.
   on Care ground: "It's dark now. It gets light at about 7:40 AM."
 - Next to the close button are the star, which makes the trail a favorite, and the share button. A trail is sent as a link
   with its name and place, and nothing about closures: the phone that opens it has its own, and may have newer ones.
+- **Photos from hikers** are a row in the order along the trail, after daylight: squares of 92 points, each with its month,
+  "Dec 2026". Without any there is no row, and nothing says that there is none. Under it: "Each shows how it was that month, and
+  not that the trail is open now." A photo never counts as a sign that something is open, dry or cleared.
+  - A tap opens one as large as the screen, and swiping goes to the next. Under it are the month, "From a hiker, 1.2 mi from the
+    start", and that it shows how it was then. In a trail system, and where a part is closed, nobody can say how far it is from
+    the start, so it says nothing about that.
+  - "Report this photo" asks why, in plain words, and sends that without an account. "Hide this photo" asks first and tells nobody.
+    Both take it from this iPhone at once and for good, also without a signal. Under them: "Are you in this photo? Ask us to
+    remove it", which leads to that part of the rules on trailgood.app.
+  - VoiceOver says what is known, as nobody has described the picture: "Photo from a hiker, on Norway Ridge Pathway, 1.2 miles
+    from the start, December 2026".
+  - They come ahead of time and never because somebody looks: over Wi-Fi only, for the regions whose maps are here. The switch
+    "Photos from hikers" in Settings, under the maps, says how much room they take. Turning it off deletes them.
 
 ### Plan
 
@@ -651,6 +665,36 @@ sheet and the camera. The map itself is never a new one.
     others are there all the same: "Couldn't load 2 photos. They may only be in iCloud. Try again with a connection."
   - When the watch brings more of the hike, its photos get their places anew on that line, by the same rules, also on an open page.
   - Say "changes nothing in Photos", never that the original is still there: the hiker can have deleted it.
+- **Showing photos to other hikers** is one quiet line, "Show photos to other hikers", under the photos of a finished hike. Nothing
+  else ever asks, and without a photo it isn't there. The line says how many were sent. It is switched off so far.
+  - First the hiker picks. Each photo has a round mark in its corner, and a picked one an edge of Lake. One that can't go is pale,
+    has no mark, and says why under it: "No place", "Not on a trail". A sentence under the pictures says what that means.
+  - Then each one stands by itself, exactly as others would get it: the very picture that goes, with its blurs, the spot on a small
+    map, the trail and the month. Only the last one has "Send", so nobody sends one that they haven't come by.
+  - The spot is the one of the walk, put on the nearest trail within 160 ft (50 m). A slider moves it along the way
+    walked, half a mile to both sides. The dot moves at once and the map stays.
+  - Faces and number plates are blurred before the hiker sees the photo. Always say that we can miss some. In "Blur more, or less"
+    the photo is as large as the screen: a tap adds a blur or takes one away, and two fingers look closer. Each blur has a white
+    edge there. What is under it is gone for good in the picture that goes, and still there in the hiker's own.
+  - Before the first photo, one screen says what the hiker agrees to, in four short parts: own photos that others may see,
+    no children and nobody who hasn't agreed, who looks at it before others do, and taking it back with the one exception. The
+    company that checks it is named there, as Apple asks for that. "How this works" has the rest, and "The rules for photos"
+    opens them on trailgood.app. Right over the button, and again each time over "Send", stands "By sending you agree to the
+    rules, and confirm that you're 18 or older and took this photo yourself." With the largest text the buttons are at the end
+    of it all. Changing what it says needs a new number in `HikerPhotos.asked` once anybody has said yes, and everybody is asked
+    again.
+  - "Sign in with Apple" comes only after that yes, with the account that routes have too.
+  - Each one says how it stands: "Not sent yet", "Waiting", "Shown to others", "Hidden while we look at it", "Can't be used",
+    "Taking it back". "Can't be used" always comes with its reason, in the words of `share/photos/words.js`, and never accuses:
+    the check can be wrong. Without a reason that the app knows it says only "We can't use this photo. Pick another one."
+  - "Photos you sent" under "Your data" has all of them, also from another iPhone, and the same account as "Published routes".
+  - Whoever signs in with another Apple Account still has what they sent with the one before. It says "Not known", as we can't
+    tell, and never that it is gone. Taking it back waits for the account that it was sent with, and the page says so.
+  - "Next" and "Send" only work once the very picture that goes is on the screen.
+  - If the list of what was sent is ever damaged, all of it is taken back, as some of it may already have been deleted here. The
+    page says that, and that they can be sent again.
+  - Removing a photo and deleting a hike take the sent copy back first, and the question says so. When that can't be written
+    down, the photo stays.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also
   right after the hike. Nothing else ever asks: no question, no badge, and nothing during a hike. The line says how it
   stands: "Waiting", "Sent", "Taken back".
@@ -1069,6 +1113,10 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   sign is left out where it would cover another one, and where only another trail on the same path says that less than
   100 ft of it are closed: the page of this one has no closure listed then.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
+- **Photos from hikers** are on the map only while the page of their trail is open: a small camera in Soft with an edge of Land, as
+  names have it, and next to it how many there are when it stands for more than one. They are never pictures, as the hiker's own
+  photos are. Two are at least 50 points apart, and from where a point is more than about 23 m there are none. Names of trails, closures,
+  parking and the start go first: where there is no room for both, the camera is left out. None is there during a hike.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.
   On the trail the way back and closed parts lie over the names, so that no name hides them.

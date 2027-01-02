@@ -61,7 +61,7 @@ final class AppModel {
     /// A hike that was never ended, from too long ago to go on without asking.
     var forgotten: HikeRecording? { didSet { if forgotten?.id != oldValue?.id { toWatch.lookAtMaps() } } }
     /// Nothing connects by itself then.
-    private var isOnAHike: Bool { session != nil || forgotten != nil || isBeginning }
+    var isOnAHike: Bool { session != nil || forgotten != nil || isBeginning }
     /// Why a hike could not start or be deleted, for an alert.
     var problem: String?
 
@@ -134,8 +134,12 @@ final class AppModel {
     let sending: Sending
     /// Routes that hikers offer to each other.
     let hikers = HikerRoutes()
+    /// The hiker's photos that other hikers may see.
+    let sentPhotos: PhotoSending
     /// The hiker's own photos of finished hikes.
     let photos: HikePhotos
+    /// Photos that other hikers took on the trails.
+    let trailPhotos = TrailPhotos()
     private let routeStore: RouteStore
 
     private let stars = Favorites(
@@ -167,6 +171,7 @@ final class AppModel {
         paces = Paces(hikes: store)
         sending = Sending(store)
         photos = HikePhotos(store)
+        sentPhotos = PhotoSending(hikers)
         favorites = stars.all
         let ownList: @Sendable () throws -> OwnList = { [routeStore, stars] in
             try OwnList(routes: routeStore, favorites: stars)
@@ -251,6 +256,7 @@ final class AppModel {
             search = await Self.search(in: edition)
             openingRoutes = Task(priority: .utility) { await openRoutes() }
             Task(priority: .utility) { await hikers.open() }
+            trailPhotos.follow(self)
             following = Task { for await edition in await library.editions() { await use(edition) } }
         } catch {
             // Saved hikes do not need the trails.
@@ -310,6 +316,7 @@ final class AppModel {
         // Before anything that takes a while, as the app can be left meanwhile.
         sending.isInFront = true
         hikers.isInFront = true
+        trailPhotos.isInFront = true
         await open()
         hasChanged()
         await library.appIsInFront(true)
@@ -320,6 +327,7 @@ final class AppModel {
         toWatch.lookAtMaps()
         if Date.now.timeIntervalSince(lookedAt) > Self.lookEvery { await update() }
         hikers.cameToFront()
+        trailPhotos.cameToFront()
         if case .ready = state, session == nil, forgotten == nil { await maps.renew() }
     }
 
@@ -327,6 +335,7 @@ final class AppModel {
     func wentAway() {
         sending.isInFront = false
         hikers.isInFront = false
+        trailPhotos.isInFront = false
         let app = UIApplication.shared
         // It ends long before iOS would.
         let time = app.beginBackgroundTask()
@@ -582,6 +591,7 @@ final class AppModel {
     func delete(_ recording: HikeRecording, alsoFromHealth: Bool = false) {
         do {
             try sending.stopSending { $0 == recording.id }
+            try sentPhotos.forget { $0 == recording.id }
             try store.delete(recording, alsoFromHealth: alsoFromHealth)
             walked[recording.id] = nil
             SmallMaps.shared.forget(recording.id)
@@ -636,6 +646,8 @@ final class AppModel {
     /// - Parameter alsoFromHealth: Offer it only when one of `recordings` has a `healthWorkout`.
     func deleteAllHikes(alsoFromHealth: Bool = false) async -> DeletedHikes {
         let underWay = Set([session?.recording.id, forgotten?.id].compactMap(\.self))
+        // First what others have of them, as nobody could take that back later.
+        do { try sentPhotos.forget { !underWay.contains($0) } } catch { return store.noneDeleted(except: underWay) }
         let deleted =
             (try? await sending.deleting({ !underWay.contains($0) }) {
                 await health.deleteAll(alsoFromHealth: alsoFromHealth, except: underWay)

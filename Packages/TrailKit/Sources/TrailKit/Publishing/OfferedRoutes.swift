@@ -194,6 +194,13 @@ public struct OfferedRoutes: Sendable {
     /// Before the service is asked to delete the account, as its answer may never come.
     func isToLeave(_ isLeaving: Bool) throws { try change { $0.isLeaving = isLeaving ? true : nil } }
 
+    /// Without the folder, the next start would take the session for one from before TrailGood was deleted here. Whoever has only sent
+    /// photos has no route in it.
+    public func keepFolder() throws {
+        try disk.makeFolder(folder)
+        try disk.excludeFromBackups(folder)
+    }
+
     /// The account is deleted. What was reported goes all the same: nobody needs an account for that.
     func forgetAll() throws { try change { ($0.entries, $0.isLeaving) = ([], nil) } }
 

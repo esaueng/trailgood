@@ -42,16 +42,28 @@ public struct SignInProof: Sendable {
     public var nonce: String
     /// For ending the sign-in, and only sent for that.
     public var code: String
+    /// Whose it is: the same each time for the same Apple Account, and only ever known on this iPhone. It is made of what Apple calls it.
+    public let account: String
 
-    public init(token: String, nonce: Nonce, code: String) {
+    public init(token: String, nonce: Nonce, code: String, user: String) {
         (self.token, self.nonce, self.code) = (token, nonce.value, code)
+        account = SHA256.hash(data: Data(user.utf8)).hex
     }
+}
+
+/// With which the service knows an account again.
+public struct AccountSession: Sendable, Equatable {
+    public var key: String
+    /// As in `SignInProof`. Nil for a session from before that was kept.
+    public var account: String?
+
+    public init(key: String, account: String?) { (self.key, self.account) = (key, account) }
 }
 
 /// Where the session is kept: the keychain, or a stand-in for tests.
 public protocol SessionSafe: Sendable {
-    var session: String? { get }
-    func keep(_ session: String?) throws
+    var session: AccountSession? { get }
+    func keep(_ session: AccountSession?) throws
 }
 
 /// Sends what the hiker offers, takes back and reports, and gets what others have published. Like `HikeSender` it only tries when it is
@@ -119,7 +131,7 @@ public actor RoutePublisher {
         var problem: RouteBoxProblem?
         do {
             try await send(mayConnect)
-            if wish.contains(.standing), let session = safe.session {
+            if wish.contains(.standing), let session = safe.session?.key {
                 try await check(mayConnect)
                 let standing = try await box.standing(as: session)
                 // As when it was taken back on another iPhone. The list here can still have it.
@@ -159,7 +171,7 @@ public actor RoutePublisher {
         }
         for entry in try mine.entries where [.sending, .takingBack].contains(entry.state) {
             try await check(mayConnect)
-            guard let session = safe.session else { throw RouteBoxProblem.signIn }
+            guard let session = safe.session?.key else { throw RouteBoxProblem.signIn }
             // As it is now, not as it was when the round began.
             if let now = try mine.sendNow(entry.id), let route = now.published {
                 do throws(RouteBoxProblem) {
@@ -190,6 +202,14 @@ public actor RoutePublisher {
 
     public nonisolated var isSignedIn: Bool { safe.session != nil }
 
+    /// The hiker goes on with the account, such as with a photo, and doesn't want to delete it any more.
+    public nonisolated func goesOn() throws { try mine.isToLeave(false) }
+
+    /// Whether that is another Apple Account than the one that the hiker is signed in with.
+    public nonisolated func isOfAnother(_ proof: SignInProof) -> Bool {
+        safe.session?.account.map { $0 != proof.account } ?? false
+    }
+
     /// Throws `.stopped` when a hike has begun, or begins meanwhile. Then the hiker isn't signed in.
     public func signIn(_ proof: SignInProof, mayConnect: @escaping @Sendable () async -> Bool) async throws {
         try await next { [box, safe, mine] in
@@ -197,7 +217,7 @@ public actor RoutePublisher {
                 try await Self.goOn(mayConnect)
                 let session = try await box.signIn(proof)
                 try await Self.goOn(mayConnect)
-                try safe.keep(session)
+                try safe.keep(AccountSession(key: session, account: proof.account))
                 // Whoever signs in again wants the account.
                 try? mine.isToLeave(false)
             }

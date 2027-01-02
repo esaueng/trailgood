@@ -77,6 +77,8 @@ struct MapScene: Equatable {
     /// What of a hike goes to TrailGood.
     var parting: Parting?
     var photos: Photos?
+    /// Of other hikers.
+    var trailPhotos: TrailPhotos?
     var you: You?
     /// During a hike the way back and closed parts lie over the names, those are larger, and a tap opens no other trail.
     var isOnTrail = false
@@ -166,6 +168,8 @@ final class MapModel {
     @ObservationIgnored var onBareMap: (Coordinate) -> Void = { _ in }
     /// The small picture on the map that was tapped. The screen that shows them opens it.
     var tappedPhoto: HikePhoto.ID?
+    /// The same for one of another hiker.
+    var tappedTrailPhoto: ListedPhoto.ID?
     /// The screen that is open takes the taps on the bare map. Else one puts everything but the map away.
     @ObservationIgnored var onPick: ((Coordinate) -> Void)?
     /// The small print on the map: how long its scale is, and whose map it is. Where each stands on the screen.

@@ -3,7 +3,9 @@ import TrailKit
 
 /// What the app says about the hiker's own photos.
 enum PhotoWords {
-    static let staysHere = "They stay on this iPhone. TrailGood keeps a smaller copy, and changes nothing in Photos."
+    static func staysHere(unlessSent canBeSent: Bool = false) -> String {
+        "They stay on this iPhone\(canBeSent ? ", unless you send one to other hikers" : ""). TrailGood keeps a smaller copy, and changes nothing in Photos."
+    }
 
     // MARK: Where
 

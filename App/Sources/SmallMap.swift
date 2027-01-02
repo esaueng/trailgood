@@ -51,12 +51,15 @@ final class SmallMaps {
         case route(RoutePlan)
         /// Where the hiker walked, on the trails of a hike when the data still has it. `read` reads the recording.
         case walked(HikeRecording.ID, on: Hike?, read: @MainActor () async -> [[Coordinate]])
+        /// These places on these trails, which the screen draws itself. `SmallMaps.point` says where they are.
+        case places([Coordinate], on: [Hike])
 
         var regions: Set<Region.ID> {
             switch self {
             case .hike(let hike): Set([hike.region].compactMap(\.self))
             case .route(let plan): plan.regions
             case .walked(_, let hike, _): Set([hike?.region].compactMap(\.self))
+            case .places(_, let hikes): Set(hikes.compactMap(\.region))
             }
         }
     }
@@ -80,6 +83,8 @@ final class SmallMaps {
                 case .route(let plan):
                     "route \(plan.id) \(plan.route.line.hashValue) \(edition) \(ground.name) \(look)"
                 case .walked(let id, _, _): "\(SmallMaps.walked(id)) \(edition) \(ground.name) \(look)"
+                case .places(let places, let hikes):
+                    "places \(places.hashValue) \(hikes.map(\.id)) \(edition) \(ground.name) \(look)"
                 }
         }
 
@@ -361,7 +366,7 @@ final class SmallMaps {
         let options = MLNMapSnapshotOptions(styleURL: url, camera: MLNMapCamera(), size: size)
         options.camera = MLNMapCamera(
             lookingAtCenter: Self.middle(of: bounds), acrossDistance: 1000, pitch: 0, heading: 0)
-        options.zoomLevel = Self.zoom(bounds, in: size, margin: short < 90 ? 11 : short * 0.15)
+        options.zoomLevel = Self.zoom(bounds, in: size, margin: Self.margin(in: size))
         options.scale = request.scale
         options.showsLogo = false
         options.showsAttribution = false
@@ -406,8 +411,26 @@ final class SmallMaps {
                 let around = short < 90 ? .init() : hike.map { Hike.Drawn($0, other: $0.lines) } ?? .init()
                 sketch.lines = [(around.other, .other), (around.otherDots, .otherDots), (walked, .walked)]
             }
+        case .places(let places, let hikes):
+            sketch.shown = [places]
+            sketch.lines = [(hikes.flatMap(\.lines), .walk)]
         }
         return sketch
+    }
+
+    /// Where this is on a map of `.places`, points from its upper left corner.
+    static func point(of place: Coordinate, among places: [Coordinate], in size: CGSize) -> CGPoint? {
+        guard let bounds = MLNCoordinateBounds(around: places) else { return nil }
+        let middle = middle(of: bounds)
+        let world = 512 * pow(2, zoom(bounds, in: size, margin: margin(in: size)))
+        return CGPoint(
+            x: size.width / 2 + (place.longitude - middle.longitude) / 360 * world,
+            y: size.height / 2 + (y(place.latitude) - y(middle.latitude)) * world)
+    }
+
+    private static func margin(in size: CGSize) -> Double {
+        let short = min(size.width, size.height)
+        return short < 90 ? 11 : short * 0.15
     }
 
     /// MapLibre has WebKit read the credit of each source as HTML, on the main thread and for every picture, also when it
