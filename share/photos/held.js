@@ -219,8 +219,9 @@ export async function tidyHeld(storage) {
  */
 async function destroy(storage, all, name) {
   const [id, came] = name.split("-");
-  const [about, destroyed] = [await jsonAt(storage, at(name, "about.json")), await jsonAt(storage, at(name, "destroyed.json"))];
-  const own = new Set([came, ...Object.values(about?.files ?? {}).map((file) => file?.sha256), ...(destroyed?.sha256 ?? [])]);
+  // What the check said has the one of the picture as it was drawn. It can have been damaged after that, and be whole in a copy.
+  const [about, destroyed, check] = await Promise.all(["about.json", "destroyed.json", `others/checks/${id}.json`].map((file) => jsonAt(storage, at(name, file))));
+  const own = new Set([came, check?.sha256, ...Object.values(about?.files ?? {}).map((file) => file?.sha256), ...(destroyed?.sha256 ?? [])].filter(Boolean));
   await remove(storage, name, Object.values(PICTURES).filter((file) => all.get(name)?.has(file)));
   for (const [folder, files] of all) {
     const gone = [];

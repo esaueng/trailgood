@@ -332,6 +332,9 @@ test("another photo that once had the same ID is kept when one is destroyed", as
   deletePhoto({ stores, published: id });
   const mine = await holdOne(stores, { id, account: "c".repeat(64) });
   await held.reportHeld(stores, mine.name, "10");
+  // One that doesn't even say which photo it is from.
+  const key = `v1/${name}/others/reports/${id}/intimate.json`;
+  before.set(key, stores.held.set(key, JSON.stringify({ format: 1, photo: { id }, picture: Buffer.from(drawing()).toString("base64") })));
   await held.destroyHeld(stores, mine.name);
   await held.tidyHeld(stores.held);
   assert.deepEqual((await held.readHeld(stores.held, mine.name)).pictures, []);
@@ -358,6 +361,20 @@ test("each copy is known by its own picture, whatever else was kept beside it", 
   assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), []);
   assert.equal(stores.held.files.get(old.key), old);
   assert.ok(copies.every((key) => stores.held.files.has(key)));
+});
+
+test("a whole copy goes too when the picture itself was damaged after that", async () => {
+  const { stores, name: other, published: id } = await withOthers();
+  const drawn = stores.photos.files.get(AT.picture(id)).saved;
+  await held.reportHeld(stores, other, "9");
+  stores.routes.files.delete(ROUTES.blocked(ACCOUNT));
+  stores.photos.set(AT.picture(id), drawn.slice(0, 50));
+  const name = await held.handOver(stores, id);
+  await held.reportHeld(stores, name, "10");
+  deletePhoto({ stores, published: id });
+  assert.deepEqual(picturesOf({ stores, came: drawn, drawn }), [`v1/${other}/others/pictures/${id}.jpg`]);
+  await held.destroyHeld(stores, name);
+  assert.deepEqual([picturesOf({ stores, came: drawn, drawn }), picturesOf({ stores, came: drawn.slice(0, 50), drawn: drawn.slice(0, 50) })], [[], []]);
 });
 
 test("one that nobody can read goes too, as the picture can be in it", async () => {
