@@ -7,8 +7,11 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "test": "pnpm page && node --test test/*.test.js",
-    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "check": "pnpm check:share && pnpm check:photos",
+    "check:share": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "check:photos": "wrangler deploy --dry-run --config photos/wrangler.jsonc --outdir .wrangler/dry-run",
     "look": "node look.js",
+    "measure": "node photos/measure.js",
     "page": "pnpm --dir review install --frozen-lockfile --ignore-scripts --silent",
     "review": "pnpm page && node review/review.js",
     "routes": "pnpm page && node routes/command.js",
