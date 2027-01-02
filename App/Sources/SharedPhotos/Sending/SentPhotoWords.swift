@@ -47,7 +47,7 @@ enum SentPhotoWords {
         ),
         (
             "How to take it back",
-            "On this hike’s page, or in Settings under “Your data”. It goes from other iPhones with their next look for new photos. Whoever has made a picture of it keeps that."
+            "On this hike’s page, or in Settings under “Your data”. It goes from other phones with their next look for new photos. Whoever has made a picture of it keeps that."
         ),
         // The law wants this said to whoever agrees to something here (47 U.S.C. § 230(d)).
         (
