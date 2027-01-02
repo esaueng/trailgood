@@ -9,19 +9,19 @@ struct SentPhotosView: View {
 
     private var sent: PhotoSending { model.sentPhotos }
 
+    private var text: String {
+        if sent.takesAllBack { return SentPhotoWords.isLost }
+        if !sent.entries.isEmpty { return "What others see of your photos, or may see soon." }
+        if !model.hikers.isSignedIn {
+            return "You’re not signed in. You only need that to send a photo, from the page of a hike."
+        }
+        return sent.loss != nil ? SentPhotoWords.wasLost : "You haven’t sent any photos."
+    }
+
     var body: some View {
         SheetPage {
             SettingsTitle(title: "Photos you sent")
-            Text(
-                !sent.entries.isEmpty
-                    ? "What others see of your photos, or may see soon."
-                    : sent.isLost
-                        ? "The list on this iPhone is damaged. Our server still knows which photos you sent, but not which hikes they are from."
-                        : model.hikers.isSignedIn
-                            ? "You haven’t sent any photos."
-                            : "You’re not signed in. You only need that to send a photo, from the page of a hike."
-            )
-            .foregroundStyle(.ink).padding(.top, 6).padding(.bottom, 10)
+            Text(text).foregroundStyle(.ink).padding(.top, 6).padding(.bottom, 10)
         } content: {
             if !sent.entries.isEmpty {
                 SettingsList { ForEach(sent.entries) { SentPhotoRow(entry: $0, edition: edition) } }
@@ -46,7 +46,7 @@ struct SentPhotoRow: View {
     private var isOfAnother: Bool { model.sentPhotos.isOfAnother(entry) }
     private var name: String {
         entry.trail.flatMap { edition?.outline($0)?.name }
-            ?? (entry.trail == nil && !model.sentPhotos.isLost ? "From another iPhone" : "A photo")
+            ?? (entry.trail == nil && model.sentPhotos.loss == nil ? "From another iPhone" : "A photo")
     }
     private var short: String {
         isUnsure || (isOfAnother && entry.state != .takingBack) ? "Not known" : entry.state.short

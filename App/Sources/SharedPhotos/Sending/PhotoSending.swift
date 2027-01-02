@@ -17,10 +17,8 @@ final class PhotoSending: SameAccount {
     private(set) var entries: [SentPhotos.Entry] = []
     /// The hiker has said yes to what is asked before the first photo.
     private(set) var isAgreed = false
-    /// The list on this iPhone was damaged, so nobody knows here which photo of which hike one is.
-    private(set) var isLost = false
-    /// Something of those has to be taken back, and only the service knows which ones there are.
-    private var takesBackUnknown = false
+    /// The list on this iPhone was damaged. Nil when it never was.
+    private(set) var loss: SentPhotos.Loss?
     /// Why something still waits, or isn't known.
     private(set) var problem: SentPhotoProblem?
     private var rounds = 0
@@ -92,16 +90,20 @@ final class PhotoSending: SameAccount {
     /// For sending. Whose photo one is has to be known then, for taking it back.
     var isSignedIn: Bool { account.signedInAs != nil }
 
+    /// For that reason everything that was sent before is being taken back.
+    var takesAllBack: Bool { loss?.isOpen(for: account.signedInAs) == true }
+
     /// Something waits until the hiker signs in again.
-    var needsSignIn: Bool { !account.isSignedIn && (takesBackUnknown || entries.contains(where: \.isWaiting)) }
+    var needsSignIn: Bool { !account.isSignedIn && (takesAllBack || entries.contains(where: \.isWaiting)) }
     /// Or until they sign in with the other account.
     var needsOtherAccount: Bool { entries.contains { $0.isWaiting && isOfAnother($0) } }
     /// Or for the service.
-    var isWaiting: Bool { takesBackUnknown || entries.contains { $0.isWaiting && !isOfAnother($0) } }
+    var isWaiting: Bool { takesAllBack || entries.contains { $0.isWaiting && !isOfAnother($0) } }
 
     /// For the question before the hiker deletes what these were made of. Nil when others have none of them.
     func textBeforeDeleting(_ entries: [SentPhotos.Entry]) -> String? {
-        SentPhotoWords.beforeDeleting(entries, ofAnother: entries.filter(isOfAnother), isLost: isLost)
+        takesAllBack
+            ? SentPhotoWords.allGo : SentPhotoWords.beforeDeleting(entries, ofAnother: entries.filter(isOfAnother))
     }
 
     /// A small picture of what was sent. There is none of one from another iPhone.
@@ -203,8 +205,7 @@ final class PhotoSending: SameAccount {
         guard let parts else { return }
         entries = (try? parts.sent.entries) ?? entries
         isAgreed = (try? parts.sent.isAgreed) ?? isAgreed
-        isLost = (try? parts.sent.isLost) ?? isLost
-        takesBackUnknown = (try? parts.sent.takesBackUnknown) ?? takesBackUnknown
+        do { loss = try parts.sent.loss } catch {}
     }
 }
 

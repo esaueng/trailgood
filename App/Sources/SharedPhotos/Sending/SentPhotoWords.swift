@@ -121,14 +121,7 @@ enum SentPhotoWords {
     ///
     /// - Parameters:
     ///   - ofAnother: Those that were sent with another Apple Account.
-    ///   - isLost: The list on this iPhone was damaged. Then it can be any of them.
-    static func beforeDeleting(
-        _ entries: [SentPhotos.Entry], ofAnother: [SentPhotos.Entry] = [], isLost: Bool = false
-    ) -> String? {
-        if isLost {
-            return
-                "TrailGood lost track of which hikes the photos you sent are from, so all of them are taken back too."
-        }
+    static func beforeDeleting(_ entries: [SentPhotos.Entry], ofAnother: [SentPhotos.Entry] = []) -> String? {
         func count(_ entries: [SentPhotos.Entry]) -> Int {
             entries.count { $0.state != .takingBack && !$0.state.isOver }
         }
@@ -145,6 +138,15 @@ enum SentPhotoWords {
             "The \(all) photos you sent to other hikers are taken back too. For \(later) of them you first have to sign in with the other Apple Account you sent them with."
         }
     }
+
+    // MARK: A damaged list
+
+    /// The same question, while every photo is being taken back anyway.
+    static let allGo = "All the photos you sent to other hikers are being taken back too."
+    static let isLost =
+        "The list of your photos on this iPhone was damaged. You may have deleted some of them already, so we’re taking all of them back. After that you can send them again."
+    static let wasLost =
+        "The list of your photos on this iPhone was damaged, so we took back what you had sent. You can send photos again from the page of a hike."
 
     // MARK: Another Apple Account
 

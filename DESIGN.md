@@ -691,6 +691,8 @@ sheet and the camera. The map itself is never a new one.
   - Whoever signs in with another Apple Account still has what they sent with the one before. It says "Not known", as we can't
     tell, and never that it is gone. Taking it back waits for the account that it was sent with, and the page says so.
   - "Next" and "Send" only work once the very picture that goes is on the screen.
+  - If the list of what was sent is ever damaged, all of it is taken back, as some of it may already have been deleted here. The
+    page says that, and that they can be sent again.
   - Removing a photo and deleting a hike take the sent copy back first, and the question says so. When that can't be written
     down, the photo stays.
 - **Helping the map with a hike.** One quiet line, "Help the map with this hike", at the end of a finished hike's page, also

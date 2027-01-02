@@ -119,14 +119,29 @@ public struct SentPhotos: Sendable {
 
     public enum Problem: Error { case notAgreed }
 
+    /// The list was damaged. So the service can have photos of which nobody knows here which ones they are, and whether the hiker had already
+    /// taken them back or deleted them. All of those are taken back: better too many go than one that is to go stays.
+    public struct Loss: Sendable, Codable, Hashable {
+        /// That is done with these accounts. Which ones there were isn't known here either.
+        fileprivate(set) var done: Set<String> = []
+
+        /// Whether it still has to be done with this account, or with any when nobody is signed in.
+        public func isOpen(for account: String?) -> Bool { account.map { !done.contains($0) } ?? done.isEmpty }
+    }
+
     fileprivate struct File: Codable, Equatable {
         /// The number of the text that the hiker has said yes to. Nil before that.
         var agreed: Int?
         var entries: [Entry] = []
-        /// It was damaged. So there can be photos at the service of which nobody knows here which photo of which hike they are.
-        var isLost: Bool?
-        /// The hiker has removed a photo or a hike since then, and others may still have something of it.
-        var takesBackUnknown: Bool?
+        var loss: Loss?
+    }
+    /// How it is on the disk. With the hash no damage goes unnoticed, also none that only changes a letter.
+    private struct Sealed: Codable {
+        var list: Data
+        var hash: String
+
+        init(_ list: Data) { (self.list, hash) = (list, SHA256.hash(data: list).hex) }
+        var isWhole: Bool { SHA256.hash(data: list).hex == hash }
     }
 
     /// Looking at the file and changing it is one step.
@@ -149,16 +164,11 @@ public struct SentPhotos: Sendable {
         }
     }
     public func isWaiting(as session: AccountSession? = nil) throws -> Bool {
-        try !waiting(as: session).isEmpty || takesBackUnknown
+        try !waiting(as: session).isEmpty || loss?.isOpen(for: session?.account) == true
     }
 
-    /// The list of what was sent was damaged. So when the hiker removes a photo or a hike, nobody can tell which of those that others have
-    /// it is, and all of them are taken back.
-    public var isLost: Bool { get throws { try Self.changes.withLock { _ in try read().isLost == true } } }
-    /// That has to be done, and first the service has to say which ones there are.
-    public var takesBackUnknown: Bool {
-        get throws { try Self.changes.withLock { _ in try read().takesBackUnknown == true } }
-    }
+    /// Nil when the list was never damaged.
+    public var loss: Loss? { get throws { try Self.changes.withLock { _ in try read().loss } } }
 
     /// Whether the hiker has said yes to what holds now. Nothing goes before that.
     public var isAgreed: Bool { get throws { try Self.changes.withLock { _ in try read().agreed == asked } } }
@@ -219,8 +229,6 @@ public struct SentPhotos: Sendable {
 
     private func forget(_ isToGo: (Entry) -> Bool) throws {
         try change { file in
-            // It can be one that isn't known any more. Better too many go than one that the hiker has deleted stays.
-            if file.isLost == true { file.takesBackUnknown = true }
             for entry in file.entries where isToGo(entry) {
                 file.letGo(entry.id)
                 for index in file.entries.indices where file.entries[index].id == entry.id {
@@ -309,11 +317,11 @@ public struct SentPhotos: Sendable {
             let there = Set(photos.map(\.id))
             file.entries.removeAll { $0.account == account && $0.state.isKnownThere && !there.contains($0.id) }
             if standing.blocked == true { file.stay(.blocked, of: account) }
-            if file.takesBackUnknown == true {
+            if file.loss?.isOpen(for: account) == true {
                 for entry in file.entries where entry.photo == nil && !entry.isOfAnother(than: account) {
                     file.letGo(entry.id)
                 }
-                (file.isLost, file.takesBackUnknown) = (nil, nil)
+                file.loss?.done.insert(account)
             }
         }
     }
@@ -334,7 +342,10 @@ public struct SentPhotos: Sendable {
 
     /// The account is deleted, and all of its photos with it. Whoever sends one after that is asked again.
     func forgetAll(of account: String) throws {
-        try change { file in file = File(entries: file.entries.filter { $0.isOfAnother(than: account) }) }
+        try change { file in
+            file = File(entries: file.entries.filter { $0.isOfAnother(than: account) }, loss: file.loss)
+            file.loss?.done.insert(account)
+        }
     }
 
     // MARK: The file
@@ -342,8 +353,11 @@ public struct SentPhotos: Sendable {
     private func read() throws -> File {
         let data: Data
         do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return File() }
-        // A damaged one can't be mended. The service still knows which photos there are, but not of which hikes.
-        return (try? JSONDecoder().decode(File.self, from: data)) ?? File(isLost: true)
+        // Nothing in a damaged one can be relied on. The service still knows which photos there are.
+        guard let sealed = try? JSONDecoder().decode(Sealed.self, from: data), sealed.isWhole else {
+            return File(loss: Loss())
+        }
+        return try JSONDecoder().decode(File.self, from: sealed.list)
     }
 
     private func prepare() throws {
@@ -358,7 +372,7 @@ public struct SentPhotos: Sendable {
             let result = try change(&file)
             if file != before {
                 try prepare()
-                try disk.write(JSONEncoder().encode(file), to: self.file)
+                try disk.write(JSONEncoder().encode(Sealed(JSONEncoder().encode(file))), to: self.file)
                 // Nobody needs the large one once it has left or stays here, and nothing of one that is gone.
                 let (large, small) = (Set(file.large), Set(file.entries.map(\.id)))
                 for id in before.large where !large.contains(id) { try? disk.remove(picture(id)) }
@@ -376,8 +390,6 @@ public struct SentPhotos: Sendable {
                 [self.file] + file.large.map(picture) + file.entries.map { small($0.id) }
             ).map(\.lastPathComponent)
             for url in disk.contents(of: folder) where !wanted.contains(url.lastPathComponent) {
-                // The service can still say which ones these are, and then the hiker sees them.
-                if file.isLost == true, url.lastPathComponent.hasSuffix("-small.jpg") { continue }
                 try? disk.remove(url)
             }
         }
@@ -404,32 +416,6 @@ extension SentPhotos.File {
         } else {
             entries.remove(at: index)
         }
-    }
-}
-
-extension SentPhotos.File {
-    private enum Key: CodingKey { case agreed, entries, isLost, takesBackUnknown }
-
-    /// Whatever can still be read of it. Of a photo that can't be read its ID is enough to take it back.
-    init(from decoder: any Decoder) throws {
-        struct Lenient: Decodable {
-            struct Name: Decodable { var id: PhotoForOthers.ID }
-            var entry: SentPhotos.Entry?
-            var isWhole = true
-            init(from decoder: any Decoder) throws {
-                do { entry = try SentPhotos.Entry(from: decoder) } catch {
-                    entry = (try? Name(from: decoder)).map { SentPhotos.Entry(id: $0.id, state: .waiting) }
-                    isWhole = false
-                }
-            }
-        }
-        let values = try decoder.container(keyedBy: Key.self)
-        let all = try values.decode([Lenient].self, forKey: .entries)
-        entries = all.compactMap(\.entry)
-        // Then they are asked again.
-        agreed = try? values.decodeIfPresent(Int.self, forKey: .agreed)
-        takesBackUnknown = try? values.decodeIfPresent(Bool.self, forKey: .takesBackUnknown)
-        isLost = all.allSatisfy(\.isWhole) ? try? values.decodeIfPresent(Bool.self, forKey: .isLost) : true
     }
 }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import Testing
@@ -420,53 +421,110 @@ struct PhotoSenderTests {
 
     // MARK: A damaged file
 
-    /// Nobody can tell any more which one the hiker has deleted. None of them may stay.
+    private var list: URL { folder.appending(path: "sent.json") }
+    private func damage() throws { try Data("{".utf8).write(to: list) }
+
+    /// Nobody can tell any more which ones the hiker has deleted or taken back before. None of them may stay.
     @Test func takesAllBackWhenTheListIsDamaged() async throws {
         let offers = (1...2).map { offer(UInt8($0)) }
         try sent.send(offers)
         await run()
-        #expect(try !sent.isLost)
-        try Data("{".utf8).write(to: folder.appending(path: "sent.json"))
-        // What can show the hiker which ones they are stays.
+        #expect(try sent.loss == nil && !sent.isWaiting())
+        // Without a connection, so it still waits when the list is damaged.
+        try sent.takeBack(offers[0].photo.id)
+        try damage()
         sent.tidy()
-        #expect(files == Set(["sent.json"] + offers.map { "\($0.photo.id)-small.jpg" }))
-        #expect(try sent.entries.isEmpty && sent.isLost && !sent.isWaiting())
-        await run(true)
-        #expect(try states == [.waiting, .waiting] && box.ids.count == 2 && sent.isLost)
+        #expect(files == ["sent.json"])
+        #expect(try sent.entries.isEmpty && !sent.isAgreed && sent.isWaiting(as: safe.session))
 
-        let (new, third) = (UUID(), offer(3))
+        // What is sent after that is known, and stays.
+        let new = offer(3)
         try sent.agree()
-        try sent.send([offer(of: new), third])
-        await run()
-        try sent.forget(photo: new)
-        #expect(try sent.isWaiting(as: safe.session))
-        // It can't ask now, and doesn't forget that.
+        try sent.send([new])
         box.state.withLock { $0.problems = [nil, .noConnection] }
         #expect(await run() == .noConnection)
         #expect(try sent.isWaiting() && box.ids.count == 3)
-        box.state.withLock { $0.standing = nil }
+        // Switched off it says nothing, and that isn't an answer.
+        let standing = box.state.withLock { state in
+            defer { state.standing = nil }
+            return state.standing
+        }
         await run()
-        #expect(try sent.isWaiting())
-        box.state.withLock { state in state.standing = state.photos.map { .init(id: $0.id, state: "published") } }
+        #expect(try sent.isWaiting(as: safe.session) && box.ids.count == 3)
+        box.state.withLock { $0.standing = standing }
+        // It can't take them back at once, and doesn't forget that.
+        box.state.withLock { $0.problems = [nil, .noConnection] }
+        #expect(await run() == .noConnection)
+        #expect(try states == [.waiting, .takingBack, .takingBack] && box.ids.count == 3)
         #expect(await run() == nil)
-        #expect(box.ids == [third.photo.id])
-        #expect(try sent.entries.map(\.photo) == [third.of] && !sent.isLost && !sent.isWaiting())
+        #expect(try box.ids == [new.photo.id] && sent.entries.map(\.photo) == [new.of] && !sent.isWaiting())
+        // That was it. What another iPhone sends later is left alone.
+        box.state.withLock { $0.standing?.append(.init(id: "other", state: "published")) }
+        await run(true)
+        #expect(try states == [.waiting, .published] && !sent.isWaiting())
     }
 
-    @Test func oneThatCannotBeReadTakesNoOtherAlong() async throws {
-        let (hike, photo) = (UUID(), UUID())
-        let offers = [offer(hike: hike), offer(of: photo)]
-        try sent.send(offers)
+    /// The answer for one account says nothing about those of another.
+    @Test(arguments: [true, false]) func takesAllBackOfEachAccount(deletesTheOther: Bool) async throws {
+        let one = offer()
+        try sent.send([one])
         await run()
-        let file = folder.appending(path: "sent.json")
-        let text = try String(contentsOf: file, encoding: .utf8)
-        try Data(text.replacing(hike.uuidString, with: "?").utf8).write(to: file)
-        #expect(try sent.entries.map(\.id) == offers.map(\.photo.id))
-        #expect(try sent.entries.map(\.photo) == [nil, photo] && sent.isLost && sent.isAgreed)
-        try sent.forget { $0 == hike }
+        try damage()
+        try sent.forget(photo: one.of)
+        try signIn("other")
+        if deletesTheOther { try await sender.deleting("other") {} } else { #expect(await run() == nil) }
+        #expect(try box.ids == [one.photo.id] && !sent.isWaiting(as: safe.session))
+        #expect(try sent.loss?.isOpen(for: "me") == true && sent.loss?.isOpen(for: nil) == false)
+        try signIn("me", knows: [one.photo.id])
+        #expect(try sent.isWaiting(as: safe.session))
+        #expect(await run() == nil)
+        #expect(try box.ids.isEmpty && sent.entries.isEmpty && !sent.isWaiting(as: safe.session))
+    }
+
+    private struct Sealed: Codable {
+        var list: Data
+        var hash: String
+    }
+
+    /// Only a newer TrailGood could have written that, or a mistake in this one. That takes nothing back.
+    @Test func aWholeListThatItDoesNotUnderstandIsNotDamaged() async throws {
+        try sent.send([offer()])
         await run()
-        #expect(box.ids == [offers[1].photo.id])
-        #expect(try sent.entries.map(\.photo) == [photo] && !sent.isLost)
+        let before = try Data(contentsOf: list)
+        let new = Data(#"{"entries":7}"#.utf8)
+        try JSONEncoder().encode(Sealed(list: new, hash: SHA256.hash(data: new).hex)).write(to: list)
+        #expect(throws: DecodingError.self) { try sent.loss }
+        #expect(await run(true) == .notNow)
+        try before.write(to: list)
+        #expect(try states == [.waiting] && sent.loss == nil && box.ids.count == 1)
+    }
+
+    /// Also when it can still be read and only says something else.
+    @Test(arguments: ["takingBack", "aspen-trail", "me"]) func noDamageGoesUnnoticed(word: String) async throws {
+        let one = offer()
+        try sent.send([one])
+        await run()
+        try sent.takeBack(one.photo.id)
+        var sealed = try JSONDecoder().decode(Sealed.self, from: Data(contentsOf: list))
+        let text = try #require(String(data: sealed.list, encoding: .utf8))
+        sealed.list = Data(text.replacing("\"\(word)\"", with: "\"published\"").utf8)
+        #expect(sealed.list != Data(text.utf8))
+        try JSONEncoder().encode(sealed).write(to: list)
+        #expect(try sent.entries.isEmpty && sent.loss?.isOpen(for: "me") == true)
+        #expect(await run() == nil)
+        #expect(try box.ids.isEmpty && sent.entries.isEmpty && !sent.isWaiting())
+    }
+
+    @Test func aDamagedListWaitsForTheSignIn() async throws {
+        try sent.send([offer()])
+        await run()
+        try damage()
+        try safe.keep(nil)
+        #expect(await run() == .signIn)
+        #expect(try sent.isWaiting() && box.ids.count == 1)
+        try signIn("me")
+        #expect(await run() == nil)
+        #expect(try !sent.isWaiting())
     }
 
     // MARK: The files

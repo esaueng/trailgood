@@ -83,7 +83,8 @@ public actor PhotoSender {
             for entry in try sent.waiting(as: safe.session) where entry.state == .sending {
                 try await send(entry.id, mayConnect)
             }
-            if try sent.takesBackUnknown || (asksHowTheyStand && safe.session?.account != nil) {
+            let account = safe.session?.account
+            if try sent.loss?.isOpen(for: account) == true || (asksHowTheyStand && account != nil) {
                 let (session, account) = try signedIn()
                 try await check(mayConnect)
                 try sent.take(try await box.standing(as: session.key), of: account)

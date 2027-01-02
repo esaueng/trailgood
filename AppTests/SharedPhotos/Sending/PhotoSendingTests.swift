@@ -273,20 +273,25 @@ struct PhotoSendingTests {
         #expect(asked.contains("take-back") && !photos.isOfAnother(two))
     }
 
-    @Test func aDamagedListTakesAllBackWithTheNextDeletion() async throws {
+    @Test func aDamagedListTakesAllBack() async throws {
         try await hikers.signIn()
         try photos.agree()
         try photos.send([offer()])
         try await until { photos.entries.map(\.state) == [.waiting] && !photos.isBusy }
         let id = photos.entries[0].id
         try Data("{".utf8).write(to: folder.appending(path: "SentPhotos/sent.json"))
+        box.noConnection.withLock { $0 = true }
+        photos.cameToFront()
         photos.run()
-        #expect(photos.isLost && photos.textBeforeDeleting([])?.contains("all of them are taken back") == true)
+        #expect(photos.takesAllBack && photos.isWaiting && photos.textBeforeDeleting([]) == SentPhotoWords.allGo)
         try await until { !photos.isBusy }
+        #expect(photos.takesAllBack && photos.problem == .noConnection)
+        box.noConnection.withLock { $0 = false }
         box.standing.withLock { $0 = ["a": [.init(id: id, state: "published")]] }
-        try photos.forget { _ in false }
+        photos.run()
         try await until { asked.contains("take-back") && !photos.isBusy }
-        #expect(photos.entries.isEmpty && !photos.isLost && !photos.isWaiting)
+        #expect(photos.entries.isEmpty && !photos.takesAllBack && photos.loss != nil && !photos.isWaiting)
+        #expect(photos.textBeforeDeleting([]) == nil)
     }
 
     @Test func whatWasOfADeletedHikeIsTakenBack() async throws {
@@ -463,6 +468,5 @@ struct PhotoSendingTests {
             let text = SentPhotoWords.beforeDeleting(all, ofAnother: Array(all.prefix(others)))
             #expect(text?.hasPrefix("The 2 photos") == true && text?.hasSuffix(end) == true, "\(others)")
         }
-        #expect(SentPhotoWords.beforeDeleting([], isLost: true) != nil)
     }
 }
