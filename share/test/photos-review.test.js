@@ -22,7 +22,7 @@ test("a photo waits for a person, and a yes is only a mark", async () => {
   const photo = await review.readPhoto(stores, young);
   const picture = await review.readPicture(stores, young);
   assert.deepEqual(photo, {
-    id: young, trail: "aspen-trail", at: [44.7601, -85.7402], month: "2026-12", account: ACCOUNT, state: "waiting", open: ["sexual", "trail"], reports: [],
+    id: young, trail: "aspen-trail", at: [44.7601, -85.7402], month: "2026-12", account: ACCOUNT, state: "waiting", open: ["sexual", "trail"], reports: [], settled: [],
     sha256: shaOf(picture), bytes: picture.length, width: photo.width, height: photo.height,
   });
   assert.ok(photo.width >= 1000 && photo.height >= 700 && photo.height < 800);
@@ -71,6 +71,36 @@ test("says no to one that waits, and takes down one that is published or hidden"
   }
   // The app has a sentence for each of them, and "other" for those that it doesn't know.
   for (const reason of Object.keys(words.REASONS)) assert.ok(REASONS.includes(reason), reason);
+});
+
+test("nobody says no to what may be evidence, wherever that comes from", async () => {
+  const { isLocked } = review;
+  for (const [photo, so] of [
+    [{}, false], [{ open: ["child"] }, false], [{ open: ["sexual"], reports: ["intimate"] }, false], [{ open: ["child"], reports: ["child", "person"], settled: ["hate"] }, false],
+    [{ open: ["child", "sexual"] }, true], [{ open: ["child"], reports: ["intimate"] }, true], [{ open: ["sexual"], settled: ["child"] }, true],
+    [{ reports: ["intimate"], settled: ["child"] }, true], [{ settled: ["child", "intimate"] }, true],
+  ]) assert.equal(isLocked(photo), so, JSON.stringify(photo));
+
+  for (const [open, reports, kept] of [[["child"], ["intimate"]], [["sexual"], ["child"]], [[], ["intimate", "child"]], [[], ["intimate", "child"], ["child"]], [["trail"], ["intimate", "child"], ["intimate", "child"]]]) {
+    for (const damaged of [undefined, AT.photo, ...(open.length ? [] : [AT.check])]) {
+      const stores = newStores();
+      const id = add(stores, { approved: true, open });
+      for (const reason of reports) report(stores, id, reason);
+      if (kept) stores.photos.set(AT.kept(id), JSON.stringify({ format: 1, reasons: kept }));
+      if (damaged) stores.photos.set(damaged(id), "{", { customMetadata: { account: ACCOUNT, outcome: "person" } });
+      else {
+        const photo = await review.readPhoto(stores, id);
+        assert.deepEqual([photo.settled, photo.reports.toSorted((a, b) => reports.indexOf(a) - reports.indexOf(b)), isLocked(photo)], [kept ?? [], reports.filter((reason) => !kept?.includes(reason)), true]);
+        await fails("state", review.decline(stores, id, "other"));
+      }
+      await fails("locked", review.takeDown(stores, id, "other"));
+      assert.ok(!stores.photos.files.has(AT.refused(id)));
+      // What was refused before the report came can't be refused for something else either.
+      if (damaged) continue;
+      stores.photos.set(AT.refused(id), '{"format":1,"reason":"place"}');
+      await fails("locked", review.decline(stores, id, "other"));
+    }
+  }
 });
 
 test("another photo than the one that was shown is never approved or kept", async () => {
@@ -234,5 +264,5 @@ test("the modules for the review run anywhere, ask no server and log nothing", (
   // They need no more of a storage than this.
   assert.deepEqual([...new Set(read("review.js").match(/(?<=\b(?:photos|routes|storage)\.)\w+(?=\()/g))].sort(), ["get", "put"]);
   assert.ok(!/onlyIf|\.head\(/.test(read("review.js")));
-  assert.deepEqual(Object.keys(review).sort(), ["approve", "decline", "keep", "overview", "readPhoto", "readPicture", "takeDown"]);
+  assert.deepEqual(Object.keys(review).sort(), ["approve", "decline", "isLocked", "keep", "overview", "readPhoto", "readPicture", "takeDown"]);
 });
