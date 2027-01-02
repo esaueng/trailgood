@@ -96,7 +96,7 @@ struct PhotoViewer: View {
 }
 
 /// Only those next to the one that shows are in memory.
-private struct LargePhoto: View {
+struct LargePhoto: View {
     let file: URL
     let isNear: Bool
     @State private var picture: UIImage?

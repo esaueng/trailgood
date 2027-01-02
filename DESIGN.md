@@ -112,6 +112,7 @@ letter: "Start hike". No exclamation marks.
 | All trails here, 11.6 mi | 11.6 mi hike |
 | Your own way (the part of a route that goes where you once walked, on no trail we know) | Off-trail, custom path |
 | From a hiker, Routes from hikers | Community, user route, by Anna |
+| Photos from hikers, and the month of each | Recent photos, current conditions, live |
 | Closed part | Closed section, restriction |
 | Way back | Return route, backtrack |
 | Dirt path | Dirt Natural |
@@ -485,6 +486,19 @@ sheet and the camera. The map itself is never a new one.
   on Care ground: "It's dark now. It gets light at about 7:40 AM."
 - Next to the close button are the star, which makes the trail a favorite, and the share button. A trail is sent as a link
   with its name and place, and nothing about closures: the phone that opens it has its own, and may have newer ones.
+- **Photos from hikers** are a row in the order along the trail, after daylight: squares of 92 points, each with its month,
+  "Dec 2026". Without any there is no row, and nothing says that there is none. Under it: "Each shows how it was that month, and
+  not that the trail is open now." A photo never counts as a sign that something is open, dry or cleared.
+  - A tap opens one as large as the screen, and swiping goes to the next. Under it are the month, "From a hiker, 1.2 mi from the
+    start", and that it shows how it was then. In a trail system, and where a part is closed, nobody can say how far it is from
+    the start, so it says nothing about that.
+  - "Report this photo" asks why, in plain words, and sends that without an account. "Hide this photo" asks first and tells nobody.
+    Both take it from this iPhone at once and for good, also without a signal. Under them: "Are you in this photo? Ask us to
+    remove it", which leads to trailgood.app.
+  - VoiceOver says what is known, as nobody has described the picture: "Photo from a hiker, on Norway Ridge Pathway, 1.2 miles
+    from the start, December 2026".
+  - They come ahead of time and never because somebody looks: over Wi-Fi only, for the regions whose maps are here. The switch
+    "Photos from hikers" in Settings, under the maps, says how much room they take. Turning it off deletes them.
 
 ### Plan
 
@@ -1069,6 +1083,10 @@ In dark mode every edge is `#0C1210`, except around you, which stays white.
   sign is left out where it would cover another one, and where only another trail on the same path says that less than
   100 ft of it are closed: the page of this one has no closure listed then.
 - Parking is a white P on a square of `#0A47A9`. Junction numbers, where we have them, are Ink on Paper.
+- **Photos from hikers** are on the map only while the page of their trail is open: a small camera in Soft with an edge of Land, as
+  names have it, and next to it how many there are when it stands for more than one. They are never pictures, as the hiker's own
+  photos are. Two are at least 50 points apart, and from where a point is more than about 23 m there are none. Names of trails, closures,
+  parking and the start go first: where there is no room for both, the camera is left out. None is there during a hike.
 - Names are Ink with an edge of Land, at least 12 points, and 14 on the trail. Water names are blue and slanted:
   `#0B3B5D`, dark `#9FD0EE`. Trail names come before road names when there isn't room for both.
   On the trail the way back and closed parts lie over the names, so that no name hides them.

@@ -121,6 +121,10 @@ map, and can take it back. A person looks at each line, and only a trail drawn w
 `share.trailgood.app`, and a person looks at it before anybody else gets it. Only for that you sign in with Apple, without your name
 and your email address. Every iPhone gets the whole list of these routes from there, at most once a day, so nobody learns who looks at which.
 
+**Photos from other hikers** are being built and switched off (`HikerPhotos.swift`). Once they are on, the iPhone gets their list from
+`share.trailgood.app` at most once a day, and over Wi-Fi the newest 200 pictures of each region whose map it has, always in the order of the
+list. So the service can tell the regions, and not which trail or photo somebody looks at.
+
 Apart from these, the iPhone app connects only to `data.trailgood.app`, to get trails, closures, maps and weather, and sends
 nothing about you with that. It is our own storage at Cloudflare, which trailgood-data keeps up to date, so no other server has to be up:
 not GitHub's, not OpenStreetMap's and not an agency's. The map
@@ -158,6 +162,8 @@ Add `-only-testing:TrailGoodTests` to the second for only what the app says and 
 No test needs a connection. The UI tests make their own edition of the trails, with closures they choose and a key that
 only a debug build accepts (`UITests/TestEdition.swift`), and their own weather with the same key
 (`UITests/TestWeather.swift`): `edition.set(TestWeather())` before the app starts.
+Photos of other hikers come from the folder in `PHOTOS_TO`, which also turns them on: `list.json` is the list, `<id>.jpg` a picture, and
+`asked.txt` gets what the app asks for. Files named `offline` and `full` say what goes wrong.
 
 The detailed maps of the watch come from the iPhone. A debug build takes them from the folder in `MAPS_FROM` instead, and
 tests from `TEST_RUNNER_MAPS_FROM=<folder> xcodebuild test …`. Then `MapMeasureTests` also prints how much

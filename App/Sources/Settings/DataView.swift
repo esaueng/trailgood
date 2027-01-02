@@ -76,6 +76,12 @@ struct DataView: View {
                         "Every iPhone gets the whole list, about once a day. So nobody learns which of them you look at."
                     )
                 }
+                if model.trailPhotos.isOffered {
+                    FactLine(
+                        "Photos from hikers", TrailPhotos.areWanted.value ? nil : "Off",
+                        "Your iPhone gets the whole list, about once a day, and the newest photos of each region whose map you have. So our server learns the regions, and not which trail or photo you look at. A report says which photo and why, and not who you are."
+                    )
+                }
                 FactLine(
                     "What our server sees", nil,
                     "The IP address of your connection and which file it gets. Of your hikes it gets only what you send. Cloudflare runs it for us, and keeps a list of some of these requests for about a month."

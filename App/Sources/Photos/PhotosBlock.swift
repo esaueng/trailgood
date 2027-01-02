@@ -63,7 +63,7 @@ struct PhotosBlock: View {
 }
 
 /// One of the row, with where on the hike it was.
-private struct SmallPhoto: View {
+struct SmallPhoto: View {
     let file: URL
     let words: String
     let open: () -> Void

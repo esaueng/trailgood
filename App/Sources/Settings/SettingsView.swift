@@ -66,6 +66,15 @@ struct SettingsView: View {
                 .padding(.horizontal, 16).padding(.vertical, 14)
                 PageLine("Kind of map", MapKind.choice.value.name, sign: "square.3.layers.3d", page: .kinds, at: .half)
                 PageLine("Maps on this iPhone", mapsText, sign: "map", page: .maps(nil), at: .low)
+                if model.trailPhotos.isOffered {
+                    SwitchLine(
+                        TrailPhotoWords.title, TrailPhotoWords.about(model.trailPhotos.bytes), sign: "photo",
+                        isOn: Binding {
+                            TrailPhotos.areWanted.value
+                        } set: {
+                            TrailPhotos.areWanted.value = $0
+                        })
+                }
                 SwitchLine(
                     "Turn the map with me",
                     "During a hike the way you walk is at the top. The compass on the map switches it too.",
