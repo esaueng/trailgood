@@ -78,5 +78,9 @@ export async function seedPhotos(stores, trails) {
   // One whose year is over.
   const old = await alert(stores, { number: 23, trail, arrived: ago(9_000), because: { child: "yes", sexual: "unsure" } });
   await reportHeld(stores, old, "100000000");
-  await stores.held.put(`v1/${old}/report.json`, JSON.stringify({ format: 1, number: "100000000", at: ago(8_790), until: ago(6) }));
+  await stores.held.put(`v1/${old}/settled.json`, JSON.stringify({ format: 1, number: "100000000", at: ago(8_790), until: ago(6) }));
+  // One that broke off after its number was noted, and one that hikers reported.
+  const cut = await alert(stores, { number: 25, trail, arrived: ago(4), because: { unanswered: true } });
+  await stores.held.put(`v1/${cut}/settled.json`, JSON.stringify({ format: 1, number: "100000002", at: ago(1), until: ago(-8_760) }));
+  await alert(stores, { number: 26, trail, arrived: ago(2), because: { child: "reported", reports: ["child"] } });
 }
