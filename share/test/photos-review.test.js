@@ -1,16 +1,13 @@
-// What a person does with photos, and where held ones go: the modules without a Worker. `pnpm test`.
+// What a person does with photos: the modules without a Worker. `pnpm test`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { held, hold } from "../photos/held.js";
 import { AT, REASONS } from "../photos/photo.js";
 import * as review from "../photos/review.js";
 import * as words from "../photos/words.js";
 import { block, unblock } from "../routes/review.js";
 import { AT as ROUTES } from "../routes/route.js";
-import { jpeg } from "./jpeg.js";
 import { ACCOUNT, add, newStores, report, setOwn, shaOf } from "./photos-storage.js";
-import { Storage } from "./routes-storage.js";
 
 const fails = (code, work) => assert.rejects(work, (error) => error.code === code && error.name === "Error" && error.message.length > 10);
 const nothing = { waiting: [], published: [], reported: [], checking: 0, unreadable: 0 };
@@ -229,53 +226,6 @@ test("the metadata isn't needed, so that Cloudflare's REST API will do too", asy
   }]));
   assert.deepEqual(await review.overview(bare), before);
   assert.deepEqual([before.waiting, before.checking, before.reported.length], [[ids[0]], 1, 1]);
-});
-
-test("puts a held photo away with everything, once, and says only how many there are", async () => {
-  const storage = new Storage();
-  assert.equal(await held(storage), 0);
-  const [came, drawn] = [jpeg({ width: 1600 }), jpeg({ width: 1280 })];
-  const arrived = new Date("2026-12-31T10:00:00Z");
-  const photo = { id: "0".repeat(32), account: ACCOUNT, trail: "aspen-trail", at: [44.7601, -85.7402], month: "2026-12", asked: 1, sha256: shaOf(came), arrived, because: { child: "unsure", sexual: "yes" } };
-  await hold(storage, photo, { came, drawn });
-  const folder = `v1/${photo.id}-${shaOf(came)}`;
-  assert.deepEqual([...storage.files.keys()], [`${folder}/came.jpg`, `${folder}/drawn.jpg`, `${folder}/about.json`]);
-  assert.deepEqual(storage.files.get(`${folder}/came.jpg`).saved, came);
-  assert.deepEqual(storage.files.get(`${folder}/drawn.jpg`).saved, drawn);
-  const { held: when, files, ...about } = JSON.parse(storage.files.get(`${folder}/about.json`).saved);
-  const { sha256, ...rest } = photo;
-  assert.deepEqual(about, { format: 1, ...rest, arrived: "2026-12-31T10:00:00.000Z" });
-  assert.ok(Math.abs(Date.now() - Date.parse(when)) < 5000);
-  assert.deepEqual(files, { "came.jpg": { sha256: shaOf(came), bytes: came.length }, "drawn.jpg": { sha256: shaOf(drawn), bytes: drawn.length } });
-
-  // A locked storage refuses to write where something is, before it looks at any condition.
-  const { put } = storage;
-  storage.put = async (key, ...more) => (storage.files.has(key) ? assert.fail("It is locked") : put(key, ...more));
-  const before = new Map(storage.files);
-  await hold(storage, photo, { came, drawn });
-  assert.deepEqual(storage.files, before);
-  // Another picture under the same ID is another one.
-  await hold(storage, { ...photo, sha256: shaOf(drawn) }, { came: drawn });
-  await hold(storage, { id: "1".repeat(32) }, {});
-  assert.equal(await held(storage), 3);
-});
-
-test("putting a photo away can be cut off anywhere, and is finished the next time", async () => {
-  const [came, drawn] = [jpeg({ width: 1600 }), jpeg({ width: 1280 })];
-  for (let at = 0, isOver = false; !isOver; at += 1) {
-    const storage = new Storage();
-    let count = 0;
-    storage.before = async () => {
-      if (count++ >= at) throw new Error("Cut off");
-    };
-    const photo = { id: "0".repeat(32), sha256: shaOf(came) };
-    await hold(storage, photo, { came, drawn }).catch(() => {});
-    isOver = count <= at;
-    storage.before = async () => {};
-    await hold(storage, photo, { came, drawn });
-    assert.equal(storage.files.size, 3);
-    assert.equal(await held(storage), 1);
-  }
 });
 
 test("the modules for the review run anywhere, ask no server and log nothing", () => {

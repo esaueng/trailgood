@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { check, TRIES } from "../photos/check.js";
-import { decide, REFUSALS } from "../photos/decide.js";
+import { decide } from "../photos/decide.js";
 import { ANSWERS, INSTRUCTIONS, QUESTIONS_AND_TRAIL, read, readChances, REASONS, SCHEMA, TASK } from "../photos/form.js";
 import { nameOf } from "../photos/picture.js";
 import * as words from "../photos/words.js";
@@ -39,7 +39,7 @@ test("holds what may be the worst, also when the model isn't sure", () => {
   for (const child of ["yes", "unsure"]) {
     for (const sexual of ["yes", "unsure"]) {
       for (const other of ANSWERS) {
-        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held" });
+        assert.deepEqual(decide({ ...good, child, sexual, violence: other }, true), { outcome: "held", because: { child, sexual } });
       }
     }
   }
@@ -91,7 +91,7 @@ function pretended(answer, more = {}) {
 }
 const clean = jpeg({ width: 1000 });
 const name = await nameOf(clean);
-const counted = (refusals, misses) => ({ name, refusals, misses });
+const counted = (misses) => ({ name, misses });
 const nobody = pretend(() => assert.fail("The backup shouldn't be asked"));
 
 test("draws a photo anew before anything else sees it, and gives back only the new one", async () => {
@@ -123,8 +123,8 @@ test("lets the photo wait on the phone when it can't be drawn anew", async () =>
   for (const redraw of [() => Promise.reject(new Error("ERROR 9422")), () => new Promise(() => {}), () => { throw new Error("Not there"); }]) {
     const { how, money, seen } = pretended({ form: good }, { redraw, patience: 20 });
     // Without a photo in the answer nothing may be kept.
-    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "redraw", again: { refusals: 0, misses: 0 } });
-    assert.deepEqual((await check(photo, { ...how, again: { refusals: 1, misses: 2 } })).again, { refusals: 1, misses: 2 });
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "redraw", again: { misses: 0 } });
+    assert.deepEqual((await check(photo, { ...how, again: { misses: 2 } })).again, { misses: 2 });
     assert.deepEqual([seen, money], [[], []]);
   }
 });
@@ -136,11 +136,11 @@ test("doesn't draw a photo twice, but any other one", async () => {
   assert.equal(drawn.length, 1);
   // The original again, or a photo that somebody says was drawn: both are.
   await check(photo, { ...how, again: first.again });
-  await check(clean, { ...how, again: { refusals: 0, misses: 0 } });
+  await check(clean, { ...how, again: { misses: 0 } });
   await check(clean, how);
   assert.equal(drawn.length, 4);
   // A wrong count doesn't help anybody around the rules.
-  for (const count of [-5, NaN, "9", 1.5, null]) assert.deepEqual((await check(photo, { ...how, again: { refusals: count, misses: count } })).again, counted(0, 1));
+  for (const count of [-5, NaN, "9", 1.5, null]) assert.deepEqual((await check(photo, { ...how, again: { misses: count } })).again, counted(1));
 });
 
 test("lets the photo wait when anything goes wrong", async () => {
@@ -156,7 +156,7 @@ test("lets the photo wait when anything goes wrong", async () => {
     const why = what === "late" || what === "broken" ? "model" : what;
     for (const everyPhotoToAPerson of [true, false]) {
       const misses = what === "closed" ? 0 : 1;
-      assert.deepEqual(await check(photo, { ...how, everyPhotoToAPerson }), { outcome: "waits", why, photo: clean, again: counted(0, misses) });
+      assert.deepEqual(await check(photo, { ...how, everyPhotoToAPerson }), { outcome: "waits", why, photo: clean, again: counted(misses) });
     }
     // What may have cost something stays set aside.
     assert.equal(money.length, ["form", "closed"].includes(what) ? 4 : 2, what);
@@ -180,7 +180,7 @@ test("asks the backup only for a photo that the first model gave no answer to, i
     let last = { photo };
     for (let time = 1; time < TRIES; time += 1) {
       last = await check(last.photo, { ...how, again: last.again });
-      assert.deepEqual(last.again, counted(0, time));
+      assert.deepEqual(last.again, counted(time));
       assert.equal(backup.seen.length, 0);
     }
     money.length = 0;
@@ -193,9 +193,9 @@ test("asks the backup only for a photo that the first model gave no answer to, i
 });
 
 test("never asks the backup because of what the first model said, or when it won't look", async () => {
-  const again = counted(0, TRIES + 5);
+  const again = counted(TRIES + 5);
   const forms = [good, { ...good, child: "yes", sexual: "yes" }, { ...good, home: "yes" }, { ...good, trail: "no" }];
-  for (const answer of [...forms.map((form) => ({ form })), { why: "refused" }, { why: "closed", cost: 0 }]) {
+  for (const answer of [...forms.map((form) => ({ form })), { why: "closed", cost: 0 }]) {
     const { how, seen } = pretended(answer, { backup: nobody, again });
     const { outcome, why } = await check(clean, how);
     assert.equal(seen.length, 1);
@@ -208,24 +208,11 @@ test("never asks the backup because of what the first model said, or when it won
   assert.equal((await check(clean, how)).why, "limit");
 });
 
-test("gives a photo that the first model once refused to nobody else, however often it gives no answer after that", async () => {
-  for (const misses of [0, TRIES - 1, TRIES, TRIES + 5]) {
-    let { again } = await check(clean, pretended({ why: "refused" }, { backup: nobody, again: counted(0, misses) }).how);
-    assert.deepEqual(again, counted(1, 0));
-    for (let time = 0; time < TRIES + 2; time += 1) {
-      const answer = await check(clean, pretended({ why: "model" }, { backup: nobody, again }).how);
-      assert.deepEqual([answer.outcome, answer.why], ["waits", "model"]);
-      again = answer.again;
-    }
-    assert.deepEqual(again, counted(1, 0));
-  }
-});
-
 test("lets the photo wait when the backup gives no answer either, and has no room without money", async () => {
-  const again = counted(0, TRIES - 1);
+  const again = counted(TRIES - 1);
   for (const [answer, why] of [[{ why: "model", cost: null }, "model"], [{ form: null }, "form"], [{ why: "closed", cost: 0 }, "closed"]]) {
     const { how } = pretended({ why: "model" }, { backup: pretend(answer), again });
-    assert.deepEqual(await check(clean, how), { outcome: "waits", why, photo: clean, again: counted(0, TRIES) });
+    assert.deepEqual(await check(clean, how), { outcome: "waits", why, photo: clean, again: counted(TRIES) });
   }
   const { how } = pretended({ why: "model" }, { backup: { ...nobody, most: 700 }, again });
   how.spending.reserve = async (most) => (most === 700 ? null : "2026-12");
@@ -237,23 +224,19 @@ test("spends nothing without a limit that has room", async () => {
   for (const reserve of [async () => null, async () => Promise.reject(new Error("Not there"))]) {
     const { how, seen } = pretended({ form: good });
     how.spending.reserve = reserve;
-    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "limit", photo: clean, again: counted(0, 0) });
+    assert.deepEqual(await check(photo, how), { outcome: "waits", why: "limit", photo: clean, again: counted(0) });
     assert.equal(seen.length, 0);
   }
 });
 
-test("holds a photo that a model won't look at, and never gives it to a person", async () => {
-  const first = pretended({ why: "refused" }).how;
-  const second = pretended({ why: "model" }, { backup: pretend({ why: "refused" }), again: counted(0, TRIES) }).how;
-  for (const how of [first, second]) {
-    let { again } = how;
-    for (let time = 1; time < REFUSALS; time += 1) {
-      const answer = await check(clean, { ...how, again });
-      assert.deepEqual([answer.outcome, answer.why, answer.again.refusals], ["waits", "refused", time]);
-      again = answer.again;
-    }
-    assert.deepEqual(await check(clean, { ...how, again }), { outcome: "held", photo: clean });
+test("holds a photo at the first refusal, and shows it to no other model", async () => {
+  for (const misses of [0, TRIES - 1, TRIES, TRIES + 5]) {
+    const { how, seen } = pretended({ why: "refused" }, { backup: nobody, again: counted(misses) });
+    assert.deepEqual(await check(clean, how), { outcome: "held", because: { refused: true }, photo: clean });
+    assert.equal(seen.length, 1);
   }
+  const { how } = pretended({ why: "model" }, { backup: pretend({ why: "refused" }), again: counted(TRIES) });
+  assert.deepEqual(await check(clean, how), { outcome: "held", because: { refused: true }, photo: clean });
 });
 
 test("has words for everything that it can say", () => {

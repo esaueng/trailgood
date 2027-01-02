@@ -7,7 +7,9 @@ import { Storage } from "./routes-storage.js";
 
 export const ACCOUNT = "a".repeat(64);
 export const shaOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const newStores = () => ({ photos: new Storage(), routes: new Storage() });
+export const newStores = () => ({ photos: new Storage(), routes: new Storage(), held: new Storage() });
+/** Before each step of any of them. */
+export const beforeEach = (stores, before = async () => {}) => Object.values(stores).forEach((storage) => (storage.before = before));
 export const ownOf = (stores, account = ACCOUNT) => JSON.parse(stores.routes.files.get(ROUTES.account(account))?.saved ?? "null");
 /** Changes an account, or makes it. */
 export const setOwn = (stores, change, account = ACCOUNT) => {

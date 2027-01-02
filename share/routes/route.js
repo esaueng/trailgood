@@ -62,9 +62,9 @@ export async function unreadableIn(storage) {
 }
 
 /** A few at a time: a Worker may have six requests under way. Stops at the first that throws. */
-export async function each(items, work) {
+export async function each(items, work, atOnce = 5) {
   const left = [...items];
-  await Promise.all(Array.from({ length: 5 }, async () => {
+  await Promise.all(Array.from({ length: atOnce }, async () => {
     try {
       while (left.length) await work(left.shift());
     } catch (error) {
