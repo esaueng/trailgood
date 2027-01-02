@@ -656,8 +656,9 @@ the review never write the same file**, the account comes first, and what a hike
 | `photos/<id>` | Worker | The photo without its picture. The account is in its metadata too |
 | `received/<id>` | Worker | The picture as it came, only until the check has an outcome |
 | `pictures/<id>` | Worker | The picture as it was drawn anew. The only one that a model or anybody else gets |
-| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried. While somebody is at it also since when, so that no second turn asks for the same photo. With `"closed":true` it is settled that the photo goes, and it stays for ten minutes after the rest is gone: see [who is first](#who-is-first). The outcome is in its metadata too |
+| `checks/<id>` | Worker | The outcome, with what is open for a person, or how often it was tried. While somebody is at it also since when. `sent` is another one each time that the app sends the photo. With `"closed":true` it is settled that the photo goes, and it stays for at least ten minutes after the rest is gone, at last with `"freed":true`: see [who is first](#who-is-first). The outcome is in its metadata too |
 | `reports/<id>/<reason>`, `going/<id>`, `list` | Worker | As for routes. A report for `child` or `intimate` has the photo and its picture in it too, in base64, so that nothing that may be evidence depends on what becomes of the photo |
+| `turn` | Worker | Whose turn it is: `{"format":1,"by":"…"}` while the [timer](#the-timer) is at work, and without `by` when nobody is |
 | `approved/<id>` | Review | A person's yes: `{"format":1,"sha256":"…"}`, of the picture as they saw it. With that it goes onto the next list |
 | `refused/<id>` | Review | `{"format":1,"reason":"…"}`. It goes before a yes, so this also takes one down. |
 | `handed/<id>` | Review | A person hands it over to those that are [held](#what-is-held): the photo with its picture, like in such a report, and as `looked` when they saw it clearly, if they did. Nobody can say "no" to it after that |
@@ -669,12 +670,12 @@ The account is the one in `trailgood-routes`, with `photos` and `gonePhotos` bes
 the reason why it was refused. An account from before has neither, and that is the same as none. `blocked/<account>` there is for both.
 
 - **Sending:** first the account, then the picture, then the photo. So whatever is cut off, the app sends the same again, and nothing is there twice. A picture is never written over. One that came
-  without its photo goes after an hour.
+  without its photo goes after an hour. Who sends it again just then hears 503 or `taken`.
 - **Taking back** goes like [for routes](#what-is-stored): first the mark in `going/`, then the account forgets it, then it goes off the list and out of the storage, and last the mark. A
   report only takes it off the list. Both are done before the service answers.
-- **While the check looks at a photo, nothing of it is deleted.** It takes as long as an answer does, or ten minutes when a turn was cut off. Taking it back works at once all the same: the account doesn't have it any more, nobody
+- **While the check looks at a photo, nothing of it is deleted.** It takes as long as an answer does, or 20 minutes at most when a turn was cut off. Taking it back works at once all the same: the account doesn't have it any more, nobody
   gets to see it, and the timer deletes it.
-- **The same ID again**, such as after the account was unblocked, is a 503 until the one before is gone and another ten minutes are over. Then the app can send it. All that is left in that time is what the check said: no picture, no place and no
+- **The same ID again**, such as after the account was unblocked, is a 503 until the one before is gone and another ten minutes are over. Then the timer frees it within two turns, and the app can send it. All that is left in that time is what the check said: no picture, no place and no
   account. So that is also there for so long after a photo was taken back or an account was deleted.
 - **R2 writes the same file once a second.** When many take something back in the same moment, some can get a 503. What they wanted is noted by then, and the timer does the rest.
 - **Damaged files** are left out, counted in `unreadable`, and never written over. They keep nobody else's photo from the list. When an account can't be read, what is on the list stays and nothing new comes.
@@ -686,7 +687,10 @@ the reason why it was refused. An account from before has neither, and that is t
 
 ### The timer
 
-Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and two turns can run at once: the next one goes on, and nobody asks twice about the same photo after an answer. In this order:
+Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and the next one goes on. Nobody asks twice about the same photo after an answer.
+
+**There is only ever one turn at a time.** It takes `turn.json` first, which R2 only lets one do, and gives it back at the end. Another one that comes meanwhile does nothing at all, and neither does one that
+can't read or write that file. Cloudflare lets a turn run for [15 minutes at most](https://developers.cloudflare.com/workers/platform/limits/), and it is taken for 18. So whoever still runs never loses it. In this order:
 
 1. It finishes what was cut off: deleting accounts and taking back.
 2. It carries out what was decided: refused photos go, those of blocked accounts too, and those that the check has no outcome for after **30 days**. Those are `refused` with `other`. What may be evidence is
@@ -696,8 +700,17 @@ Every 5 minutes, in `photos/timer.js`. It can be cut off anywhere, and two turns
    **When an answer never comes**, as the call failed, took more than two minutes, or the Worker was stopped, a model may have refused. So nobody asks again: the photo is [put away](#what-is-held), and the turn stops asking.
    One that waits because the check itself said so, or whose new picture couldn't be stored, is asked about again.
 5. It finishes deleting alerts that a person has cleared.
+6. Last of all it frees the IDs of photos that are long gone. So nothing that it has listed before can be taken for what comes under such an ID later.
 
 So a photo is public 5 minutes after the "yes" at most, and a "no" is done by then. Until then, a phone can still get one that a person has taken down. A report or taking back is faster, as that doesn't wait for the timer.
+
+**After a turn that was cut off it takes longer**, as the next one only begins once the 18 minutes are over: 20 minutes after the one that was cut off began. Until then:
+
+- What a person has said "yes" to isn't public yet, and **what a person takes down, or the photos of an account that they block, can still be seen**. Who can't wait for that sends a report for it too, which hides it at once.
+- The check looks at nothing, hikers don't hear what became of their photos, and nothing that was cut off is finished. What may be evidence stays where it is for so long, and isn't lost.
+- After `"closed"`, or in a new storage, the list stays a 503 for so long. Phones keep what they have then.
+
+Reports, taking back and deleting an account never wait for the timer, and the list is never too old for phones: nothing in it says when it was last looked at, and they ask for it once a day at most.
 
 ### What is held
 
@@ -735,14 +748,16 @@ Each has a folder `v1/<id>-<SHA-256 of the picture as it came>/`:
 
 #### Who is first
 
-Two things can happen at once, and each can be cut off. R2 can write a file only if it is still as it was, but it can't delete one that way. So each of these is settled by writing one file, before anything is deleted:
+There is only one turn of the timer at a time. But hikers, a person who reviews and the timer can all be at the same photo at once, and each can be cut off. R2 can write a file only if it is still as it was, but it can't delete one that way. So each of these is settled by writing one file, before anything is deleted:
 
 | | The file | So |
 |---|---|---|
 | Somebody wants a photo to go, for whatever reason, and the check looks at it | `checks/<id>`, only if it is as it was read | Either it is `closed`, and nobody asks about it any more. Or the check is at it, and then it stays until the answer is there |
 | Somebody wants it to go, and another person reports the worst or hands it over | The report or `handed/<id>`, with the picture in it | Only who has looked at that file deletes it. So either it is seen in time, or it is left over, and the timer puts it away from there. That works too when the photo is gone by then, and when nothing could be put away for a while. What is reported when there is no picture any more isn't noted |
 | A photo of a blocked account goes, and the account is unblocked and sends it again | `checks/<id>`. The timer writes `closed` only if it is as it was before it looked whether the account is blocked. Sending writes `sent` | Either the app hears 200 and the photo stays, or it hears 503 and the photo goes. Only after `closed` the account forgets it |
-| A photo is still being deleted, and another one comes under its ID | `checks/<id>`, which stays | Nobody can send one until whoever deletes is done |
+| A photo is still being deleted, and another one comes under its ID | `checks/<id>`, which stays. It is also written when there was nothing to delete, and by whoever sends, right after the photo came | Nobody can send one until whoever deletes is done. And when both begin at once, either the app hears 503 and nothing is left of it, or the other one sees that there is a new photo and leaves it alone |
+| The timer frees an ID, and somebody takes the old photo back once more | `checks/<id>`. The timer writes `freed` only if nobody has closed it anew, which makes it another version each time. The end of the next turn deletes it | Either it isn't freed yet, or whoever comes later finds `freed` and deletes nothing |
+| Two turns of the timer | `turn`, only if it is as it was read | One does all, and the other one nothing |
 | One person clears an alert, and another one reports it | `settled.json`, only if there is none | The first one counts. The other gets `gone` or `reported`. Nothing is deleted before it is written |
 | An alert was cleared, and what is left of the photo is put away again | `settled.json`, which stays | It doesn't come back. And as its ID is used up, it never counts for another photo |
 

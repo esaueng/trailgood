@@ -1,6 +1,7 @@
 // What the Worker does every five minutes (../README.md, "The timer"): it carries out what was decided, makes the list that phones get, and has the check
-// look at what waits. Each part can be cut off anywhere, and two turns can run at once.
-import { finishAccounts, putList, turned, Unreadable } from "../routes/gone.js";
+// look at what waits. Each part can be cut off anywhere. There is only ever one turn at a time, as what one has listed would be wrong once another one has
+// freed an ID (`begin`). But what hikers and the review do goes on meanwhile.
+import { finishAccounts, putList, sameAs, turned, Unreadable } from "../routes/gone.js";
 import { AT as ROUTES, each, idOf, inFolder, jsonOf, linesOf, namesIn, numberOf, random, storedAccount } from "../routes/route.js";
 import { QUESTIONS_AND_TRAIL } from "./form.js";
 import { close, drop, editPhotos, finish, isThere, leaving, openReports, PHOTOS, putCheck, remove, without } from "./gone.js";
@@ -18,7 +19,7 @@ const CHECKS = {
   // Photos in a turn, and at the same time.
   most: 20,
   atOnce: 3,
-  // ms. None is begun after so long, and none takes longer than that. So a turn is over before the next one begins.
+  // ms. None is begun after so long, and none takes longer than that. So a turn is over before the next one would begin, and that one isn't left out.
   latest: 150_000,
   patience: 120_000,
 };
@@ -29,17 +30,74 @@ class Unanswered extends Error {}
 /** ms. R2 writes the same file once a second. */
 const PAUSE = 1100;
 
-/** One turn. Whatever doesn't work now is there the next time too, and nobody hears of it. */
+/**
+ * ms. For so long a turn belongs to whoever began it. Cloudflare stops one after 15 minutes
+ * (https://developers.cloudflare.com/workers/platform/limits/, "Duration" of Cron Triggers), and the rest is for clocks that differ. So a turn that
+ * still runs never loses it, and after one that was cut off the next one begins 20 minutes after that at the latest.
+ */
+export const LEASE = 18 * 60_000;
+const wait = (pause) => new Promise((done) => setTimeout(done, pause));
+
+/**
+ * One turn, if there is no other. Whatever doesn't work now is there the next time too, and nobody hears of it. An ID is freed last: until then
+ * nothing else can come under it, so all that the turn has listed is still about the same photo.
+ */
 export async function turn(env, { pause = PAUSE } = {}) {
   if (!isThere(env)) return;
-  for (const work of [renew, look, () => tidyHeld(env.HELD)]) await work(env, pause).catch(() => {});
+  const storage = env.PHOTOS_STORE;
+  const mine = await begin(storage).catch(() => null);
+  if (!mine) return;
+  let over;
+  for (const work of [async () => (over = await renew(env)), () => look(env, pause), () => tidyHeld(env.HELD)]) await work().catch(() => {});
+  if (over) await free(storage, over).catch(() => {});
+  await end(storage, mine, pause);
 }
 
-/** Makes the list, once everything is carried out that was decided. It is only written when something changed. */
+/**
+ * Takes the turn. R2 writes the file only if it is still as it was read, so only one can. Null when another one has it. One that can't be read counts as
+ * taken, and how old it is says R2 and not the file. So that runs out too.
+ */
+async function begin(storage) {
+  const there = await storage.get(AT.turn);
+  if (there) {
+    const said = jsonOf(await there.text());
+    const isFree = said?.format === 1 && said.by === undefined;
+    if (!isFree && Date.now() - there.uploaded.getTime() <= LEASE) return null;
+  }
+  return storage.put(AT.turn, JSON.stringify({ format: 1, by: random(8) }), { onlyIf: sameAs(there) });
+}
+
+/** Gives the turn back, if it is still the same one. A short one has to wait for that, as R2 writes the same file once a second. */
+async function end(storage, mine, pause) {
+  for (let tries = 0; tries < 3; tries += 1) {
+    try {
+      await storage.put(AT.turn, '{"format":1}', { onlyIf: sameAs(mine) });
+      return;
+    } catch {
+      await wait(pause);
+    }
+  }
+}
+
+/**
+ * Frees IDs whose photo is long gone. A request can be at one of them at this very moment. So it is only marked now, if nobody has closed it anew since,
+ * and after that nobody touches it. Those that the turn found marked already go.
+ */
+async function free(storage, { ended, freed }) {
+  await each(ended.slice(0, 5 * AT_ONCE), async (id) => {
+    const there = await storage.get(AT.check(id));
+    if (there && isLongAgo(there.uploaded)) await putCheck(storage, id, { outcome: "waits", closed: true, freed: true }, there).catch(() => {});
+  });
+  await remove(storage, freed.map(AT.check));
+}
+const isLongAgo = (uploaded) => Date.now() - uploaded.getTime() > OWN;
+
+/** Makes the list, once everything is carried out that was decided. It is only written when something changed. Gives which IDs can be freed (`free`). */
 async function renew(env) {
   const storage = env.PHOTOS_STORE;
   const isClosed = env.PHOTOS !== "on";
   const damaged = [...(await finishAccounts(env.ROUTES, leaving(env))), ...(await finish(env))];
+  let over;
   for (let again = 0; again < 3; again += 1) {
     // Before anything else is looked at. So if somebody takes a photo off it meanwhile, it can't be written, and all is looked at again.
     const there = await storage.get(AT.list);
@@ -50,13 +108,15 @@ async function renew(env) {
     }
     const [text, state] = [await there.text(), there.customMetadata ?? {}];
     const lines = linesOf(text);
-    const { next, isAll, unreadable } = await sweep(env, lines, isClosed);
+    const { next, isAll, unreadable, ...rest } = await sweep(env, lines, isClosed);
+    over = rest;
     const count = new Set([...damaged, ...unreadable]).size;
     const isWhole = !(state.unfinished || state.closed) || isAll;
     const after = { ...(isClosed ? { closed: "yes" } : !isWhole && { unfinished: "yes" }), ...(count && { unreadable: String(count) }) };
     const isSame = next.join() === lines.join() && ["closed", "unfinished", "unreadable"].every((word) => state[word] === after[word]);
-    if (isSame || (await putList(storage, next, numberOf(text), after, there, PHOTOS))) return;
+    if (isSame || (await putList(storage, next, numberOf(text), after, there, PHOTOS))) break;
   }
+  return over;
 }
 
 /** By something that several photos can have in common. */
@@ -68,7 +128,8 @@ function grouped(ids, by) {
 
 /**
  * Carries out what was decided, and takes away what is left over. Gives the lines of the new list, whether that is all of them, and what can't be read.
- * That is left out and stays as it is: it may never keep the others from the hikers.
+ * That is left out and stays as it is: it may never keep the others from the hikers. And which IDs can be freed: those that have `ended`, and those that
+ * are `freed` but for the file that says so.
  */
 async function sweep(env, lines, isClosed) {
   const { ROUTES: routes, PHOTOS_STORE: storage } = env;
@@ -99,7 +160,7 @@ async function sweep(env, lines, isClosed) {
   await each([...checks].filter(([, { outcome }]) => !outcome), async ([id]) => {
     const text = await (await storage.get(AT.check(id)))?.text();
     const check = text === undefined ? undefined : storedCheck(text);
-    checks.set(id, { outcome: text === undefined ? "waits" : (check?.outcome ?? "unreadable"), at: check?.at, closed: check?.closed, uploaded: checks.get(id).uploaded });
+    checks.set(id, { outcome: text === undefined ? "waits" : (check?.outcome ?? "unreadable"), at: check?.at, closed: check?.closed, freed: check?.freed, uploaded: checks.get(id).uploaded });
     if (checks.get(id).outcome === "unreadable" && there.has(id)) unreadable.add(AT.check(id));
   });
   await each([...photos].filter(([, { account }]) => !account), async ([id, photo]) => {
@@ -205,14 +266,15 @@ async function sweep(env, lines, isClosed) {
   await drop(env, [...gone].slice(0, 5 * AT_ONCE));
 
   // What is left over of photos that are gone, with what was reported or handed over at the last moment. What is being taken back is finished elsewhere
-  // (gone.js). The check comes last and only once it is old enough, as it keeps the ID until then.
+  // (gone.js). One can have been sent since under such an ID, and then it stays. The check keeps the ID until it is old enough.
   const isStray = (id) => !there.has(id) && !marks.has(id);
-  const strays = new Set([...approved, ...refused, ...handed, ...kept, ...reports.keys(), ...pictures].filter(isStray));
-  const ended = [...checks].filter(([id]) => isStray(id) && !strays.has(id));
-  await drop(env, [...strays, ...ended.filter(([, { closed }]) => !closed).map(([id]) => id)].slice(0, 5 * AT_ONCE));
-  const over = ended.filter(([, { closed, uploaded }]) => closed && Date.now() - uploaded.getTime() > OWN).map(([id]) => AT.check(id));
-  for (const [id, uploaded] of received) if (there.has(id) ? isForPeople(outcomeOf(id)) : Date.now() - uploaded.getTime() > LATE) over.push(AT.received(id));
-  await remove(storage, over);
+  const late = [...received].filter(([id, uploaded]) => checks.get(id)?.closed || Date.now() - uploaded.getTime() > LATE).map(([id]) => id);
+  const open = [...checks].filter(([, { closed }]) => !closed).map(([id]) => id);
+  const strays = new Set([...approved, ...refused, ...handed, ...kept, ...reports.keys(), ...pictures, ...late, ...open].filter(isStray));
+  await drop(env, [...strays].slice(0, 5 * AT_ONCE), { isSo: async (id) => !(await storage.head(AT.photo(id))) });
+  const ended = [...checks].filter(([id, { closed, freed, uploaded }]) => closed && !freed && isStray(id) && !strays.has(id) && isLongAgo(uploaded)).map(([id]) => id);
+  const freed = [...checks].filter(([id, check]) => check.freed && !there.has(id)).map(([id]) => id);
+  await remove(storage, [...received.keys()].filter((id) => there.has(id) && isForPeople(outcomeOf(id))).map(AT.received));
 
   const fresh = new Map();
   await each(added.filter(isShown), async (id) => {
@@ -227,7 +289,7 @@ async function sweep(env, lines, isClosed) {
     });
     for (const id of ids) if (isUnreadable || mine?.photos[id] !== PUBLISHED) fresh.delete(id);
   });
-  return { next: inOrder([...lines.filter((line) => isShown(idOf(line))), ...fresh.values()]), isAll: missing.length <= AT_ONCE, unreadable };
+  return { next: inOrder([...lines.filter((line) => isShown(idOf(line))), ...fresh.values()]), isAll: missing.length <= AT_ONCE, unreadable, ended, freed };
 }
 
 /** The line of a photo for the list. Undefined when something of it can't be read, or a person has said yes to another picture. */
@@ -282,7 +344,7 @@ async function record(storage, id, check, claim, pause) {
       if (await putCheck(storage, id, check, claim)) return true;
       break;
     } catch {
-      await new Promise((done) => setTimeout(done, pause));
+      await wait(pause);
     }
   }
   const there = await storage.get(AT.check(id)).catch(() => null);

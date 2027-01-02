@@ -6,6 +6,7 @@ import { REASONS } from "../photos/form.js";
 import { clearHeld, listHeld, lookAtHeld, readHeld, reportHeld, sawHeld } from "../photos/held.js";
 import { AT, PUBLISHED } from "../photos/photo.js";
 import { approve, decline, overview, readPhoto } from "../photos/review.js";
+import { LEASE } from "../photos/timer.js";
 import { AT as ROUTES } from "../routes/route.js";
 import { atStep, cutOff, DAY, everywhere, HOUR, isTidy, MINUTE, onlyApple, pretend, proof, SAYS, until } from "./photos-pretend.js";
 import { add, drawing, report, setOwn, shaOf } from "./photos-storage.js";
@@ -149,6 +150,119 @@ test("a turn that is cut off anywhere is finished by a later one, and a held pho
   }
 });
 
+/** Counts what is asked of the storages, but for what says whose turn it is. */
+function counted(stores) {
+  const seen = [];
+  for (const storage of Object.values(stores)) {
+    storage.before = async (what, key) => {
+      if (String(key) !== AT.turn) seen.push(`${what} ${key}`);
+    };
+  }
+  return seen;
+}
+const turnIn = (stores) => JSON.parse(stores.photos.files.get(AT.turn).saved);
+
+test("a turn that was cut off anywhere keeps all others away for 18 minutes, and then the next one goes on", async () => {
+  await everywhere(() => begin(), async ({ world, stores, session, id }, at) => {
+    const { isOver } = await cutOff(world, at, () => world.turn());
+    const isTaken = Boolean(stores.photos.files.get(AT.turn) && turnIn(stores).by);
+    // Before it had begun, or once it was all done, nobody has to wait.
+    assert.equal(isTaken, at >= 2 && !isOver, `step ${at}`);
+    if (isTaken) {
+      for (const minutes of [0, 5, 5, 5, 3]) {
+        mock.timers.tick(minutes * MINUTE);
+        const seen = counted(stores);
+        await world.turn();
+        assert.deepEqual([seen, Boolean(turnIn(stores).by)], [[], true]);
+      }
+    }
+    // The next time that Cloudflare calls it after that.
+    mock.timers.tick(2 * MINUTE);
+    const seen = counted(stores);
+    await world.turn();
+    assert.ok(seen.length);
+    assert.deepEqual(turnIn(stores), { format: 1 });
+    assert.ok(world.asked.length <= 1);
+    mock.timers.tick(5 * MINUTE);
+    await world.turn();
+    const [{ state }] = (await world.standing(session)).photos;
+    assert.ok(state === "waiting" || (await listHeld(stores.held)).length === 1, id);
+    isTidy(world);
+    return isOver;
+  });
+});
+
+test("when nobody can tell whose turn it is, or write it down, a turn does nothing, and the next one tries", async () => {
+  for (const which of ["get", "put"]) {
+    const { world, stores } = await begin();
+    const seen = [];
+    stores.photos.before = async (what, key) => {
+      if (key !== AT.turn) seen.push(key);
+      else if (what === which) throw new Error("Not now");
+    };
+    stores.routes.before = stores.held.before = async (_, key) => void seen.push(key);
+    await world.turn();
+    await world.turn();
+    assert.deepEqual([seen, world.asked.length, stores.photos.files.has(AT.turn)], [[], 0, false]);
+    for (const storage of Object.values(stores)) storage.before = async () => {};
+    await world.turn();
+    assert.equal(world.asked.length, 1);
+  }
+});
+
+test("whose turn it is can be damaged: that counts as taken, and runs out too", async () => {
+  for (const text of ["", "{", "null", "[]", '{"format":2}', '{"format":1,"by":null}']) {
+    const { world, stores } = await begin();
+    stores.photos.set(AT.turn, text);
+    mock.timers.tick(LEASE);
+    await world.turn();
+    assert.equal(world.asked.length, 0, text);
+    mock.timers.tick(1);
+    await world.turn();
+    assert.deepEqual([world.asked.length, turnIn(stores)], [1, { format: 1 }], text);
+  }
+});
+
+test("a turn is given back also when R2 refuses that at first, and never when it is somebody else's", async () => {
+  const { world, stores } = await begin();
+  let refused = 0;
+  const refuse = (times) => async (what, key) => {
+    if (what === "put" && key === AT.turn && turnIn(stores)?.by && refused++ < times) throw new Error("Too many writes of the same file");
+  };
+  await world.turn();
+  stores.photos.before = refuse(2);
+  await world.turn();
+  assert.deepEqual([refused, turnIn(stores)], [3, { format: 1 }]);
+  // That can't be, as nothing runs for so long. But should it, then it stays as it is.
+  world.says = () => {
+    stores.photos.set(AT.turn, '{"format":1,"by":"somebody else"}');
+    return SAYS.person();
+  };
+  stores.photos.before = async () => {};
+  await world.send(world.photo(), await world.signIn("another"));
+  await world.turn();
+  assert.equal(turnIn(stores).by, "somebody else");
+});
+
+test("while a turn that was cut off keeps the others away, whatever takes a photo away works at once", async () => {
+  const world = pretend();
+  const { stores } = world;
+  const [session, other] = [await world.signIn(), await world.signIn("another")];
+  const [id, more] = [0, 1].map(() => add(stores, { approved: true, account: session.split(".")[0] }));
+  const theirs = add(stores, { approved: true, account: other.split(".")[0] });
+  await world.turn();
+  assert.equal(world.listed().length, 3);
+  stores.photos.set(AT.turn, '{"format":1,"by":"cut off"}');
+  const shown = async () => [(await world.list()).photos.map((one) => one.id).sort(), (await Promise.all([id, more, theirs].map((one) => world.ask("GET", `photos/picture/${one}`)))).map(({ status }) => status)];
+  await world.report(id, "private");
+  assert.deepEqual(await shown(), [[more, theirs].sort(), [404, 200, 200]]);
+  await world.takeBack(more, session);
+  assert.deepEqual([await shown(), world.about(more)], [[[theirs], [404, 404, 200]], []]);
+  assert.equal((await world.remove("another")).status, 200);
+  assert.deepEqual([await shown(), world.about(theirs)], [[[], [404, 404, 404]], []]);
+  assert.equal(turnIn(stores).by, "cut off");
+});
+
 test("two turns at once never have the same photo looked at twice", async () => {
   await everywhere(async () => {
     const all = await begin();
@@ -281,7 +395,7 @@ test("when the call of the check fails, nobody knows what it would have said: it
   const other = await begin();
   other.env.CHECK = undefined;
   await other.world.turn();
-  assert.deepEqual(other.world.about(other.id).map((key) => key.split("/")[1]).toSorted(), ["photos", "received"]);
+  assert.deepEqual(other.world.about(other.id).map((key) => key.split("/")[1]).toSorted(), ["checks", "photos", "received"]);
 });
 
 test("a check that never answers is given up, and isn't asked again", async () => {
@@ -563,6 +677,8 @@ test("while it is closed nothing comes in and nobody gets a photo, and everythin
     const asked = world.asked.length;
     // The list and the timer both may be cut off.
     const { isOver } = await cutOff(world, at, async () => (at % 2 ? world.list() : world.turn()));
+    // The turn that was cut off has to run out before there is another one.
+    mock.timers.tick(20 * MINUTE);
     const list = await world.list();
     assert.deepEqual([list.photos, list.number > number], [[], true]);
     assert.equal((await world.ask("GET", `photos/picture/${id}`)).status, 404);
