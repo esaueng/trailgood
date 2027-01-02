@@ -80,16 +80,12 @@ public actor PhotoSender {
         do {
             // First what is to go, as that also makes room for others.
             try await takeBackAll(mayConnect)
+            // Also what only the service still knows of. It can take photos back while it takes no new ones.
+            if try sent.loss?.isOpen(for: safe.session?.account) == true { try await askHowTheyStand(mayConnect) }
             for entry in try sent.waiting(as: safe.session) where entry.state == .sending {
                 try await send(entry.id, mayConnect)
             }
-            let account = safe.session?.account
-            if try sent.loss?.isOpen(for: account) == true || (asksHowTheyStand && account != nil) {
-                let (session, account) = try signedIn()
-                try await check(mayConnect)
-                try sent.take(try await box.standing(as: session.key), of: account)
-                try await takeBackAll(mayConnect)
-            }
+            if asksHowTheyStand, safe.session?.account != nil { try await askHowTheyStand(mayConnect) }
         } catch let error as SentPhotoProblem { problem = error } catch is CancellationError { return nil } catch {
             // The file can't be read or changed now.
             problem = .notNow
@@ -131,6 +127,13 @@ public actor PhotoSender {
             }
         }
         try await takeBack(id, mayConnect)
+    }
+
+    private func askHowTheyStand(_ mayConnect: @Sendable () async -> Bool) async throws {
+        let (session, account) = try signedIn()
+        try await check(mayConnect)
+        try sent.take(try await box.standing(as: session.key), of: account)
+        try await takeBackAll(mayConnect)
     }
 
     private func takeBackAll(_ mayConnect: @Sendable () async -> Bool) async throws {

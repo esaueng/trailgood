@@ -437,21 +437,21 @@ struct PhotoSenderTests {
         #expect(files == ["sent.json"])
         #expect(try sent.entries.isEmpty && !sent.isAgreed && sent.isWaiting(as: safe.session))
 
-        // What is sent after that is known, and stays.
+        // What is sent after that is known, and stays. It waits until the service has said what there is.
         let new = offer(3)
         try sent.agree()
         try sent.send([new])
-        box.state.withLock { $0.problems = [nil, .noConnection] }
+        box.state.withLock { $0.problems = [.noConnection] }
         #expect(await run() == .noConnection)
-        #expect(try sent.isWaiting() && box.ids.count == 3)
+        #expect(try states == [.sending] && box.ids.count == 2)
         // Switched off it says nothing, and that isn't an answer.
         let standing = box.state.withLock { state in
             defer { state.standing = nil }
             return state.standing
         }
         await run()
-        #expect(try sent.isWaiting(as: safe.session) && box.ids.count == 3)
-        box.state.withLock { $0.standing = standing }
+        #expect(try states == [.waiting] && sent.isWaiting(as: safe.session) && box.ids.count == 3)
+        box.state.withLock { $0.standing = standing.map { $0 + [.init(id: new.photo.id, state: "waiting")] } }
         // It can't take them back at once, and doesn't forget that.
         box.state.withLock { $0.problems = [nil, .noConnection] }
         #expect(await run() == .noConnection)
@@ -462,6 +462,22 @@ struct PhotoSenderTests {
         box.state.withLock { $0.standing?.append(.init(id: "other", state: "published")) }
         await run(true)
         #expect(try states == [.waiting, .published] && !sent.isWaiting())
+    }
+
+    /// It can take no new ones for a while, and still take photos back.
+    @Test func aNewOneThatCannotGoDoesNotKeepTheOthersThere() async throws {
+        let old = offer()
+        try sent.send([old])
+        await run()
+        try damage()
+        try sent.agree()
+        try sent.send([offer(2)])
+        box.state.withLock { $0.problems = [nil, nil, .notNow] }
+        #expect(await run() == .notNow)
+        #expect(
+            try box.asked.suffix(3) == ["standing", "take-back", "send"] && box.ids.isEmpty && states == [.sending])
+        #expect(await run() == nil)
+        #expect(try states == [.waiting] && !sent.isWaiting())
     }
 
     /// The answer for one account says nothing about those of another.
