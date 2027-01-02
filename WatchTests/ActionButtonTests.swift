@@ -27,6 +27,7 @@ final class ActionButtonTests {
     private let places = TestPlaces()
     private let clock = TestClock()
     private let phone: OtherDevice
+    private var editions: [TestEdition] = []
 
     init() {
         let clock = clock
@@ -45,6 +46,8 @@ final class ActionButtonTests {
 
     private func app(_ edition: TestEdition? = nil) throws -> WatchModel {
         let edition = try edition ?? TestEdition()
+        // The model reads from the edition after this helper returns.
+        editions.append(edition)
         let key = try #require(SigningKey(id: "test", base64: edition.publicKey))
         let notes = StepNotes(folder: root.appending(path: "Steps"), build: "1")
         let (clock, places) = (clock, places)

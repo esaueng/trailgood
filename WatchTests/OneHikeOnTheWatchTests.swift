@@ -25,7 +25,8 @@ struct OneHikeOnTheWatchTests {
         func wake(at time: Date) {}
     }
 
-    private let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    private let directory = TestFolder()
+    private var root: URL { directory.url }
     private let clock = TestClock()
     private let phone: OtherDevice
     private let places = TestPlaces()

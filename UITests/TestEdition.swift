@@ -1,6 +1,19 @@
 import CryptoKit
 import XCTest
 
+/// Owns a test's scratch directory for as long as the test needs its files.
+final class TestFolder: Sendable {
+    let url: URL
+
+    init(in parent: URL = .temporaryDirectory, prefix: String = "") {
+        url = parent.appending(path: "\(prefix)\(UUID())", directoryHint: .isDirectory)
+    }
+
+    deinit { remove() }
+
+    func remove() { try? FileManager.default.removeItem(at: url) }
+}
+
 /// The published trails, with closures that a test chooses, signed with a key of its own. The app reads them from this
 /// computer, so no test needs a connection, and none changes when a trail closes. `scripts/get-pack.sh --maps` gets them.
 @MainActor
@@ -14,6 +27,7 @@ struct TestEdition {
     /// What the app brings along. The same, unless a test makes it older.
     let inApp: URL
     private let root: URL
+    private let directory: TestFolder
     private let key = Curve25519.Signing.PrivateKey()
     var publicKey: String { key.publicKey.rawRepresentation.base64EncodedString() }
     /// The maps that are on the iPhone from the start.
@@ -53,9 +67,10 @@ struct TestEdition {
     init(
         daysOld: Double = 0, daysOldInApp: Double? = nil, replacedMap: String? = nil, hilly: Set<String> = [],
         doubted: [String: String] = [:], lines: Bool = true, closedSince: Set<String> = [],
-        closedSomewhereSince: Set<String> = [], watchMaps: [String: URL] = [:]
+        closedSomewhereSince: Set<String> = [], watchMaps: [String: URL] = [:], in parent: URL = .temporaryDirectory
     ) throws {
-        let test = URL.temporaryDirectory.appending(path: "Edition-\(UUID())", directoryHint: .isDirectory)
+        directory = TestFolder(in: parent, prefix: "Edition-")
+        let test = directory.url
         folder = test.appending(path: "Published", directoryHint: .isDirectory)
         root = test.appending(path: "OnPhone", directoryHint: .isDirectory)
         inApp = daysOldInApp == nil ? folder : test.appending(path: "InApp", directoryHint: .isDirectory)
@@ -139,7 +154,7 @@ struct TestEdition {
         app.launchEnvironment["TRAILS_IN_APP"] = folder.path
     }
 
-    func remove() { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+    func remove() { directory.remove() }
 
     // MARK: Making it
 
