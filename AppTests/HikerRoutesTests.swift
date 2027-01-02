@@ -329,18 +329,30 @@ struct HikerRoutesTests {
         parts.mine.disk.willWrite = { if isFull.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) } }
         let store = RouteStore(root: URL.temporaryDirectory.appending(path: UUID().uuidString))
         let hikers = HikerRoutes(parts)
-        hikers.mayConnect = { false }
+        hikers.mayConnect = { true }
         let own = Route(name: "Evening loop", savedAt: 1, line: places)
         try store.save(own)
         isFull.withLock { $0 = false }
+        try await hikers.signIn()
         try hikers.publish(offer(), of: own.id)
+        try await until { hikers.mine.map(\.state) == [.waiting] && !hikers.isBusy }
+        hikers.mayConnect = { false }
         isFull.withLock { $0 = true }
 
         #expect(throws: HikerRoutes.StillThere.self) { try hikers.forget(own.id) { try store.delete(own) } }
-        #expect(store.all().map(\.id) == [own.id] && hikers.mine.map(\.state) == [.sending])
+        #expect(store.all().map(\.id) == [own.id] && hikers.mine.map(\.state) == [.waiting])
         isFull.withLock { $0 = false }
         try hikers.forget(own.id) { try store.delete(own) }
         #expect(store.all().isEmpty && hikers.mine.map(\.state) == [.takingBack])
+    }
+
+    /// Nobody has it, so nothing waits for a connection or a sign-in.
+    @Test func whatNeverLeftIsGoneWithItsRoute() throws {
+        routes.mayConnect = { false }
+        let id = UUID()
+        try routes.publish(offer(), of: id)
+        try routes.forget(id) {}
+        #expect(routes.mine.isEmpty && asked.isEmpty)
     }
 
     /// Not here either.
