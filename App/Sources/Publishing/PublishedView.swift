@@ -37,15 +37,12 @@ struct PublishedView: View {
         } else if entry.state == .takingBack {
             FactLine(
                 name, entry.state.short,
-                routes.isOfAnother(entry)
-                    ? PublishWords.ofAnother(entry.state) : "It may still be there until this has worked.")
+                routes.whyNotKnown(entry) ?? "It may still be there until this has worked.")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 FactLine(
                     name, routes.short(entry),
-                    routes.isOfAnother(entry)
-                        ? PublishWords.ofAnother(entry.state)
-                        : entry.state.why ?? "The route isn’t on this iPhone any more.")
+                    routes.whyNotKnown(entry) ?? entry.state.why ?? "The route isn’t on this iPhone any more.")
                 Button("Take it back") {
                     do { try routes.takeBack(entry.id) } catch { model.problem = PublishWords.problem(error) }
                 }

@@ -35,9 +35,9 @@ final class HikerRoutes {
     private(set) var mine: [OfferedRoutes.Entry] = []
     /// The hiker's own ones that are gone, for as long as the app runs. A list that is being read just then still has them.
     @ObservationIgnored private var gone: Set<PublishedRoute.ID> = []
-    private(set) var isSignedIn = false
-    /// With which account, as in `SignInProof`. Nil also for a session from before that was kept.
+    /// With which account, as in `SignInProof`.
     private(set) var signedInAs: String?
+    var isSignedIn: Bool { signedInAs != nil }
     /// The account was to be deleted, and nobody knows whether that went through.
     private(set) var isLeaving = false
     /// Why something of the hiker's own still waits, or isn't known.
@@ -141,7 +141,7 @@ final class HikerRoutes {
     /// How it stands, on a line that leads to its page.
     func short(_ entry: OfferedRoutes.Entry) -> String {
         // Those that are over weren't there any more anyway.
-        (isLeaving || isOfAnother(entry)) && !entry.state.isOver ? "Not known" : entry.state.short
+        (isLeaving || isOfAnother(entry) || entry.isOfUnknown) && !entry.state.isOver ? "Not known" : entry.state.short
     }
 
     /// It was published with another Apple Account than the one that the hiker is signed in with now. So nobody knows how it stands, and it
@@ -153,6 +153,12 @@ final class HikerRoutes {
 
     /// Something waits until the hiker signs in with the other account.
     var needsOtherAccount: Bool { mine.contains { $0.isWaiting && isOfAnother($0) } }
+
+    /// Why nobody knows here how it stands. Nil when that is known.
+    func whyNotKnown(_ entry: OfferedRoutes.Entry) -> String? {
+        if isOfAnother(entry) { return PublishWords.ofAnother(entry.state) }
+        return entry.isOfUnknown ? PublishWords.ofUnknown : nil
+    }
 
     /// Only with this the service knows whose routes they are. Apple asks the hiker.
     func signIn() async throws {
@@ -282,8 +288,7 @@ final class HikerRoutes {
         if others.all.contains(where: { gone.contains($0.id) }) { others = others.without(gone) }
         mine = now
         if let now = try? parts.mine.isLeaving { isLeaving = now }
-        let session = parts.safe.session
-        (isSignedIn, signedInAs) = (session != nil, session?.account)
+        signedInAs = parts.safe.session?.account
     }
 }
 

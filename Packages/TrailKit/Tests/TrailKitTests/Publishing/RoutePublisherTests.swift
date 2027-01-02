@@ -98,12 +98,12 @@ final class FakeRouteBox: RouteBox {
 
 final class FakeSafe: SessionSafe {
     private let value: Mutex<AccountSession?>
-    init(_ key: String? = "session", of account: String? = "me") {
+    init(_ key: String? = "session", of account: String = "me") {
         value = Mutex(key.map { AccountSession(key: $0, account: account) })
     }
     var session: AccountSession? { value.withLock(\.self) }
     func keep(_ session: AccountSession?) throws { value.withLock { $0 = session } }
-    func keep(_ key: String, of account: String? = "me") throws { try keep(AccountSession(key: key, account: account)) }
+    func keep(_ key: String, of account: String = "me") throws { try keep(AccountSession(key: key, account: account)) }
 }
 
 struct RoutePublisherTests {
@@ -629,56 +629,104 @@ struct RoutePublisherTests {
         #expect(try !shelf.leftOut.contains(there.route.id) && mine.isLeaving != works)
     }
 
-    /// What was published before that was kept.
-    private func publishAsBefore() async throws {
-        try mine.offer(offer("Old"), of: UUID())
-        await run()
+    /// As it was written before that was kept.
+    private func forgetWhose() throws {
         let file = folder.appending(path: "mine.json")
         var all = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        var entry = try #require((all["entries"] as? [[String: Any]])?.first)
-        #expect(entry.removeValue(forKey: "account") as? String == Self.account("me"))
-        all["entries"] = [entry]
+        var entries = try #require(all["entries"] as? [[String: Any]])
+        for index in entries.indices {
+            #expect(entries[index].removeValue(forKey: "account") as? String == Self.account("me"))
+        }
+        all["entries"] = entries
         try JSONSerialization.data(withJSONObject: all).write(to: file)
-        #expect(try mine.entries[0].account == nil && mine.entries[0].name == "Old")
+        #expect(try mine.entries.allSatisfy { $0.account == nil })
+    }
+
+    /// Published before that was kept.
+    @discardableResult
+    private func publishAsBefore() async throws -> PublishedRoute.ID {
+        try mine.offer(offer("Old"), of: UUID())
+        await run()
+        try forgetWhose()
+        return try mine.entries[0].id
     }
 
     /// Only the service knows whose that is, and says it once it is asked to take it back.
     @Test func oneOfAnUnknownAccountIsNotForgotten() async throws {
-        try await publishAsBefore()
-        let id = try mine.entries[0].id
+        let id = try await publishAsBefore()
+        #expect(try mine.entries[0].isOfUnknown)
         try signIn("other")
         #expect(await run(.standing) == nil)
-        #expect(try states == [.waiting] && !mine.entries[0].isOfAnother(than: Self.account("other")))
+        #expect(try states == [.waiting] && mine.entries[0].isOfUnknown)
         try mine.takeBack(id)
         box.state.withLock { $0.problems = [.refused] }
         #expect(await run() == nil)
-        #expect(try states == [.takingBack] && mine.isWaiting() && !mine.isWaiting(as: safe.session))
+        #expect(try states == [.takingBack] && mine.entries[0].isOfAnother(than: Self.account("other")))
+        #expect(try mine.isWaiting() && !mine.isWaiting(as: safe.session))
         let count = box.asked.count
-        await run()
-        // Nor with a session of which nobody knows whose it is.
-        try safe.keep("other", of: nil)
         await run()
         #expect(box.asked.count == count)
 
+        // Any other account may be the right one, and is tried without asking first how it stands.
+        try signIn("third")
+        box.state.withLock { $0.problems = [.refused] }
+        #expect(await run() == nil)
+        #expect(try states == [.takingBack] && box.asked.count == count + 1)
         try signIn("me", knows: [id])
-        #expect(await run(.standing) == nil)
-        await run()
+        #expect(await run() == nil)
         #expect(try mine.entries.isEmpty && box.state.withLock(\.gone) == [id])
     }
 
-    /// Signed in before that was kept. What is there can still be taken back, and nothing new goes without it.
-    @Test func asksToSignInWhenItDoesNotKnowTheAccount() async throws {
-        try await publishAsBefore()
-        try safe.keep("session", of: nil)
+    /// From then on it is known.
+    @Test func theAccountThatHasItIsKept() async throws {
+        let id = try await publishAsBefore()
+        try signIn("me", knows: [id])
         #expect(await run(.standing) == nil)
-        #expect(try states == [.waiting])
-        try mine.takeBack(mine.entries[0].id)
+        #expect(try states == [.published] && !mine.entries[0].isOfUnknown)
+        #expect(try mine.entries[0].isOfAnother(than: Self.account("other")))
+        box.state.withLock { $0.standing = [] }
+        #expect(await run(.standing) == nil)
+        #expect(try mine.entries.isEmpty)
+    }
+
+    /// Also when it is being taken back, as it may be of another account.
+    @Test(arguments: [true, false]) func deletingAnAccountLeavesOneOfAnUnknownThere(isTakenBack: Bool) async throws {
+        let id = try await publishAsBefore()
+        if isTakenBack { try mine.takeBack(id) }
+        try signIn("other")
+        let other = SignInProof(token: "t", nonce: .init(), code: "code", user: "other")
+        #expect(try await publisher.deleteAccount(other) { true })
+        #expect(try states == [isTakenBack ? .takingBack : .waiting])
+        try mine.takeBack(id)
+        try signIn("me", knows: [id])
         #expect(await run() == nil)
-        #expect(try mine.entries.isEmpty && publisher.isSignedIn)
-        try mine.offer(offer("New"), of: UUID())
-        let count = box.asked.count
+        #expect(try mine.entries.isEmpty && box.state.withLock(\.gone) == [id])
+    }
+
+    /// The answer was lost, so it may be there, with an account that nobody knows. Sent again with another one, it would be taken for one that
+    /// the service didn't want, and stay there.
+    @Test func whatMayBeThereWithAnUnknownAccountIsNotSentAgain() async throws {
+        try mine.offer(offer(), of: UUID())
+        box.state.withLock { $0.problems = [.notNow] }
+        await run()
+        #expect(try states == [.sending])
+        try forgetWhose()
+        let id = try mine.entries[0].id
+        try signIn("other")
+        #expect(await run(.standing) == nil)
+        #expect(try box.asked == ["publish", "standing"] && states == [.waiting] && mine.entries[0].isOfUnknown)
+        try signIn("me", knows: [id])
+        #expect(await run(.standing) == nil)
+        #expect(try states == [.published] && !mine.entries[0].isOfUnknown)
+    }
+
+    /// What never left needs no account, nor an answer.
+    @Test func whatNeverLeftIsGoneAtOnce() async throws {
+        try safe.keep(nil)
+        try mine.offer(offer(), of: UUID())
         #expect(await run() == .signIn)
-        #expect(try box.asked.count == count && states == [.sending] && !publisher.isSignedIn)
+        try mine.takeBack(mine.entries[0].id)
+        #expect(try mine.entries.isEmpty && !mine.isWaiting() && box.asked.isEmpty)
     }
 
     // MARK: The hiker's own in the list

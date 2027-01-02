@@ -549,7 +549,8 @@ sheet and the camera. The map itself is never a new one.
     is deleted then, nor that it isn't. What still waited to be sent is "Not published" from then on, also when the deletion didn't
     work, and goes only after another tap on "Publish".
   - One that was published with another Apple Account is "Not known", and never gone. Taking it back waits for that account, and
-    the page says so.
+    the page says so. The same goes for one of which nobody knows with which account it was published. "Sign in" is its main button
+    then.
   - Deleting a route takes it back first. When that can't be written down, the route stays, and the app says so.
   - A route of the hiker's own never looks like one from a hiker, also not in the days after it was taken back.
 - **A route from a hiker never looks like one of our trails.** "From a hiker" is on its line in every list, with the sign of a

@@ -220,7 +220,7 @@ struct RouteView: View {
             ]
                 + (model.hikers.entry(of: plan.id).map {
                     [
-                        "What others can get of it is taken back too\(model.hikers.isOfAnother($0) ? ", once you sign in with the Apple Account you published it with" : ""). Whoever has saved a copy keeps it."
+                        "What others can get of it is taken back too\(model.hikers.whyNotKnown($0) != nil ? ", once you sign in with the Apple Account you published it with" : ""). Whoever has saved a copy keeps it."
                     ]
                 } ?? [])
         ) {

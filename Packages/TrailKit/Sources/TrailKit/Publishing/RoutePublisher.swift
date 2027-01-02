@@ -54,10 +54,10 @@ public struct SignInProof: Sendable {
 /// With which the service knows an account again.
 public struct AccountSession: Sendable, Equatable {
     public var key: String
-    /// As in `SignInProof`. Nil for a session from before that was kept.
-    public var account: String?
+    /// As in `SignInProof`. One without that is no session: nobody could tell later with which account something was sent.
+    public var account: String
 
-    public init(key: String, account: String?) { (self.key, self.account) = (key, account) }
+    public init(key: String, account: String) { (self.key, self.account) = (key, account) }
 }
 
 /// Where the session is kept: the keychain, or a stand-in for tests.
@@ -161,10 +161,8 @@ public actor RoutePublisher {
     }
 
     private func publish(_ id: PublishedRoute.ID, as session: AccountSession) async throws {
-        // Without that nobody could tell later with which account to take it back.
-        guard let account = session.account else { throw RouteBoxProblem.signIn }
         // As it is now, not as it was when the round began.
-        guard let now = try mine.sendNow(id, as: account), let route = now.published else { return }
+        guard let now = try mine.sendNow(id, as: session.account), let route = now.published else { return }
         do throws(RouteBoxProblem) {
             try await box.publish(route, as: session.key)
             try? mine.became(id, .waiting)
@@ -197,8 +195,7 @@ public actor RoutePublisher {
             try await check(mayConnect)
             do throws(RouteBoxProblem) { try await box.takeBack(entry.id, as: session.key) } catch {
                 guard error == .refused else { throw error }
-                // It isn't of this account.
-                try mine.isOfSomeOther(entry.id)
+                try mine.isNotOf(session.account, entry.id)
                 continue
             }
             try shelf.leaveOut([entry.id])
@@ -215,7 +212,7 @@ public actor RoutePublisher {
 
     /// Whether that is another Apple Account than the one that the hiker is signed in with.
     public nonisolated func isOfAnother(_ proof: SignInProof) -> Bool {
-        safe.session?.account.map { $0 != proof.account } ?? false
+        safe.session.map { $0.account != proof.account } ?? false
     }
 
     /// Throws `.stopped` when a hike has begun, or begins meanwhile. Then the hiker isn't signed in.

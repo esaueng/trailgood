@@ -35,17 +35,26 @@ public struct OfferedRoutes: Sendable {
         /// The service may have it, as it was asked to take it and didn't say no.
         var mayBeThere = false
         /// With which account it was sent, as in `SignInProof`. Only with that one it can be taken back. Nil when it never left, and for one from
-        /// before that was kept. `someOther` when the service has said that such a one isn't theirs.
+        /// before that was kept.
         var account: String?
-        fileprivate static let someOther = "other"
+        /// The accounts of which the service has said that it isn't theirs. Any other may be the right one.
+        var notOf: Set<String> = []
 
         /// Something is still to be done with it.
         public var isWaiting: Bool { state == .sending || state == .takingBack }
 
         /// Whether it was sent with another account than this one, which can't know how it stands. False when nobody can tell.
         public func isOfAnother(than account: String?) -> Bool {
-            guard let own = self.account else { return false }
-            return own == Self.someOther || account.map { $0 != own } == true
+            guard let account else { return false }
+            return self.account.map { $0 != account } ?? notOf.contains(account)
+        }
+
+        /// It should be there, and nobody knows with which account it was sent. So what was known of it may have changed long ago.
+        public var isOfUnknown: Bool { account == nil && (state == .waiting || state == .published) }
+
+        /// Whether it is, or may be, still there when this account is deleted.
+        fileprivate func outlives(_ account: String) -> Bool {
+            self.account.map { $0 != account } ?? (state.isKnownThere || state == .takingBack)
         }
     }
 
@@ -158,11 +167,12 @@ public struct OfferedRoutes: Sendable {
         }
     }
 
-    /// The service has it, and not from this account. That one may still come, and then the service names it again.
-    func isOfSomeOther(_ id: PublishedRoute.ID) throws {
+    /// The service has it, and not from this account. Whose it is shows when it can be taken back.
+    func isNotOf(_ account: String, _ id: PublishedRoute.ID) throws {
         try change { file in
             for index in file.entries.indices where file.entries[index].id == id {
-                file.entries[index].account = Entry.someOther
+                file.entries[index].account = nil
+                file.entries[index].notOf.insert(account)
             }
         }
     }
@@ -171,17 +181,17 @@ public struct OfferedRoutes: Sendable {
     func hasLeft(_ report: Report) throws { try change { $0.reports.removeAll { $0 == report } } }
 
     /// Those of this account that the service doesn't have any more.
-    func missing(in standing: Standing, of account: String?) throws -> [PublishedRoute.ID] {
+    func missing(in standing: Standing, of account: String) throws -> [PublishedRoute.ID] {
         try entries.filter { standing.isMissing($0, of: account) }.map(\.id)
     }
 
     /// How those of this account stand. What the service doesn't have isn't published any more, whatever was known here. It says nothing about
-    /// those that were sent with another account.
-    func take(_ standing: Standing, of account: String?) throws {
+    /// those that were sent with another account, or nobody knows with which.
+    func take(_ standing: Standing, of account: String) throws {
         try change { file in
             for now in standing.routes {
                 if let index = file.entries.firstIndex(where: { $0.id == now.id }) {
-                    file.entries[index].account = account ?? file.entries[index].account
+                    (file.entries[index].account, file.entries[index].notOf) = (account, [])
                     if file.entries[index].state != .takingBack { file.entries[index].state = now.known }
                 } else {
                     file.entries.append(Entry(id: now.id, name: now.name ?? "", state: now.known, account: account))
@@ -224,7 +234,7 @@ public struct OfferedRoutes: Sendable {
 
     /// The account is deleted, and all of its routes with it. What was reported goes all the same: nobody needs an account for that.
     func forgetAll(of account: String) throws {
-        try change { ($0.entries, $0.isLeaving) = ($0.entries.filter { $0.isOfAnother(than: account) }, nil) }
+        try change { ($0.entries, $0.isLeaving) = ($0.entries.filter { $0.outlives(account) }, nil) }
     }
 
     // MARK: The file
@@ -255,10 +265,10 @@ extension OfferedRoutes.File {
     /// One that may be there has to be taken back. Anything else is simply forgotten.
     fileprivate mutating func letGo(_ id: PublishedRoute.ID) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-        if case .notTaken = entries[index].state {
-            entries.remove(at: index)
-        } else {
-            entries[index].state = .takingBack
+        switch entries[index].state {
+        case .notTaken: entries.remove(at: index)
+        case .sending where !entries[index].mayBeThere: entries.remove(at: index)
+        default: entries[index].state = .takingBack
         }
     }
 }
@@ -282,7 +292,7 @@ extension OfferedRoutes.State {
 }
 
 extension OfferedRoutes.Entry: Codable {
-    private enum Key: CodingKey { case id, name, route, state, reason, published, mayBeThere, account }
+    private enum Key: CodingKey { case id, name, route, state, reason, published, mayBeThere, account, notOf }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
@@ -292,6 +302,7 @@ extension OfferedRoutes.Entry: Codable {
         published = try values.decodeIfPresent(PublishedRoute.self, forKey: .published)
         mayBeThere = try values.decodeIfPresent(Bool.self, forKey: .mayBeThere) ?? false
         account = try values.decodeIfPresent(String.self, forKey: .account)
+        notOf = try values.decodeIfPresent(Set<String>.self, forKey: .notOf) ?? []
         let reason = try values.decodeIfPresent(String.self, forKey: .reason) ?? ""
         state =
             switch try values.decode(String.self, forKey: .state) {
@@ -302,6 +313,8 @@ extension OfferedRoutes.Entry: Codable {
             case "takingBack": .takingBack
             default: .waiting
             }
+        // From before the account was kept. Sent again with another one, it could be there twice, or look as if it had never arrived.
+        if state == .sending, mayBeThere, account == nil { state = .waiting }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -312,6 +325,7 @@ extension OfferedRoutes.Entry: Codable {
         try values.encodeIfPresent(published, forKey: .published)
         if mayBeThere { try values.encode(true, forKey: .mayBeThere) }
         try values.encodeIfPresent(account, forKey: .account)
+        if !notOf.isEmpty { try values.encode(notOf, forKey: .notOf) }
         let (word, reason): (String, String?) =
             switch state {
             case .sending: ("sending", nil)
@@ -346,8 +360,7 @@ public struct Standing: Sendable, Decodable {
     var routes: [One]
 
     /// Whether this one of the account should be there, and isn't.
-    fileprivate func isMissing(_ entry: OfferedRoutes.Entry, of account: String?) -> Bool {
-        // Of one from before that was kept nobody knows whether it is of this account.
+    fileprivate func isMissing(_ entry: OfferedRoutes.Entry, of account: String) -> Bool {
         entry.state.isKnownThere && entry.account == account && !routes.contains { $0.id == entry.id }
     }
 }
