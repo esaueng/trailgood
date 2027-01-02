@@ -6,32 +6,11 @@ import { get, Problem } from "./ask.js";
 import { readDrawings } from "./drawings.js";
 import { askedFor } from "./drawn.js";
 import { away, dialog, fill, load, panel, sign, sure, tried } from "./frame.js";
+import { call } from "./heavy.js";
 import { day } from "./words.js";
 
 const container = document.getElementById("map");
 
-// The worker
-
-const worker = new Worker("/lines-worker.js", { type: "module" });
-const open = new Map();
-let asked = 0;
-worker.addEventListener("message", ({ data: { id, result, problem, status } }) => {
-  const { done, fail } = open.get(id);
-  open.delete(id);
-  if (problem) fail(new Problem(status, problem));
-  else done(result);
-});
-worker.addEventListener("error", () => {
-  for (const { fail } of open.values()) fail(new Problem(500, "Something went wrong here. Load the page again."));
-  open.clear();
-});
-/** Runs one of the calls of lines-worker.js. */
-const call = (name, ...given) =>
-  new Promise((done, fail) => {
-    asked += 1;
-    open.set(asked, { done, fail });
-    worker.postMessage({ id: asked, call: name, given });
-  });
 const lines = Object.fromEntries(["start", "overview", "place", "finish", "saveDraft", "attribution", "regions", "region", "tile", "live"].map((name) => [name, (...given) => call(name, ...given)]));
 
 serveTiles((...which) => lines.tile(...which));
@@ -48,7 +27,7 @@ async function mapOf(regions) {
   container.replaceChildren();
   container.hidden = false;
   try {
-    map = await ReviewMap.open(container, regions, { tiles: "ours:/", isDark: true });
+    map = await ReviewMap.open(container, regions, { tiles: "ours:/" });
   } catch {
     throw new Problem(400, "This browser can't show the map.");
   }
